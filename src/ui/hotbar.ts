@@ -33,8 +33,8 @@ export interface HotbarActions {
 
 /**
  * Bottom-center 1–5 hotbar mirroring the first HOTBAR_SLOTS tool slots of the
- * inventory. Selecting a slot equips its tool (explicit, like everywhere
- * else); pressing and holding a slot removes that tool from the bar, letting
+ * inventory. Selecting an equipped tool switches to bare hands; selecting
+ * another equips it. Pressing and holding removes that tool from the bar, letting
  * the tools behind it slide up. Removal only hides the tool here — it stays in
  * the inventory, and equipping it there puts it back on the bar. Slots shrink
  * via CSS clamp on narrow phones so the strip clears the joystick and the
@@ -196,6 +196,7 @@ export class Hotbar {
   select(index: number): void {
     const entry = this.entries()[index];
     if (entry?.kind === 'item') this.actions.onUseItem?.(entry.resource);
+    else if (entry?.entry.equipped) this.selectBareHands();
     else if (entry) this.actions.onEquipTool(entry.entry.tool.instanceId);
     else this.selectBareHands();
   }
@@ -337,7 +338,7 @@ export class Hotbar {
       slot.setAttribute('aria-pressed', equipped ? 'true' : 'false');
       slot.setAttribute(
         'aria-label',
-        `Hotbar slot ${index + 1}: ${toolDefinition(tool.definitionId).displayName} ${tool.durability}/${tool.maxDurability}. Hold to remove from the bar.`,
+        `Hotbar slot ${index + 1}: ${toolDefinition(tool.definitionId).displayName} ${tool.durability}/${tool.maxDurability}. Tap to ${equipped ? 'switch to bare hands' : 'equip'}. Hold to remove from the bar.`,
       );
       setUiIcon(icon, toolDefinition(tool.definitionId).kind, 19);
       bar.style.display = 'block';

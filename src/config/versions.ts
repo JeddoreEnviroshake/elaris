@@ -7,5 +7,5 @@ import { buildInfo } from '../platform/buildInfo';
  */
 export const WORLD_GEN_VERSION = 13;
 export const CONTENT_VERSION = 72;
-export const SAVE_SCHEMA_VERSION = 94;
+export const SAVE_SCHEMA_VERSION = 95;
 export const APP_VERSION = buildInfo.commit;

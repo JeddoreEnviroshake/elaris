@@ -1,5 +1,6 @@
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
+import { playerArrows } from '../simulation/playerArrows';
 import {MotionTracker,turnTowards,playerStride} from './animationMotion';
 import {creatureStride} from './creatureAnimation';
 import { isRoadTile } from '../content/roads';
@@ -442,6 +443,7 @@ export class Elaris3DRenderer {
   private stormImpactsShown = 0;
   private readonly arrowRoot = new THREE.Group();
   private readonly arrows: FlyingArrow[] = [];
+  private readonly playerArrowMeshes = new Map<number, THREE.Group>();
   private readonly arrowTracker = new ArrowShotTracker();
   /** Hinged leaf pivots for placed doors, plus each door's tile-space center. */
   private readonly doorPivots = new Map<string, { pivot: THREE.Object3D; oppositePivot?: THREE.Object3D; cx: number; cz: number }>();
@@ -863,6 +865,7 @@ export class Elaris3DRenderer {
     this.clearGroup(this.workerRoot);
     this.clearGroup(this.stormRoot);
     this.clearGroup(this.arrowRoot);
+    this.playerArrowMeshes.clear();
     this.combatEffects.clear();this.lastCombatActionId=Number.NEGATIVE_INFINITY;this.lastTameThrowId=Number.NEGATIVE_INFINITY;
     this.stormVisuals.clear();
     this.raiderVisuals.clear();
@@ -2705,12 +2708,30 @@ export class Elaris3DRenderer {
   }
 
   /**
-   * Turn the shots the tracker found into arrows, and fly the ones already up.
-   * Nothing here can change a raid's outcome: the damage landed the moment the
-   * simulation spent the ammunition, and the arc is the story of that hit.
+   * Draw simulated player arrows at their actual positions. Turret arcs remain
+   * presentation for the instantaneous shots used by live and absent-base raids.
    */
   private updateArrows(deltaSeconds: number, reducedMotion: boolean): void {
     for (const shot of this.arrowTracker.sample(this.state)) this.launchArrow(shot, reducedMotion);
+    const active = playerArrows(this.state);
+    const ids = new Set(active.map((arrow) => arrow.id));
+    for (const [id, mesh] of this.playerArrowMeshes) {
+      if (ids.has(id)) continue;
+      this.arrowRoot.remove(mesh);
+      this.disposeObject(mesh);
+      this.playerArrowMeshes.delete(id);
+    }
+    for (const arrow of active) {
+      let mesh = this.playerArrowMeshes.get(arrow.id);
+      if (!mesh) {
+        mesh = createArrowMesh();
+        this.playerArrowMeshes.set(arrow.id, mesh);
+        this.arrowRoot.add(mesh);
+      }
+      mesh.position.set(arrow.x / TILE_SIZE, arrow.height, arrow.y / TILE_SIZE);
+      const dropSlope = arrow.distance > arrow.range ? -2.8 * (arrow.distance - arrow.range) / TILE_SIZE : 0;
+      mesh.lookAt(mesh.position.x + arrow.dx, mesh.position.y + arrow.slope + dropSlope, mesh.position.z + arrow.dy);
+    }
 
     for (let index = this.arrows.length - 1; index >= 0; index -= 1) {
       const arrow = this.arrows[index]!;

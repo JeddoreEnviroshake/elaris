@@ -16,6 +16,7 @@ import { currentSiteProgress, ensureSiteProgress, liveAreaSites } from './sites'
 import { turretStats } from './facilityLevels';
 import { snarlfoxDetectionMultiplierBps } from './creatureRoles';
 import { rangedDamageBonus } from './characterProgression';
+import { BOW_RANGE_BONUS_PER_RANK } from '../content/economy';
 import {
   payStrikeCost,
   payUseCost,
@@ -1016,7 +1017,7 @@ export const MELEE_REACH_PX = INTERACTION_RANGE_PX;
 export function playerShotRangePx(state: GameState): number {
   const bow = equippedBow(state);
   return bow
-    ? gameToolDefinition(state, bow.definitionId).rangePx
+    ? Math.round(gameToolDefinition(state, bow.definitionId).rangePx * (1 + bow.powerRank * BOW_RANGE_BONUS_PER_RANK))
     : state.gameBalance.tools.bow.rangePx;
 }
 

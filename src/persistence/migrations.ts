@@ -2290,6 +2290,11 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
     if (Number(asRecord(state['player'])['level']) > ELARIS_LAST_SAFE_LEVEL) restoration.fallenAtTick = Number(state['tick']);
     return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 94, contentVersion: 72 }, state: { ...state, restoration } };
   },
+  94: (raw) => ({
+    ...raw,
+    meta: { ...asRecord(raw['meta']), saveVersion: 95 },
+    state: { ...asRecord(raw['state']), playerArrowFlight: null },
+  }),
 };
 
 /**
@@ -2857,6 +2862,27 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     }
     if ((creature['hp'] as number) > (creature['maxHp'] as number)) {
       throw new SaveValidationError('creature hp exceeds maxHp');
+    }
+  }
+  const flight = state['playerArrowFlight'];
+  if (flight !== null) {
+    if (!isRecord(flight) || typeof flight['area'] !== 'string' || !Array.isArray(flight['arrows']) || flight['arrows'].length > 256) {
+      throw new SaveValidationError('invalid player arrow flight');
+    }
+    requireNonNegativeInteger(flight, 'tick');
+    requireNonNegativeInteger(flight, 'nextId');
+    const arrowIds = new Set<number>();
+    for (const arrow of flight['arrows']) {
+      if (!isRecord(arrow)) throw new SaveValidationError('invalid player arrow');
+      for (const field of ['id', 'originX', 'originY', 'x', 'y', 'height', 'dx', 'dy', 'slope', 'distance', 'range', 'damage']) {
+        if (!Number.isSafeInteger(arrow[field])) throw new SaveValidationError('invalid player arrow ' + field);
+      }
+      if ((arrow['id'] as number) <= 0 || (arrow['id'] as number) > (flight['nextId'] as number)
+        || arrowIds.has(arrow['id'] as number) || (arrow['range'] as number) <= 0
+        || (arrow['distance'] as number) < 0 || (arrow['damage'] as number) < 0
+        || Math.abs(arrow['dx'] as number) > 1000 || Math.abs(arrow['dy'] as number) > 1000
+        || Math.abs(arrow['slope'] as number) > 1733) throw new SaveValidationError('invalid player arrow bounds');
+      arrowIds.add(arrow['id'] as number);
     }
   }
   const raiders = state['raiders'];

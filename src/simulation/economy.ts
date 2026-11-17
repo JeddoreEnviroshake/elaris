@@ -179,7 +179,8 @@ export function temperTool(state: GameState, toolId: string, axis: ToolUpgradeAx
     state.inventory[resource] -= amount;
   }
   applyToolRank(state, tool, axis);
-  return { ok: true, message: `Tempered ${toolDefinition(tool.definitionId).displayName} ${axis} to rank ${toolUpgradeRank(tool, axis)}` };
+  const label = axis === 'power' && toolDefinition(tool.definitionId).kind === 'bow' ? 'range' : axis;
+  return { ok: true, message: `Tempered ${toolDefinition(tool.definitionId).displayName} ${label} to rank ${toolUpgradeRank(tool, axis)}` };
 }
 
 /** Scrap Iron a tool would break down into now, or null for a tool that cannot be scrapped. */

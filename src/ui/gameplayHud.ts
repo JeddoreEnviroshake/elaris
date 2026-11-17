@@ -2528,7 +2528,7 @@ export class GameplayHud {
     const name = document.createElement('strong');
     name.textContent = toolDefinition(tool.definitionId).displayName;
     const axes = div({ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px', marginTop: '6px' });
-    for (const [axis, label] of [['power', 'Power'], ['speed', 'Speed'], ['durability', 'Durability']] as const) {
+    for (const [axis, label] of [['power', gameToolDefinition(this.state, tool.definitionId).kind === 'bow' ? 'Range' : 'Power'], ['speed', 'Speed'], ['durability', 'Durability']] as const) {
       const rank = toolUpgradeRank(tool, axis);
       const cost = temperCost(tool, axis);
       const button = uiButton(cost ? `${label} ${rank}→${rank + 1} · ${this.costLabel(cost)}` : `${label} ${rank} · max`, () => {
@@ -2538,6 +2538,7 @@ export class GameplayHud {
       const blocked = temperToolBlockedReason(this.state, tool.instanceId, axis);
       button.disabled = blocked !== null;
       if (blocked) button.title = blocked;
+      else if (label === 'Range') button.title = 'Adds 20% of the bow’s base range per rank before arrows start to drop.';
       Object.assign(button.style, { fontSize: '11px', padding: '6px 4px', minWidth: '0' });
       axes.appendChild(button);
     }

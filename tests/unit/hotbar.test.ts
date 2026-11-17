@@ -34,6 +34,24 @@ describe('hotbar press-and-hold removal', () => {
     window.localStorage.clear();
   });
 
+  it('switches to bare hands when the equipped slot is clicked again, then re-equips on the next click', () => {
+    const state = createInitialState(7);
+    addTool(state, 'bow-1', 'bow');
+    state.equippedToolId = 'bow-1';
+    const hotbar = new Hotbar(document.body, state, {
+      onEquipTool: (id) => { state.equippedToolId = id; hotbar.refresh(); },
+      onEquipBareHands: () => { state.equippedToolId = null; hotbar.refresh(); },
+    });
+    slots()[0]!.click();
+    expect(state.equippedToolId).toBeNull();
+    expect(slots()[0]!.getAttribute('aria-pressed')).toBe('false');
+    expect(hotbar.isAssigned('bow-1')).toBe(true);
+    slots()[0]!.click();
+    expect(state.equippedToolId).toBe('bow-1');
+    expect(slots()[0]!.getAttribute('aria-pressed')).toBe('true');
+    hotbar.destroy();
+  });
+
   it('drops the held tool off the bar and slides the rest up, without equipping it', () => {
     const state = createInitialState(7);
     addTool(state, 'axe-1', 'stone-axe');

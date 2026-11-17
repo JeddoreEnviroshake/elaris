@@ -1,3 +1,4 @@
+import type { PlayerArrowFlightState } from './playerArrows';
 import { createDefaultGameBalance, GARDEN_BED_GROWTH_STEP_TICKS, WOODLOT_GROWTH_STEP_TICKS, type StrikeTarget } from '../config/balance';
 import type { AreaTier } from '../config/areaGates';
 import { WORLD_PX } from '../config/platform';
@@ -1364,6 +1365,8 @@ export interface GameState {
   wildCreatures: WildCreatureState[];
   /** Hostile raiders in the current area during a danger minute; empty otherwise. */
   raiders: RaiderState[];
+  /** Arrows in flight, in fixed-point thousandths; null before the first shot. */
+  playerArrowFlight: PlayerArrowFlightState | null;
   /** Scheduled arcane strikes for the storm currently running, if any. */
   arcaneStorm: ArcaneStormState;
   /** Survival cycle index the raid bookkeeping below belongs to; null before any raid. */
@@ -1456,6 +1459,7 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     resourceNodes: generateResourceNodes(seed, gameBalance.objects),
     wildCreatures: [...generateWildCreatures(seed, '', true, undefined, seed, '0,0', gameBalance.world), generateOpeningTuftle(seed)],
     raiders: [],
+    playerArrowFlight: null,
     arcaneStorm: createArcaneStormState(),
     raidCycleIndex: null,
     raidSettledAreaKeys: [],

@@ -16,6 +16,7 @@ import { buildableById, FACILITY_INTERACTION_RANGE_PX, attackFacedWall, collectN
 import { craftArrows, craftClothMask, craftReinforcedSnare, craftTamingSnare } from '../simulation/supplyCrafting';
 import { isEating, isStaggered, tameChance } from '../simulation/tameChance';
 import { useHotbarItem } from '../simulation/hotbarItems';
+import { fireDirectionalArrow, takePlayerArrowHits } from '../simulation/playerArrows';
 import { describeGardenBed, harvestGardenBed, nearestGardenBed } from '../simulation/gardenBeds';
 import { describeWoodlotPlanter, harvestWoodlotPlanter, nearestWoodlotPlanter } from '../simulation/woodlotPlanters';
 import type { BuildingState, GameState, GroundDropState, RaiderState, ResourceNodeState, WildCreatureState } from '../simulation/state';
@@ -845,6 +846,12 @@ export class WorldScene extends Phaser.Scene {
     const movingBefore = this.gridMovement.moving;
     const poseBefore = this.queuedStepPose();
     const alpha = this.loop.advance(deltaMs);
+    for (const hit of takePlayerArrowHits(this.state)) {
+      this.spawnFloatingText(hit.x, hit.y, `−${hit.damage}${hit.killed ? ' · Down!' : ''}`);
+      this.hud.showFeedback(hit.killed ? 'Target down' : 'Arrow hit', true);
+      this.syncGroundDrops();
+      this.refreshHudNow();
+    }
     if (this.state.currentArea.key !== areaKeyBeforeMovement) {
       this.beginAreaTransition();
       return;
@@ -1222,6 +1229,7 @@ export class WorldScene extends Phaser.Scene {
    * Shoot a raider. A raid is real-time; clicking a raider always shoots.
    */
   private performPlayerShot(raiderId?: string): void {
+    if (equippedBow(this.state)) { this.performBowShot(); return; }
     const swingStyle = this.heldStrikeVisualStyle();
     // Health before the swing, so damage can be derived here rather than made
     // part of the simulation's return contract. Either command can pick its own
@@ -1283,8 +1291,8 @@ export class WorldScene extends Phaser.Scene {
     // Repeating before the cooldown clears would replace the hit message with
     // "Not ready yet" on every frame and nothing else.
     if (this.state.tick < this.state.actionCooldownUntilTick) return;
-    if (firstPersonView.active && this.crosshairTarget?.kind === 'resource') {
-      if (!equippedBow(this.state)) this.performContextAction(this.crosshairTarget.id);
+    if (firstPersonView.active && this.crosshairTarget?.kind === 'resource' && !equippedBow(this.state)) {
+      this.performContextAction(this.crosshairTarget.id);
       return;
     }
     // Bow only, and only with arrows: without this the repeat would quietly
@@ -1292,10 +1300,7 @@ export class WorldScene extends Phaser.Scene {
     const bow = this.state.tools.find((tool) => tool.instanceId === this.state.equippedToolId);
     if (bow && gameToolDefinition(this.state, bow.definitionId).kind === 'bow') {
       if (this.state.inventory.arrow <= 0) return;
-      const target = this.sustainedFireTarget();
-      if (!target) return;
-      if (target.kind === 'raider') this.performPlayerShot(target.id);
-      else this.performCreatureAttack(target.id);
+      this.performBowShot();
       return;
     }
 
@@ -1337,33 +1342,6 @@ export class WorldScene extends Phaser.Scene {
       return locked && locked.hp > 0 && Math.hypot(locked.x - this.state.player.x, locked.y - this.state.player.y) <= strikeReachPx(this.state) ? locked : null;
     }
     return nearby.node;
-  }
-
-  /**
-   * What a held trigger keeps firing at: the locked target while it stays in
-   * bow range, else the nearest raider, else the nearest hostile creature.
-   *
-   * Raiders come first because they are the ones shooting back. A creature is
-   * only auto-acquired when it is already hostile — holding the trigger while
-   * walking past a herd must not empty the quiver into it.
-   */
-  private sustainedFireTarget(): CombatTarget | null {
-    const rangePx = playerShotRangePx(this.state);
-    const inRange = (entity: { x: number; y: number }): boolean =>
-      Math.hypot(entity.x - this.state.player.x, entity.y - this.state.player.y) <= rangePx;
-
-    if (this.stickyTarget?.kind === 'raider') {
-      const locked = this.state.raiders.find((raider) => raider.id === this.stickyTarget!.id);
-      if (locked && inRange(locked)) return { kind: 'raider', id: locked.id };
-    } else if (this.stickyTarget?.kind === 'creature') {
-      const locked = this.state.wildCreatures.find((creature) => creature.id === this.stickyTarget!.id);
-      if (locked && locked.hp > 0 && inRange(locked)) return { kind: 'creature', id: locked.id };
-    }
-
-    const raider = nearestRaiderInRange(this.state);
-    if (raider) return { kind: 'raider', id: raider.id };
-    const creature = nearestHuntableCreature(this.state, rangePx);
-    return creature ? { kind: 'creature', id: creature.id } : null;
   }
 
   /** Action held on any input: the thumb button, E, or Space. */
@@ -1532,6 +1510,7 @@ export class WorldScene extends Phaser.Scene {
     // Delete is deliberately not on the context button: demolishing is only
     // ever the Delete control, never the same press that gathers.
     if (this.buildMode.deleteMode) return;
+    if (equippedBow(this.state)) { this.performBowShot(); return; }
     if (firstPersonView.active && this.crosshairTarget) {
       this.performCrosshairAction(this.crosshairTarget);
       return;
@@ -1649,6 +1628,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private performContextAction(targetResourceId?: string): void {
     if (this.openingPanel.isOpen) return;
+    if (equippedBow(this.state) && this.interiorSession.allowsWorldInteraction) { this.performBowShot(); return; }
     const resourceId = targetResourceId ?? (this.stickyTarget?.kind === 'resource' ? this.stickyTarget.id : undefined);
     if (!resourceId && nearbyOpeningTuftle(this.state)) { this.performOpeningTrust(); return; }
     if (!this.interiorSession.allowsWorldInteraction) return;
@@ -2017,6 +1997,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private performCreatureAttack(creatureId?: string): void {
+    if (equippedBow(this.state)) { this.performBowShot(); return; }
     const swingStyle = this.heldStrikeVisualStyle();
     if (this.openingPanel.isOpen) return;
     if (creatureId && isOpeningTuftle(this.state, creatureId)) { this.performOpeningTrust(); return; }
@@ -2043,6 +2024,19 @@ export class WorldScene extends Phaser.Scene {
       }
     }
     this.reportCreatureAttack(result, before, style);
+  }
+
+  private performBowShot(): void {
+    if (this.openingPanel.isOpen || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
+    const forward = firstPersonView.active ? groundForward(firstPersonView.look.yawDegrees) : this.lastAim;
+    const result = fireDirectionalArrow(this.state, forward, firstPersonView.active ? firstPersonView.look.pitchDegrees : 0);
+    if (!result.ok) {
+      if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, false);
+      return;
+    }
+    this.playerActionVisual = { kind: 'ranged', startedAt: this.time.now, x: this.state.player.x + forward.x * playerShotRangePx(this.state), y: this.state.player.y + forward.y * playerShotRangePx(this.state), arrowTracked: true };
+    this.onCriticalChanged();
+    this.refreshHudNow();
   }
 
   /** Feedback, lock follow-through, and damage numbers for a landed attack. */
@@ -2428,6 +2422,11 @@ export class WorldScene extends Phaser.Scene {
     if (this.interiorSession.mode.kind !== 'world') {
       this.presentationTarget = null;
       this.hud.setContextActionOverride(null);
+      return;
+    }
+    if (equippedBow(this.state) && !this.buildMode.placing && !this.buildMode.deleteMode) {
+      this.hud.setContextActionOverride('Shoot', 'Aim forward · arrows drop after bow range');
+      this.presentationTarget = null;
       return;
     }
     // A resource under the first-person crosshair owns the action button, so
