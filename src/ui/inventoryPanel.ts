@@ -7,6 +7,7 @@ import { canAffordCost, stockedCostText } from './costs';
 import { RAIL_BOTTOMS, div, railButton, uiButton, wireDisclosure } from './controls';
 import { durabilityColor, inventorySlotEntries } from './inventorySlots';
 import { createUiIcon, setUiIcon, type UiIconName } from './icons';
+import { characterPortrait } from './portraits';
 
 export interface InventoryPanelActions {
   /** A tool cell was tapped; equipping stays explicit. */
@@ -39,7 +40,7 @@ export interface InventoryPanelActions {
   onQuitToMenu?: () => void | Promise<void>;
 }
 
-export type MenuTabId = 'bag' | 'craft' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden';
+export type MenuTabId = 'bag' | 'craft' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration';
 
 interface MenuTab {
   label:string;
@@ -48,8 +49,9 @@ interface MenuTab {
   onActivate: (() => void) | undefined;
 }
 
-const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'blueprints', 'quests', 'creatures', 'character', 'shelter', 'paddock', 'supply-run', 'garden'];
+const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'blueprints', 'quests', 'restoration', 'creatures', 'character', 'shelter', 'paddock', 'supply-run', 'garden'];
 const TAB_ART:Record<MenuTabId,{icon:UiIconName;description:string}>={
+  restoration:{icon:'shelter',description:'Bring the people of Elaris home'},
   bag:{icon:'bag',description:'Equipment & supplies'},craft:{icon:'craft',description:'Make something lasting'},
   blueprints:{icon:'blueprint',description:'Your collected knowledge'},quests:{icon:'quest',description:'Stories worth following'},
   creatures:{icon:'creature',description:'Wild hearts, shared paths'},character:{icon:'character',description:'Grow into your journey'},
@@ -81,6 +83,9 @@ export class InventoryPanel {
   private readonly backdrop:HTMLDivElement;
   private readonly subtitle:HTMLDivElement;
   private readonly headerActions: HTMLDivElement;
+  private readonly identityLevel:HTMLSpanElement;
+  private readonly identityCoins:HTMLSpanElement;
+  private readonly location:HTMLSpanElement;
   private activeTab: MenuTabId = 'bag';
   private actionOverlay: HTMLDivElement | null = null;
   private inventorySignature='';
@@ -129,7 +134,7 @@ export class InventoryPanel {
 
     const header = div({ display: 'flex', alignItems: 'center', gap: '10px' });
     header.className='elaris-menu-header';
-    const crest=createUiIcon('crest',36);crest.classList.add('elaris-journal-crest');
+    const crest=characterPortrait('player',62);crest.className='elaris-journal-avatar';
     const identity=div({minWidth:'0',flex:'1'});
     const overline=div({});overline.className='elaris-menu-overline';overline.textContent='Elaris · Field journal';
     this.heading = document.createElement('h1');
@@ -145,7 +150,11 @@ export class InventoryPanel {
     Object.assign(close.style, { minHeight: '44px', background: 'rgba(30,48,37,0.94)' });
     this.headerActions = div({ display: 'flex', alignItems: 'center', gap: '8px', alignSelf: 'flex-start' });
     this.headerActions.append(close);
-    header.append(crest,identity,this.headerActions);
+    const status=div({});status.className='elaris-journal-status';status.setAttribute('role','group');status.setAttribute('aria-label','Character summary');
+    const level=document.createElement('span'),coins=document.createElement('span');
+    this.identityLevel=document.createElement('span');this.identityCoins=document.createElement('span');
+    level.append(createUiIcon('crest',15),this.identityLevel);coins.append(createUiIcon('coin',15),this.identityCoins);
+    status.append(level,coins);header.append(crest,identity,status,this.headerActions);
 
     this.tabs = div({
       display: 'flex',
@@ -181,7 +190,8 @@ export class InventoryPanel {
 
     this.bagContent.append(bagSummary,this.grid);
     const footer=div({});footer.className='elaris-menu-footer';
-    const motto=document.createElement('span');motto.textContent='A world to wander. A place to belong.';
+    const motto=document.createElement('span');motto.className='elaris-menu-location';this.location=document.createElement('span');
+    motto.append(createUiIcon('compass',14),this.location);
     const hint=document.createElement('span');hint.className='elaris-menu-key-hint';hint.textContent='Arrow keys · Browse     Esc · Return';
     footer.append(motto,hint);
     if (this.actions.onQuitToMenu) {
@@ -280,6 +290,7 @@ export class InventoryPanel {
     this.menuButton.setAttribute('aria-expanded', 'true');
     this.heading.textContent = next.label;
     this.subtitle.textContent=TAB_ART[id].description;
+    this.refreshIdentity();
     this.slotCount.style.display = id === 'bag' ? '' : 'none';
     for (const [tabId, tab] of this.tabViews) {
       const selected = tabId === id;
@@ -321,9 +332,18 @@ export class InventoryPanel {
     }
   };
 
+  private refreshIdentity():void {
+    const level=`Level ${this.state.player.level}`,coins=String(this.state.coins);
+    const location=`${this.state.currentArea.name} · ${Math.floor(this.state.player.x/16)}, ${Math.floor(this.state.player.y/16)}`;
+    if(this.identityLevel.textContent!==level)this.identityLevel.textContent=level;
+    if(this.identityCoins.textContent!==coins)this.identityCoins.textContent=coins;
+    if(this.location.textContent!==location)this.location.textContent=location;
+  }
+
   /** Rebuild the grid from state; cheap at INVENTORY_SLOTS cells. */
   refresh(): void {
     if (!this.open) return;
+    this.refreshIdentity();
     const currentWeight = bagWeightHundredths(this.state);
     const capacity = effectiveBagCapacityHundredths(this.state);
     this.slotCount.textContent = `${usedInventorySlots(this.state)}/${INVENTORY_SLOTS} slots · Weight ${formatWeight(currentWeight)}/${formatWeight(capacity)}`;

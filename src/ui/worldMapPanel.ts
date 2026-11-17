@@ -351,6 +351,7 @@ export class WorldMapPanel {
       : '')
       + `${areaDisplayName(this.state)} · ${knownCount}/${WORLD_AREA_COUNT} regions discovered · ${beds.length} bed${beds.length === 1 ? '' : 's'}`
       + (journey?.locationLabel ? ` · Next journey: ${journey.locationLabel}` : '');
+    if (this.state.restoration.maraStage === 'returned') this.summary.textContent += ' · Elaris: Mara’s forge restored; smith and public workbench open';
     this.summary.style.color = cache ? '#8fd9ff' : '#b9c7ba';
     this.refreshRegionCards(discovered);
     this.refreshWaystonePanel();
@@ -520,7 +521,8 @@ export class WorldMapPanel {
     const ctx = this.context;
     const x = this.areaLeft(0) + CELL_WIDTH / 2;
     const y = this.areaTop(0) + CELL_HEIGHT / 2;
-    ctx.fillStyle = fallen ? '#7d7266' : '#ffe08a';
+    const forgeRestored = this.state.restoration.maraStage === 'returned';
+    ctx.fillStyle = forgeRestored ? '#ca9157' : fallen ? '#7d7266' : '#ffe08a';
     ctx.strokeStyle = '#4b3214';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -535,7 +537,7 @@ export class WorldMapPanel {
     ctx.font = '700 10px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillText(fallen ? 'ELARIS (RUINS)' : 'ELARIS', x, y - 11);
+    ctx.fillText(forgeRestored ? 'ELARIS (FORGE OPEN)' : fallen ? 'ELARIS (RUINS)' : 'ELARIS', x, y - 11);
   }
 
   private drawSettlement(area: AuthoredWorldArea, discovered: boolean): void {

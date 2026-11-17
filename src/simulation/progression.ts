@@ -4,6 +4,7 @@ import { creditCoins } from './coins';
 import { grantXp } from './characterProgression';
 import { activeOpeningMilestone, OPENING_MILESTONES } from '../content/onboarding';
 import { reconcileOpeningChapter } from './onboarding';
+import { maraChapterStep, reconcileRestoration } from './restoration';
 import { reconcileOpeningShelter } from './openingShelter';
 import { advanceOpeningFog, openingFogGuidance } from './openingFog';
 import { paddockView, reconcileOpeningPaddock } from './openingPaddock';
@@ -35,13 +36,14 @@ const questById = new Map<QuestId, QuestDefinition>(QUEST_DEFINITIONS.map((quest
 export function reconcileQuestProgress(state: GameState): boolean {
   const completed = new Set(state.completedQuestIds);
   let changed = reconcileOpeningChapter(state);
+  if (reconcileRestoration(state)) changed = true;
   if (reconcileOpeningShelter(state)) changed = true;
   if (advanceOpeningFog(state)) changed = true;
   if (reconcileOpeningPaddock(state)) changed = true;
   if (reconcileOpeningSupplyRun(state)) changed = true;
   if (reconcileOpeningGarden(state)) changed = true;
   for (const quest of QUEST_DEFINITIONS) {
-    if (completed.has(quest.id) || !quest.complete(state)) continue;
+    if (completed.has(quest.id) || quest.available && !quest.available(state) || !quest.complete(state)) continue;
     state.completedQuestIds.push(quest.id);
     completed.add(quest.id);
     changed = true;
@@ -52,7 +54,7 @@ export function reconcileQuestProgress(state: GameState): boolean {
 export function questViews(state: GameState): readonly QuestView[] {
   const completed = new Set(state.completedQuestIds);
   const claimed = new Set(state.claimedQuestRewardIds);
-  return QUEST_DEFINITIONS.map((quest) => questView(
+  return QUEST_DEFINITIONS.filter((quest) => !quest.available || quest.available(state)).map((quest) => questView(
     quest,
     state,
     completed.has(quest.id) || quest.complete(state),
@@ -93,6 +95,8 @@ function questView(quest: QuestDefinition, state: GameState, complete: boolean, 
 }
 
 export function activeQuest(state: GameState): QuestView | null {
+  const chapter = maraChapterStep(state);
+  if (chapter) return questViews(state).find((quest) => quest.id === chapter.id) ?? null;
   const opening = activeOpeningMilestone(state);
   let openingObjective = opening?.objective ?? '';
   if (opening?.id === 'gather-together') {

@@ -8,6 +8,8 @@ import { openingFogGuidance } from '../simulation/openingFog';
 import { paddockView } from '../simulation/openingPaddock';
 import { supplyRunAvailable, supplyRunTarget } from '../simulation/openingSupplyRun';
 import { openingGardenAvailable, openingGardenTarget } from '../simulation/openingGarden';
+import { maraChapterWaypoint } from '../simulation/restoration';
+import { hasElarisFallen } from '../simulation/elarisFall';
 import { terrainAtWithBuildings } from '../simulation/landscape';
 import { ELARIS_WATER_TEMPLE } from '../content/elarisWaters';
 import { WorldMapPanel } from './worldMapPanel';
@@ -54,6 +56,7 @@ export class WorldNavigator {
   private readonly paddockSummary: HTMLDivElement;
   private readonly supplyRunButton: HTMLButtonElement;
   private readonly gardenButton: HTMLButtonElement;
+  private readonly restorationButton: HTMLButtonElement;
   private readonly regionalActivity: HTMLDivElement;
   private lastDrawAt = 0;
   private terrainLayer: HTMLCanvasElement | null = null;
@@ -71,6 +74,7 @@ export class WorldNavigator {
     onPaddockOpen?: () => void,
     onSupplyRunOpen?: () => void,
     onGardenOpen?: () => void,
+    onRestorationOpen?: () => void,
   ) {
     this.root = document.createElement('div');
     this.root.dataset.worldJournal = '';
@@ -262,7 +266,11 @@ export class WorldNavigator {
     this.gardenButton = document.createElement('button'); this.gardenButton.textContent = 'Garden guide';
     this.gardenButton.style.cssText = this.shelterButton.style.cssText;
     this.gardenButton.addEventListener('click', () => onGardenOpen?.());
-    this.questList.append(this.questTitle, this.questObjective, this.shelterSummary, this.shelterButton, this.paddockSummary, this.paddockButton, this.supplyRunButton, this.gardenButton, this.regionalActivity);
+    this.restorationButton = document.createElement('button');
+    this.restorationButton.textContent = 'Rebuild Elaris';
+    this.restorationButton.style.cssText = this.shelterButton.style.cssText;
+    this.restorationButton.addEventListener('click', () => onRestorationOpen?.());
+    this.questList.append(this.questTitle, this.questObjective, this.restorationButton, this.shelterSummary, this.shelterButton, this.paddockSummary, this.paddockButton, this.supplyRunButton, this.gardenButton, this.regionalActivity);
     this.questPanel.append(this.questButton, this.questList);
     this.root.append(this.mapPanel, this.questPanel, this.worldMapButton);
     if (coinBadge) {
@@ -300,6 +308,7 @@ export class WorldNavigator {
         : `▲ Cache ${cache.label} · ${cache.cache.areaName}`
       : '';
     const quest = activeQuest(this.state);
+    this.restorationButton.style.display = hasElarisFallen(this.state) ? 'block' : 'none';
     this.questTitle.textContent = quest?.title ?? 'All quests complete';
     this.questObjective.textContent = quest
       ? `${quest.objective}${quest.reward ? ` · Reward: ${quest.reward}` : ''}`
@@ -462,7 +471,7 @@ export class WorldNavigator {
     this.drawRegionalLandmark();
     this.drawSites();
     this.drawDeathBeacon();
-    const target = openingGardenAvailable(this.state) ? openingGardenTarget(this.state) : supplyRunTarget(this.state);
+    const target = maraChapterWaypoint(this.state) ?? (openingGardenAvailable(this.state) ? openingGardenTarget(this.state) : supplyRunTarget(this.state));
     if (target) {
       const x = (target.tileX + .5) / WORLD_TILES * MAP_SIZE; const y = (target.tileY + .5) / WORLD_TILES * MAP_SIZE;
       ctx.fillStyle = '#8de4ed'; ctx.strokeStyle = '#122d35'; ctx.lineWidth = 1;

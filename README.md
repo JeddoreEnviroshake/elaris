@@ -40,6 +40,14 @@ real deploy).
 
 ## Primary 3D presentation
 
+The UI now shares the world's crafted materials: a brass-bound journal with a
+live character summary, parchment inventory cells, quieter pine HUD plates and
+an original locally bundled woodland welcome illustration. Portrait phones place
+the hotbar above the thumb controls; placement readouts stay clear of the centre.
+Focus navigation, reduced motion, contrast preferences and existing save flows
+remain intact. Unchanged icons and hotbar slots retain their DOM nodes, and
+unclaimed rewards use steady highlights rather than continuous glow animations.
+
 Interiors and player construction now share the same crafted finish: stocked
 furniture, shaped hearths and anvils, patterned glazing, quieter floors, wall
 joinery, four distinct construction materials, pitched-roof facilities, detailed
@@ -298,6 +306,22 @@ Reduced-motion mode removes decorative room motion and particles without hiding
 interaction state.
 
 ---
+
+## Rebuilding Elaris
+
+After Elaris falls above level 7, **Rebuild Elaris** in the journal follows
+Mara's first return-home chapter. Find her at Cinderpost Forge, three regions
+west of Elaris (region -3, 0; X 79, Y 73). Recover her tool roll from the old
+forge doorway in Elaris at X 76, Y 80, then bring her 3 iron ore to make new
+fittings. Repair the old forge with 12 wood and 8 stone and install the fittings
+to welcome her home. Worksite prompts, a cyan beacon, and quest map markers
+follow the current objective. Tool rolls and fittings stay safe in the journal.
+
+Mara's restored forge and Elaris's public workbench reopen permanently;
+Cinderpost Forge becomes unattended. The rest of Elaris remains in ruins,
+and townwide protection is not restored. Existing construction and supplies
+are preserved. See [the rebuilding plan](elaris-rebuilding-plan.md) for the
+remaining resident chapters.
 
 ## Saves
 

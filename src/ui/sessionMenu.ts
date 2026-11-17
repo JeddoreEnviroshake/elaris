@@ -1,6 +1,7 @@
 import type { LocalWorld } from '../persistence/localWorlds';
 import { uiButton } from './controls';
 import { createUiIcon } from './icons';
+import woodlandIllustration from './assets/journal-woodland.svg';
 
 export interface SessionMenuActions {
   onContinue: (world: LocalWorld) => Promise<void>;
@@ -44,6 +45,7 @@ export class SessionMenu {
 .elaris-session-note { font-size:13px; text-align:center; }
 `;
     this.root.className = 'elaris-session';
+    this.root.style.setProperty('--session-landscape',`url("${woodlandIllustration}")`);
     this.root.style.display = 'none';
     this.root.dataset.sessionMenu = '';
     this.root.setAttribute('aria-label', 'World menu');
@@ -63,6 +65,7 @@ export class SessionMenu {
     this.newGame = uiButton('New Game', () => {
       this.form.hidden = false; this.message.textContent = ''; this.name.focus();
     });
+    this.newGame.dataset.tone='primary';
     const join = uiButton('Join Game', () => {
       this.form.hidden = true;
       this.message.setAttribute('role', 'status');
@@ -75,6 +78,7 @@ export class SessionMenu {
     this.name.autocomplete = 'off'; this.name.placeholder = 'My woodland home';
     const formActions = document.createElement('div'); formActions.className = 'elaris-session-actions';
     const create = uiButton('Create world', () => {}); create.type = 'submit';
+    create.dataset.tone='primary';
     const cancel = uiButton('Cancel', () => { this.form.hidden = true; this.newGame.focus(); }); cancel.type = 'button';
     formActions.append(create, cancel); this.form.append(label, this.name, formActions);
     this.form.addEventListener('submit', event => {
@@ -98,7 +102,10 @@ export class SessionMenu {
       const name = document.createElement('strong'); name.textContent = world.name;
       const detail = document.createElement('small');
       detail.textContent = `Yours · 1 member · Local · Last played ${new Date(world.lastPlayedAt).toLocaleString()}`;
-      button.append(name, detail); this.list.append(button);
+      const art=createUiIcon('compass',24);art.classList.add('elaris-world-emblem');
+      const copy=document.createElement('span');copy.className='elaris-world-copy';copy.append(name,detail);
+      const arrow=document.createElement('span');arrow.textContent='↗';arrow.className='elaris-world-enter';arrow.setAttribute('aria-hidden','true');
+      button.append(art,copy,arrow); this.list.append(button);
     }
     if (!worlds.length) {
       const empty = document.createElement('p'); empty.textContent = 'Your next adventure starts here. Create your first world below.';

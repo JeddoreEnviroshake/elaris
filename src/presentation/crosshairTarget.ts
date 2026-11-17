@@ -9,6 +9,7 @@
  */
 
 export type CrosshairTargetKind =
+  | 'restoration'
   | 'raider'
   | 'creature'
   | 'resource'

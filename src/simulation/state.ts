@@ -4,6 +4,7 @@ import { WORLD_PX } from '../config/platform';
 import type { NpcId } from '../content/npcs';
 import { blueprintsGrantedAtLevel } from '../content/blueprintGates';
 import { createOpeningChapter, type OpeningChapterState } from '../content/onboarding';
+import { createRestorationState, type RestorationState } from '../content/restoration';
 import { generateResourceNodes } from './worldGeneration';
 import { generateAreaContainers, generateWildCreatures, generateOpeningTuftle } from './worldGeneration';
 
@@ -1248,6 +1249,7 @@ export interface BlueprintProgress {
  * tools, and cooldowns live here so gathering is deterministic and reload-safe.
  */
 export interface GameState {
+  restoration: RestorationState;
   onboarding: OpeningChapterState;
   seed: number;
   rngState: number;
@@ -1391,6 +1393,7 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
   const gameBalance = structuredClone(suppliedBalance ?? createDefaultGameBalance());
   return {
     onboarding: createOpeningChapter(seed),
+    restoration: createRestorationState(),
     seed,
     rngState: seed >>> 0,
     tick: 0,

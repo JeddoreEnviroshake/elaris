@@ -53,6 +53,8 @@ import { ShelterGuide } from '../ui/shelterGuide';
 import { PaddockGuide } from '../ui/paddockGuide';
 import { SupplyRunGuide } from '../ui/supplyRunGuide';
 import { GardenGuide } from '../ui/gardenGuide';
+import { RestorationGuide } from '../ui/restorationGuide';
+import { maraChapterWaypoint, nearbyMaraWorksite, performMaraAction } from '../simulation/restoration';
 import { acknowledgeOpeningJourney, harvestOpeningGarden, moveOpeningGardenPlan, openingGardenAvailable, registerOpeningDiscovery } from '../simulation/openingGarden';
 import { claimOpeningDiscovery, openOpeningSideCache, recoverOpeningSupplies } from '../simulation/openingSupplyRun';
 import { claimPaddockSupplies, collectOpeningOutput, followOpeningCompanion, movePaddockPlan, startOpeningWork } from '../simulation/openingPaddock';
@@ -311,6 +313,7 @@ export class WorldScene extends Phaser.Scene {
   private paddockGuide!: PaddockGuide;
   private supplyRunGuide!: SupplyRunGuide;
   private gardenGuide!: GardenGuide;
+  private restorationGuide!: RestorationGuide;
 
   private npcServiceOverlay!: NpcServiceOverlay;
 
@@ -380,7 +383,7 @@ export class WorldScene extends Phaser.Scene {
       selection: this.buildMode?.getSelectionPresentationState() ?? null,
       batchPlacements: this.buildMode?.getBatchPresentationStates() ?? [],
       shelterGuide: this.paddockGuide?.visibleSite ?? this.shelterGuide?.visibleSite ?? null,
-      journeyWaypoint: openingGardenAvailable(this.state) ? this.gardenGuide?.visibleWaypoint ?? null : this.supplyRunGuide?.visibleWaypoint ?? null,
+      journeyWaypoint: maraChapterWaypoint(this.state) ?? (openingGardenAvailable(this.state) ? this.gardenGuide?.visibleWaypoint ?? null : this.supplyRunGuide?.visibleWaypoint ?? null),
       target: this.presentationTarget,
       gathering: this.time.now < this.gatheringUntil,
       gatherKind: this.time.now < this.gatheringUntil ? this.gatheringKind : null,
@@ -680,6 +683,13 @@ export class WorldScene extends Phaser.Scene {
       onContinue: (goal) => this.performToolCommand(() => acknowledgeOpeningJourney(this.state, goal), true),
     });
     this.gardenGuide.attachToMenu(this.inventoryPanel);
+    this.restorationGuide = new RestorationGuide(this.state, (action) => {
+      const result = performMaraAction(this.state, action);
+      if (result.ok) this.onCriticalChanged();
+      this.refreshHudNow();
+      return result;
+    });
+    this.restorationGuide.attachToMenu(this.inventoryPanel);
     this.navigator = new WorldNavigator(
       parent,
       this.state,
@@ -689,6 +699,7 @@ export class WorldScene extends Phaser.Scene {
       () => this.inventoryPanel.openTab('paddock'),
       () => this.inventoryPanel.openTab('supply-run'),
       () => this.inventoryPanel.openTab('garden'),
+      () => this.inventoryPanel.openTab('restoration'),
     );
     this.respawnPanel = new RespawnPanel(parent, this.state, (destinationId) => this.performRespawn(destinationId));
     this.interiorAudio = new InteriorAudioRouter();
@@ -946,6 +957,10 @@ export class WorldScene extends Phaser.Scene {
 
   /** Everything a tap could have meant, as ground points with a reach. */
   private *crosshairCandidates(): Generator<CrosshairCandidate> {
+    if (nearbyMaraWorksite(this.state)) yield {
+      kind: 'restoration', id: 'mara-worksite', x: 76.5 * TILE_SIZE, y: 80.5 * TILE_SIZE,
+      label: 'Rebuild Elaris', reachPx: INTERACTION_RANGE_PX,
+    };
     const strikeReach = strikeReachPx(this.state);
     const combatReach = Math.max(strikeReach, TAMING_RANGE_PX, TILE_SIZE * 8);
     for (const raider of this.state.raiders) {
@@ -1083,6 +1098,9 @@ export class WorldScene extends Phaser.Scene {
   /** The action button in first person: act on the crosshair target exactly as a tap on it would. */
   private performCrosshairAction(target: CrosshairCandidate): void {
     switch (target.kind) {
+      case 'restoration':
+        if (nearbyMaraWorksite(this.state)) this.inventoryPanel.openTab('restoration');
+        return;
       case 'raider':
         this.stickyTarget = { kind: 'raider', id: target.id };
         this.performPlayerShot(target.id);
@@ -1306,6 +1324,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.stickyTarget?.kind === 'creature'
       && this.state.wildCreatures.some((creature) => creature.id === this.stickyTarget!.id)) return null;
     if (nearestHuntableCreature(this.state, this.playerEngageRangePx())) return null;
+    if (nearbyMaraWorksite(this.state) && this.stickyTarget?.kind !== 'resource') return null;
     if (this.nearbyTownHotspot()) return null;
     if (nearestUnopenedContainer(this.state)) return null;
     if (this.state.activeSearch || nearestSearchableContainer(this.state)) return null;
@@ -1664,6 +1683,10 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const townHotspot = resourceId ? null : this.nearbyTownHotspot();
+    if (!resourceId && nearbyMaraWorksite(this.state)) {
+      this.inventoryPanel.openTab('restoration');
+      return;
+    }
     if (townHotspot) {
       this.performTownHotspot(townHotspot);
       return;
@@ -1878,6 +1901,7 @@ export class WorldScene extends Phaser.Scene {
     if (result.kind === 'view') {
       this.npcDialogue.update(result.view);
       this.onCriticalChanged();
+      this.refreshHudNow();
       return;
     }
     if (result.kind === 'close') {
@@ -2273,6 +2297,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.state.onboarding.status === 'active' || this.inventoryPanel.open) this.paddockGuide?.refresh();
     if (this.state.onboarding.supplyRun?.site || this.inventoryPanel.open) this.supplyRunGuide?.refresh();
     if (openingGardenAvailable(this.state) || this.inventoryPanel.open) this.gardenGuide?.refresh();
+    if (this.inventoryPanel.open) this.restorationGuide?.refresh();
     this.respawnPanel.refresh();
     const battling = this.openingPanel.isOpen;
     this.hud.setBattleMode(battling);
@@ -2407,6 +2432,13 @@ export class WorldScene extends Phaser.Scene {
     // A resource under the first-person crosshair owns the action button, so
     // no walk-up prompt (Tuftle, a hotspot, a site) talks over it.
     const aimingAtResource = firstPersonView.active && this.crosshairTarget?.kind === 'resource';
+    if (!aimingAtResource && nearbyMaraWorksite(this.state) && !this.buildMode.placing && !this.buildMode.deleteMode
+      && !nearestRaiderInRange(this.state) && !nearestHuntableCreature(this.state, this.playerEngageRangePx())
+      && this.stickyTarget?.kind !== 'creature' && this.stickyTarget?.kind !== 'raider' && this.stickyTarget?.kind !== 'resource') {
+      this.hud.setContextActionOverride('Rebuild Elaris', 'Mara’s forge worksite · E / Space');
+      this.presentationTarget = { kind: 'restoration', id: 'mara-worksite', x: 76.5 * TILE_SIZE, y: 80.5 * TILE_SIZE, label: 'Rebuild Mara’s forge' };
+      return;
+    }
     const opening = aimingAtResource ? null : nearbyOpeningTuftle(this.state);
     if (opening && !this.buildMode.placing && !this.buildMode.deleteMode) {
       const done = this.state.onboarding.completedMilestoneIds;
@@ -2758,6 +2790,7 @@ export class WorldScene extends Phaser.Scene {
     this.paddockGuide.destroy();
     this.supplyRunGuide.destroy();
     this.gardenGuide.destroy();
+    this.restorationGuide.destroy();
     this.interiorAudio.dispose();
     this.interiorSession.recoverToWorld();
     this.townVisitKey = null;

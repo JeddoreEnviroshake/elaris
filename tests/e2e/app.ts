@@ -11,13 +11,13 @@ import { expect, type Page } from '@playwright/test';
 export const APP_URL = '/?localBalance=1&admin=1';
 
 /** Open the app, optionally with extra query parameters (`render=3d`, …). */
-export async function openApp(page: Page, query = ''): Promise<void> {
+export async function openApp(page: Page, query = '', loadingTimeout = 15_000): Promise<void> {
   await page.goto(query ? `${APP_URL}&${query}` : APP_URL);
-  await enterWorld(page);
+  await enterWorld(page, loadingTimeout);
 }
 
 /** Existing gameplay specs explicitly choose a world through the new boot menu. */
-export async function enterWorld(page: Page): Promise<void> {
+export async function enterWorld(page: Page, loadingTimeout = 15_000): Promise<void> {
   const menu = page.getByRole('main', { name: 'World menu' });
   await expect(menu).toBeVisible();
   const resume = menu.getByRole('button', { name: /^Continue / }).first();
@@ -27,13 +27,13 @@ export async function enterWorld(page: Page): Promise<void> {
     await menu.getByLabel('World name', { exact: true }).fill('Test world');
     await menu.getByRole('button', { name: 'Create world', exact: true }).click();
   }
-  await expect(menu).toBeHidden();
+  await expect(menu).toBeHidden({ timeout: loadingTimeout });
   await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
 }
 
-export async function reloadApp(page: Page): Promise<void> {
+export async function reloadApp(page: Page, loadingTimeout = 15_000): Promise<void> {
   await page.reload();
-  await enterWorld(page);
+  await enterWorld(page, loadingTimeout);
 }
 
 export async function navigateApp(page: Page, url: string): Promise<void> {

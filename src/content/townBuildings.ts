@@ -271,12 +271,12 @@ export function townBuildingsInArea(areaKey: string): readonly TownBuildingDefin
   return TOWN_BUILDINGS_BY_AREA.get(areaKey) ?? EMPTY_TOWN_BUILDINGS;
 }
 
-/** True once Elaris has fallen for this player and the placement is one of its ruins. */
+/** Base fall-only status. Live gameplay resolves restoration in isTownBuildingServing. */
 export function isRuinedTownBuilding(building: TownBuildingDefinition, elarisFallen: boolean): boolean {
   return elarisFallen && building.requiresElarisStanding;
 }
 
-/** Placements whose doors still open and whose NPC is still at the counter. */
+/** Base placements before individual restorations; live gameplay uses servingTownBuildings. */
 export function servingTownBuildingsInArea(
   areaKey: string,
   elarisFallen: boolean,

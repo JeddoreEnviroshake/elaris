@@ -31,6 +31,8 @@ import type { AreaThemeId, GameState } from '../simulation/state';
 import { isNpcId } from '../content/npcs';
 import { MAX_FACILITY_LEVEL, isLeveledFacilityId } from '../content/facilityLevels';
 import { storageSlotsForLevel } from '../simulation/facilityLevels';
+import { createRestorationState, MARA_STAGES } from '../content/restoration';
+import { ELARIS_LAST_SAFE_LEVEL } from '../simulation/elarisFall';
 import type { BuildingState } from '../simulation/state';
 
 /**
@@ -2282,6 +2284,12 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
       state: { ...state, onboarding: { ...chapter, completedMilestoneIds } },
     };
   },
+  93: (raw) => {
+    const state = asRecord(raw['state']);
+    const restoration = createRestorationState();
+    if (Number(asRecord(state['player'])['level']) > ELARIS_LAST_SAFE_LEVEL) restoration.fallenAtTick = Number(state['tick']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 94, contentVersion: 72 }, state: { ...state, restoration } };
+  },
 };
 
 /**
@@ -2618,6 +2626,12 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   validateQuestIds(state, 'completedQuestIds');
   validateQuestIds(state, 'claimedQuestRewardIds');
   validateNpcMemory(state['npcMemory']);
+  const restoration = state['restoration'];
+  if (!isRecord(restoration) || !MARA_STAGES.includes(restoration['maraStage'] as typeof MARA_STAGES[number])) throw new SaveValidationError('invalid restoration stage');
+  if (restoration['fallenAtTick'] !== null) {
+    requireNonNegativeInteger(restoration, 'fallenAtTick');
+    if (Number(restoration['fallenAtTick']) > Number(state['tick'])) throw new SaveValidationError('invalid restoration fall tick');
+  } else if (restoration['maraStage'] !== 'unmet') throw new SaveValidationError('restoration requires the fall of Elaris');
   validateQuestProgress(state['questProgress']);
   validateRegionalProgress(state['regionalProgress']);
   requireNonNegativeInteger(state, 'workerResourcesProduced');

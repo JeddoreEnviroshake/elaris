@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import {MotionTracker,turnTowards,playerStride} from './animationMotion';
 import {creatureStride} from './creatureAnimation';
 import { isRoadTile } from '../content/roads';
-import { isRuinedTownBuilding, townBuildingsInArea, type TownBuildingDefinition } from '../content/townBuildings';
-import { hasElarisFallen } from '../simulation/elarisFall';
+import { townBuildingsInArea, type TownBuildingDefinition } from '../content/townBuildings';
+import { hasElarisFallen, isTownBuildingServing, townBuildingStatusLabel } from '../simulation/elarisFall';
 import { PERMANENT_AIR_PURIFIER, TOWN_AIR_PURIFIERS, TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
 import { ELARIS_PUBLIC_WORKBENCH_SIZE, ELARIS_PUBLIC_WORKBENCH_TILE } from '../simulation/elarisWorkbench';
 import { ELARIS_WATER_TEMPLE } from '../content/elarisWaters';
@@ -385,6 +385,7 @@ export class Elaris3DRenderer {
   private readonly resizeObserver: ResizeObserver;
   private worldRevision = 0;
   private areaKey = '';
+  private restorationSignature = '';
   private entitySignature = '';
   private lastSyncAt = Number.NEGATIVE_INFINITY;
   private lastFrameAt = performance.now();
@@ -845,6 +846,7 @@ export class Elaris3DRenderer {
     this.worldRevision += 1;
     this.areaRevealStartedAt = performance.now();
     this.areaKey = this.state.currentArea.key;
+    this.restorationSignature = `${hasElarisFallen(this.state)}:${this.state.restoration.maraStage}`;
     this.entitySignature = '';
     this.entrance?.retire();
     this.worldArt?.retire();
@@ -918,7 +920,7 @@ export class Elaris3DRenderer {
     this.vegetation.update(this.state.player.x / TILE_SIZE, this.state.player.y / TILE_SIZE);
     const fallen = hasElarisFallen(this.state);
     const buildSettlement = (buildings: readonly TownBuildingDefinition[]): void => {
-      for (const building of buildings) this.buildTownBuilding(building, isRuinedTownBuilding(building, fallen));
+      for (const building of buildings) this.buildTownBuilding(building, !isTownBuildingServing(this.state, building));
     };
     if (this.state.currentArea.theme === 'elaris') {
       this.entrance = new TownEntrance(this.models, this.state);
@@ -1530,10 +1532,20 @@ export class Elaris3DRenderer {
       this.registerOccluder(group, building.footprint.tilesWide * .43, materials, .24, 'world');
       for (const material of materials) material.clippingPlanes = [cut];
     });
-    const label = this.createWorldLabel(ruined ? `${building.displayName} (ruined)` : building.displayName);
+    const label = this.createWorldLabel(townBuildingStatusLabel(this.state, building));
     label.position.set(0, building.id === 'church' ? 8 : building.id === 'magic-shop' ? 8.7 : 5.5, 0);
     group.add(label);
     this.addTownRoom(building, ruined, group, cut, label);
+    if (building.id === 'weaponsmith' && building.areaKey === '0,0' && this.state.restoration.maraStage === 'hearth') {
+      const timber = new THREE.MeshStandardMaterial({ color: 0xb18a54, roughness: .94 });
+      for (const x of [-2.9, 2.9]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(.18, 3.6, .18), timber);
+        post.position.set(x, 1.8, 2.25); post.castShadow = true; group.add(post);
+      }
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(6, .2, .22), timber);
+      brace.position.set(0, 3.5, 2.25); brace.castShadow = true; group.add(brace);
+      group.userData.restorationStage = 'hearth';
+    }
     addElarisEntranceArt(group, building, ruined, this.worldArt!);
   }
 
@@ -2889,7 +2901,8 @@ export class Elaris3DRenderer {
     if(presentation?.journalOpen || presentation?.worldBackdrop)return;
     const deltaSeconds = Math.min(0.05, Math.max(0, (time - this.lastFrameAt) / 1000));
     this.lastFrameAt = time;
-    if (this.state.currentArea.key !== this.areaKey) this.rebuildWorld();
+    if (this.state.currentArea.key !== this.areaKey
+      || this.restorationSignature !== `${hasElarisFallen(this.state)}:${this.state.restoration.maraStage}`) this.rebuildWorld();
     if (time - this.lastSyncAt > 240) {
       this.lastSyncAt = time;
       this.syncEntities();

@@ -1,0 +1,69 @@
+# Elaris development checkpoint
+
+Updated November 16, 2026. The user requested committing and deploying this
+checkpoint, then continuing with the next steps in a later session.
+
+## Agreed direction
+
+Elaris falls and becomes the Ruins of Elaris. Its residents scatter across the
+world. The player completes each resident's personal questline to rebuild that
+resident's building, reopen their service, and bring them home. Recovery should
+be gradual, visible, and saved permanently. Preserve the player's homestead,
+creatures, storage, and other property throughout.
+
+The detailed design and remaining checklist are in
+[Elaris Fall and Rebuilding Plan](../elaris-rebuilding-plan.md).
+
+## Completed checkpoint
+
+- Mara's first chapter, A Fire for Elaris, is playable after the fall at level 8.
+- Find Mara at Cinderpost Forge in region -3, 0, recover her tool roll from
+  the old Elaris forge doorway at X 76, Y 80, bring her 3 iron ore for fittings,
+  repair the forge with 12 wood and 8 stone, and install the fittings.
+- Mara returns to her restored forge. Smithing and the public workbench reopen;
+  Cinderpost becomes unattended. The other Elaris districts remain ruined, and
+  townwide immunity does not return.
+- The Rebuild Elaris journal, quest stages, dialogue, worksite prompts, compass,
+  minimap, world map, and staged world visuals follow the chapter's progress.
+- Save schema 94 and content version 72 persist the fall and Mara's stage.
+  Old saves migrate without replaying destruction. Quest keepsakes survive
+  defeat and full bags. Repeated actions do not charge materials twice.
+- The release also includes the crafted woodland journal/interface polish
+  already present in the workspace.
+- Validation: all 1,312 unit tests pass; the production build succeeds; desktop
+  and phone chapter walkthroughs, reloads, reopened services, and first-person
+  worksite controls were checked. Save and property-conflict tests pass.
+
+## Continue later
+
+Mara is the foundation for the remaining resident chapters. The next resident
+has not been chosen with the user; do not treat the examples below as an agreed
+implementation order.
+
+- Tavi: recover shipments and restore the market and trade route.
+- Elowen: help survivors and rebuild the chapel.
+- Garrick: recover equipment and rebuild the armoury.
+- Bram: reconnect displaced residents and reopen the tavern.
+- Kael: reunite trainees and restore the arena.
+- Orin and Selene remain regional allies in Verdant Reach and Sylvaren; their
+  support questlines should preserve those settlements' roles.
+- Later campaign work includes foreshadowing, the authored fall/evacuation,
+  townwide restoration milestones, the final reunion, and continued reasons to
+  visit the regions after residents return.
+
+Generalize Mara's restoration foundation as more residents are added. Keep
+quest prerequisites and service dependencies solvable, relocate each named NPC
+consistently, and restore individual buildings independently of player level.
+Shared-world ownership of restoration remains a future multiplayer decision.
+
+## Release setup
+
+The repository is `JeddoreEnviroshake/elaris`. Firebase Hosting project
+`elaris-abb6d` serves `dist` at `https://elaris-abb6d.web.app`.
+Use Git history and Firebase release history for the exact release record.
+
+On this Windows environment, Vite's native config loader avoids a parent-folder
+access failure. The verified build invocation is
+`npm.cmd run build -- C:/Users/jeddo/OneDrive/Desktop/Programs/2d-mmorpg --configLoader native`.
+Unit tests use `npm.cmd test -- --configLoader native`. The new browser tests
+allow extra loading time for repeated 3D world reloads.

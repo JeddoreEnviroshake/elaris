@@ -1,6 +1,8 @@
 import { dialogueDefinition, type DialogueAction, type DialogueCondition, type DialogueNodeDefinition } from '../content/dialogues';
 import { npcDefinition, type NpcId, type NpcService } from '../content/npcs';
 import type { GameState } from '../simulation/state';
+import { hasElarisFallen } from '../simulation/elarisFall';
+import { performMaraAction } from '../simulation/restoration';
 
 export interface DialogueChoiceView {
   readonly id: string;
@@ -52,6 +54,12 @@ export class NpcDialogueController {
     const choice = active.node.choices.find((candidate) => candidate.id === choiceId
       && (candidate.conditions ?? []).every((condition) => conditionMatches(condition, active)));
     if (!choice) throw new Error(`choice ${choiceId} is unavailable`);
+    if (choice.action?.kind === 'mara-restoration' && active.npcId === 'mara-smith') {
+      const result = performMaraAction(active.state, choice.action.action);
+      active.node = requireNode(definition.nodes, `mara-${active.state.restoration.maraStage}`);
+      const view = this.view();
+      return { kind: 'view', view: { ...view, text: `${result.message}\n\n${view.text}` } };
+    }
     if (choice.targetNodeId) {
       active.node = requireNode(definition.nodes, choice.targetNodeId);
       this.rememberMoment(active.node);
@@ -103,6 +111,7 @@ interface ConditionContext {
 
 export function conditionMatches(condition: DialogueCondition, context: ConditionContext): boolean {
   switch (condition.kind) {
+    case 'mara-stage': return hasElarisFallen(context.state) && context.state.restoration.maraStage === condition.stage;
     case 'first-visit': return context.visitsBefore === 0;
     case 'repeat-visit': return context.visitsBefore > 0;
     case 'player-level-at-least': return context.state.player.level >= condition.level;

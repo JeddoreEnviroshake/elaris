@@ -53,7 +53,7 @@ export function areaHasElarisPublicWorkbench(areaKey: string): boolean {
 
 /** Whether the bench is still in service, rather than standing as rubble. */
 export function isElarisPublicWorkbenchServing(state: GameState): boolean {
-  return areaHasElarisPublicWorkbench(state.currentArea.key) && !hasElarisFallen(state);
+  return areaHasElarisPublicWorkbench(state.currentArea.key) && (!hasElarisFallen(state) || state.restoration.maraStage === 'returned');
 }
 
 /**

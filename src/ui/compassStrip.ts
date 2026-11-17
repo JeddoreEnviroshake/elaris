@@ -5,6 +5,7 @@ const PIP_COLORS: Readonly<Record<CompassTargetKind, string>> = {
   site: '#f0c674',
   cache: BEACON_COLOR,
   bed: '#b8e6c5',
+  quest: '#8de4ed',
 };
 
 /**

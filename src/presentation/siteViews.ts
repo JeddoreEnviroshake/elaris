@@ -5,6 +5,7 @@ import {
 } from '../simulation/sites';
 import type { GameState } from '../simulation/state';
 import type { CompassTarget } from './compass';
+import { maraChapterWaypoint } from '../simulation/restoration';
 
 /** One container as the renderer and HUD see it. */
 export interface SiteContainerView {
@@ -84,6 +85,8 @@ export function compassTargets(state: GameState): CompassTarget[] {
   const targets: CompassTarget[] = siteViewsForArea(state)
     .filter((view) => view.discovered)
     .map((view) => ({ id: view.id, kind: 'site' as const, label: `${view.label} · ${view.status}`, x: view.x, y: view.y }));
+  const quest = maraChapterWaypoint(state);
+  if (quest) targets.push({ id: 'mara-chapter', kind: 'quest', label: quest.label, x: (quest.tileX + .5) * TILE_SIZE, y: (quest.tileY + .5) * TILE_SIZE });
   const cache = state.deathCache;
   if (cache && cache.areaKey === state.currentArea.key) {
     targets.push({ id: cache.id, kind: 'cache', label: 'Your cache', x: cache.x, y: cache.y });

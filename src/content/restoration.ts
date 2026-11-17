@@ -1,0 +1,32 @@
+/** Ordered, durable events in Mara's first restoration chapter. */
+export const MARA_STAGES = ['unmet', 'tools', 'fittings', 'rebuild', 'hearth', 'returned'] as const;
+export type MaraStage = typeof MARA_STAGES[number];
+
+export interface RestorationState {
+  fallenAtTick: number | null;
+  maraStage: MaraStage;
+}
+
+export function createRestorationState(): RestorationState {
+  return { fallenAtTick: null, maraStage: 'unmet' };
+}
+
+export const MARA_REFUGE = { areaKey: '-3,0', tileX: 79, tileY: 73, label: 'Mara at Cinderpost Forge' } as const;
+/** Outside the original forge's door, clear of its room and the public bench. */
+export const MARA_OLD_FORGE = { areaKey: '0,0', tileX: 76, tileY: 80, label: "Mara's old forge" } as const;
+export const MARA_FITTINGS_ORE = 3;
+export const MARA_REBUILD_WOOD = 12;
+export const MARA_REBUILD_STONE = 8;
+
+export const MARA_CHAPTER_STEPS = [
+  { id: 'mara-find', title: 'A Smith Far from Home', stage: 'unmet', destination: MARA_REFUGE,
+    objective: 'Travel west to Cinderpost Forge in region -3, 0. Speak to Mara and offer to help her return.' },
+  { id: 'mara-tools', title: 'Tools in the Ashes', stage: 'tools', destination: MARA_OLD_FORGE,
+    objective: 'Return to the old forge in the Ruins of Elaris, X 76, Y 80. Recover Mara’s tool roll from the doorway rubble using Rebuild Elaris.' },
+  { id: 'mara-fittings', title: 'The Sound of a Hammer', stage: 'fittings', destination: MARA_REFUGE,
+    objective: 'Bring Mara’s recovered tools and 3 iron ore to Cinderpost Forge. Ask her to forge replacement fittings; she supplies the furnace and fuel.' },
+  { id: 'mara-rebuild', title: 'Raise the Forge', stage: 'rebuild', destination: MARA_OLD_FORGE,
+    objective: 'Bring 12 wood and 8 stone to the old forge, X 76, Y 80. Open Rebuild Elaris to repair its frame and hearth.' },
+  { id: 'mara-return', title: 'A Fire for Elaris', stage: 'hearth', destination: MARA_OLD_FORGE,
+    objective: 'At the repaired forge doorway, open Rebuild Elaris and install the fittings. Mara will return and reopen her smithing services.' },
+] as const;

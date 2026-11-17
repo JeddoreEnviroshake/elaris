@@ -1,4 +1,6 @@
 import { CRAFTABLE_TOOL_DEFINITIONS, TOOL_DEFINITIONS } from '../config/balance';
+import { MARA_CHAPTER_STEPS, MARA_STAGES } from './restoration';
+import { hasElarisFallen } from '../simulation/elarisFall';
 import { BUILDABLES, buildableById } from './buildingParts';
 import { COMPANION_ABILITIES, creatureBondLevel } from './companionAbilities';
 import { CREATURE_DEFINITIONS } from './creatures';
@@ -39,6 +41,7 @@ export interface QuestDefinition {
   locationLabel?: string;
   objective: (state: GameState) => string;
   complete: (state: GameState) => boolean;
+  available?: (state: GameState) => boolean;
   reward?: QuestReward;
 }
 
@@ -503,7 +506,17 @@ const explorationQuests: QuestDefinition[] = [
   },
 ];
 
+const maraQuests: QuestDefinition[] = MARA_CHAPTER_STEPS.map((step, index) => ({
+  id: step.id, title: step.title, category: 'main', tier: 3,
+  mapAreaKey: step.destination.areaKey, locationLabel: step.destination.label,
+  objective: () => step.objective,
+  available: (state) => hasElarisFallen(state)
+    && MARA_STAGES.indexOf(state.restoration.maraStage) >= index,
+  complete: (state) => MARA_STAGES.indexOf(state.restoration.maraStage) > index,
+}));
+
 export const QUEST_DEFINITIONS: readonly QuestDefinition[] = [
+  ...maraQuests,
   ...mainQuests, ...unlockQuests, ...craftingQuests, ...creatureQuests,
   ...buildingQuests, ...facilityQuests, ...economyQuests, ...explorationQuests,
 ];

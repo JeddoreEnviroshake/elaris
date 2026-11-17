@@ -2,6 +2,33 @@
 
 ## Primary 3D presentation: painted woodland fantasy
 
+### Crafted interface
+
+`interface.css` refines the shared woodland controls into carved pine plates,
+parchment inventory cells and brass folio edges. The journal retains its tabs and
+actions, with an atlas portrait, existing level/coin summary and current location.
+World, service, facility and item menus share typography, focus rings and surface
+hierarchy. The welcome view uses the original local `journal-woodland.svg`, with
+the town gate, layered forest and a quiet winding trail. No remote fonts, image
+services or additional WebGL contexts are used.
+
+HUD status remains in the original corner stacks. Health, stamina and mana have
+local symbols while keeping their textual and screen-reader names. Portrait-phone
+hotbars sit above the movement/action controls; placement readouts occupy the
+lower field rather than the aiming area. Short landscape layouts keep their
+compact side navigation. Safe-area, keyboard, reduced-motion, higher-contrast and
+forced-colour handling are retained. Rewards have steady gold frames, with bounded
+arrival/collection effects, rather than repeating glow repaints.
+
+Icons retain identical SVG nodes between requests, and hotbar slots refresh only
+when their displayed equipment, stock or wear changes. The journal's existing
+inventory reconciliation and paused world drawing are preserved. These changes
+do not alter save schemas, inventories, equipment, crafting or gameplay timing.
+`interface-art.spec.ts` captures welcome, HUD, six journal sections and item cards
+at desktop, phone and landscape sizes, verifies saved progress, and measures held
+movement; artifacts are written to `tmp/interface-art/`. Device emulation on a
+desktop GPU does not establish physical-phone performance.
+
 ### Furnished rooms and player construction
 
 All 32 furniture prefabs use original vertex-painted sculpts sized to the existing

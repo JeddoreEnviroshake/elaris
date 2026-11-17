@@ -35,7 +35,7 @@ test('opens the diagnostics panel with a build identifier', async ({ page }) => 
   await expect(heading.locator('..').getByText('Build', { exact: true })).toBeVisible();
 });
 
-test('lays out the normal HUD in ordered corner stacks', async ({ page }) => {
+test('lays out the normal HUD in ordered corner stacks', async ({ page, isMobile }) => {
   await openApp(page);
   await expect(page.getByRole('button', { name: 'Gather' })).toBeVisible();
 
@@ -71,7 +71,10 @@ test('lays out the normal HUD in ordered corner stacks', async ({ page }) => {
   expect(layout.xp.bottom).toBeLessThanOrEqual(layout.hp.top);
   expect(layout.hp.top).toBeLessThanOrEqual(layout.stamina.top);
   expect(layout.stamina.top).toBeLessThanOrEqual(layout.mana.top);
-  expect(layout.viewport.height - layout.hotbar.bottom).toBeLessThan(28);
+  if(isMobile&&layout.viewport.width<=700&&layout.viewport.height>500) {
+    const pad=await page.locator('[data-dpad-base]').boundingBox();
+    expect(layout.hotbar.bottom).toBeLessThanOrEqual(pad!.y);
+  } else expect(layout.viewport.height - layout.hotbar.bottom).toBeLessThan(28);
   expect(layout.resourceHint).toEqual({ display: 'none', text: '' });
 });
 

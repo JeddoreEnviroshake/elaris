@@ -52,7 +52,7 @@ import { FACILITY_LEVEL_EFFECTS, MAX_FACILITY_LEVEL, isLeveledFacilityId } from 
 import { scrapToolBlockedReason, temperCost, temperToolBlockedReason, toolScrapValue, toolUpgradeRank } from '../simulation/economy';
 import type { ToolUpgradeAxis } from '../content/economy';
 import { logisticsRouteLabel, logisticsStorageCandidates, logisticsWorkerCandidates } from '../simulation/logistics';
-import { setUiIcon } from './icons';
+import { createUiIcon, setUiIcon } from './icons';
 import {characterPortrait} from './portraits';
 import { coinScore } from '../simulation/coins';
 import { effectiveBagCapacityHundredths, formatWeight } from '../simulation/bagWeight';
@@ -1260,7 +1260,10 @@ export class GameplayHud {
     root.style.setProperty('--vital-light',label==='HP'?'#acd08a':label==='SP'?'#e0c77c':'#a0d3d6');
     root.setAttribute('role', 'progressbar');
     const caption = document.createElement('span');
-    caption.textContent = label;
+    const shortLabel=document.createElement('span');shortLabel.className='elaris-sr-only';shortLabel.textContent=label;
+    caption.appendChild(shortLabel);
+    caption.appendChild(createUiIcon(label==='HP'?'heart':label==='SP'?'stamina':'mana',15));
+    caption.title=label==='HP'?'Health':label==='SP'?'Stamina':'Mana';
     const track = div({
       position: 'relative',
       flex: '1',

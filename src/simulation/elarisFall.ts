@@ -1,5 +1,4 @@
 import {
-  servingTownBuildingsInArea,
   townBuildingsInArea,
   type TownBuildingDefinition,
 } from '../content/townBuildings';
@@ -15,13 +14,11 @@ import type { GameState } from './state';
 export const ELARIS_LAST_SAFE_LEVEL = 7;
 
 /**
- * Whether Elaris has fallen is derived from the character, never stored. A level
- * only ever climbs, so the derivation is monotonic, and a shared world can hand
- * every client the same static town data while each player sees the town at the
- * stage of the story they have reached.
+ * A recorded fall persists independently of levels. The threshold also handles
+ * a level earned before the next reconciliation, including legacy saves.
  */
 export function hasElarisFallen(state: GameState): boolean {
-  return state.player.level > ELARIS_LAST_SAFE_LEVEL;
+  return state.restoration.fallenAtTick !== null || state.player.level > ELARIS_LAST_SAFE_LEVEL;
 }
 
 /**
@@ -44,11 +41,29 @@ export function areaDisplayName(state: GameState): string {
 
 /** Placements in the current area whose doors open and whose NPC is present. */
 export function servingTownBuildings(state: GameState): readonly TownBuildingDefinition[] {
-  return servingTownBuildingsInArea(state.currentArea.key, hasElarisFallen(state));
+  return townBuildingsInArea(state.currentArea.key).filter((building) => isTownBuildingServing(state, building));
+}
+
+/** Restoration reopens one district; it never restores municipal immunity. */
+export function isTownBuildingServing(state: GameState, building: TownBuildingDefinition): boolean {
+  if (building.id === 'weaponsmith') {
+    const returned = state.restoration.maraStage === 'returned';
+    return building.areaKey === '0,0' ? !hasElarisFallen(state) || returned : hasElarisFallen(state) && !returned;
+  }
+  return !building.requiresElarisStanding || !hasElarisFallen(state);
+}
+
+export function townBuildingStatusLabel(state: GameState, building: TownBuildingDefinition): string {
+  if (building.id === 'weaponsmith') {
+    if (building.areaKey !== '0,0' && !isTownBuildingServing(state, building)) return `${building.displayName} · Mara is in Elaris`;
+    if (building.areaKey === '0,0' && state.restoration.maraStage === 'hearth') return 'Forge repairs complete · Install the fittings';
+    if (building.areaKey === '0,0' && state.restoration.maraStage === 'returned') return 'Mara’s Forge · Restored';
+  }
+  return isTownBuildingServing(state, building) ? building.displayName : `${building.displayName} (ruined)`;
 }
 
 /** Placements in the current area left standing as rubble. */
 export function ruinedTownBuildings(state: GameState): readonly TownBuildingDefinition[] {
   if (!hasElarisFallen(state)) return [];
-  return townBuildingsInArea(state.currentArea.key).filter((building) => building.requiresElarisStanding);
+  return townBuildingsInArea(state.currentArea.key).filter((building) => building.requiresElarisStanding && !isTownBuildingServing(state, building));
 }

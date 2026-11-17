@@ -55,6 +55,8 @@ export class Hotbar {
   private readonly quiver: HTMLDivElement;
   private readonly quiverCount: HTMLSpanElement;
   private readonly slots: SlotElements[] = [];
+  private readonly slotSignatures:string[]=Array(HOTBAR_SLOTS).fill('');
+  private quiverSignature='';
   private suppressed = false;
   /** Tool instance ids the player long-pressed off the bar. */
   private readonly hidden: Set<string>;
@@ -74,6 +76,7 @@ export class Hotbar {
     this.hidden = new Set(layout.hidden);
     this.assigned = layout.assigned.slice(0, HOTBAR_SLOTS);
     this.column = document.createElement('div');
+    this.column.dataset.hotbarDock='';
     Object.assign(this.column.style, {
       position: 'absolute',
       left: '50%',
@@ -288,6 +291,10 @@ export class Hotbar {
     for (let index = 0; index < HOTBAR_SLOTS; index += 1) {
       const { slot, icon, bar, fill } = this.slots[index]!;
       const current = entries[index];
+      const signature=JSON.stringify(current?.kind==='item'?['item',current.resource,current.count]:
+        current?['tool',current.entry.tool,current.entry.equipped]:['empty']);
+      if(signature===this.slotSignatures[index])continue;
+      this.slotSignatures[index]=signature;slot.dataset.hotbarKind=current?.kind??'empty';
       delete slot.dataset.hotbarItem;
       if (current?.kind === 'item') {
         const label = BAG_ITEM_LABELS[current.resource];
@@ -347,9 +354,10 @@ export class Hotbar {
    * from beyond the five hotbar slots still counts.
    */
   private refreshQuiver(): void {
-    const bowEquipped = inventorySlotEntries(this.state).some((entry) => entry.kind === 'tool'
-      && entry.equipped
-      && toolDefinition(entry.tool.definitionId).kind === 'bow');
+    const equipped=this.state.tools.find(tool=>tool.instanceId===this.state.equippedToolId);
+    const bowEquipped=!!equipped&&toolDefinition(equipped.definitionId).kind==='bow';
+    const signature=`${bowEquipped}:${this.state.inventory.arrow}`;
+    if(signature===this.quiverSignature)return;this.quiverSignature=signature;
     this.quiver.style.display = bowEquipped ? 'flex' : 'none';
     if (!bowEquipped) return;
     const arrows = this.state.inventory.arrow;

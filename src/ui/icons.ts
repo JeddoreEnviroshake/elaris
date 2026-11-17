@@ -39,7 +39,11 @@ const ICON_MARKUP: Readonly<Record<UiIconName, string>> = {
   blueprint: '<path d="M4 5h13v14H4V5Z"/><path d="M17 5a2 3 0 0 1 0 14M7 9h6M7 12h6M7 15h4"/>',
 };
 
+const renderedIcons=new WeakMap<HTMLElement,{name:UiIconName;size:number;svg:SVGSVGElement}>();
+
 export function setUiIcon(container: HTMLElement, name: UiIconName, size = 20): void {
+  const previous=renderedIcons.get(container);
+  if(previous?.name===name&&previous.size===size&&container.childNodes.length===1&&container.firstChild===previous.svg)return;
   container.replaceChildren();
   container.classList.add('elaris-icon');
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -56,6 +60,7 @@ export function setUiIcon(container: HTMLElement, name: UiIconName, size = 20): 
   svg.style.display = 'block';
   svg.innerHTML = ICON_MARKUP[name];
   container.appendChild(svg);
+  renderedIcons.set(container,{name,size,svg});
 }
 
 export function createUiIcon(name: UiIconName, size = 20): HTMLSpanElement {

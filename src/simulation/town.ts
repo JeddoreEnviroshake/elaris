@@ -8,12 +8,11 @@ import {
   type TownBuildingShell,
 } from '../content/interiors';
 import {
-  isRuinedTownBuilding,
   townBuildingsInArea,
   type TownBuildingDefinition,
 } from '../content/townBuildings';
 import { isWithinTownSafeZoneWorldPosition, townFenceBlocksWorldMove } from '../content/townDefences';
-import { hasElarisFallen, isElarisSanctuary } from './elarisFall';
+import { isTownBuildingServing, isElarisSanctuary } from './elarisFall';
 import type { Facing, GameState } from './state';
 
 /*
@@ -68,7 +67,7 @@ export function townBuildingContaining(areaKey: string, x: number, y: number): T
 export function townBuildingAroundPlayer(state: GameState): TownBuildingDefinition | null {
   const building = townBuildingContaining(state.currentArea.key, state.player.x, state.player.y);
   if (!building) return null;
-  return isRuinedTownBuilding(building, hasElarisFallen(state)) ? null : building;
+  return isTownBuildingServing(state, building) ? building : null;
 }
 
 /**
@@ -88,11 +87,9 @@ export function isPlayerInsideTownBuilding(state: GameState): boolean {
 export function isTownPositionBlocked(state: GameState, x: number, y: number): boolean {
   const buildings = townBuildingsInArea(state.currentArea.key);
   if (buildings.length === 0) return false;
-  let fallen: boolean | null = null;
   for (const building of buildings) {
     if (!footprintContains(building, x, y)) continue;
-    fallen ??= hasElarisFallen(state);
-    const interior = isRuinedTownBuilding(building, fallen) ? null : interiorDefinitionById(building.interiorId);
+    const interior = isTownBuildingServing(state, building) ? interiorDefinitionById(building.interiorId) : null;
     const local = localPoint(building, x, y);
     if (townShellBlocks(townShellFor(building), interior, local.x, local.y)) return true;
   }

@@ -288,6 +288,7 @@ export class BuildMenu {
       gap: '7px',
       pointerEvents: 'none',
     });
+    this.actionBar.classList.add('elaris-placement-readout');
     // What is on the end of the d-pad right now, and what it will cost. The
     // palette that answered both is hidden while placing.
     this.placingTitle = div({

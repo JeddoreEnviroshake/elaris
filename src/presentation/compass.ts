@@ -8,7 +8,7 @@
  * the heading or the player's position changes, which is the comfort rule.
  */
 
-export type CompassTargetKind = 'site' | 'cache' | 'bed';
+export type CompassTargetKind = 'site' | 'cache' | 'bed' | 'quest';
 
 export interface CompassTarget {
   readonly id: string;

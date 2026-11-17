@@ -61,6 +61,13 @@ are capped at 256 pixels for these small architectural details.
 
 ### Original terrain and finishing work
 
+`src/ui/assets/journal-woodland.svg` is an original code-authored vector
+illustration for the welcome screen, using Elaris' gate, forest and regional
+pigments. It is bundled locally alongside the existing portrait atlas and
+included in offline caching. The crafted interface surfaces, borders and
+patterns in `interface.css` use CSS rather than downloaded textures. No additional
+third-party artwork, font licenses or runtime media service is introduced.
+
 The furnished-room and homestead pass is original code-authored work in
 `craftGeometry.ts`, `craftedFurniture.ts`, `interiorCraft.ts`,
 `constructionModels.ts` and `constructionArt.ts`. It adds no downloaded assets,

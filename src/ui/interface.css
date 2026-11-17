@@ -1,0 +1,206 @@
+/* Shared crafted surfaces. All ornament is static; no live blur or texture service. */
+:root {
+  --kit-pine:#142d27;--kit-deep:#0c211c;--kit-raised:#29453a;
+  --kit-gold:#c4ae79;--kit-line:#b9a16a66;--kit-cream:#f1e5c7;--kit-muted:#b4c2ad;
+  --art-ink:var(--kit-cream);--art-muted:var(--kit-muted);--art-gold:var(--kit-gold);
+}
+.elaris-sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important}
+.elaris-panel,.elaris-surface {
+  border-color:var(--kit-line)!important;border-radius:12px!important;
+  background:linear-gradient(130deg,#30493df7,#152e27fc 75%)!important;
+  box-shadow:0 12px 36px #04150e55,inset 0 1px #ead8a72e,inset 0 0 0 4px #0c211c44!important;
+}
+.elaris-button {border-color:#ab9b716b!important;background:linear-gradient(160deg,#3b5544,#243d31)!important;
+  border-radius:6px!important;color:#f2e6cb!important;box-shadow:inset 0 1px #f6dfab24,0 2px 0 #091b15aa!important;
+  transition:transform .08s ease-out,border-color .12s ease-out!important;}
+.elaris-button[data-tone=primary] {background:linear-gradient(150deg,#e4d1a0,#b69b62)!important;color:#243c2e!important;border-color:#f1dfac!important}
+.elaris-button[data-tone=danger],[data-delete-structure],[data-delete-mode]{background:linear-gradient(145deg,#754e43,#4b332e)!important;color:#ffe3d2!important}
+.elaris-button:disabled {opacity:.47!important;filter:none!important;border-style:dashed!important;box-shadow:none!important}
+@media(hover:hover){.elaris-button:hover:not(:disabled){border-color:#e6d09e!important;background:linear-gradient(150deg,#4c6751,#314c3b)!important}}
+.elaris-button:focus-visible,button:focus-visible,[tabindex]:focus-visible,input:focus-visible,select:focus-visible {
+  outline:2px solid #f4dba5!important;outline-offset:3px!important;
+}
+/* A brass-bound folio, with separate navigation and reading surfaces. */
+.elaris-menu {width:min(1060px,calc(100vw - 64px))!important;height:min(764px,calc(100dvh - 64px))!important;
+  grid-template-columns:210px minmax(0,1fr);grid-template-rows:112px minmax(0,1fr) 48px;
+  border:1px solid #c6af7b!important;border-radius:12px!important;
+  background:#142f26!important;box-shadow:0 25px 80px #04130fc7,0 0 0 5px #1f352dcc,inset 0 0 0 2px #dcc79522!important;}
+.elaris-menu::before{inset:6px;border-radius:7px;border-color:#dfc9942e}
+.elaris-menu-header {min-height:0;padding:20px 27px!important;gap:18px!important;
+  background:linear-gradient(110deg,#3e5140,#213c30 55%,#142e27);border-bottom:1px solid #c4aa6b80;}
+.elaris-menu-overline {font-size:9px;letter-spacing:.21em;color:#d1bb8b;margin-bottom:6px}
+.elaris-menu-title {font-size:33px;line-height:1.08;color:#f6e6be;text-shadow:0 2px #10251a}
+.elaris-menu-subtitle {font-size:12px;color:#bbc8b3;margin-top:6px}
+.elaris-journal-avatar {display:block;flex:0 0 62px;width:62px;height:72px;border:1px solid #c1aa7166;border-radius:6px 6px 24px 24px;
+  background-image:url('./assets/portraits.png'),radial-gradient(ellipse at top,#7b8660,#263e2f 78%);
+  background-size:500% 200%,100% 100%;background-position:var(--portrait-position),center;background-repeat:no-repeat;
+  box-shadow:inset 0 0 0 4px #ddc98c12,0 3px 8px #0a211a55;}
+.elaris-journal-status {display:flex;align-items:center;gap:17px;margin-left:auto;color:#dbceac;font:11px var(--elaris-font-body);font-variant-numeric:tabular-nums}
+.elaris-journal-status>span {display:flex;align-items:center;gap:6px;white-space:nowrap}
+.elaris-journal-status .elaris-icon{color:#c8b17a}
+.elaris-menu-nav {padding:14px 11px!important;gap:4px!important;background:linear-gradient(90deg,#10291ff5,#1b3528f5);border-right:1px solid #bba47544!important}
+.elaris-menu-nav [role=tab]{position:relative;padding:10px 12px!important;min-height:55px!important;border-radius:5px!important;color:#bac7b1!important}
+.elaris-menu-nav [role=tab]>.elaris-icon {width:23px;color:#bca879}
+.elaris-menu-nav [role=tab][aria-selected=true] {background:linear-gradient(100deg,#566448,#354e35)!important;border-color:#c6ad6c88!important;
+  color:#fff0cf!important;box-shadow:inset 3px 0 #e6ce92,inset 0 1px #f5dfab1c!important;}
+.elaris-menu-nav-copy>span{font-size:13px;letter-spacing:.02em}.elaris-menu-nav-copy>small{font-size:10px;color:#a0b096;line-height:1.4}
+.elaris-menu-content.elaris-panel,.elaris-menu-content {padding:24px 30px 30px!important;
+  background:radial-gradient(ellipse at 85% 0,#8a9a6d12,transparent 65%),linear-gradient(110deg,#2c4333,#213b2d)!important;}
+.elaris-menu-footer {padding:0 25px;background:#112b21;border-top:1px solid #b9a06d55;color:#c1c6aa;font:11px var(--elaris-font-body)}
+.elaris-menu-footer .elaris-button{min-height:44px!important;padding:5px 11px!important;font-size:11px!important;background:#253c2d!important}
+.elaris-menu-close{border-radius:50%!important;background:#152e24!important;border-color:#bba57166!important;align-self:center}
+.elaris-menu-location {display:flex;align-items:center;gap:7px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.elaris-bag-summary{align-items:flex-start;gap:18px;padding-bottom:18px;margin-bottom:20px;border-color:#cbb88444}
+.elaris-bag-summary h2{font-size:24px;color:#ead4a1}.elaris-bag-summary p{max-width:340px;font-size:12px;line-height:1.6;color:#c1cbb6}
+.elaris-bag-capacity{border:1px solid #bca87644;background:#142f2380;border-radius:5px;padding:8px 10px;flex:0 1 190px!important;font-size:11px!important}
+.elaris-inventory-grid{gap:10px!important}
+.elaris-inventory-slot{background:linear-gradient(145deg,#f2e8ce,#d9ccaa)!important;border:1px solid #bcad84!important;border-radius:7px!important;
+  box-shadow:inset 0 0 0 3px #a58c5420,inset 0 1px #fff5dc,0 2px 3px #091a1655;}
+.elaris-inventory-slot>.elaris-icon{width:38px!important;height:38px!important;color:#536645!important}
+.elaris-slot-name{font-size:12px!important;color:#304331!important}.elaris-slot-amount{font-size:10px!important;color:#526044!important}
+.elaris-inventory-slot[data-equipped=true]{border:2px solid #cfb572!important;background:linear-gradient(145deg,#fff0c6,#d5c38e)!important;box-shadow:0 0 0 2px #172c1c,inset 0 0 0 3px #b4a07144!important}
+.elaris-inventory-slot[data-item-kind=empty]{background:#102c202b!important;border:1px dashed #bdc5a13b!important;opacity:.65!important;box-shadow:inset 0 1px 4px #0c211a22}
+.elaris-item-card{border-radius:9px!important;background:linear-gradient(135deg,#3b5140,#1c3527)!important;padding:24px!important;border-color:#c1aa72!important}
+.elaris-palette-card{border-radius:7px!important;border-color:#a89b6b66!important;background:linear-gradient(120deg,#3a513b,#243c2c)!important;box-shadow:inset 0 1px #dfd6a512!important}
+.elaris-blueprint-tile{border-radius:6px!important;background:linear-gradient(145deg,#344d40,#1d392c)!important;box-shadow:inset 0 0 0 3px #152a2022}
+.elaris-blueprint-detail{background:linear-gradient(130deg,#42573d,#243d2b)!important;border-radius:7px!important}
+.elaris-quest-row{border-radius:7px!important;background:linear-gradient(115deg,#3a5139,#263d2c)!important;border-color:#a3b08b44!important}
+.elaris-quest-row[data-current=true]{border-left:3px solid #d3bb7d!important;background:linear-gradient(110deg,#4b5d3f,#2a442e)!important}
+[data-attribute-row]{background:#1a332675!important;border-radius:7px!important}
+
+/* The field kit stays at the edges: compact readable plates, steady meters. */
+[data-world-map-frame]{border-radius:8px!important;background:linear-gradient(145deg,#294034f5,#10281ff5)!important;
+  border-color:#bea87499!important;box-shadow:0 5px 16px #081c1555,inset 0 0 0 3px #c1a86e12!important}
+[data-world-map-frame] canvas{border-radius:4px!important;filter:saturate(.72) sepia(.12)}
+[data-coin-score]{border:1px solid #bca67488!important;border-radius:5px!important;background:#152e24f5!important;
+  font:600 12px var(--elaris-font-display)!important;letter-spacing:.035em;color:#ead5a0!important}
+[aria-label="Active quests"]{border-radius:7px!important;background:linear-gradient(130deg,#29422ff5,#142f22f5)!important;border-color:#b6a37455!important}
+[aria-label="Active quests"] strong{font-size:14px!important;color:#ead3a1!important}
+[data-hud-status-stack]{gap:6px!important;width:208px!important}
+[data-survival-timer]{position:relative;border-radius:5px!important;padding:8px 11px!important;
+  background:linear-gradient(100deg,#314630f5,#172f24f5)!important;border-color:#b7a06f88!important;
+  color:#e2d4b0!important;font-size:10px!important;letter-spacing:.06em;box-shadow:inset 3px 0 #bfa56c,inset 0 1px #e7d5a51c!important}
+[data-player-xp],[data-vital-kind]{border-radius:5px!important;border-color:#aa9a6d66!important;background:#10291fef!important;
+  font-weight:600!important;box-shadow:inset 0 1px #ead6a214,0 2px 6px #06170f33!important}
+[data-player-xp]>span:first-child{color:#c4b07c;font-size:10px;letter-spacing:.04em}
+[data-vital-kind]>span:first-child{width:19px;display:grid;place-items:center;color:var(--vital-light);flex-shrink:0}
+[data-vital-kind]>span:last-child,[data-player-xp]>span:last-child{font-variant-numeric:tabular-nums;color:#ede4c9;font-size:11px}
+[data-vital-fill]{box-shadow:inset 0 1px #fff7d638;background:linear-gradient(90deg,var(--vital-dark),var(--vital-light))!important}
+[data-player-xp-fill]{background:linear-gradient(90deg,#6f9270,#c1ad73)!important}
+[role=toolbar][aria-label=Hotbar]{gap:6px!important;padding:7px!important;border-radius:8px!important;
+  background:linear-gradient(145deg,#354332f5,#112c21f7)!important;border:1px solid #c6ad7caa!important;
+  box-shadow:0 6px 16px #051b1444,inset 0 0 0 3px #cdb57412!important}
+[aria-label=Hotbar] button{width:49px!important;min-height:48px!important;border-radius:4px!important;
+  background:linear-gradient(135deg,#e9dfc2,#c8c5a1)!important;border-color:#f1e3ba99!important;color:#324a35!important;
+  box-shadow:inset 0 0 0 2px #93845b33!important}
+[aria-label=Hotbar] button[data-hotbar-kind=empty]{background:#112d2388!important;color:#b7c4a2!important;border:1px dashed #d0c08b44!important;opacity:.7!important;box-shadow:none!important}
+[aria-label=Hotbar] button[aria-pressed=true]{background:linear-gradient(135deg,#f7e6b6,#cdb87b)!important;border:1px solid #f6dfa0!important;box-shadow:inset 0 0 0 2px #94805166,0 0 0 2px #bc9d5b66!important}
+[data-rail-button]{border-radius:7px!important;background:linear-gradient(140deg,#354c37f5,#172f23f7)!important;border-color:#c0a77188!important;
+  box-shadow:inset 0 0 0 3px #d5c28a0c,0 3px 9px #061c1544!important}
+[data-rail-button][aria-label=Menu]{border-radius:7px 7px 19px 19px!important;border-color:#c8b17b!important}
+[data-action-button]{border-radius:13px 13px 24px 24px!important;background:linear-gradient(145deg,#e8d4a0,#b89b61)!important;
+  border:1px solid #f4e2b2!important;color:#243e2d!important;box-shadow:inset 0 0 0 4px #957d4433,inset 0 1px #fff3d7,0 5px 12px #061b1555!important;font-family:var(--elaris-font-display)!important;font-size:15px!important}
+[data-sprint-toggle]{border-radius:7px!important;background:#1e382af2!important;border-color:#b2a16e77!important;color:#e5d9b7!important}
+[data-sprint-toggle][data-sprint-active=true]{background:#a99b64!important;color:#172c1f!important}
+[data-dpad-base]{background:radial-gradient(circle,#35513a44,#1a332522)!important;border:1px solid #e2cea355!important;
+  box-shadow:inset 0 0 0 6px #142b231a!important}
+[data-dpad-thumb]{background:radial-gradient(circle,#e7d8ad66,#9eae7a44)!important;border-color:#eddab277!important}
+[data-compass-strip]{border-radius:4px!important;border-color:#baa47266!important;background:#172f26cf!important}
+[data-first-person-target],[data-target-hint]{border-radius:5px!important;border-color:#bdab7880!important;background:#152f23eb!important}
+[data-facility-surface]{border-radius:10px!important;border-color:#c7af7caa!important;padding:24px!important;background:linear-gradient(135deg,#354c39,#172e23)!important}
+[data-facility-surface]>strong:first-child{display:block;padding-bottom:14px;border-bottom:1px solid #bba36b44;font:26px var(--elaris-font-display)!important;color:#e6d1a4!important}
+[data-ui-panel=npc-dialogue]{background:linear-gradient(135deg,#3c503bfa,#142e22fc)!important;border-radius:9px!important;border-color:#c2ad7b99!important}
+[data-world-map-overlay]>.elaris-panel{background:linear-gradient(135deg,#344c39,#172e23)!important;border-color:#bda672!important}
+[data-testid=quest-complete-banner]{border-radius:7px!important;background:linear-gradient(130deg,#5c603cfa,#253f2bfc)!important;border-color:#d6bd80!important}
+/* Earned rewards keep a bright frame without continuously repainting glows. */
+.elaris-xp-points-ready,.elaris-xp-points-ready [data-player-xp-fill],.elaris-quest-ready{animation:none!important;will-change:auto!important}
+.elaris-xp-points-ready{border-color:#e2c280!important;background:#41482b!important;box-shadow:inset 3px 0 #e2c280!important}
+.elaris-quest-banner{animation:elaris-quest-arrive .22s ease-out 1!important;will-change:auto!important}
+.elaris-quest-ready{border-color:#e2c280!important;box-shadow:inset 3px 0 #e2c280!important}
+.elaris-placement-readout{bottom:calc(env(safe-area-inset-bottom) + 24px)!important;max-width:calc(100vw - 310px);width:360px;gap:6px!important}
+.elaris-placement-readout>[data-placing-title]{border-color:#bba57488!important;background:#1b3527f5!important;color:#ead4a5!important;font:600 13px var(--elaris-font-display)!important;pointer-events:none}
+.elaris-placement-readout>div:last-child{font-size:10px!important;max-width:100%;pointer-events:none}
+
+/* The welcome view is an original local illustration, drawn once per load. */
+.elaris-session {
+  background-image:linear-gradient(90deg,#10261cf7 0%,#10261ceb 31%,#10261c55 62%,#10261c22),var(--session-landscape)!important;
+  background-position:center,right center!important;background-size:cover!important;background-repeat:no-repeat!important;
+  display:block;font-family:var(--elaris-font-body);}
+.elaris-session .elaris-session-inner {width:min(560px,100%);margin:0 0 0 clamp(0px,4vw,80px);padding:clamp(12px,5vh,58px) 0;position:relative}
+.elaris-session .elaris-session-brand{gap:18px;margin-bottom:34px;padding-left:3px}
+.elaris-session .elaris-session-brand>.elaris-icon{width:58px;height:70px;display:grid;place-items:center;border:1px solid #c9b27777;border-radius:8px 8px 26px 26px;background:#6473462b}
+.elaris-session h1{font-size:clamp(46px,6vw,74px);letter-spacing:.065em;color:#f0ddb0;text-shadow:0 3px 0 #10291c}
+.elaris-session .elaris-session-brand p{font:italic 15px/1.5 var(--elaris-font-display);color:#c9ceb2;margin:8px 0 0}
+.elaris-session .elaris-session-card{border:1px solid #b6a27188;border-radius:9px;background:linear-gradient(130deg,#304532f5,#142d21f7);
+  box-shadow:0 12px 30px #04180f66,inset 0 0 0 4px #d7bc7b09;padding:25px 26px;margin-bottom:17px}
+.elaris-session h2{font-size:23px;letter-spacing:.025em;color:#e3cfa1;margin-bottom:17px}
+.elaris-session .elaris-world-list button{display:flex!important;align-items:center;gap:14px!important;padding:16px!important;background:#183123!important;border-color:#b7a26c77!important}
+.elaris-world-emblem{display:grid!important;place-items:center;flex-shrink:0;width:38px;height:45px;border:1px solid #bdab754d;border-radius:5px 5px 14px 14px;color:#d6c18c;background:#4a5e3c66}
+.elaris-world-copy{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1}.elaris-world-copy strong{color:#f0dfb5;font-weight:400!important}
+.elaris-session .elaris-world-list small{color:#bac9ae;font-size:11px;line-height:1.5}.elaris-world-enter{color:#d6bf82;font-size:23px}
+.elaris-session .elaris-session-note{max-width:480px;padding:0 14px;font-size:11px;line-height:1.7;color:#bdc8ad;text-align:left}
+.elaris-session .elaris-session-actions .elaris-button{min-height:48px}
+.elaris-session .elaris-session-form input{border-radius:5px;background:#10271c;border-color:#bdaa75;color:#f7ebca}
+
+@media(max-width:1000px){.elaris-journal-status{gap:10px}.elaris-journal-status>span:first-child{display:none}}
+@media(max-width:700px){
+  .elaris-menu {width:calc(100vw - 18px)!important;height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important;
+    max-height:calc(100dvh - 16px)!important;grid-template-columns:minmax(0,1fr);grid-template-rows:92px 69px minmax(0,1fr) 48px;grid-template-areas:'header' 'nav' 'body' 'footer';border-radius:10px!important}
+  .elaris-menu-header{padding:12px 14px!important;gap:10px!important}.elaris-journal-avatar{flex-basis:39px;width:39px;height:48px;border-radius:5px 5px 15px 15px}
+  .elaris-menu-overline{font-size:8px;letter-spacing:.12em}.elaris-menu-title{font-size:27px}.elaris-menu-subtitle{font-size:10px;margin-top:5px}
+  .elaris-journal-status{display:none}.elaris-menu-header .elaris-button{min-height:40px!important;padding:6px 8px!important;font-size:11px!important}
+  .elaris-menu-close{min-width:40px!important;width:40px!important}.elaris-menu-nav{flex-direction:row;gap:4px!important;padding:7px 8px!important;overflow-x:auto!important;overflow-y:hidden!important;border-right:0!important}
+  .elaris-menu-nav [role=tab]{min-width:74px!important;min-height:53px!important;padding:5px 8px!important;gap:5px;flex-direction:column;justify-content:center;text-align:center}
+  .elaris-menu-nav-copy>span{font-size:10px}.elaris-menu-nav-copy>small{display:none}.elaris-menu-nav [role=tab]>.elaris-icon{width:21px;height:21px}
+  .elaris-menu-nav [role=tab][aria-selected=true]{box-shadow:inset 0 -2px #e2c78b!important}
+  .elaris-menu-content.elaris-panel,.elaris-menu-content{padding:18px 15px 24px!important}.elaris-bag-summary{display:block;margin-bottom:15px;padding-bottom:13px}
+  .elaris-bag-summary h2{font-size:23px}.elaris-bag-summary p{font-size:11px;line-height:1.5;margin-top:6px}.elaris-bag-capacity{display:block;margin-top:11px;text-align:left;padding:5px 8px;font-size:10px!important}
+  .elaris-inventory-grid{gap:7px!important;grid-template-columns:repeat(4,minmax(0,1fr))!important}.elaris-inventory-slot{padding:7px 4px!important;aspect-ratio:1!important;min-height:77px!important}
+  .elaris-slot-name{font-size:10px!important}.elaris-slot-amount{font-size:9px!important}.elaris-inventory-slot>.elaris-icon{width:28px!important;height:28px!important}
+  .elaris-menu-footer{padding:0 12px;font-size:10px}.elaris-menu-footer .elaris-button{min-height:44px!important;font-size:10px!important;padding:6px 8px!important}
+  .elaris-menu-location{max-width:53%}.elaris-item-card{padding:19px!important}
+  [data-hud-status-stack]{--hud-stack-gap:5px;width:166px!important;max-width:45vw!important;gap:5px!important}
+  [data-survival-timer]{padding:7px 8px!important;font-size:9px!important}[data-vital-kind]>span:last-child,[data-player-xp]>span:last-child{font-size:10px}
+  [role=toolbar][aria-label=Hotbar]{gap:4px!important;padding:5px!important}[aria-label=Hotbar] button{width:clamp(30px,calc((100vw - 198px)/5),42px)!important;min-height:44px!important}
+  [data-hotbar-dock]{bottom:calc(env(safe-area-inset-bottom) + 154px)!important}
+  [data-target-hint]{bottom:calc(env(safe-area-inset-bottom) + 220px)!important;max-width:calc(100vw - 36px);box-sizing:border-box}
+  .elaris-placement-readout{bottom:calc(env(safe-area-inset-bottom) + 130px)!important;max-width:calc(100vw - 30px);width:340px}
+  [data-facility-surface]{padding:19px!important}[data-facility-surface]>strong:first-child{font-size:23px!important}
+  .elaris-session{background-image:linear-gradient(90deg,#10261ce8,#10261cb0),var(--session-landscape)!important;background-position:center,65% center!important}
+  .elaris-session .elaris-session-inner{margin:0 auto;padding:12px 0}.elaris-session .elaris-session-brand{margin-bottom:24px;gap:14px}
+  .elaris-session .elaris-session-brand>.elaris-icon{width:46px;height:56px}.elaris-session .elaris-session-brand svg{width:40px;height:40px}
+  .elaris-session h1{font-size:48px}.elaris-session .elaris-session-brand p{font-size:12px}.elaris-session .elaris-session-card{padding:20px 18px}
+  .elaris-session .elaris-session-note{padding:0 5px}
+}
+@media(orientation:landscape) and (max-height:500px){
+  .elaris-menu{width:calc(100vw - 24px)!important;height:calc(100dvh - 16px)!important;max-height:calc(100dvh - 16px)!important;
+    grid-template-columns:156px minmax(0,1fr);grid-template-rows:66px minmax(0,1fr) 46px;grid-template-areas:'header header' 'nav body' 'footer footer'}
+  .elaris-menu-header{padding:9px 16px!important;gap:12px!important}.elaris-journal-avatar{flex-basis:35px;width:35px;height:43px}
+  .elaris-menu-title{font-size:24px}.elaris-menu-subtitle{display:none}.elaris-journal-status{display:flex}.elaris-menu-overline{font-size:8px}
+  .elaris-menu-nav{flex-direction:column;overflow-x:hidden!important;overflow-y:auto!important;padding:7px!important;touch-action:pan-y!important;border-right:1px solid #bca57844!important}
+  .elaris-menu-nav [role=tab]{flex-direction:row;justify-content:flex-start;min-width:0!important;min-height:44px!important;gap:8px;padding:7px!important}
+  .elaris-menu-nav-copy>span{font-size:11px}.elaris-menu-nav [role=tab][aria-selected=true]{box-shadow:inset 3px 0 #e2c78b!important}
+  .elaris-menu-content.elaris-panel,.elaris-menu-content{padding:15px 18px 20px!important}.elaris-bag-summary{display:flex}.elaris-bag-summary h2{font-size:20px}
+  .elaris-bag-capacity{margin:0;flex-basis:180px!important}.elaris-inventory-grid{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+  .elaris-menu-footer .elaris-button{min-height:44px!important}.elaris-menu-footer{padding:0 17px}
+  [data-hud-status-stack]{--hud-stack-gap:5px;width:178px!important;max-width:190px!important;gap:5px!important}[data-survival-timer]{padding:5px 8px!important}
+  [aria-label=Hotbar] button{width:44px!important;min-height:44px!important}
+  [data-hotbar-dock]{bottom:calc(env(safe-area-inset-bottom) + 12px)!important}
+  [data-target-hint]{bottom:calc(env(safe-area-inset-bottom) + 82px)!important;max-width:50vw}
+  .elaris-placement-readout{bottom:calc(env(safe-area-inset-bottom) + 12px)!important;max-width:calc(100vw - 330px);width:440px;flex-direction:row!important;flex-wrap:wrap;gap:4px!important;justify-content:center}
+  .elaris-placement-readout>[data-placing-title]{font-size:11px!important;flex-basis:100%}
+  .elaris-session .elaris-session-inner{max-width:560px;padding:0;margin:0 auto}.elaris-session .elaris-session-brand{margin-bottom:18px}
+}
+@media(prefers-reduced-motion:reduce){
+  .elaris-menu-backdrop,.elaris-quest-banner,.elaris-quest-ready,.elaris-xp-points-ready{animation:none!important}
+  .elaris-button,[data-vital-kind],[data-player-xp-fill],[data-vital-fill]{transition:none!important}
+}
+@media(prefers-contrast:more){
+  .elaris-panel,.elaris-surface,.elaris-button,.elaris-inventory-slot,[data-vital-kind],[data-player-xp],[data-survival-timer]{border:2px solid #f0d89d!important}
+  .elaris-menu-nav-copy>small,.elaris-menu-subtitle,.elaris-journal-status{color:#e1e7d0!important}
+}
+@media(forced-colors:active){
+  .elaris-panel,.elaris-surface,.elaris-button,.elaris-menu-content,.elaris-menu-nav,.elaris-inventory-slot,[data-survival-timer],[data-player-xp],[data-vital-kind]{forced-color-adjust:auto!important;background:Canvas!important;color:CanvasText!important;border-color:CanvasText!important;box-shadow:none!important}
+  .elaris-journal-avatar{forced-color-adjust:none}.elaris-session{background:Canvas!important}.elaris-menu-nav [aria-selected=true]{outline:2px solid Highlight!important}
+}
+[data-vital-kind][data-vital-hidden=true]{border-width:0!important;padding-block:0!important}

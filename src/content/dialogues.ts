@@ -1,6 +1,8 @@
 import type { NpcDialogueId, NpcId, NpcService } from './npcs';
+import type { MaraStage } from './restoration';
 
 export type DialogueCondition =
+  | { readonly kind: 'mara-stage'; readonly stage: MaraStage }
   | { readonly kind: 'first-visit' }
   | { readonly kind: 'repeat-visit' }
   | { readonly kind: 'player-level-at-least'; readonly level: number }
@@ -9,6 +11,7 @@ export type DialogueCondition =
   | { readonly kind: 'seen-moment'; readonly momentId: string };
 
 export type DialogueAction =
+  | { readonly kind: 'mara-restoration'; readonly action: 'accept' | 'forge-fittings' }
   | { readonly kind: 'open-service'; readonly service: NpcService }
   | { readonly kind: 'close-dialogue' };
 
@@ -51,6 +54,9 @@ const MARA_DIALOGUE: DialogueDefinition = {
   id: 'mara-forge',
   npcId: 'mara-smith',
   startRules: [
+    ...(['returned', 'hearth', 'rebuild', 'fittings', 'tools', 'unmet'] as const).map((stage) => ({
+      nodeId: `mara-${stage}`, conditions: [{ kind: 'mara-stage' as const, stage }],
+    })),
     { nodeId: 'recent-purchase', conditions: [{ kind: 'recent-purchase', service: 'weaponsmith' }] },
     { nodeId: 'seasoned', conditions: [{ kind: 'repeat-visit' }, { kind: 'player-level-at-least', level: 3 }] },
     { nodeId: 'equipped', conditions: [{ kind: 'equipped-tool' }] },
@@ -58,6 +64,42 @@ const MARA_DIALOGUE: DialogueDefinition = {
     { nodeId: 'first-meeting', conditions: [{ kind: 'first-visit' }] },
   ],
   nodes: [
+    {
+      id: 'mara-unmet',
+      text: 'Mara turns a cold hammer in her hands. “Cinderpost gave me shelter. It cannot give me home. My father’s tool roll is still beneath the doorway of our forge in Elaris. Bring it back, and perhaps we can make something of those ashes.”',
+      choices: [
+        { id: 'mara-accept', label: 'I’ll help you rebuild the forge', action: { kind: 'mara-restoration', action: 'accept' } },
+        ...MAIN_CHOICES,
+      ],
+    },
+    {
+      id: 'mara-tools',
+      text: '“The old forge doorway. X 76, Y 80 in the Ruins of Elaris. Look beneath the fallen lintel for my tool roll. Bring three pieces of iron ore too. Cinderpost has a furnace; I will handle the fire.”',
+      choices: MAIN_CHOICES,
+    },
+    {
+      id: 'mara-fittings',
+      text: 'Mara touches the worn stitching on the rescued roll. “I thought I had lost this sound for good. Three iron ore will make the hinges and hearth fittings. We can forge them here, together.”',
+      choices: [
+        { id: 'mara-forge-fittings', label: 'Forge replacement fittings · 3 iron ore', action: { kind: 'mara-restoration', action: 'forge-fittings' } },
+        ...MAIN_CHOICES,
+      ],
+    },
+    {
+      id: 'mara-rebuild',
+      text: '“Good fittings need something sound to hold. Take twelve wood and eight stone to the old doorway. Open Rebuild Elaris there and brace the frame. I will follow when there is a hearth to light.”',
+      choices: MAIN_CHOICES,
+    },
+    {
+      id: 'mara-hearth',
+      text: '“The frame is ready. Our fittings are safe in the rebuilding journal. Install them at the old forge doorway, and I will come home. Cinderpost will close when I leave; find me at the restored forge afterward.”',
+      choices: MAIN_CHOICES,
+    },
+    {
+      id: 'mara-returned',
+      text: 'Mara lifts her hammer over a glowing hearth. “Listen. A town begins again with one familiar sound. Thank you for bringing mine home.” Her forge and the public workbench are open again; the rest of Elaris still needs rebuilding.',
+      choices: MAIN_CHOICES,
+    },
     {
       id: 'first-meeting',
       text: 'Mara lowers her hammer. “New face. I am Mara. Around here, a sound tool is the difference between a long day and a lost one.”',
