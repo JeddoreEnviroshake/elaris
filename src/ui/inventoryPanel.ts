@@ -40,7 +40,7 @@ export interface InventoryPanelActions {
   onQuitToMenu?: () => void | Promise<void>;
 }
 
-export type MenuTabId = 'bag' | 'craft' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration';
+export type MenuTabId = 'bag' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration';
 
 interface MenuTab {
   label:string;
@@ -49,10 +49,10 @@ interface MenuTab {
   onActivate: (() => void) | undefined;
 }
 
-const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'blueprints', 'quests', 'restoration', 'creatures', 'character', 'shelter', 'paddock', 'supply-run', 'garden'];
+const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'build', 'blueprints', 'quests', 'restoration', 'creatures', 'character', 'shelter', 'paddock', 'supply-run', 'garden'];
 const TAB_ART:Record<MenuTabId,{icon:UiIconName;description:string}>={
   restoration:{icon:'shelter',description:'Bring the people of Elaris home'},
-  bag:{icon:'bag',description:'Equipment & supplies'},craft:{icon:'craft',description:'Make something lasting'},
+  bag:{icon:'bag',description:'Equipment & supplies'},craft:{icon:'craft',description:'Tools, equipment & supplies'},build:{icon:'build',description:'Structures, furniture & workstations'},
   blueprints:{icon:'blueprint',description:'Your collected knowledge'},quests:{icon:'quest',description:'Stories worth following'},
   creatures:{icon:'creature',description:'Wild hearts, shared paths'},character:{icon:'character',description:'Grow into your journey'},
   shelter:{icon:'shelter',description:'A place to weather the fog'},paddock:{icon:'creature',description:'A home for your companions'},
@@ -102,6 +102,7 @@ export class InventoryPanel {
 
     this.menuButton = railButton('bag', 'Menu', () => this.toggle());
     this.menuButton.style.bottom = RAIL_BOTTOMS.menu;
+    this.menuButton.dataset.gameplayMenuButton = '';
 
     this.panel = div({
       position: 'absolute',

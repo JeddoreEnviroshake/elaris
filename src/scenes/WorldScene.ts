@@ -565,6 +565,11 @@ export class WorldScene extends Phaser.Scene {
       onClosed: () => this.buildMode.setSelectedBuilding(null),
     });
     this.buildMenu = new BuildMenu(parent, this.state, {
+      onBuildModeChanged: (active) => {
+        this.buildingItemMenu.close();
+        this.buildMode.setSelectedBuilding(null);
+        if (active) { this.inventoryPanel.close(); this.hud.closeFacility(); }
+      },
       onShapeChanged: (shape) => this.buildMode.setShape(shape),
       onStartPlacing: (id) => {
         this.inventoryPanel.close();
@@ -590,7 +595,7 @@ export class WorldScene extends Phaser.Scene {
       onUpgradeConfirm: () => this.upgradeSelectedPart(false),
       onUpgradeRoomConfirm: () => this.upgradeSelectedPart(true),
       onOpened: () => {
-        this.inventoryPanel.toggleTab('craft');
+        this.inventoryPanel.toggleTab('build');
       },
     });
     this.hotbar = new Hotbar(parent, this.state, {
@@ -874,8 +879,8 @@ export class WorldScene extends Phaser.Scene {
     // The placement action bar owns the bottom-center while a ghost (or a
     // delete cursor) is out, and the d-pad's arrows aim it instead of walking.
     const aiming = this.buildMode.placing || this.buildMode.deleteMode;
-    this.hotbar.setSuppressed(aiming);
-    this.hud.setBuildMode(aiming);
+    this.hotbar.setSuppressed(this.buildMenu.isBuildMode);
+    this.hud.setBuildMode(this.buildMenu.isBuildMode);
     this.joystick.setPlacementMode(aiming);
 
     this.watchForLevelUp();
@@ -898,8 +903,7 @@ export class WorldScene extends Phaser.Scene {
   private updateFirstPersonMode(deltaMs: number, inputBlocked: boolean): void {
     const active = firstPersonView.requested === 'first-person'
       && !this.transitioningArea
-      && !this.buildMode.placing
-      && !this.buildMode.deleteMode
+      && !this.buildMenu.isBuildMode
       && !this.state.pendingRespawn;
     if (active && !this.firstPersonLookPrimed) {
       // Look down the overhead view's "up", so the first step forward goes the
@@ -1003,6 +1007,7 @@ export class WorldScene extends Phaser.Scene {
     }
     for (const building of this.buildingsById.values()) {
       const facility = FACILITY_PANEL_DEFINITIONS.has(building.definitionId);
+      if (!facility && !this.buildMenu.isBuildMode) continue;
       yield {
         kind: facility ? 'facility' : 'building', id: building.id,
         x: (building.tileX + 0.5) * TILE_SIZE, y: (building.tileY + 0.5) * TILE_SIZE,
@@ -1287,7 +1292,7 @@ export class WorldScene extends Phaser.Scene {
   private updateSustainedFire(): void {
     if (!this.actionInputHeld()) return;
     if (!this.interiorSession.allowsWorldInteraction) return;
-    if (this.buildMode.placing || this.buildMode.deleteMode || this.interiorSession.ownsOverlayInput) return;
+    if (this.buildMenu.isBuildMode || this.interiorSession.ownsOverlayInput) return;
     // Repeating before the cooldown clears would replace the hit message with
     // "Not ready yet" on every frame and nothing else.
     if (this.state.tick < this.state.actionCooldownUntilTick) return;
@@ -1487,7 +1492,7 @@ export class WorldScene extends Phaser.Scene {
     // Releasing a drag leaves the ghost where it was aimed; nothing to commit.
     if (intent === 'paint-end') return;
     if (intent === 'long-press') {
-      if (!this.buildMode.placing) this.buildMode.openBuildingAtWorld(worldX, worldY, clientX, clientY);
+      if (this.buildMenu.isBuildMode && !this.buildMode.placing) this.buildMode.openBuildingAtWorld(worldX, worldY, clientX, clientY);
       return;
     }
     if (this.buildMode.placing) {
@@ -1495,6 +1500,12 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     if (this.buildMode.aimDeleteAtWorld(worldX, worldY)) return;
+    if (this.buildMenu.isBuildMode) {
+      const building = this.buildMode.buildingAtWorld(worldX, worldY);
+      if (building) this.openBuildingItemMenu(building, clientX, clientY);
+      else this.buildingItemMenu.close();
+      return;
+    }
     this.buildingItemMenu.close();
     this.performWorldAction(worldX, worldY, { x: clientX, y: clientY });
   }
@@ -1509,7 +1520,7 @@ export class WorldScene extends Phaser.Scene {
     }
     // Delete is deliberately not on the context button: demolishing is only
     // ever the Delete control, never the same press that gathers.
-    if (this.buildMode.deleteMode) return;
+    if (this.buildMenu.isBuildMode) return;
     if (equippedBow(this.state)) { this.performBowShot(); return; }
     if (firstPersonView.active && this.crosshairTarget) {
       this.performCrosshairAction(this.crosshairTarget);
@@ -1580,7 +1591,7 @@ export class WorldScene extends Phaser.Scene {
     }
     // Clicking a damaged wall offers the repair without needing the long-press
     // menu. An intact wall stays inert and falls through to the context action.
-    if (building && client && isStructureDamaged(building)) {
+    if (this.buildMenu.isBuildMode && building && client && isStructureDamaged(building)) {
       this.openBuildingItemMenu(building, client.x, client.y);
       return;
     }
@@ -2104,14 +2115,15 @@ export class WorldScene extends Phaser.Scene {
    * Delete commits.
    */
   private enterDeleteModeOn(building: BuildingState): void {
+    if (!this.buildMenu.isBuildMode) return;
     this.buildMenu.enterDeleteMode();
     this.buildMode.focusDeleteTarget(building);
   }
 
   /** Open the repair prompt for a damaged wall the player tapped. */
   private openBuildingItemMenu(building: BuildingState, clientX: number, clientY: number): void {
+    if (!this.buildMenu.isBuildMode) return;
     this.inventoryPanel.close();
-    this.buildMenu.close();
     this.buildMode.setSelectedBuilding(building.id);
     this.buildingItemMenu.open(building, clientX, clientY);
   }
@@ -2747,7 +2759,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private onCraftShortcut = (): void => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggleTab('craft'); };
-  private onBuildShortcut = (): void => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggleTab('craft'); };
+  private onBuildShortcut = (): void => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggleTab('build'); };
   private onInventoryShortcut = (): void => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggle(); };
   private onConfirmShortcut = (): void => {
     if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction && this.buildMode.placing) this.buildMode.confirm();

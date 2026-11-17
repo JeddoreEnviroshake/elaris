@@ -354,7 +354,7 @@ export class GameplayHud {
   private readonly craftEmpty: HTMLDivElement;
   private readonly toolsSection: HTMLDivElement;
   private readonly toolsList: HTMLDivElement;
-  /** Reflows the build palette the Craft tab hosts; set by mountBuildSection. */
+  /** Reflows the build palette the Build tab hosts; set by mountBuildSection. */
   private buildSectionOpened: (() => void) | null = null;
   private readonly feedback: HTMLDivElement;
   private readonly gatherFeedback: HTMLDivElement;
@@ -374,6 +374,7 @@ export class GameplayHud {
     private readonly actions: GameplayHudActions,
   ) {
     this.root = div({ position: 'absolute', inset: '0', pointerEvents: 'none', zIndex: '11' });
+    this.root.dataset.gameplayHud = '';
 
     this.statusStack = div({
       position: 'absolute',
@@ -1067,6 +1068,8 @@ export class GameplayHud {
       this.healthBar, this.purifiedAir, this.staminaBar, this.manaBar,
     );
     this.root.append(this.statusStack, this.resourceFlash, this.dangerGraceTimer, this.target, this.actionButton, this.sprintButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
+    this.feedback.dataset.buildFeedback = '';
+    this.resourceFlash.dataset.buildFeedback = '';
     this.root.append(this.gatherFeedback);
     parent.appendChild(this.root);
     this.progressionGuide = new ProgressionGuide(this.root, this.state, (questId) => this.claimQuestReward(questId));
@@ -1212,7 +1215,6 @@ export class GameplayHud {
     menu.registerTab('craft', 'Craft', this.craftPanel, () => {
       this.craftPanel.style.display = 'block';
       this.refreshTools();
-      this.buildSectionOpened?.();
     });
     this.progressionGuide.attachToMenu(menu);
     menu.registerTab('creatures', 'Creatures', this.creaturePanel, () => {
@@ -1225,15 +1227,13 @@ export class GameplayHud {
     });
   }
 
-  /**
-   * Host the Build palette inside the Craft tab. Craft and Build were two tabs
-   * over the same question — "what can I make?" — so they now share one, with
-   * handcraft recipes above the structure palette.
-   */
-  mountBuildSection(section: HTMLElement, onCraftTabOpened: () => void): void {
-    this.buildSectionOpened = onCraftTabOpened;
-    // Ahead of "Your tools", which is a bag readout rather than a recipe list.
-    this.craftPanel.insertBefore(section, this.toolsSection);
+  /** Keep structures in their own menu tab, with placement controls in-world. */
+  mountBuildSection(section: HTMLElement, onBuildTabOpened: () => void): void {
+    this.buildSectionOpened = onBuildTabOpened;
+    this.menu?.registerTab('build', 'Build', section, () => {
+      section.style.display = 'block';
+      this.buildSectionOpened?.();
+    });
   }
 
   /**

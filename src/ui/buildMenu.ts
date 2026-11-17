@@ -19,6 +19,7 @@ import type { PlacementShape } from '../simulation/batchBuilding';
 import type { BatchPreview } from '../scenes/buildMode';
 
 export interface BuildMenuActions {
+  onBuildModeChanged?: (active: boolean) => void;
   onShapeChanged?: (shape: PlacementShape) => void;
   /** A palette entry was chosen; the scene spawns the placement ghost. */
   onStartPlacing: (id: BuildableId) => void;
@@ -41,16 +42,16 @@ export interface BuildMenuActions {
   onUpgradeConfirm?: () => void;
   /** "Upgrade room" was pressed; the scene upgrades every wall and door of the lit room. */
   onUpgradeRoomConfirm?: () => void;
-  /** The palette opened; the scene brings the Craft tab that hosts it forward. */
+  /** The palette opened; the scene brings the Build tab that hosts it forward. */
   onOpened: () => void;
 }
 
-/** The Craft tab hosts the build palette; see GameplayHud.mountBuildSection. */
+/** The Build tab hosts the build palette; see GameplayHud.mountBuildSection. */
 export interface BuildSectionHost {
-  mountBuildSection: (section: HTMLElement, onCraftTabOpened: () => void) => void;
+  mountBuildSection: (section: HTMLElement, onBuildTabOpened: () => void) => void;
 }
 
-export type BuildMenuMode = 'closed' | 'palette' | 'placing' | 'deleting' | 'upgrading';
+export type BuildMenuMode = 'closed' | 'palette' | 'building' | 'placing' | 'deleting' | 'upgrading';
 
 /**
  * Palette grouping is presentation only: players shop by where a part goes,
@@ -71,7 +72,7 @@ const CATEGORY_ORDER = Object.keys(CATEGORY_HEADINGS) as PaletteCategory[];
  * Material families drive the quick-swap row. Picking Thatch Wall almost
  * always means the next few parts are Thatch too — floor, door, fence — so
  * those siblings ride along on the action bar instead of costing a trip back
- * through the Craft tab for each one.
+ * through the Build tab for each one.
  */
 const MATERIALS = ['thatch', 'wood', 'stone', 'metal'] as const;
 
@@ -141,8 +142,8 @@ function paletteCategory(def: (typeof BUILDABLES)[number]): PaletteCategory {
 }
 
 /**
- * DOM side of build mode: the structure palette (now a section of the merged
- * Craft tab) and the placement action bar. Placement is aim-then-build: a
+ * DOM side of build mode: the structure palette (inside the
+ * Build tab) and the placement action bar. Placement is aim-then-build: a
  * world tap and the d-pad both only move the ghost, Place is the single thing
  * that spends materials, and Undo restores the full cost.
  *
@@ -174,6 +175,9 @@ export class BuildMenu {
   private readonly upgradeModeButton: HTMLButtonElement;
   private readonly upgradeButton: HTMLButtonElement;
   private readonly upgradeRoomButton: HTMLButtonElement;
+  private active = false;
+  private readonly modeToolbar: HTMLDivElement;
+  private readonly enterModeButton: HTMLButtonElement;
   private currentMode: BuildMenuMode = 'closed';
   private placingId: BuildableId | null = null;
   private embedded = false;
@@ -232,7 +236,13 @@ export class BuildMenu {
       display: 'block', width: '100%', marginTop: '6px', background: '#2f6b5a',
       color: '#effff8', fontWeight: '700',
     } satisfies Partial<CSSStyleDeclaration>);
-    this.palette.append(heading, this.points, this.deleteModeButton, this.upgradeModeButton, this.empty);
+    this.enterModeButton = uiButton('Enter Build Mode', () => this.enterBuildMode());
+    this.enterModeButton.dataset.enterBuildMode = '';
+    this.enterModeButton.title = 'Enter Build Mode to select, repair, upgrade or remove built items';
+    Object.assign(this.enterModeButton.style, { display: 'block', width: '100%', marginTop: '10px' });
+    const modeHint = div({ marginTop: '6px', fontSize: '12px' });
+    modeHint.textContent = 'Enter Build Mode to select built items. Choose a part below to start placing it.';
+    this.palette.append(heading, this.enterModeButton, modeHint, this.points, this.deleteModeButton, this.upgradeModeButton, this.empty);
     const palettable = BUILDABLES.filter((candidate) => candidate.availableInPalette !== false);
     for (const category of CATEGORY_ORDER) {
       const members = palettable.filter((candidate) => paletteCategory(candidate) === category);
@@ -386,8 +396,33 @@ export class BuildMenu {
     thumbButton(this.undoButton, 58, '120px', '100px');
     this.buttonCluster.append(this.undoButton, this.rotateButton, cancel, this.placeButton, this.deleteButton, this.upgradeButton, this.upgradeRoomButton);
 
+    this.modeToolbar = div({ position: 'absolute', top: 'calc(env(safe-area-inset-top) + 8px)', right: 'calc(env(safe-area-inset-right) + 8px)', display: 'none', gap: '8px', pointerEvents: 'auto' });
+    this.modeToolbar.setAttribute('aria-label', 'Build Mode controls');
+    this.modeToolbar.append(uiButton('Choose Parts', () => this.openPalette()), uiButton('Exit Build Mode', () => this.close()));
+    this.root.append(this.modeToolbar);
     this.root.append(this.buildButton, this.palette, this.actionBar, this.buttonCluster);
     parent.appendChild(this.root);
+  }
+
+  get isBuildMode(): boolean { return this.active; }
+
+  private setActive(active: boolean): void {
+    if (this.active === active) return;
+    this.active = active;
+    this.modeToolbar.style.display = active ? 'flex' : 'none';
+    this.root.parentElement?.classList.toggle('elaris-build-mode', active);
+    this.actions.onBuildModeChanged?.(active);
+    if (active) this.modeToolbar.querySelector('button')?.focus({ preventScroll: true });
+  }
+
+  enterBuildMode(): void {
+    this.leaveActiveMode();
+    this.currentMode = 'building';
+    this.placingId = null;
+    this.actionBar.style.display = 'none';
+    this.buttonCluster.style.display = 'none';
+    if (!this.embedded) this.palette.style.display = 'none';
+    this.setActive(true);
   }
 
   get mode(): BuildMenuMode {
@@ -395,7 +430,7 @@ export class BuildMenu {
   }
 
   /**
-   * Move the palette into the Craft tab, which now owns both making surfaces;
+   * Move the structure palette into its own Build tab;
    * the placement controls stay in-world.
    */
   attachToMenu(host: BuildSectionHost): void {
@@ -419,6 +454,7 @@ export class BuildMenu {
   }
 
   private openEmbeddedPalette(): void {
+    this.setActive(false);
     this.leaveActiveMode();
     this.currentMode = 'palette';
     this.placingId = null;
@@ -434,6 +470,7 @@ export class BuildMenu {
   }
 
   openPalette(): void {
+    this.setActive(false);
     this.leaveActiveMode();
     this.currentMode = 'palette';
     this.placingId = null;
@@ -447,10 +484,11 @@ export class BuildMenu {
 
   /** Esc / toggle-off: leave build mode entirely, cancelling any ghost. */
   close(): void {
+    this.setActive(false);
     this.leaveActiveMode();
     this.currentMode = 'closed';
     this.placingId = null;
-    // Embedded, the palette's visibility belongs to the Craft tab that hosts it.
+    // Embedded, the palette's visibility belongs to the Build tab that hosts it.
     if (!this.embedded) this.palette.style.display = 'none';
     this.actionBar.style.display = 'none';
     this.buttonCluster.style.display = 'none';
@@ -480,6 +518,7 @@ export class BuildMenu {
     this.undoButton.style.display = 'none';
     this.placeButton.style.display = 'none';
     this.deleteButton.style.display = 'block';
+    this.setActive(true);
     this.actions.onStartDeleting();
   }
 
@@ -507,6 +546,7 @@ export class BuildMenu {
     this.deleteButton.style.display = 'none';
     this.upgradeButton.style.display = 'block';
     this.upgradeRoomButton.style.display = 'block';
+    this.setActive(true);
     this.actions.onStartUpgrading?.();
   }
 
@@ -699,10 +739,12 @@ export class BuildMenu {
       : 'none';
     this.refreshPlacingBar(id);
     if (id === 'environment-marker') this.actions.onMarkerKindChanged(this.markerKind.value as EnvironmentKind);
+    this.setActive(true);
     this.actions.onStartPlacing(id);
   }
 
   destroy(): void {
+    this.setActive(false);
     this.root.remove();
   }
 }

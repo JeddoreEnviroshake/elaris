@@ -229,3 +229,15 @@
 @media(prefers-contrast:more){.elaris-panel,.elaris-button,.elaris-surface,.elaris-inventory-slot{border-color:#f2dba5!important;border-width:2px!important}.elaris-menu-nav [role=tab][aria-selected=true]{outline:2px solid #f2dba5;outline-offset:-3px}.elaris-menu-nav-copy small,.elaris-menu-subtitle{color:#e3e8d2!important}}
 @media(forced-colors:active){.elaris-menu,.elaris-surface,.elaris-inventory-slot{forced-color-adjust:auto!important;background:Canvas!important;color:CanvasText!important;border-color:CanvasText!important}.elaris-menu-nav [role=tab][aria-selected=true],.elaris-inventory-slot[data-equipped=true]{outline:2px solid Highlight!important}.elaris-menu::before{display:none}}
 @media(prefers-reduced-motion:reduce){.elaris-menu-backdrop{animation:none!important}.elaris-button,.elaris-inventory-slot{transition:none!important}}
+
+/* Building keeps the world, movement and construction feedback in view. */
+.elaris-build-mode [data-world-journal],
+.elaris-build-mode [data-gameplay-menu-button],
+.elaris-build-mode [data-view-toggle],
+.elaris-build-mode [data-gameplay-hud] > :not([data-build-feedback]) {
+  display: none !important;
+}
+
+.elaris-build-mode [data-resource-total-flash] {
+  top: calc(env(safe-area-inset-top) + 72px) !important;
+}
