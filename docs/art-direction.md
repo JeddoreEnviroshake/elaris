@@ -2,6 +2,37 @@
 
 ## Primary 3D presentation: painted woodland fantasy
 
+### Furnished rooms and player construction
+
+All 32 furniture prefabs use original vertex-painted sculpts sized to the existing
+layout and collider clearances. Recessed stone fireboxes, copper hoods, shaped
+anvils, stocked shelves, leather-bound books, carved pews, an inlaid altar,
+patterned glazing, crockery and woven banners carry the exterior's material
+language indoors. Static details merge into at most two surfaces per prop;
+flames, floating books and runes retain independent motion groups. Room floors
+use quieter borrowed stone/timber maps, joint lines and inlays. Low wall panelling
+stays against the existing shell and leaves the original doorway open. Ruins
+remain empty, room audio/hotspots are unchanged, and rooms still share one light.
+
+All available player-built parts have matching native geometry: woven thatch,
+pegged timber, coursed masonry and riveted patinated metal, alongside pitched-roof
+storehouses, stocked worktables, carts, beds, kilns and crystal devices. Placed
+doors retain their pivots; two gate leaves still span exactly two tiles. Rotated
+facilities centre on the authoritative saved footprint. Garden/woodlot growth,
+production indicators and upgrade ranks follow existing state. Emissive cores
+replace per-facility point lights, keeping the scene's light count stable.
+
+`ConstructionArt` caches immutable geometry and instances repeating floors,
+walls, fences and bridges by definition and 12-tile cell. An edit updates that
+membership without rebuilding neighbours. Moving hinges remain separate. Each
+facility owns its materials; cached geometry survives depletion, demolition and
+area travel and is disposed at renderer teardown. No save schema or simulation
+rules change. `homestead-art.spec.ts` captures all eight rooms and validates a
+saved dense homestead on desktop and a reduced-motion phone viewport; outputs
+are in `tmp/homestead-art/`. Physical-phone performance requires device testing.
+Facility dialogs defer quest and blueprint reward banners until they close, so
+the banners cannot cover production and worker buttons on narrow screens.
+
 ### Whole-world finish
 
 Service buildings retain their walk-in shells and original entrances. Original

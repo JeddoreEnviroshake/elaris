@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { MotionTracker, turnTowards } from './animationMotion';
+import { buildCraftedFurniture } from './craftedFurniture';
+import { buildInteriorCraft, finishInteriorFloor } from './interiorCraft';
 import { creatureStride } from './creatureAnimation';
 import type { ModelLibrary } from './modelLibrary';
 import { QuaterniusArt } from './quaterniusArt';
 import {
-  INTERIOR_PROP_FOOTPRINTS,
   interiorDefinitionById,
   isInsideTownShell,
   shellDoorstep,
@@ -256,12 +257,14 @@ export class TownRoom {
       const uv = floor.geometry.getAttribute('uv');
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * width / 2, uv.getY(i) * depth / 2);
       const timberRoom = ['tavern', 'farm', 'market'].includes(this.building.id);
-      void this.art.surface(floor, timberRoom ? 'entrance.deck' : 'entrance.paving', timberRoom ? .7 : .55);
+      void this.art.surface(floor, timberRoom ? 'entrance.deck' : 'entrance.paving', timberRoom ? .7 : .55)
+        .then(()=>{if(!this.ruined)finishInteriorFloor(floor,this.building);});
       this.root.add(floor);
       if (!this.ruined && ['tavern', 'church', 'magic-shop'].includes(this.building.id)) {
         this.addRug(width, depth, this.building.id === 'tavern' ? 0x744e43 : this.building.id === 'church' ? 0x4a6473 : 0x65516f);
       }
     }
+    buildInteriorCraft(this.root, this.building, this.ruined);
     if (!this.interior) return;
 
     for (const prop of this.interior.props) {
@@ -356,274 +359,7 @@ export class TownRoom {
   }
 
   private buildProp(root: THREE.Group, prefab: InteriorPropPrefab, colors: { accent: number; glow: number }): void {
-    const wood = material(0x6c452d);
-    const darkWood = material(0x3e2a20);
-    const metal = material(0x8c9998, 0.55);
-    const stone = material(0x646866);
-    const cloth = material(colors.accent, 0.82);
-    const glow = new THREE.MeshStandardMaterial({ color: colors.glow, emissive: colors.glow, emissiveIntensity: 1.4, roughness: 0.45 });
-    const size = INTERIOR_PROP_FOOTPRINTS[prefab];
-    switch (prefab) {
-      case 'forge':
-      case 'hearth': {
-        this.addBox(root, size!.width, 0.85, size!.depth, 0, 0.43, 0, material(0x61372c));
-        const fire = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.85, 7), glow);
-        fire.position.set(0, 1.02, 0);
-        root.add(fire);
-        this.animatedObjects.push({ object: fire, kind: 'flame', baseY: fire.position.y, phase: root.position.x });
-        break;
-      }
-      case 'anvil':
-        this.addBox(root, 1.25, 0.28, 0.48, 0, 0.82, 0, metal);
-        this.addBox(root, 0.52, 0.65, 0.38, 0, 0.42, 0, darkWood);
-        this.addBox(root, 0.72, 0.12, 0.62, 0, 0.06, 0, stone);
-        break;
-      case 'workbench':
-      case 'counter':
-      case 'ledger-desk': {
-        const length = size!.width;
-        this.addBox(root, length, 0.18, size!.depth, 0, 0.82, 0, wood);
-        for (const x of [-length * 0.38, length * 0.38]) this.addBox(root, 0.16, 0.8, 0.16, x, 0.4, 0, darkWood);
-        this.addBox(root, length * 0.9, 0.62, 0.06, 0, 0.42, size!.depth * 0.42, darkWood);
-        if (prefab === 'ledger-desk') {
-          const book = this.bookMesh(0x7c3e2d);
-          book.position.set(0, 0.98, 0);
-          book.rotation.y = Math.PI / 8;
-          root.add(book);
-        }
-        break;
-      }
-      case 'tool-rack':
-      case 'armour-rack':
-      case 'bookcase':
-      case 'shelf': {
-        this.addBox(root, 1.55, 2.0, 0.24, 0, 1.0, -0.12, darkWood);
-        for (const y of [0.38, 0.92, 1.46, 1.96]) this.addBox(root, 1.65, 0.08, 0.46, 0, y, 0.02, wood);
-        for (let index = 0; index < 5; index += 1) {
-          const item = prefab === 'bookcase'
-            ? this.bookMesh(index % 2 ? colors.accent : 0x8b4937)
-            : new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.5, 0.12), prefab === 'armour-rack' ? metal : material(0xaeb8b5, 0.58));
-          item.position.set(-0.58 + index * 0.29, prefab === 'bookcase' ? 1.04 + (index % 2) * 0.54 : 1.21 + (index % 2) * 0.54, 0.08);
-          if (prefab === 'bookcase') item.rotation.z = Math.PI / 2;
-          root.add(item);
-        }
-        break;
-      }
-      case 'barrel': {
-        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.85, 10), wood);
-        barrel.position.y = 0.43;
-        barrel.castShadow = true;
-        root.add(barrel);
-        for (const y of [0.18, 0.67]) {
-          const band = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.035, 5, 12), metal);
-          band.rotation.x = Math.PI / 2;
-          band.position.y = y;
-          root.add(band);
-        }
-        break;
-      }
-      case 'crate':
-      case 'produce-crates': {
-        const count = prefab === 'produce-crates' ? 3 : 1;
-        for (let index = 0; index < count; index += 1) {
-          const x = count === 1 ? 0 : (index - 1) * 0.76;
-          this.addBox(root, 0.72, 0.55, 0.68, x, 0.28, 0, wood);
-          if (prefab === 'produce-crates') for (let fruit = 0; fruit < 3; fruit += 1) {
-            const produce = new THREE.Mesh(new THREE.IcosahedronGeometry(0.12, 0), material(fruit % 2 ? 0xd8a43d : 0x7dad55));
-            produce.position.set(x - 0.2 + fruit * 0.2, 0.62, 0);
-            root.add(produce);
-          }
-        }
-        break;
-      }
-      case 'feed-sacks':
-        for (let index = 0; index < 4; index += 1) {
-          const sack = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), material(0xb79a62));
-          sack.scale.set(0.8, 1.2, 0.65);
-          sack.position.set(-0.3 + (index % 2) * 0.6, 0.34 + Math.floor(index / 2) * 0.42, Math.floor(index / 2) * 0.1);
-          root.add(sack);
-        }
-        break;
-      case 'animal-pen':
-        for (const [x, z, rotation] of [[0, -1.25, 0], [0, 1.25, 0], [-1.25, 0, Math.PI / 2], [1.25, 0, Math.PI / 2]] as const) {
-          const rail = new THREE.Group();
-          rail.position.set(x, 0, z);
-          rail.rotation.y = rotation;
-          this.addBox(rail, 2.5, 0.12, 0.12, 0, 0.42, 0, wood);
-          this.addBox(rail, 2.5, 0.12, 0.12, 0, 0.78, 0, wood);
-          for (const px of [-1.12, 1.12]) this.addBox(rail, 0.13, 0.95, 0.13, px, 0.47, 0, darkWood);
-          root.add(rail);
-        }
-        {
-          const straw = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), material(0xbfa457));
-          straw.rotation.x = -Math.PI / 2;
-          straw.position.y = 0.015;
-          straw.receiveShadow = true;
-          root.add(straw);
-        }
-        break;
-      case 'market-stall':
-        this.addBox(root, 2.5, 0.75, 0.8, 0, 0.38, 0, wood);
-        for (const x of [-1.05, 1.05]) this.addBox(root, 0.1, 2.0, 0.1, x, 1.0, -0.3, darkWood);
-        this.addBox(root, 2.7, 0.1, 1.1, 0, 2.0, 0.05, cloth);
-        for (let index = 0; index < 4; index += 1) {
-          const produce = new THREE.Mesh(new THREE.IcosahedronGeometry(0.14, 0), material(index % 2 ? 0xc0573d : 0x9bbd57));
-          produce.position.set(-0.9 + index * 0.6, 0.86, 0.05);
-          root.add(produce);
-        }
-        break;
-      case 'merchant-scale': {
-        this.addBox(root, 0.1, 1.15, 0.1, 0, 0.58, 0, metal);
-        this.addBox(root, 1.15, 0.08, 0.08, 0, 1.05, 0, metal);
-        for (const x of [-0.48, 0.48]) {
-          const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.05, 12), metal);
-          plate.position.set(x, 0.7, 0);
-          root.add(plate);
-        }
-        break;
-      }
-      case 'pew':
-      case 'spectator-bench':
-        this.addBox(root, size!.width, 0.12, 0.5, 0, 0.48, -0.04, wood);
-        this.addBox(root, size!.width, 0.6, 0.1, 0, 0.82, 0.26, darkWood);
-        for (const x of [-size!.width * 0.42, size!.width * 0.42]) this.addBox(root, 0.1, 0.48, 0.44, x, 0.24, -0.04, darkWood);
-        break;
-      case 'altar':
-        this.addBox(root, 2.35, 0.9, 0.85, 0, 0.45, 0, material(0xb8aea0));
-        this.addBox(root, 2.5, 0.1, 1, 0, 0.95, 0, cloth);
-        break;
-      case 'candle-stand':
-        this.addBox(root, 1.3, 0.1, 0.55, 0, 0.7, 0, metal);
-        this.addBox(root, 0.1, 0.7, 0.1, 0, 0.35, 0, metal);
-        for (const x of [-0.45, 0, 0.45]) {
-          this.addBox(root, 0.08, 0.3 + Math.abs(x) * 0.25, 0.08, x, 0.9, 0, material(0xf4e0a8));
-          const flame = new THREE.Mesh(new THREE.SphereGeometry(0.07, 7, 5), glow);
-          flame.position.set(x, 1.1 + Math.abs(x) * 0.12, 0);
-          root.add(flame);
-          this.animatedObjects.push({ object: flame, kind: 'flame', baseY: flame.position.y, phase: x * 9 });
-        }
-        break;
-      case 'stained-window': {
-        const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.4), new THREE.MeshBasicMaterial({
-          color: colors.glow, transparent: true, opacity: 0.72, side: THREE.DoubleSide,
-        }));
-        pane.position.set(0, 1.55, 0);
-        root.add(pane);
-        const lead = material(0x2c2a2e);
-        this.addBox(root, 1.6, 0.06, 0.05, 0, 0.85, 0, lead);
-        this.addBox(root, 1.6, 0.06, 0.05, 0, 2.25, 0, lead);
-        this.addBox(root, 0.05, 1.4, 0.05, 0, 1.55, 0.01, lead);
-        this.addBox(root, 1.5, 0.05, 0.05, 0, 1.55, 0.01, lead);
-        const shaft = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.2), new THREE.MeshBasicMaterial({
-          color: colors.glow, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide,
-          blending: THREE.AdditiveBlending,
-        }));
-        shaft.rotation.x = -0.85;
-        shaft.position.set(0, 0.95, 0.75);
-        root.add(shaft);
-        break;
-      }
-      case 'shield-display': {
-        const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.4, 0.1, 7), metal);
-        shield.rotation.x = Math.PI / 2;
-        shield.position.set(0, 1.45, 0.02);
-        root.add(shield);
-        const boss = this.sphere(0.12, 0, 1.45, 0.08, material(colors.accent, 0.5));
-        root.add(boss);
-        break;
-      }
-      case 'practice-dummy':
-        this.addBox(root, 0.18, 1.6, 0.18, 0, 0.8, 0, wood);
-        this.addBox(root, 0.9, 0.12, 0.12, 0, 1.2, 0, wood);
-        this.addBox(root, 0.5, 0.55, 0.32, 0, 1.15, 0, material(0xb89b6a));
-        root.add(this.sphere(0.2, 0, 1.62, 0, material(0xb89b6a)));
-        this.addBox(root, 0.6, 0.08, 0.5, 0, 0.04, 0, darkWood);
-        break;
-      case 'rune-circle': {
-        const rune = new THREE.Group();
-        for (const radius of [0.65, 1.05, 1.42]) {
-          const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.035, 6, 32), glow);
-          ring.rotation.x = Math.PI / 2;
-          ring.position.y = 0.035;
-          rune.add(ring);
-        }
-        root.add(rune);
-        this.animatedObjects.push({ object: rune, kind: 'rune', baseY: 0, phase: root.position.x });
-        break;
-      }
-      case 'staff-display':
-        this.addBox(root, 1.65, 0.7, 0.75, 0, 0.35, 0, darkWood);
-        this.addBox(root, 0.09, 1.3, 0.09, 0, 1.35, 0, wood);
-        root.add(this.sphere(0.14, 0, 2.05, 0, glow));
-        break;
-      case 'floating-books':
-        for (let index = 0; index < 4; index += 1) {
-          const book = this.bookMesh(index % 2 ? colors.accent : 0x874d6d);
-          book.position.set(-0.8 + index * 0.52, 1.55 + (index % 2) * 0.3, Math.sin(index) * 0.4);
-          book.rotation.set(0.15, index * 0.8, 0.08);
-          root.add(book);
-          this.animatedObjects.push({ object: book, kind: 'float', baseY: book.position.y, phase: index * 1.7 });
-        }
-        break;
-      case 'tavern-table': {
-        const top = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.12, 12), wood);
-        top.position.y = 0.78;
-        top.castShadow = true;
-        root.add(top);
-        this.addBox(root, 0.4, 0.78, 0.4, 0, 0.39, 0, darkWood);
-        break;
-      }
-      case 'stool': {
-        const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.14, 10), wood);
-        seat.position.y = 0.58;
-        root.add(seat);
-        this.addBox(root, 0.14, 0.58, 0.14, 0, 0.29, 0, darkWood);
-        break;
-      }
-      case 'notice-board':
-        this.addBox(root, 1.45, 1.0, 0.08, 0, 1.45, -0.18, wood);
-        for (const [x, y] of [[-0.38, 1.6], [0.32, 1.72], [0, 1.22]] as const) this.addBox(root, 0.42, 0.3, 0.02, x, y, -0.13, material(0xd5c59b));
-        break;
-      case 'training-post':
-        this.addBox(root, 0.32, 2.05, 0.32, 0, 1.02, 0, wood);
-        for (const y of [0.55, 1.1, 1.65]) {
-          const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.035, 5, 10), cloth);
-          wrap.rotation.x = Math.PI / 2;
-          wrap.position.y = y;
-          root.add(wrap);
-        }
-        break;
-      case 'banner': {
-        this.addBox(root, 0.1, 2.45, 0.1, 0, 1.22, 0, darkWood);
-        const banner = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.5), cloth);
-        banner.position.set(0, 1.55, 0.06);
-        root.add(banner);
-        this.animatedObjects.push({ object: banner, kind: 'banner', baseY: banner.position.y, phase: 2 });
-        break;
-      }
-    }
-    root.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      if (child.material === wood || child.material === darkWood) void this.art.surface(child, 'entrance.deck', .55);
-      else if (child.material === stone || ((prefab === 'forge' || prefab === 'hearth')
-        && child.geometry instanceof THREE.BoxGeometry)) void this.art.surface(child, 'entrance.paving', .35);
-    });
-    if (prefab === 'crate' || prefab === 'produce-crates' || prefab === 'barrel') {
-      const key = prefab === 'barrel' ? 'survival.barrel' : 'entrance.crate';
-      const boxes = root.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh
-        && (prefab === 'barrel' ? child.geometry instanceof THREE.CylinderGeometry : child.geometry instanceof THREE.BoxGeometry));
-      for (const box of boxes) {
-        void this.art.add(root, {
-          key, x: box.position.x, y: 0, z: box.position.z,
-          height: prefab === 'barrel' ? .9 : .55, ...(prefab === 'barrel' ? {} : { width: .72, depth: .68 }),
-        }).then((model) => {
-          if (!model) return;
-          box.visible = false;
-          if (prefab === 'barrel') for (const band of root.children) if (band instanceof THREE.Mesh && band.geometry instanceof THREE.TorusGeometry) band.visible = false;
-        });
-      }
-    }
-    root.userData.visualStyle = 'quaternius';
+    this.animatedObjects.push(...buildCraftedFurniture(root, prefab, colors));
   }
 
   private addNpc(npcId: NpcId, activity: InteriorNpcActivity, x: number, z: number, facing: Facing): void {
@@ -648,28 +384,7 @@ export class TownRoom {
     this.npcVisuals.push({ npcId, activity, rig, label, baseRotation: rotation });
   }
 
-  private addBox(parent: THREE.Object3D, width: number, height: number, depth: number, x: number, y: number, z: number, meshMaterial: THREE.Material): THREE.Mesh {
-    const box = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), meshMaterial);
-    box.position.set(x, y, z);
-    box.castShadow = true;
-    box.receiveShadow = true;
-    parent.add(box);
-    return box;
-  }
 
-  private sphere(radius: number, x: number, y: number, z: number, meshMaterial: THREE.Material): THREE.Mesh {
-    const sphere = new THREE.Mesh(new THREE.IcosahedronGeometry(radius, 1), meshMaterial);
-    sphere.position.set(x, y, z);
-    sphere.castShadow = true;
-    return sphere;
-  }
-
-  private bookMesh(color: number): THREE.Group {
-    const book = new THREE.Group();
-    this.addBox(book, 0.36, 0.08, 0.5, -0.18, 0, 0, material(color));
-    this.addBox(book, 0.36, 0.08, 0.5, 0.18, 0, 0, material(color));
-    return book;
-  }
 }
 
 function createNameLabel(text: string, background = '#30150b', foreground = '#ffe2b4'): THREE.Sprite {
@@ -700,10 +415,6 @@ function createNameLabel(text: string, background = '#30150b', foreground = '#ff
   sprite.renderOrder = 12;
   sprite.name = 'interior-npc-label';
   return sprite;
-}
-
-function material(color: number, roughness = 0.9): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color, roughness, flatShading: true });
 }
 
 function colorOf(value: string, fallback: number): number {

@@ -61,6 +61,16 @@ are capped at 256 pixels for these small architectural details.
 
 ### Original terrain and finishing work
 
+The furnished-room and homestead pass is original code-authored work in
+`craftGeometry.ts`, `craftedFurniture.ts`, `interiorCraft.ts`,
+`constructionModels.ts` and `constructionArt.ts`. It adds no downloaded assets,
+licenses, runtime dependencies or texture services. The room floors continue to
+borrow the locally bundled Quaternius stone and timber maps, with quieter material
+contrast and original floor inlays. Furniture and construction surfaces use
+merged vertex paint. Shared construction templates are renderer-owned; individual
+facilities own cloned materials and borrow immutable geometry. Repeated structural
+parts use cell-sized instance batches with independent moving doors and gates.
+
 The 2026-11-16 world finish adds original code-authored geometry in
 `settlementCraft.ts`, `regionalTrees.ts` and `regionalLandmarks.ts`: architectural
 trim, bells, awnings, roof bastions, lanterns, cupolas, regional trees and landmark

@@ -109,10 +109,12 @@ test('R rotates and a world click only aims the ghost until Place is pressed', a
 
   await page.keyboard.press('r');
 
-  // Aiming is not building: the click moves the 1x2 ghost and spends nothing.
-  await tapWorld(page, {x:81.5*16,y:81.5*16}, {x:80*16,y:80*16});
+  // Aim beyond the existing 1.35-tile magnet to the valid floor pad. A near-edge
+  // tap intentionally snaps back to that pad and would still enable Place.
+  await tapWorld(page, {x:83.5*16,y:78.5*16}, {x:80*16,y:80*16});
   await expect(place).toBeDisabled();
-  await tapWorld(page, {x:80.5*16,y:81.5*16}, {x:80*16,y:80*16});
+  // Approach the valid pad from above the floating material buttons.
+  await tapWorld(page, {x:80.5*16,y:80.8*16}, {x:80*16,y:80*16});
   await expect(place).toBeEnabled();
   await expect(place).toBeVisible();
   expect((await readSavedState(page))!.buildings.some((b) => b.definitionId === 'workbench')).toBe(false);

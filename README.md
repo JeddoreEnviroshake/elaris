@@ -40,6 +40,14 @@ real deploy).
 
 ## Primary 3D presentation
 
+Interiors and player construction now share the same crafted finish: stocked
+furniture, shaped hearths and anvils, patterned glazing, quieter floors, wall
+joinery, four distinct construction materials, pitched-roof facilities, detailed
+workstations and steady emissive production signals. Repeating floor, wall,
+fence and bridge parts instance by spatial cell to keep larger homesteads smooth.
+Saved footprints, contents, production, door pivots and service layouts remain
+authoritative; rotated facilities are visually centred on their saved footprint.
+
 The starter woodland slice now has a carved and lantern-lit west gateway, a
 distinct copper-hooded forge and taller chimney, blended street verges, broad
 sculpted grove oaks and clustered wind-swept undergrowth. The warden's layered

@@ -15,7 +15,6 @@ import { TILE_SIZE, WORLD_TILES } from '../config/platform';
 import { GARDEN_BED_GROW_TICKS, WOODLOT_GROW_TICKS, gameToolDefinition } from '../config/balance';
 import { BUILD_RANGE_PX } from '../simulation/gameplayCommands';
 import { coordinateHash } from '../simulation/biomes';
-import { boundaryCenterPx, boundarySpan, effectiveBoundaryEdge, effectiveDimensions } from '../simulation/buildingGeometry';
 import type {
   BuildingState,
   GameState,
@@ -111,6 +110,9 @@ import { RegionalTrees } from './regionalTrees';
 import { REGIONAL_ART } from './regionalPalette';
 import { addRegionalLandmarkCraft } from './regionalLandmarks';
 import { Sculpt } from './characterSculpt';
+import { ConstructionArt, placeConstruction } from './constructionArt';
+import { createConstructionLeaf } from './constructionModels';
+import { CraftGeometry, CRAFT } from './craftGeometry';
 
 const WORLD_UNIT_PX = TILE_SIZE;
 
@@ -336,6 +338,7 @@ export class Elaris3DRenderer {
   private woodlandSurface: THREE.DataTexture | null = null;
   private environmentTarget: THREE.WebGLRenderTarget | null = null;
   private readonly regionalTrees=new RegionalTrees();
+  private readonly constructionArt=new ConstructionArt();
   private disposed = false;
   private readonly resourceGrounding = new ResourceGrounding();
   private readonly woodlandSky = new WoodlandSky();
@@ -521,7 +524,7 @@ export class Elaris3DRenderer {
     this.container.appendChild(this.dangerOverlay);
 
     this.scene.add(
-      this.worldRoot, this.entityRoot, this.raiderRoot, this.workerRoot, this.stormRoot, this.arrowRoot,
+      this.worldRoot, this.entityRoot, this.constructionArt.root, this.raiderRoot, this.workerRoot, this.stormRoot, this.arrowRoot,
       this.feedbackRoot, this.protectionRoot, this.playerRoot, this.combatEffects.root,
       this.roomLight,
       this.contactShadows.mesh,
@@ -660,6 +663,7 @@ export class Elaris3DRenderer {
     disposePaintedGround();
     this.models.dispose();
     this.regionalTrees.dispose();
+    this.constructionArt.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.dangerOverlay.remove();
@@ -846,6 +850,7 @@ export class Elaris3DRenderer {
     this.worldArt?.retire();
     this.vegetation?.retire();
     this.entrance = null;
+    this.constructionArt.clear();
     this.entityVisuals.clear();
     this.creatureRigs.clear();
     this.doorPivots.clear();
@@ -1755,6 +1760,7 @@ export class Elaris3DRenderer {
     this.contactShadows.syncResources(this.state.resourceNodes);
     this.entrance?.syncUnderstory();
     this.vegetation?.syncStructures();
+    this.constructionArt.sync();
   }
 
   private buildWorldPickup(id: string, x: number, y: number, color: number, label: string, opened = false): void {
@@ -1785,7 +1791,9 @@ export class Elaris3DRenderer {
       if (ancestor === visual.root) this.occluders.splice(index, 1);
     }
     if (key.startsWith('creature:')) { this.creatureRigs.delete(visual.root.name); this.modelCount--; }
-    if (key.startsWith('building:')) this.doorPivots.delete(visual.root.name);
+    if (key.startsWith('building:')) {
+      this.doorPivots.delete(visual.root.name);this.constructionArt.remove(visual.root.name);
+    }
     visual.root.traverse((child) => { if (child.userData.modelAssetInstance) this.modelCount--; });
     this.entityRoot.remove(visual.root);
     this.disposeObject(visual.root);
@@ -1795,6 +1803,7 @@ export class Elaris3DRenderer {
   private buildingVisualSignature(building: BuildingState): string {
     return [building.id, building.definitionId, building.tileX, building.tileY, building.rotated ? 1 : 0,
       building.boundaryEdge ?? '', building.furnace?.queue.length ?? 0,
+      (building.housing?.bin.fiber ?? 0)>0 ? 1 : 0,
       building.garden?.readyFiber ?? 0, building.woodlot?.readyWood ?? 0,
       cropGrowthStage(building.garden?.progressTicks ?? 0, GARDEN_BED_GROW_TICKS),
       cropGrowthStage(building.woodlot?.progressTicks ?? 0, WOODLOT_GROW_TICKS),
@@ -1807,32 +1816,12 @@ export class Elaris3DRenderer {
    * at level 3. Level is part of the visual signature, so this rebuilds.
    */
   private addFacilityLevelTrim(root: THREE.Group, building: BuildingState): void {
-    const level = building.level ?? 1;
-    if (level < 2) return;
-    const brass = new THREE.MeshStandardMaterial({ color: 0xc9a24a, roughness: 0.4, metalness: 0.7 });
-    const post = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.06, 1.05, 6),
-      new THREE.MeshStandardMaterial({ color: 0x3e3226, roughness: 0.9 }),
-    );
-    post.position.set(-0.4, 0.52, -0.4);
-    post.castShadow = true;
-    const trim = new THREE.Group();
-    trim.name = `facility.level-${level}`;
-    trim.add(post);
-    for (let band = 0; band < level - 1; band += 1) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 6, 12), brass);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(-0.4, 0.4 + band * 0.22, -0.4);
-      trim.add(ring);
-    }
-    const capColor = level >= 3 ? 0xffd25e : 0x6fe0cf;
-    const cap = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.11, 0),
-      new THREE.MeshStandardMaterial({ color: capColor, emissive: capColor, emissiveIntensity: 0.9 }),
-    );
-    cap.position.set(-0.4, 1.14, -0.4);
-    trim.add(cap);
-    root.add(trim);
+    const level=building.level??1;if(level<2)return;
+    const trim=new THREE.Group(),sculpt=new CraftGeometry();trim.name=`facility.level-${level}`;root.add(trim);
+    sculpt.box([-.40,.45,-.40],[.06,.90,.06],CRAFT.dark);
+    for(let band=0;band<level-1;band++)sculpt.ring([-.40,.40+band*.18,-.40],.055,.014,CRAFT.brass);
+    sculpt.add(new THREE.OctahedronGeometry(.09),level>=3?0xd8bf7c:0x8fbca5,[-.40,.98,-.40]);
+    sculpt.finish(trim,'facility.rank');
   }
 
   private computeEntitySignature(): string {
@@ -1966,22 +1955,7 @@ export class Elaris3DRenderer {
    * planter and a choppable tree read as the same object. Cut wood waiting to
    * be collected stacks beside the trunk.
    */
-  private addWoodlotPlanter(root: THREE.Group, building: BuildingState, wood: THREE.Material): void {
-    const soil = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.86, 0.94, 0.14, 12),
-      new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 }),
-    );
-    soil.position.set(0.5, 0.07, 0.5);
-    soil.receiveShadow = true;
-    root.add(soil);
-    // Four low corner posts keep the plot reading as built, not wild.
-    for (const [px, pz] of [[-0.32, -0.32], [-0.32, 1.32], [1.32, -0.32], [1.32, 1.32]] as const) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.14), wood);
-      post.position.set(px, 0.17, pz);
-      post.castShadow = true;
-      root.add(post);
-    }
-
+  private addWoodlotPlanter(root: THREE.Group, building: BuildingState): void {
     const growth = woodlotGrowth(building);
     if (growth <= 0) {
       // The planted trunk: a bare stump waiting to shoot.
@@ -2012,321 +1986,20 @@ export class Elaris3DRenderer {
   }
 
   private buildPlacedStructure(building: BuildingState): void {
-    const root = new THREE.Group();
-    const placedDefinition = buildableById(building.definitionId);
-    // Boundary parts (walls/doors/fences/gates) are edge objects: anchor them on
-    // the shared tile edge and orient from that edge, matching the placement
-    // ghost. Everything else centers on its tile and rotates from `rotated`.
-    const isBoundary = ['wall', 'door', 'fence', 'gate'].some((kind) => building.definitionId.includes(kind));
-    if (isBoundary) {
-      const edge = effectiveBoundaryEdge(building);
-      const horizontal = edge === 'north' || edge === 'south';
-      const center = boundaryCenterPx(
-        building.tileX, building.tileY, edge, boundarySpan(placedDefinition),
-      );
-      root.position.set(center.x / TILE_SIZE, 0, center.y / TILE_SIZE);
-      root.rotation.y = horizontal ? 0 : Math.PI / 2;
-    } else if (placedDefinition.footprintKind === 'landscape') {
-      const dimensions = effectiveDimensions(placedDefinition, building.rotated === true);
-      root.position.set(
-        building.tileX + dimensions.tilesWide / 2,
-        0,
-        building.tileY + dimensions.tilesHigh / 2,
-      );
-      root.rotation.y = building.rotated ? Math.PI / 2 : 0;
-    } else {
-      root.position.set(building.tileX + 0.5, 0, building.tileY + 0.5);
-      root.rotation.y = building.rotated ? Math.PI / 2 : 0;
-    }
-    root.name = building.id;
+    const root=new THREE.Group();placeConstruction(root,building);root.name=building.id;
+    root.userData.visualStyle='woodland-crafted';root.userData.craftedConstruction=true;
     this.entityRoot.add(root);
-    this.addFacilityLevelTrim(root, building);
-    const wood = new THREE.MeshStandardMaterial({ color: 0x795334, roughness: 0.92 });
-    const straw = new THREE.MeshStandardMaterial({ color: 0xb9a04e, roughness: 1 });
-    const stone = new THREE.MeshStandardMaterial({ color: 0x68716f, roughness: 0.98 });
-    const metal = new THREE.MeshStandardMaterial({ color: 0x56616b, roughness: 0.58, metalness: 0.72 });
-    const material = building.definitionId.startsWith('thatch') ? straw
-      : building.definitionId.startsWith('stone') ? stone
-        : building.definitionId.startsWith('metal') ? metal : wood;
-
-    if (building.definitionId === 'water') {
-      const water = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.98, 0.98),
-        new THREE.MeshStandardMaterial({
-          color: 0x3d9296,
-          emissive: 0x163f49,
-          emissiveIntensity: 0.18,
-          transparent: true,
-          opacity: 0.9,
-          roughness: 0.28,
-          metalness: 0.08,
-          side: THREE.DoubleSide,
-        }),
-      );
-      water.rotation.x = -Math.PI / 2;
-      water.position.y = 0.035;
-      water.receiveShadow = true;
-      root.add(water);
-    } else if (building.definitionId === 'wood-bridge') {
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.14, 0.82), wood);
-      deck.position.y = 0.14;
-      deck.castShadow = true;
-      deck.receiveShadow = true;
-      root.add(deck);
-      for (const x of [-0.72, -0.24, 0.24, 0.72]) {
-        const seam = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.02, 0.84), stone);
-        seam.position.set(x, 0.22, 0);
-        root.add(seam);
-      }
-    } else if (building.definitionId === 'stone-bridge') {
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.22, 0.9), stone);
-      deck.position.y = 0.14;
-      deck.castShadow = true;
-      deck.receiveShadow = true;
-      root.add(deck);
-      for (const x of [-0.5, 0, 0.5]) {
-        const joint = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 0.88), wood);
-        joint.position.set(x, 0.265, 0);
-        root.add(joint);
-      }
-    } else if (building.definitionId.includes('floor') || building.definitionId.includes('ground')) {
-      const floor = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.09, 0.96), material);
-      floor.position.y = -0.01;
-      floor.receiveShadow = true;
-      root.add(floor);
-    } else if (building.definitionId.includes('door')) {
-      this.addPlacedDoor(root, building);
-    } else if (building.definitionId.includes('wall')) {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.15, 0.18), material);
-      wall.position.y = 0.58;
-      wall.castShadow = true;
-      root.add(wall);
-    } else if (building.definitionId.includes('gate')) {
-      this.addPlacedGate(root, building);
-    } else if (building.definitionId.includes('fence')) {
-      if (building.definitionId.startsWith('stone') || building.definitionId.startsWith('metal')) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.42, 0.18), material);
-        rail.position.y = 0.42;
-        rail.castShadow = true;
-        root.add(rail);
-        for (const x of [-0.88, 0.88]) {
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.82, 0.22), material);
-          post.position.set(x, 0.41, 0);
-          post.castShadow = true;
-          root.add(post);
-        }
-      } else void this.addModel(root, 'entrance.railing', { x: 0, y: 0, z: 0 }, 0, 0.92);
-    } else if (building.definitionId === 'field-cache') {
-      this.addModel(root, 'survival.chest', { x: 0, y: 0, z: 0 }, 0, 0.78);
-    } else if (building.definitionId === 'warehouse') {
-      const shell = new THREE.Mesh(new THREE.BoxGeometry(2.85, 1.55, 1.82), stone);
-      shell.position.set(1, 0.78, 0.5);
-      shell.castShadow = true;
-      root.add(shell);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.05, 0.18, 2.02), metal);
-      roof.position.set(1, 1.64, 0.5);
-      roof.castShadow = true;
-      root.add(roof);
-      const door = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.2, 0.12), wood);
-      door.position.set(1, 0.62, 1.43);
-      root.add(door);
-      for (const x of [-0.05, 2.05]) this.addModel(root, 'survival.chest', { x, y: 0, z: 1.08 }, 0, 0.68);
-    } else if (building.definitionId === 'logistics-hub') {
-      const platform = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 1, 0.24, 8), metal);
-      platform.position.set(0.5, 0.12, 0.5);
-      platform.castShadow = true;
-      root.add(platform);
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 1.75, 8), metal);
-      mast.position.set(0.5, 1, 0.5);
-      mast.castShadow = true;
-      root.add(mast);
-      for (const [x, z] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
-        const beacon = new THREE.Mesh(
-          new THREE.SphereGeometry(0.13, 10, 8),
-          new THREE.MeshStandardMaterial({ color: 0x7fe3b0, emissive: 0x246b4b, emissiveIntensity: 1.6 }),
-        );
-        beacon.position.set(x, 0.56, z);
-        root.add(beacon);
-      }
-      const signal = new THREE.PointLight(0x7fe3b0, 2.4, 4, 2);
-      signal.position.set(0.5, 1.82, 0.5);
-      root.add(signal);
-    } else if (building.definitionId === 'workbench') {
-      this.addModel(root, 'survival.workbench-anvil', { x: 0.5, y: 0, z: 0 }, 0, 1.05);
-    } else if (building.definitionId === 'farm-counter') {
-      const counter = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.78, 0.62), wood);
-      counter.position.set(0.5, 0.39, 0);
-      counter.castShadow = true;
-      root.add(counter);
-      this.addModel(root, 'survival.barrel', { x: -0.2, y: 0, z: 0.55 }, 0, 0.62);
-      this.addModel(root, 'town.banner-green', { x: 1.25, y: 0, z: -0.15 }, 0, 1.2);
-    } else if (building.definitionId === 'small-pen') {
-      for (const [x, z, rotation] of [[0.5, -0.42, 0], [0.5, 1.42, 0], [-0.42, 0.5, Math.PI / 2], [1.42, 0.5, Math.PI / 2]] as const) {
-        void this.addModel(root, 'entrance.railing', { x, y: 0, z }, rotation, 0.82);
-      }
-      const bedding = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 0.18, 8), straw);
-      bedding.position.set(0.5, 0.1, 0.5);
-      root.add(bedding);
-      if ((building.housing?.bin.fiber ?? 0) > 0) {
-        const ready = new THREE.PointLight(0xffdf74, 1.8, 2.5, 2);
-        ready.position.set(0.5, 0.55, 0.5);
-        root.add(ready);
-      }
-    } else if (building.definitionId === 'barn') {
-      const walls = new THREE.Mesh(
-        new THREE.BoxGeometry(2.8, 1.45, 1.75),
-        new THREE.MeshStandardMaterial({ color: 0x8f3f2f, roughness: 0.92 }),
-      );
-      walls.position.set(1, 0.73, 0.5);
-      walls.castShadow = true;
-      root.add(walls);
-      const roof = new THREE.Mesh(
-        new THREE.ConeGeometry(2.05, 1.0, 4),
-        new THREE.MeshStandardMaterial({ color: 0x4b3024, roughness: 0.96 }),
-      );
-      roof.position.set(1, 1.65, 0.5);
-      roof.rotation.y = Math.PI / 4;
-      roof.scale.z = 0.7;
-      roof.castShadow = true;
-      root.add(roof);
-      void this.worldArt?.add(root,{key:'entrance.roof',x:1,y:1.3,z:.5,height:.9,width:3.25,depth:2.2})
-        .then((model)=>{if(model)roof.visible=false;});
-      this.addModel(root, 'town.door-wood', { x: 1, y: 0, z: 1.39 }, Math.PI, 0.72);
-      this.addModel(root, 'survival.barrel', { x: 2.05, y: 0, z: 1.12 }, 0, 0.66);
-    } else if (building.definitionId === 'stone-yard') {
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.18, 1.9), wood);
-      curb.position.set(0.5, 0.08, 0.5);
-      curb.castShadow = true;
-      root.add(curb);
-      const rockMaterial = new THREE.MeshStandardMaterial({ color: 0x747b78, roughness: 1 });
-      const stored = Math.min(7, Math.ceil((building.producer?.bin.stone ?? 0) / 3));
-      for (let index = 0; index < Math.max(3, stored); index += 1) {
-        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 + (index % 2) * 0.06, 0), rockMaterial);
-        rock.position.set(0.05 + (index % 3) * 0.48, 0.3 + Math.floor(index / 3) * 0.3, 0.25 + (index % 2) * 0.55);
-        rock.rotation.set(index * 0.4, index * 0.7, 0);
-        rock.castShadow = true;
-        root.add(rock);
-      }
-      this.addModel(root, 'survival.workbench-anvil', { x: 1.32, y: 0.18, z: 1.18 }, Math.PI / 2, 0.72);
-    } else if (building.definitionId === 'cart-dock') {
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.2, 1.4), wood);
-      deck.position.set(0.5, 0.2, 0.5);
-      deck.castShadow = true;
-      root.add(deck);
-      const wheelMaterial = new THREE.MeshStandardMaterial({ color: 0x3f2b1d, roughness: 0.95 });
-      for (const x of [-0.25, 1.25]) for (const z of [0.12, 0.88]) {
-        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.14, 12), wheelMaterial);
-        wheel.position.set(x, 0.25, z);
-        wheel.rotation.z = Math.PI / 2;
-        wheel.castShadow = true;
-        root.add(wheel);
-      }
-      const hitch = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1.25), wood);
-      hitch.position.set(0.5, 0.34, -0.55);
-      root.add(hitch);
-      this.addModel(root, 'survival.barrel', { x: 0.12, y: 0.3, z: 0.5 }, 0, 0.58);
-      this.addModel(root, 'survival.chest', { x: 0.88, y: 0.3, z: 0.52 }, 0, 0.58);
-    } else if (building.definitionId === 'furnace') {
-      const furnace = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.86, 1.3, 10), stone);
-      furnace.position.set(0.5, 0.65, 0);
-      furnace.castShadow = true;
-      root.add(furnace);
-      if (building.furnace?.queue.length) {
-        const glow = new THREE.PointLight(0xff6a28, 4, 4, 2);
-        glow.position.set(0.5, 0.45, 0.65);
-        root.add(glow);
-      }
-    } else if (building.definitionId === 'woodlot-planter') {
-      this.addWoodlotPlanter(root, building, wood);
-    } else if (building.definitionId === 'garden-bed') {
-      const bed = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.26, 0.9), wood);
-      bed.position.set(0.5, 0.1, 0);
-      root.add(bed);
-      this.addGardenBedCrop(root, building);
-    } else if (building.definitionId === 'bed') {
-      const bed = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.28, 0.8), straw);
-      bed.position.set(0.45, 0.18, 0);
-      root.add(bed);
-    } else if (building.definitionId === 'air-purifier') {
-      const column = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.1, 0.62), stone);
-      column.position.y = 0.55;
-      column.castShadow = true;
-      root.add(column);
-      const vent = new THREE.PointLight(0x7fe3b0, 2, 3, 2);
-      vent.position.y = 1.2;
-      root.add(vent);
-    } else if (building.definitionId === 'war-table') {
-      // A two-tile map table: dark timber frame, parchment surface, standing
-      // markers, and a banner.
-      const frame = new THREE.MeshStandardMaterial({ color: 0x3f2c1c, roughness: 0.9 });
-      const top = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 0.9), frame);
-      top.position.set(0.5, 0.78, 0);
-      top.castShadow = true;
-      root.add(top);
-      const map = new THREE.Mesh(
-        new THREE.BoxGeometry(1.7, 0.03, 0.74),
-        new THREE.MeshStandardMaterial({ color: 0xd9c79a, roughness: 0.95 }),
-      );
-      map.position.set(0.5, 0.855, 0);
-      root.add(map);
-      const legGeo = new THREE.BoxGeometry(0.12, 0.72, 0.12);
-      for (const [lx, lz] of [[-0.34, -0.36], [-0.34, 0.36], [1.34, -0.36], [1.34, 0.36]] as const) {
-        const leg = new THREE.Mesh(legGeo, frame);
-        leg.position.set(lx, 0.36, lz);
-        leg.castShadow = true;
-        root.add(leg);
-      }
-      const pinGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.16, 6);
-      const pins: readonly [number, number, number][] = [
-        [0.02, -0.14, 0xc94a3a], [0.86, 0.16, 0xc94a3a], [0.5, -0.02, 0x6fbf73],
-      ];
-      for (const [px, pz, color] of pins) {
-        const pin = new THREE.Mesh(pinGeo, new THREE.MeshStandardMaterial({ color, roughness: 0.6 }));
-        pin.position.set(px, 0.95, pz);
-        root.add(pin);
-      }
-      this.addModel(root, 'town.banner-red', { x: 1.5, y: 0, z: -0.1 }, 0, 1.7);
-    } else if (building.definitionId === 'turret') {
-      // A swivel bolt-thrower on a timber platform. The magazine light is the
-      // ammo tell.
-      const platform = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.22, 0.8), wood);
-      platform.position.y = 0.11;
-      platform.castShadow = true;
-      root.add(platform);
-      const ballast = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 0.22, 8), stone);
-      ballast.position.y = 0.33;
-      root.add(ballast);
-      const head = new THREE.Mesh(
-        new THREE.BoxGeometry(0.46, 0.34, 0.46),
-        new THREE.MeshStandardMaterial({ color: 0x3c4550, roughness: 0.7, metalness: 0.3 }),
-      );
-      head.position.y = 0.61;
-      head.castShadow = true;
-      root.add(head);
-      const barrel = new THREE.Mesh(
-        new THREE.BoxGeometry(0.62, 0.1, 0.1),
-        new THREE.MeshStandardMaterial({ color: 0x24282d, roughness: 0.6, metalness: 0.4 }),
-      );
-      barrel.position.set(0.42, 0.63, 0);
-      root.add(barrel);
-      const loaded = (building.turret?.ammo ?? 0) > 0;
-      const magazine = new THREE.Mesh(
-        new THREE.BoxGeometry(0.2, 0.08, 0.2),
-        new THREE.MeshStandardMaterial({
-          color: loaded ? 0x7fe3b0 : 0x8a3a34,
-          emissive: loaded ? 0x2f6b4e : 0x3a1512,
-          roughness: 0.5,
-        }),
-      );
-      magazine.position.y = 0.82;
-      root.add(magazine);
+    if(this.constructionArt.attachStatic(root,building))return;
+    this.addFacilityLevelTrim(root,building);
+    const definition=buildableById(building.definitionId);
+    if(definition.boundaryClass==='door')this.addPlacedDoor(root,building);
+    else if(definition.boundaryClass==='gate')this.addPlacedGate(root,building);
+    else {
+      root.add(this.constructionArt.create(building));
+      // Production stages remain separate from immutable crafted foundations.
+      if(building.definitionId==='garden-bed')this.addGardenBedCrop(root,building);
+      if(building.definitionId==='woodlot-planter')this.addWoodlotPlanter(root,building);
     }
-    root.userData.visualStyle='quaternius';
-    root.traverse((child)=>{
-      if(!(child instanceof THREE.Mesh))return;
-      if(child.material===wood||child.material===straw) void this.worldArt?.surface(child,'entrance.deck',.5);
-      else if(child.material===stone) void this.worldArt?.surface(child,'entrance.paving',.4);
-    });
   }
 
   /**
@@ -2335,48 +2008,14 @@ export class Elaris3DRenderer {
    * updateDoorSwings can rotate it open/closed as the player passes through.
    */
   private addPlacedDoor(root: THREE.Group, building: BuildingState): void {
-    const W = 0.95;   // opening span across the tile edge
-    const H = 1.5;    // frame height
-    const D = 0.16;   // frame depth
-    const jt = 0.12;  // jamb thickness
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x2a1c12, roughness: 0.85 });
-    const jambGeo = new THREE.BoxGeometry(jt, H, D);
-    for (const side of [-1, 1] as const) {
-      const jamb = new THREE.Mesh(jambGeo, frameMat);
-      jamb.position.set(side * (W / 2 - jt / 2), H / 2, 0);
-      jamb.castShadow = true;
-      root.add(jamb);
-    }
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(W, 0.16, D), frameMat);
-    lintel.position.set(0, H - 0.08, 0);
-    lintel.castShadow = true;
-    root.add(lintel);
-
-    // Warm oak-red for wood, deep woven gold for thatch — distinct from walls.
-    const leafColor = building.definitionId.startsWith('thatch') ? 0xb2942f
-      : building.definitionId.startsWith('stone') ? 0x737b79
-        : building.definitionId.startsWith('metal') ? 0x56616b : 0x8a4b24;
-    const pivot = new THREE.Group();
-    pivot.position.set(-(W / 2 - jt), 0, 0); // hinge at the inner face of the left jamb
-    root.add(pivot);
-    const leafW = W - 2 * jt;
-    const leafH = H - 0.18;
-    const leaf = new THREE.Mesh(
-      new THREE.BoxGeometry(leafW, leafH, 0.07),
-      new THREE.MeshStandardMaterial({ color: leafColor, roughness: 0.7 }),
-    );
-    leaf.position.set(leafW / 2, leafH / 2 + 0.02, 0);
-    leaf.castShadow = true;
-    pivot.add(leaf);
-    const knob = new THREE.Mesh(
-      new THREE.SphereGeometry(0.05, 8, 8),
-      new THREE.MeshStandardMaterial({ color: 0xe8c15a, roughness: 0.4, metalness: 0.6 }),
-    );
-    knob.position.set(leafW - 0.09, leafH / 2 + 0.02, 0.06);
-    pivot.add(knob);
-
-    pivot.rotation.y = (this.doorOpenness.get(building.id) ?? 0) * DOOR_OPEN_ANGLE;
-    this.doorPivots.set(building.id, { pivot, cx: root.position.x, cz: root.position.z });
+    const frame=new CraftGeometry(),W=.95,H=1.5,jamb=.12;
+    for(const side of [-1,1])frame.box([side*(W/2-jamb/2),H/2,0],[jamb,H,.16],CRAFT.dark);
+    frame.box([0,H-.08,0],[W,.16,.16],CRAFT.wood);
+    frame.finish(root,'door.frame');
+    const pivot=new THREE.Group();pivot.position.x=-(W/2-jamb);root.add(pivot);
+    pivot.add(createConstructionLeaf(buildableById(building.definitionId).material??'wood',false));
+    pivot.rotation.y=(this.doorOpenness.get(building.id)??0)*DOOR_OPEN_ANGLE;
+    this.doorPivots.set(building.id,{pivot,cx:root.position.x,cz:root.position.z});
   }
 
   /** Two one-tile leaves meet in the middle and swing apart on outer hinges. */
@@ -2397,8 +2036,15 @@ export class Elaris3DRenderer {
   }
 
   private addPlacedGate(root: THREE.Group, building: BuildingState): void {
-    const { pivot, oppositePivot } = this.addDoubleGate(root, 2, this.doorOpenness.get(building.id) ?? 0);
-    this.doorPivots.set(building.id, { pivot, oppositePivot, cx: root.position.x, cz: root.position.z });
+    const pivot=new THREE.Group(),oppositePivot=new THREE.Group();
+    pivot.name='gate.hinge-left';oppositePivot.name='gate.hinge-right';
+    pivot.position.x=-1;oppositePivot.position.x=1;root.add(pivot,oppositePivot);
+    const tier=buildableById(building.definitionId).material??'wood';
+    pivot.add(createConstructionLeaf(tier,true));
+    const right=createConstructionLeaf(tier,true);right.rotation.y=Math.PI;oppositePivot.add(right);
+    const openness=this.doorOpenness.get(building.id)??0;
+    pivot.rotation.y=openness*DOOR_OPEN_ANGLE;oppositePivot.rotation.y=-openness*DOOR_OPEN_ANGLE;
+    this.doorPivots.set(building.id,{pivot,oppositePivot,cx:root.position.x,cz:root.position.z});
   }
 
   /**
@@ -3210,12 +2856,14 @@ export class Elaris3DRenderer {
     if (reducedMotion || time - this.lastFurnaceEffectAt < 480) return;
     const furnace = this.state.buildings.find((building) => building.definitionId === 'furnace' && (building.furnace?.queue.length ?? 0) > 0);
     if (!furnace) return;
+    const furnaceRoot=this.entityVisuals.get(`building:${furnace.id}`)?.root;
+    if(!furnaceRoot)return;
     this.lastFurnaceEffectAt = time;
     const mesh = new THREE.Mesh(
       new THREE.IcosahedronGeometry(0.11, 0),
       new THREE.MeshBasicMaterial({ color: 0xb9aea0, transparent: true, opacity: 0.65 }),
     );
-    mesh.position.set(furnace.tileX + 0.55, 1.35, furnace.tileY + 0.5);
+    mesh.position.set(.5,2.08,0);furnaceRoot.localToWorld(mesh.position);
     this.feedbackRoot.add(mesh);
     this.particles.push({
       mesh,

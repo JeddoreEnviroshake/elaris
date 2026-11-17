@@ -1085,8 +1085,9 @@ export class GameplayHud {
   setBattleMode(active: boolean): void {
     this.battleMode = active;
     this.statusStack.style.display = active ? 'none' : 'flex';
-    this.questCelebration.setHidden(active);
-    this.blueprintCelebration.setHidden(active);
+    const modalActive=active||this.getOpenFacilityId()!==null;
+    this.questCelebration.setHidden(modalActive);
+    this.blueprintCelebration.setHidden(modalActive);
     this.refreshThumbControls();
     if (active) this.dangerGraceTimer.style.display = 'none';
   }
@@ -1500,6 +1501,8 @@ export class GameplayHud {
     this.facilityHeading.textContent = buildableById(building.definitionId).displayName;
     this.menu?.close();
     this.facilityPanel.style.display = 'block';
+    this.questCelebration.setHidden(true);
+    this.blueprintCelebration.setHidden(true);
     this.refreshFacilityPanel();
   }
 
@@ -1824,6 +1827,8 @@ export class GameplayHud {
 
   closeFacility(): void {
     this.facilityPanel.style.display = 'none';
+    this.questCelebration.setHidden(this.battleMode);
+    this.blueprintCelebration.setHidden(this.battleMode);
   }
 
   /**
