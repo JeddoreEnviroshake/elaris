@@ -3,7 +3,7 @@ import { isWithinTownSafeZoneWorldPosition } from '../content/townDefences';
 import { isElarisSanctuary } from '../simulation/elarisFall';
 import { creaturePurifiedCells } from '../simulation/creatureRoles';
 import { environments } from '../simulation/environmentProgress';
-import type { GameState } from '../simulation/state';
+import type { BuildingDefinitionId, BuildingState, GameState } from '../simulation/state';
 import {
   airPurifierProtectedCells,
   isPlayerEnclosed,
@@ -98,11 +98,10 @@ export function dangerSafeCells(state: GameState, threat: DangerThreat): string[
   return [...cells].sort(compareCells);
 }
 
-/** Player-built purifier coverage only, used by the persistent blue floor cue. */
+/** All local clean-air coverage, including working creatures. */
 export function purifierProtectedCells(state: GameState): string[] {
-  // A working Mistmoth's square is drawn in the same blue as a purifier's: the
-  // cue answers "where can I breathe", and the player should not have to know
-  // which of the two is holding a given tile.
+  // The clean-air status answers "where can I breathe", regardless of whether
+  // a creature or a purifier is holding the tile.
   return [...unionCells(airPurifierProtectedCells(state.buildings), creaturePurifiedCells(state))].sort(compareCells);
 }
 
@@ -112,9 +111,27 @@ function unionCells(left: ReadonlySet<string>, right: ReadonlySet<string>): Set<
   return merged;
 }
 
-/** Compact strips for rendering the persistent protected-floor highlight. */
+/** Compact strips for rendering protected-floor coverage. */
 export function purifierProtectedRects(state: GameState): DangerSafeRect[] {
   return cellsToRects(purifierProtectedCells(state));
+}
+
+/** Preview only the purifier being placed or explicitly inspected. Never mutate the world. */
+export function purifierCoveragePreview(
+  state: GameState,
+  placement: { definitionId: BuildingDefinitionId; tileX: number; tileY: number; valid: boolean } | null,
+  inspectedBuildingId: string | null,
+): DangerSafeRect[] {
+  // Any placement takes precedence over the facility panel, including invalid ghosts.
+  const purifier: BuildingState | undefined = placement
+    ? placement.definitionId === 'air-purifier' && placement.valid
+      ? { id: 'purifier-preview', definitionId: 'air-purifier', tileX: placement.tileX, tileY: placement.tileY }
+      : undefined
+    : state.buildings.find((building) => building.id === inspectedBuildingId && building.definitionId === 'air-purifier');
+  if (!purifier) return [];
+  const buildings = state.buildings.filter((building) => building.definitionId !== 'air-purifier');
+  const cells = airPurifierProtectedCells([...buildings, purifier]);
+  return cellsToRects([...cells].sort(compareCells));
 }
 
 function cellsToRects(cells: readonly string[]): DangerSafeRect[] {

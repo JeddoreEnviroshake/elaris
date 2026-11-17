@@ -168,6 +168,7 @@
 #admin-panel>div:first-child>strong {font:400 22px var(--elaris-font-display)!important;color:#ead6a7}
 [data-facility-surface] {width:min(660px,calc(100vw - 28px))!important;max-height:calc(100dvh - 64px)!important;padding:22px!important}
 [data-facility-surface]>strong:first-child {font:400 25px var(--elaris-font-display);color:#e7d0a1}
+[data-facility-surface][data-purifier-inspection] {top:auto!important;bottom:calc(env(safe-area-inset-bottom) + 108px)!important;transform:translateX(-50%)!important;width:min(320px,calc(100vw - 32px))!important;box-sizing:border-box;max-height:34dvh!important;padding:14px!important}
 [data-world-map-overlay] {background:radial-gradient(ellipse,#071d13aa,#05160fd9)!important}
 [data-world-map-overlay]>.elaris-panel {padding:23px!important;border-radius:16px!important;border-color:#c1a56e99!important}
 [aria-label="Close large map"] {min-height:44px!important}
@@ -207,6 +208,7 @@
   .eb-bottom {padding:7px 8px 10px!important;gap:6px!important}.eb-actions .elaris-button{font-size:10px!important;min-height:44px!important;padding:5px!important}
   [data-area-splash] {font-size:16px!important;max-width:65vw!important;top:24%!important}
   [data-facility-surface] {max-height:calc(100dvh - 32px)!important;padding:17px!important}
+  [data-facility-surface][data-purifier-inspection] {bottom:calc(env(safe-area-inset-bottom) + 220px)!important}
   [data-world-map-overlay]>.elaris-panel {padding:15px!important}
   [data-ui-panel=npc-dialogue] {padding:14px!important;gap:10px!important;grid-template-columns:48px minmax(0,1fr)!important}
   [data-ui-panel=npc-dialogue]>div:first-child {width:44px!important;height:44px!important;font-size:18px!important}

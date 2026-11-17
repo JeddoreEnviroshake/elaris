@@ -255,6 +255,7 @@ export class GameplayHud {
   private readonly root: HTMLDivElement;
   private readonly statusStack: HTMLDivElement;
   private readonly healthBar: HTMLDivElement;
+  private readonly purifiedAir: HTMLDivElement;
   private readonly healthBarFill: HTMLDivElement;
   private readonly healthBarValue: HTMLSpanElement;
   private readonly staminaBar: HTMLDivElement;
@@ -420,6 +421,20 @@ export class GameplayHud {
     this.healthBar = health.root;
     this.healthBarFill = health.fill;
     this.healthBarValue = health.value;
+    this.purifiedAir = div({
+      display: 'none', alignItems: 'center', gap: '6px', padding: '3px 9px',
+      borderRadius: '9px', color: '#b9ebd2', background: 'rgba(9,20,14,0.82)',
+      font: '500 12px system-ui, sans-serif', pointerEvents: 'none',
+    });
+    this.purifiedAir.dataset.purifiedAir = '';
+    this.purifiedAir.setAttribute('role', 'status');
+    const airIcon = document.createElement('span');
+    airIcon.textContent = '≋';
+    airIcon.setAttribute('aria-hidden', 'true');
+    const airLabel = document.createElement('span');
+    airLabel.textContent = 'Purified air';
+    this.purifiedAir.append(airIcon, airLabel);
+    this.purifiedAir.title = 'Protected from poison fog';
     const stamina = this.buildVitalBar('SP', 'playerStamina', '#e2c15a');
     this.staminaBar = stamina.root;
     this.staminaBarFill = stamina.fill;
@@ -1049,7 +1064,7 @@ export class GameplayHud {
     // uninterrupted stack beneath the always-visible pair.
     this.statusStack.append(
       this.survivalTimer, this.xpBar, this.blueprintClaim,
-      this.healthBar, this.staminaBar, this.manaBar,
+      this.healthBar, this.purifiedAir, this.staminaBar, this.manaBar,
     );
     this.root.append(this.statusStack, this.resourceFlash, this.dangerGraceTimer, this.target, this.actionButton, this.sprintButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
     this.root.append(this.gatherFeedback);
@@ -1337,6 +1352,7 @@ export class GameplayHud {
     tameTarget: WildCreatureState | null = null,
   ): void {
     const player = this.state.player;
+    this.purifiedAir.style.display = isPlayerSheltered(this.state) ? 'flex' : 'none';
     this.refreshVitalBar(
       this.healthBar, this.healthBarFill, this.healthBarValue, 'hp', 'Health',
       player.hp, player.maxHp,
@@ -1536,6 +1552,7 @@ export class GameplayHud {
     const logisticsHub = this.currentFacility?.definitionId === 'logistics-hub' ? this.currentFacility : null;
     const defence = turret ?? warTable;
     const purifier = this.currentFacility?.definitionId === 'air-purifier';
+    this.facilityPanel.toggleAttribute('data-purifier-inspection', purifier);
     this.facilityRecipes.style.display = cache || furnace || farmCounter || housing || workerFacility || logisticsHub || defence || purifier ? 'none' : 'block';
     this.facilityStorage.style.display = cache ? 'block' : 'none';
     this.facilityFurnace.style.display = furnace ? 'block' : 'none';

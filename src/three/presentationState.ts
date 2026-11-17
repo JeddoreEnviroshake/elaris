@@ -41,6 +41,8 @@ export interface ThreePresentationState {
   readonly shelterGuide?: { tileX: number; tileY: number } | null;
   readonly journeyWaypoint?: { tileX: number; tileY: number; label: string } | null;
   readonly placement: BuildPlacementPresentation | null;
+  /** Explicitly opened facility; proximity or hovering alone is not inspection. */
+  readonly inspectedBuildingId?: string | null;
   /** Placed building the delete prompt is targeting, drawn in the blocked red. */
   readonly selection: BuildPlacementPresentation | null;
   readonly target: InteractionTargetPresentation | null;

@@ -375,7 +375,7 @@ describe('top-right status stack', () => {
       // The blueprint claim strip rides under the XP bar that announced the
       // level, ahead of the vitals that come and go.
       'data-survival-timer', 'data-player-xp', 'data-testid', 'data-player-health',
-      'data-player-stamina', 'data-player-mana',
+      'data-purified-air', 'data-player-stamina', 'data-player-mana',
     ]);
     expect(stack.style.flexDirection).toBe('column');
     expect(stack.querySelector<HTMLElement>('[data-player-health]')!.style.minHeight).toBe('');
@@ -514,6 +514,38 @@ describe('context action override', () => {
 });
 
 describe('survival timer badge', () => {
+  it('shows purified air in safe weather and fog, and clears it on leaving coverage or losing the purifier', () => {
+    const state = createInitialState(123);
+    state.currentArea = { key: '1,1', x: 1, y: 1, name: 'Away', theme: 'forest', seed: 9 };
+    state.buildings = [{ id: 'purifier', definitionId: 'air-purifier', tileX: 20, tileY: 20 }];
+    state.player.x = 20 * 16 + 8;
+    state.player.y = 20 * 16 + 8;
+    const noop = (): void => {};
+    const actions: GameplayHudActions = {
+      onAction: noop, onCraftTool: noop, onCraftSnare: noop, onCraftReinforcedSnare: noop, onCraftArrows: noop, onCraftClothMask: noop,
+      onEnqueueIronSmelt: noop, onCollectFurnace: noop, onEquipTool: noop, onSetCreatureRole: noop, onSetBattleCompanion: noop,
+      onSelectCompanionAbility: noop, onWithdrawFromCache: noop, onSpendAttribute: noop, onClaimQuestReward: () => false, onCraftOpened: noop,
+    };
+    const hud = new GameplayHud(document.body, state, actions);
+    const badge = document.querySelector<HTMLElement>('[data-purified-air]')!;
+    hud.refresh(null);
+    expect(badge.style.display).toBe('flex');
+    expect(badge.textContent).toContain('Purified air');
+    state.tick = 10 * 60 * 60;
+    hud.refresh(null);
+    expect(badge.style.display).toBe('flex');
+    state.player.x = 24 * 16;
+    hud.refresh(null);
+    expect(badge.style.display).toBe('none');
+    state.player.x = 20 * 16 + 8;
+    hud.refresh(null);
+    expect(badge.style.display).toBe('flex');
+    state.buildings = [];
+    hud.refresh(null);
+    expect(badge.style.display).toBe('none');
+    hud.destroy();
+  });
+
   it('shows the alternating safe and danger countdown states', () => {
     const state = createInitialState(123);
     // Exercise exposed/sheltered badge states away from Elaris's permanent

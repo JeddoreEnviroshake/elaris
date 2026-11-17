@@ -5,11 +5,41 @@ import {
   playerExposedTo,
   purifierProtectedCells,
   purifierProtectedRects,
+  purifierCoveragePreview,
 } from '../../src/scenes/dangerPresentation';
 import { createInitialState } from '../../src/simulation/state';
 import { enclosedEnvironment } from './helpers/buildings';
 
 describe('danger presentation', () => {
+  it('previews only the explicitly inspected purifier, including its upgraded outdoor range', () => {
+    const state = createInitialState(322);
+    state.buildings = [
+      { id: 'near', definitionId: 'air-purifier', tileX: 20, tileY: 20, level: 2 },
+      { id: 'far', definitionId: 'air-purifier', tileX: 40, tileY: 40 },
+    ];
+    expect(purifierCoveragePreview(state, null, null)).toEqual([]);
+    expect(purifierCoveragePreview(state, null, 'missing')).toEqual([]);
+    const preview = purifierCoveragePreview(state, null, 'near');
+    expect(preview).toHaveLength(5);
+    expect(preview.every((rect) => rect.tileX === 18 && rect.tilesWide === 5)).toBe(true);
+    state.buildings = [];
+    expect(purifierCoveragePreview(state, null, 'near')).toEqual([]);
+  });
+
+  it('previews the prospective enclosed room without placing anything, and hides invalid or unrelated placement', () => {
+    const state = createInitialState(322);
+    state.buildings = enclosedEnvironment(10, 10, 3, 2, 'indoor');
+    const before = structuredClone(state.buildings);
+    const placement = { definitionId: 'air-purifier' as const, tileX: 11, tileY: 10, valid: true };
+    expect(purifierCoveragePreview(state, placement, null)).toEqual([
+      { tileX: 10, tileY: 10, tilesWide: 3, tilesHigh: 1 },
+      { tileX: 10, tileY: 11, tilesWide: 3, tilesHigh: 1 },
+    ]);
+    expect(state.buildings).toEqual(before);
+    state.buildings.push({ id: 'open', definitionId: 'air-purifier', tileX: 40, tileY: 40 });
+    expect(purifierCoveragePreview(state, { ...placement, valid: false }, 'open')).toEqual([]);
+    expect(purifierCoveragePreview(state, { ...placement, definitionId: 'bed' }, 'open')).toEqual([]);
+  });
   it('tints each threat its own hue: green poison, black night, violet storm', () => {
     const { fog, raid, storm } = DANGER_PRESENTATION;
     expect(new Set([fog.tintColor, raid.tintColor, storm.tintColor]).size).toBe(3);

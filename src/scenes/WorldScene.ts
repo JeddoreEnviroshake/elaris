@@ -380,6 +380,7 @@ export class WorldScene extends Phaser.Scene {
       journalOpen:this.inventoryPanel?.open??false,
       worldBackdrop: this.adminPanel?.open === true && !this.adminPanel.worldPreviewActive,
       placement: this.buildMode?.getPresentationState() ?? null,
+      inspectedBuildingId: this.hud?.getOpenFacilityId() ?? null,
       selection: this.buildMode?.getSelectionPresentationState() ?? null,
       batchPlacements: this.buildMode?.getBatchPresentationStates() ?? [],
       shelterGuide: this.paddockGuide?.visibleSite ?? this.shelterGuide?.visibleSite ?? null,

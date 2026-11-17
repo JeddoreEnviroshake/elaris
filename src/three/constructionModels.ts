@@ -15,8 +15,8 @@ export function createConstructionModel(id:BuildingDefinitionId,active=false):TH
   const definition=buildableById(id),root=new THREE.Group(),s=new CraftGeometry();
   root.name=`construction.${id}`;root.userData.visualStyle='woodland-crafted';
   const tier=TIERS[definition.material??'wood'],box=s.box.bind(s);
-  const signal=(geometry:THREE.BufferGeometry,at:Point,color:number):void=>{
-    const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.65,roughness:.65}));
+  const signal=(geometry:THREE.BufferGeometry,at:Point,color:number,intensity=.65):void=>{
+    const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:intensity,roughness:.65}));
     mesh.position.set(...at);mesh.name=`construction.${id}.signal`;root.add(mesh);
   };
   const cx=(definition.tilesWide-1)/2,cz=(definition.tilesHigh-1)/2;
@@ -196,7 +196,7 @@ export function createConstructionModel(id:BuildingDefinitionId,active=false):TH
     s.add(new THREE.CylinderGeometry(hub?.67:.34,hub?.81:.42,.18,8),C.stone,[x,.10,z]);
     s.add(new THREE.CylinderGeometry(.20,.28,hub?1.30:.82,8),C.dark,[x,hub?.83:.60,z]);
     for(let i=0;i<5;i++)s.ring([x,.32+i*.14,z],.29,.035,C.brass);
-    signal(new THREE.OctahedronGeometry(hub?.25:.18),[x,hub?1.58:1.17,z],0x8fbca5);
+    signal(new THREE.OctahedronGeometry(hub?.25:.18),[x,hub?1.58:1.17,z],0x8fbca5,hub?.65:.35);
     for(const side of [-1,1])s.tube([[x+side*.31,.70,z],[x+side*.40,1.1,z],[x+side*.18,hub?1.72:1.28,z]],.026,C.brass,true);
     if(hub)for(const side of [-1,1])for(const end of [-1,1]) {
       box([x+side*.67,.32,z+end*.67],[.15,.43,.15],C.wood);s.sphere([x+side*.67,.56,z+end*.67],[.08,.08,.08],0x94b6a0);

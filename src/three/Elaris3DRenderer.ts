@@ -74,7 +74,7 @@ import {
 import {
   DANGER_PRESENTATION,
   playerExposedTo,
-  purifierProtectedRects,
+  purifierCoveragePreview,
 } from '../scenes/dangerPresentation';
 import {CombatEffects,COMBAT_PALETTE} from './combatEffects';
 import { TownRoom, type TownRoomSnapshot } from './townRooms';
@@ -179,7 +179,7 @@ const EXPOSURE_TINT_FADE_OUT_SECONDS = 0.6;
 const EXPOSURE_CHECK_MS = 200;
 const DANGER_MASK_REFRESH_MS = 400;
 const PROTECTION_HIGHLIGHT_COLOR = 0x79efc2;
-const PROTECTION_HIGHLIGHT_ALPHA = 0.11;
+const PROTECTION_HIGHLIGHT_ALPHA = 0.09;
 
 export interface ThreeRendererSnapshot {
   readonly drawCalls: number;
@@ -289,12 +289,6 @@ interface LandmarkBeacon {
   readonly baseOpacity: number;
 }
 
-interface ProtectionMaterial {
-  readonly material: THREE.MeshBasicMaterial;
-  readonly baseOpacity: number;
-  readonly dangerOpacity: number;
-  readonly phase: number;
-}
 
 /**
  * The `paint-*` intents predate aim-then-build: a drag with a ghost out now
@@ -366,8 +360,10 @@ export class Elaris3DRenderer {
   private journeySignature = '';
   private batchSignature = '';
   private shelterGuideSignature = '';
-  /** World-space floor wash for every tile currently reached by a purifier. */
+  /** Flat coverage preview, visible only while placing or inspecting a purifier. */
   private readonly protectionRoot = new THREE.Group();
+  private protectionRequest = '';
+  private lastProtectionSyncAt = Number.NEGATIVE_INFINITY;
   private readonly combatEffects = new CombatEffects();
   private lastCombatActionId=Number.NEGATIVE_INFINITY;
   private lastTameThrowId=Number.NEGATIVE_INFINITY;
@@ -412,7 +408,6 @@ export class Elaris3DRenderer {
   /** Each field-site container's closed and searched meshes, keyed `${siteId}#${index}`. */
   private readonly siteCrates = new Map<string, { closed: THREE.Object3D; searched: THREE.Object3D }>();
   private siteCrateSignature = '';
-  private readonly protectionMaterials: ProtectionMaterial[] = [];
   private readonly lastCreatureTraceAt = new Map<string, number>();
   private areaRevealStartedAt = performance.now();
   private readonly dangerOverlay: HTMLDivElement;
@@ -425,7 +420,6 @@ export class Elaris3DRenderer {
   private tintThreat: DangerThreat | null = null;
   private tintOpacity = -1;
   private protectionSignature = '';
-  private lastProtectionSyncAt = Number.NEGATIVE_INFINITY;
   private readonly creatureRigs = new Map<string, CreatureRig>();
   // Raiders live outside entityRoot: they move every tick, and entityRoot is
   // torn down and rebuilt whenever the entity signature changes.
@@ -860,6 +854,7 @@ export class Elaris3DRenderer {
     this.clearGroup(this.entityRoot);
     this.clearGroup(this.protectionRoot);
     this.protectionSignature = '';
+    this.protectionRequest = '';
     this.lastProtectionSyncAt = Number.NEGATIVE_INFINITY;
     // A raid belongs to one area; crossing a boundary drops its wave and any
     // arrow still in the air, and re-seeds the tracker against the new area.
@@ -888,7 +883,6 @@ export class Elaris3DRenderer {
     this.landmarkBeacon = null;
     this.siteCrates.clear();
     this.siteCrateSignature = '';
-    this.protectionMaterials.length = 0;
     this.lastCreatureTraceAt.clear();
     this.modelCount = 0;
     this.worldArt = new QuaterniusArt(this.models, this.worldRoot);
@@ -3044,7 +3038,7 @@ export class Elaris3DRenderer {
       this.scene.fog.far = Math.min(this.scene.fog.far, FIRST_PERSON_FOG_FAR);
     }
     this.updateDangerOverlay(time, deltaSeconds, reducedMotion);
-    this.updatePurifierProtection(time);
+    this.updatePurifierProtection(time, presentation);
     this.updateParticles(deltaSeconds);
     this.finish.render();
   }
@@ -3243,7 +3237,6 @@ export class Elaris3DRenderer {
     this.sun.target.updateMatrixWorld();
     this.updateLandmarkBeacon(time, reducedMotion, cue.night + cue.twilight * 0.3);
     this.syncFieldSiteCrates();
-    this.animatePurifierProtection(time, reducedMotion);
   }
 
   private updateLandmarkBeacon(time: number, reducedMotion: boolean, darkness: number): void {
@@ -3364,83 +3357,42 @@ export class Elaris3DRenderer {
     });
   }
 
-  /** Rebuild clean-air domes only when purifier coverage changes. */
-  private updatePurifierProtection(time: number): void {
-    if (time - this.lastProtectionSyncAt < DANGER_MASK_REFRESH_MS) return;
+  /** A uniform floor preview has no rings, domes or danger-phase pulsing. */
+  private updatePurifierProtection(time: number, presentation: ThreePresentationState | null): void {
+    const placement = presentation?.placement ?? null;
+    const inspectedId = presentation?.inspectedBuildingId ?? null;
+    // Closing inspection or entering another placement mode hides coverage immediately.
+    const active = placement ? placement.definitionId === 'air-purifier' && placement.valid : inspectedId !== null;
+    this.protectionRoot.visible = active;
+    if (!active) {
+      this.protectionRequest = '';
+      return;
+    }
+    const request = placement ? `${placement.tileX},${placement.tileY}` : inspectedId!;
+    if (request === this.protectionRequest && time - this.lastProtectionSyncAt < DANGER_MASK_REFRESH_MS) return;
+    this.protectionRequest = request;
     this.lastProtectionSyncAt = time;
-    const rects = purifierProtectedRects(this.state);
+    const rects = purifierCoveragePreview(
+      this.state, placement, inspectedId,
+    );
     const signature = rects.map((rect) =>
       `${rect.tileX},${rect.tileY},${rect.tilesWide},${rect.tilesHigh}`).join('|');
     if (signature === this.protectionSignature) return;
     this.protectionSignature = signature;
     this.clearGroup(this.protectionRoot);
-    this.protectionMaterials.length = 0;
-
-    rects.forEach((rect, index) => {
-      const centerX = rect.tileX + rect.tilesWide / 2;
-      const centerZ = rect.tileY + rect.tilesHigh / 2;
-      const phase = index * 1.73 + rect.tileX * 0.11 + rect.tileY * 0.07;
-      const floorMaterial = new THREE.MeshBasicMaterial({
+    for (const rect of rects) {
+      const material = new THREE.MeshBasicMaterial({
         color: PROTECTION_HIGHLIGHT_COLOR,
         transparent: true,
         opacity: PROTECTION_HIGHLIGHT_ALPHA,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
       });
-      const highlight = new THREE.Mesh(
-        new THREE.PlaneGeometry(rect.tilesWide, rect.tilesHigh),
-        floorMaterial,
-      );
-      highlight.name = `purifier-protection.${rect.tileX}.${rect.tileY}`;
+      const highlight = new THREE.Mesh(new THREE.PlaneGeometry(rect.tilesWide, rect.tilesHigh), material);
+      highlight.name = `purifier-coverage.${rect.tileX}.${rect.tileY}`;
       highlight.rotation.x = -Math.PI / 2;
-      highlight.position.set(centerX, 0.075, centerZ);
-
-      const ringMaterial = new THREE.MeshBasicMaterial({
-        color: 0xb9ffd5,
-        transparent: true,
-        opacity: 0.16,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-      });
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 36), ringMaterial);
-      ring.name = 'purifier-protection.edge';
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(centerX, 0.092, centerZ);
-      ring.scale.set(rect.tilesWide * 0.57, rect.tilesHigh * 0.57, 1);
-
-      const domeMaterial = new THREE.MeshBasicMaterial({
-        color: 0x79efc2,
-        transparent: true,
-        opacity: 0.025,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-      });
-      const dome = new THREE.Mesh(
-        new THREE.SphereGeometry(1, 22, 10, 0, Math.PI * 2, 0, Math.PI / 2),
-        domeMaterial,
-      );
-      dome.name = 'purifier-protection.dome';
-      dome.position.set(centerX, 0.04, centerZ);
-      dome.scale.set(rect.tilesWide * 0.62, 1.25 + Math.min(rect.tilesWide, rect.tilesHigh) * 0.25, rect.tilesHigh * 0.62);
-      this.protectionRoot.add(highlight, ring, dome);
-      this.protectionMaterials.push(
-        { material: floorMaterial, baseOpacity: PROTECTION_HIGHLIGHT_ALPHA, dangerOpacity: 0.17, phase },
-        { material: ringMaterial, baseOpacity: 0.16, dangerOpacity: 0.58, phase: phase + 1.1 },
-        { material: domeMaterial, baseOpacity: 0.025, dangerOpacity: 0.12, phase: phase + 2.2 },
-      );
-    });
-  }
-
-  private animatePurifierProtection(time: number, reducedMotion: boolean): void {
-    const timer = survivalSchedule(this.state);
-    const danger = timer.phase === 'danger' && timer.threat === 'fog' ? this.dangerFogStrength : 0;
-    for (const visual of this.protectionMaterials) {
-      const pulse = reducedMotion ? 0 : Math.sin(time * 0.002 + visual.phase) * 0.12;
-      visual.material.opacity = THREE.MathUtils.lerp(visual.baseOpacity, visual.dangerOpacity, danger)
-        * (1 + pulse);
+      highlight.position.set(rect.tileX + rect.tilesWide / 2, 0.075, rect.tileY + rect.tilesHigh / 2);
+      this.protectionRoot.add(highlight);
     }
   }
 

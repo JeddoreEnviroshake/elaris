@@ -84,7 +84,7 @@ export function openingFogGuidance(state: GameState): { title: string; detail: s
       : 'You are exposed. Enter purified air now. A broken enclosure reduces the purifier to its nearby tiles. Repair the missing edge or reach Elaris sanctuary at X 70, Y 90.', notice: false };
   }
   if (schedule.openingPhase === 'preparing') return {
-    title: `First fog in ${schedule.label}`, detail: `Get inside purified air before the countdown ends. The blue floor marks purifier coverage. Prepare storage and keep your entrance clear. Elaris sanctuary at X 70, Y 90 is a fallback. Leaving Elaris ends guided protection.`, notice: false };
+    title: `First fog in ${schedule.label}`, detail: `Get inside purified air before the countdown ends. The Purified air indicator confirms protection. Place or inspect an Air Purifier to see its coverage. Prepare storage and keep your entrance clear. Elaris sanctuary at X 70, Y 90 is a fallback. Leaving Elaris ends guided protection.`, notice: false };
   const home = chapter.shelterHome;
   return { title: 'Weather the next fog', detail: `The ordinary threat cycle is running. Spend time in purified air during a fog and survive until it clears.${home ? ` Your home is in ${home.areaKey} at X ${home.tileX}, Y ${home.tileY}.` : ''} Elaris sanctuary at X 70, Y 90 is a fallback.`, notice: false };
 }
