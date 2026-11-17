@@ -768,7 +768,10 @@ export class Elaris3DRenderer {
     if (firstPersonView.active) return;
     const held = this.heldPointer;
     if (!held || held.id !== event.pointerId) {
-      if (!this.isWorldCanvas(event.target) || this.presentationProvider?.()?.placement == null) return;
+      if (!this.isWorldCanvas(event.target)) {
+        this.worldPointerHandler?.(NaN, NaN, 'hover', event.clientX, event.clientY);
+        return;
+      }
       const hover = this.raycastGround(event.clientX, event.clientY);
       if (hover) this.worldPointerHandler?.(hover.worldX, hover.worldY, 'hover', event.clientX, event.clientY);
       return;
@@ -2426,7 +2429,7 @@ export class Elaris3DRenderer {
     }
     if (!target) return;
     const damaged = target.value !== undefined && target.maxValue !== undefined && target.value < target.maxValue;
-    const text = damaged ? `${target.label}  ${target.value}/${target.maxValue}` : target.label;
+    const text = (damaged || target.kind === 'raider') ? `${target.label}  ${target.value}/${target.maxValue}` : target.label;
     const color = target.kind === 'resource' ? '#ffd66b'
       : target.kind === 'drop' ? '#7ce7d5'
         : target.kind === 'creature' ? '#e9a1ff' : '#90d7ff';

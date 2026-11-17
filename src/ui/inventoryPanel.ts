@@ -154,8 +154,10 @@ export class InventoryPanel {
     const status=div({});status.className='elaris-journal-status';status.setAttribute('role','group');status.setAttribute('aria-label','Character summary');
     const level=document.createElement('span'),coins=document.createElement('span');
     this.identityLevel=document.createElement('span');this.identityCoins=document.createElement('span');
-    level.append(createUiIcon('crest',15),this.identityLevel);coins.append(createUiIcon('coin',15),this.identityCoins);
-    status.append(level,coins);header.append(crest,identity,status,this.headerActions);
+    level.append(createUiIcon('crest',15),this.identityLevel);coins.dataset.menuGold = '';
+    coins.append(createUiIcon('coin',20),this.identityCoins);
+    identity.append(coins);
+    status.append(level);header.append(crest,identity,status,this.headerActions);
 
     this.tabs = div({
       display: 'flex',
@@ -334,7 +336,7 @@ export class InventoryPanel {
   };
 
   private refreshIdentity():void {
-    const level=`Level ${this.state.player.level}`,coins=String(this.state.coins);
+    const level=`Level ${this.state.player.level}`,coins=`Gold ${this.state.coins.toLocaleString('en-US')}`;
     const location=`${this.state.currentArea.name} · ${Math.floor(this.state.player.x/16)}, ${Math.floor(this.state.player.y/16)}`;
     if(this.identityLevel.textContent!==level)this.identityLevel.textContent=level;
     if(this.identityCoins.textContent!==coins)this.identityCoins.textContent=coins;

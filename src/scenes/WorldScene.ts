@@ -1,7 +1,7 @@
 import { entityAtWorld } from '../presentation/worldHitTests';
 import Phaser from 'phaser';
 
-import { gameToolDefinition, INTERACTION_RANGE_PX, SNARE_THROW_RANGE_PX, TAMING_RANGE_PX } from '../config/balance';
+import { leveledRaiderDefinition, gameToolDefinition, INTERACTION_RANGE_PX, SNARE_THROW_RANGE_PX, TAMING_RANGE_PX } from '../config/balance';
 import { DEFAULT_WORLD_SEED, FIXED_STEP_MS } from '../config/platform';
 
 import type { MoveIntent } from '../simulation/commands';
@@ -362,6 +362,7 @@ export class WorldScene extends Phaser.Scene {
   private lastAim: { x: number; y: number } = { x: 0, y: 1 };
 
   private lastTargetKey: string | null = null;
+  private hoverWorldPoint: { x: number; y: number } | null = null;
   private presentationTarget: InteractionTargetPresentation | null = null;
   /**
    * Sticky combat lock. Presentation-only and deliberately outside GameState:
@@ -464,6 +465,7 @@ export class WorldScene extends Phaser.Scene {
 
   create(): void {
     this.gatherAssistance = null;
+    this.hoverWorldPoint = null;
     this.hudDirty = true;
     this.lastHudRefreshAt = Number.NEGATIVE_INFINITY;
     this.buildResourceNodes();
@@ -549,6 +551,7 @@ export class WorldScene extends Phaser.Scene {
       onScrapTool: (toolId) => this.performBaseUpgrade(scrapTool(this.state, toolId)),
       onUnloadTurretAmmo: (turretId, amount) => this.performTurretAmmo(unloadTurretAmmo(this.state, turretId, amount)),
     });
+    this.compassStrip?.attachToHud(this.hud.navigationHost);
     this.buildMode = new BuildModeController(this.state, {
       onBatchPreview: (preview) => this.buildMenu?.setBatchPreview(preview),
       onValidity: (check) => this.buildMenu.setValidity(check),
@@ -701,7 +704,6 @@ export class WorldScene extends Phaser.Scene {
     this.navigator = new WorldNavigator(
       parent,
       this.state,
-      this.hud.coinBadge,
       (destinationAreaKey) => this.performWaystoneTravel(destinationAreaKey),
     );
     this.respawnPanel = new RespawnPanel(parent, this.state, (destinationId) => this.performRespawn(destinationId));
@@ -1475,6 +1477,8 @@ export class WorldScene extends Phaser.Scene {
     // action button acts on the crosshair instead.
     if (firstPersonView.active) return;
     if (intent === 'hover') {
+      this.hoverWorldPoint = Number.isFinite(worldX) && Number.isFinite(worldY) ? { x: worldX, y: worldY } : null;
+      if (!Number.isFinite(worldX) || !Number.isFinite(worldY)) return;
       if (this.buildMode.placing) this.buildMode.handleWorldPointerMove(worldX, worldY);
       return;
     }
@@ -2433,6 +2437,14 @@ export class WorldScene extends Phaser.Scene {
   private updateTargetIndicators(): void {
     if (this.interiorSession.mode.kind !== 'world') {
       this.presentationTarget = null;
+      this.hud.setContextActionOverride(null);
+      return;
+    }
+    const hoveredRaider = !firstPersonView.active && !this.buildMenu.isBuildMode && this.hoverWorldPoint
+      ? this.raiderAtWorld(this.hoverWorldPoint.x, this.hoverWorldPoint.y) : null;
+    if (hoveredRaider && hoveredRaider.hp > 0) {
+      this.presentationTarget = { kind: 'raider', id: hoveredRaider.id, x: hoveredRaider.x, y: hoveredRaider.y,
+        label: leveledRaiderDefinition(this.state, hoveredRaider).displayName, value: hoveredRaider.hp, maxValue: hoveredRaider.maxHp };
       this.hud.setContextActionOverride(null);
       return;
     }

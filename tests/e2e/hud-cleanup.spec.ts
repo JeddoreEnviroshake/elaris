@@ -10,8 +10,20 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',wid
     await expect(page.locator('[data-view-toggle]')).toBeHidden();
     await expect(page.locator('[aria-label="Active quests"]')).toBeHidden();
     await expect(page.locator('[data-survival-timer]')).toBeVisible();
+    await expect(page.locator('[data-coin-score]')).toHaveCount(0);
+    const map=page.getByRole('button',{name:'Open full-screen map',exact:true});
+    await page.getByRole('button',{name:'Hide map',exact:true}).click();await expect(map).toBeHidden();
+    await page.getByRole('button',{name:'Show map',exact:true}).click();await expect(map).toBeVisible();
+    await map.click();
+    const atlas=page.locator('[data-world-map-overlay]');await expect(atlas).toBeVisible();
+    const atlasRect=await atlas.locator('[role="dialog"]').boundingBox();
+    expect(atlasRect!.width).toBeCloseTo(viewport.width,0);expect(atlasRect!.height).toBeCloseTo(viewport.height,0);
+    await page.getByRole('button',{name:'Close large map',exact:true}).click();
     await page.getByRole('button',{name:'Menu',exact:true}).click();
     const menu=page.getByRole('dialog',{name:'Game menu',exact:true});await expect(menu).toBeVisible();
+    const gold=menu.locator('[data-menu-gold]');await expect(gold).toBeVisible();await expect(gold).toContainText('Gold');
+    expect(await gold.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(14);
+    await page.screenshot({path:`output/hud-menu-${viewport.name}.png`});
     await expect(menu.getByRole('button',{name:'Admin',exact:true})).toBeVisible();
     await expect(page.locator('[data-rail-button][aria-label="Admin"]')).toBeHidden();
     const rect=await menu.boundingBox();expect(rect!.x).toBeGreaterThanOrEqual(0);expect(rect!.y).toBeGreaterThanOrEqual(0);
@@ -38,7 +50,20 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',wid
     await expect(admin.locator('[data-view-toggle]')).toBeVisible();
     await admin.locator('[data-view-toggle]').click();await expect(admin).toBeHidden();
     await expect(menu).toBeHidden();
-    await page.screenshot({path:`output/hud-first-pass-${viewport.name}.png`});
+    await expect(page.locator('[data-compass-strip]')).toBeVisible();
+    const geometry=await page.evaluate(()=>{
+      const rect=(selector:string)=>{const r=document.querySelector<HTMLElement>(selector)!.getBoundingClientRect();return {top:r.top,bottom:r.bottom,right:r.right,height:r.height};};
+      return {menu:rect('[data-gameplay-menu-button]'),event:rect('[data-event-display]'),compass:rect('[data-compass-strip]'),
+        hotbar:rect('[data-hotbar-dock]'),action:rect('[data-action-button]'),pad:rect('[data-dpad-base]')};
+    });
+    expect(geometry.menu.top).toBeLessThan(20);expect(geometry.menu.bottom).toBeLessThanOrEqual(geometry.event.top);
+    expect(geometry.event.right).toBeCloseTo(geometry.menu.right,0);
+    expect(geometry.compass.height).toBeLessThanOrEqual(20);expect(geometry.compass.bottom).toBeLessThan(geometry.event.top);
+    if(viewport.name==='phone'){
+      expect(viewport.height-geometry.hotbar.bottom).toBeLessThan(16);
+      expect(geometry.pad.bottom).toBeLessThan(geometry.hotbar.top);expect(geometry.action.bottom).toBeLessThan(geometry.hotbar.top);
+    }
+    await page.screenshot({path:`output/hud-navigation-${viewport.name}.png`});
     await expect(page.getByRole('button',{name:'Menu',exact:true})).toBeVisible();expect(errors).toEqual([]);
   });
 }

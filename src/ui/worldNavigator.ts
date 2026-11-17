@@ -9,7 +9,6 @@ import { maraChapterWaypoint } from '../simulation/restoration';
 import { terrainAtWithBuildings } from '../simulation/landscape';
 import { ELARIS_WATER_TEMPLE } from '../content/elarisWaters';
 import { WorldMapPanel } from './worldMapPanel';
-import {createUiIcon} from './icons';
 import { deathCacheView } from '../simulation/deathCache';
 import { BEACON_COLOR, drawBeaconMarker } from './mapMarkers';
 import { regionalIdentityForArea } from '../content/regions';
@@ -31,13 +30,13 @@ export function worldCoordinates(x: number, y: number): { x: number; y: number }
   return { x: toTile(x), y: toTile(y) };
 }
 
-/** Compact, non-interactive map and live coordinate readout for orientation. */
+/** Compact, clickable map and live coordinate readout for orientation. */
 export class WorldNavigator {
   private readonly root: HTMLDivElement;
   private readonly mapPanel: HTMLDivElement;
   private readonly coordinates: HTMLDivElement;
   private readonly cacheTimer: HTMLDivElement;
-  private readonly worldMapButton: HTMLButtonElement;
+  private readonly mapToggleButton: HTMLButtonElement;
   private readonly worldMap: WorldMapPanel;
   private readonly canvas: HTMLCanvasElement;
   private readonly context: CanvasRenderingContext2D;
@@ -55,7 +54,6 @@ export class WorldNavigator {
   constructor(
     parent: HTMLElement,
     private readonly state: GameState,
-    coinBadge?: HTMLElement,
     onWaystoneTravel?: (destinationAreaKey: string) => WaystoneTravelResult,
   ) {
     this.root = document.createElement('div');
@@ -91,8 +89,9 @@ export class WorldNavigator {
     this.mapPanel.classList.add('elaris-panel');
     this.mapPanel.setAttribute('role', 'button');
     this.mapPanel.setAttribute('tabindex', '0');
-    this.mapPanel.setAttribute('aria-label', 'Toggle world map');
-    this.mapPanel.setAttribute('aria-expanded', 'true');
+    this.mapPanel.setAttribute('aria-label', 'Open full-screen map');
+    this.mapPanel.id = 'mini-map';
+    this.mapPanel.setAttribute('aria-haspopup', 'dialog');
 
     this.canvas = document.createElement('canvas');
     this.canvas.width = MAP_SIZE;
@@ -127,24 +126,27 @@ export class WorldNavigator {
       font: '700 10px system-ui, sans-serif',
     } satisfies Partial<CSSStyleDeclaration>);
     this.mapPanel.append(this.canvas, this.coordinates, this.cacheTimer);
-    this.mapPanel.addEventListener('click', this.toggleCollapsed);
+    this.mapPanel.addEventListener('click', this.openWorldMap);
     this.mapPanel.addEventListener('keydown', this.onKeyDown);
 
     this.worldMap = new WorldMapPanel(parent, state, onWaystoneTravel);
-    this.worldMapButton = document.createElement('button');
-    this.worldMapButton.type = 'button';
-    this.worldMapButton.append(createUiIcon('compass',18));
-    this.worldMapButton.classList.add('elaris-button');
-    this.worldMapButton.setAttribute('aria-label', 'Open large map');
-    Object.assign(this.worldMapButton.style, {
+    this.mapToggleButton = document.createElement('button');
+    this.mapToggleButton.type = 'button';
+    this.mapToggleButton.textContent = '\u2212';
+    this.mapToggleButton.dataset.mapToggle = '';
+    this.mapToggleButton.setAttribute('aria-controls', 'mini-map');
+    this.mapToggleButton.setAttribute('aria-expanded', 'true');
+    this.mapToggleButton.classList.add('elaris-button');
+    this.mapToggleButton.setAttribute('aria-label', 'Hide map');
+    Object.assign(this.mapToggleButton.style, {
       position: 'absolute',
-      top: coinBadge ? '47px' : '7px',
+      top: '0',
       left: `${MAP_SIZE - 28}px`,
       minWidth: '29px',
       minHeight: '22px',
       padding: '2px 3px',
       color: '#e8d9aa',
-      font: '700 8px system-ui, sans-serif',
+      font: '700 18px system-ui, sans-serif',
       letterSpacing: '0.04em',
       opacity: '0.78',
       cursor: 'pointer',
@@ -152,7 +154,7 @@ export class WorldNavigator {
       touchAction: 'manipulation',
       zIndex: '1',
     } satisfies Partial<CSSStyleDeclaration>);
-    this.worldMapButton.addEventListener('click', this.openWorldMap);
+    this.mapToggleButton.addEventListener('click', this.toggleCollapsed);
 
     this.questPanel = document.createElement('div');
     Object.assign(this.questPanel.style, {
@@ -220,19 +222,12 @@ export class WorldNavigator {
     } satisfies Partial<CSSStyleDeclaration>);
     this.questList.append(this.questTitle, this.questObjective);
     this.questPanel.append(this.questButton, this.questList);
-    this.root.append(this.mapPanel, this.questPanel, this.worldMapButton);
-    if (coinBadge) {
-      Object.assign(coinBadge.style, {
-        width: `${PANEL_WIDTH}px`,
-        pointerEvents: 'auto',
-      } satisfies Partial<CSSStyleDeclaration>);
-      this.root.prepend(coinBadge);
-    }
+    this.root.append(this.mapPanel, this.questPanel, this.mapToggleButton);
     parent.appendChild(this.root);
     this.refresh(true);
   }
 
-  /** Gold, mini map, and quests belong to the overworld; battle hides them. */
+  /** The mini map and pinned objective belong to the overworld; battle hides them. */
   setBattleMode(active: boolean): void {
     this.battleMode = active;
     if (active) this.worldMap.close();
@@ -267,9 +262,9 @@ export class WorldNavigator {
   }
 
   destroy(): void {
-    this.mapPanel.removeEventListener('click', this.toggleCollapsed);
+    this.mapPanel.removeEventListener('click', this.openWorldMap);
     this.mapPanel.removeEventListener('keydown', this.onKeyDown);
-    this.worldMapButton.removeEventListener('click', this.openWorldMap);
+    this.mapToggleButton.removeEventListener('click', this.toggleCollapsed);
     this.questButton.removeEventListener('click', this.toggleQuests);
     this.worldMap.destroy();
     this.root.remove();
@@ -277,11 +272,11 @@ export class WorldNavigator {
 
   private toggleCollapsed = (): void => {
     this.collapsed = !this.collapsed;
-    this.canvas.style.display = this.collapsed ? 'none' : 'block';
-    this.worldMapButton.style.display = this.collapsed ? 'none' : 'block';
-    this.mapPanel.style.width = this.collapsed ? 'auto' : `${MAP_SIZE}px`;
-    this.coordinates.style.marginTop = this.collapsed ? '0' : '4px';
-    this.mapPanel.setAttribute('aria-expanded', this.collapsed ? 'false' : 'true');
+    this.mapPanel.style.display = this.collapsed ? 'none' : 'block';
+    this.root.dataset.mapCollapsed = String(this.collapsed);
+    this.mapToggleButton.textContent = this.collapsed ? '+' : '\u2212';
+    this.mapToggleButton.setAttribute('aria-label', this.collapsed ? 'Show map' : 'Hide map');
+    this.mapToggleButton.setAttribute('aria-expanded', String(!this.collapsed));
   };
 
   private toggleQuests = (): void => {
@@ -292,12 +287,12 @@ export class WorldNavigator {
   private onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      this.toggleCollapsed();
+      this.openWorldMap();
     }
   };
 
   private openWorldMap = (): void => {
-    this.worldMap.show(this.worldMapButton);
+    this.worldMap.show(this.mapPanel);
   };
 
   /** Rebuild static terrain only when the area or player landscaping changes. */

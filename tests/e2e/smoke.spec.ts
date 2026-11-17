@@ -35,47 +35,15 @@ test('opens the diagnostics panel with a build identifier', async ({ page }) => 
   await expect(heading.locator('..').getByText('Build', { exact: true })).toBeVisible();
 });
 
-test('lays out the normal HUD in ordered corner stacks', async ({ page, isMobile }) => {
-  await openApp(page);
-  await expect(page.getByRole('button', { name: 'Gather' })).toBeVisible();
-
-  const layout = await page.evaluate(() => {
-    const box = (selector: string): DOMRect => document.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
-    const hint = document.querySelector<HTMLElement>('[data-target-hint]')!;
-    return {
-      viewport: { width: window.innerWidth, height: window.innerHeight },
-      map: box('[aria-label="Toggle world map"]'),
-      quests: box('[aria-label="Active quests"]'),
-      stack: box('[data-hud-status-stack]'),
-      timer: box('[data-survival-timer]'),
-      hp: box('[data-player-health]'),
-      stamina: box('[data-player-stamina]'),
-      mana: box('[data-player-mana]'),
-      xp: box('[data-player-xp]'),
-      gold: box('[data-coin-score]'),
-      hotbar: box('[aria-label="Hotbar"]'),
-      resourceHint: { display: getComputedStyle(hint).display, text: hint.textContent },
-    };
-  });
-
-  // Left column, top to bottom: Gold, mini map, Quests — all the same width.
-  expect(layout.gold.left).toBeLessThan(20);
-  expect(layout.gold.top).toBeLessThan(20);
-  expect(layout.map.top).toBeGreaterThanOrEqual(layout.gold.bottom);
-  expect(layout.quests.top).toBeGreaterThanOrEqual(layout.map.bottom);
-  expect(layout.gold.width).toBe(layout.map.width);
-  expect(layout.gold.width).toBe(layout.quests.width);
-  expect(layout.viewport.width - layout.stack.right).toBeLessThan(20);
-  expect(layout.stack.top).toBeLessThan(20);
-  expect(layout.timer.top).toBeLessThan(layout.xp.top);
-  expect(layout.xp.bottom).toBeLessThanOrEqual(layout.hp.top);
-  expect(layout.hp.top).toBeLessThanOrEqual(layout.stamina.top);
-  expect(layout.stamina.top).toBeLessThanOrEqual(layout.mana.top);
-  if(isMobile&&layout.viewport.width<=700&&layout.viewport.height>500) {
-    const pad=await page.locator('[data-dpad-base]').boundingBox();
-    expect(layout.hotbar.bottom).toBeLessThanOrEqual(pad!.y);
-  } else expect(layout.viewport.height - layout.hotbar.bottom).toBeLessThan(28);
-  expect(layout.resourceHint).toEqual({ display: 'none', text: '' });
+test('keeps the map and navigation in the upper corners and gold inside the menu', async ({ page }) => {
+  await openApp(page,'',60_000);
+  await expect(page.getByRole('button',{name:'Open full-screen map',exact:true})).toBeVisible();
+  await expect(page.locator('[data-coin-score]')).toHaveCount(0);
+  await expect(page.locator('[data-player-xp]')).toBeHidden();
+  const menu=page.getByRole('button',{name:'Menu',exact:true});
+  expect((await menu.boundingBox())!.y).toBeLessThan(20);
+  await menu.click();
+  await expect(page.locator('[data-menu-gold]')).toBeVisible();
 });
 
 test('gathers wood, crafts a pick, and restores it after reload', async ({ page }) => {

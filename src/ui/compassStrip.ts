@@ -28,19 +28,19 @@ export class CompassStrip {
     this.root.dataset.compassStrip = '';
     this.root.setAttribute('aria-hidden', 'true');
     Object.assign(this.root.style, {
-      position: 'absolute',
-      top: 'calc(env(safe-area-inset-top) + 8px)',
-      left: '50%',
-      transform: 'translateX(-50%)',
-      width: 'clamp(150px, calc(100vw - 420px), 340px)',
-      height: '30px',
+      position: 'relative',
+      width: 'calc(100% - 60px)',
+      height: '18px',
+      marginBottom: '28px',
+      alignSelf: 'flex-start',
+      flexShrink: '0',
       borderRadius: '6px',
       background: 'rgba(14,22,17,0.62)',
       border: '1px solid rgba(232,214,170,0.35)',
       overflow: 'hidden',
       pointerEvents: 'none',
       zIndex: '9',
-      display: 'none',
+      visibility: 'hidden',
     } satisfies Partial<CSSStyleDeclaration>);
     this.track = document.createElement('div');
     Object.assign(this.track.style, { position: 'absolute', inset: '0 8px' } satisfies Partial<CSSStyleDeclaration>);
@@ -50,12 +50,14 @@ export class CompassStrip {
       background: 'rgba(255,255,255,0.85)',
     } satisfies Partial<CSSStyleDeclaration>);
     this.root.append(this.track, ahead);
-    parent.appendChild(this.root);
+    parent.prepend(this.root);
   }
+
+  attachToHud(host: HTMLElement): void { host.prepend(this.root); }
 
   /** Called every frame by WorldScene; `active` is whether first person is on. */
   update(active: boolean, marks: readonly CompassMark[], pips: readonly CompassPip[]): void {
-    this.root.style.display = active ? 'block' : 'none';
+    this.root.style.visibility = active ? 'visible' : 'hidden';
     if (!active) return;
     const signature = marks.map((mark) => `${mark.label}${mark.offset.toFixed(3)}`).join('|')
       + '#' + pips.map((pip) => `${pip.id}${pip.offset.toFixed(3)}${pip.distanceTiles}${pip.label}`).join('|');
@@ -69,9 +71,9 @@ export class CompassStrip {
       if (!node) {
         node = document.createElement('span');
         Object.assign(node.style, {
-          position: 'absolute', top: '7px', transform: 'translateX(-50%)',
+          position: 'absolute', top: '2px', transform: 'translateX(-50%)',
           color: mark.label.length === 1 ? '#f5ecd6' : 'rgba(245,236,214,0.55)',
-          font: `${mark.label.length === 1 ? 800 : 600} 11px system-ui, sans-serif`,
+          font: `${mark.label.length === 1 ? 800 : 600} 9px system-ui, sans-serif`,
         } satisfies Partial<CSSStyleDeclaration>);
         node.textContent = mark.label;
         this.track.appendChild(node);
@@ -90,7 +92,7 @@ export class CompassStrip {
         node = document.createElement('div');
         node.dataset.compassPip = pip.kind;
         Object.assign(node.style, {
-          position: 'absolute', bottom: '3px', width: '9px', height: '9px', marginLeft: '-4.5px',
+          position: 'absolute', bottom: '1px', width: '4px', height: '4px', marginLeft: '-2px',
           borderRadius: pip.kind === 'site' ? '2px' : '50%',
           transform: pip.kind === 'site' ? 'rotate(45deg)' : 'none',
           background: PIP_COLORS[pip.kind],

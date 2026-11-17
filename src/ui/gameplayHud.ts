@@ -54,7 +54,6 @@ import type { ToolUpgradeAxis } from '../content/economy';
 import { logisticsRouteLabel, logisticsStorageCandidates, logisticsWorkerCandidates } from '../simulation/logistics';
 import { createUiIcon, setUiIcon } from './icons';
 import {characterPortrait} from './portraits';
-import { coinScore } from '../simulation/coins';
 import { effectiveBagCapacityHundredths, formatWeight } from '../simulation/bagWeight';
 import { clothMaskSecondsRemaining, dangerGraceTimer, exposureDamagePerSecond, formatCountdown, isPlayerEnclosed, isPlayerSheltered, raidNumberFor, survivalSchedule } from '../simulation/survivalCycle';
 import { nextStormImpactView, stormStrikeSchedule } from '../simulation/arcaneStorm';
@@ -62,7 +61,7 @@ import { DANGER_SANCTUARY_BADGE, DANGER_THREAT_COPY } from '../content/dangerThr
 import { isElarisTownSafeZone } from '../simulation/town';
 import { nearestRaiderInRange, raidWaveFor } from '../simulation/raids';
 import { spawnLevel } from '../simulation/enemyLevels';
-import { raiderBounty, raiderDefinition } from '../content/raiders';
+import { raiderBounty } from '../content/raiders';
 import { equippedBow, isStructureDamaged } from '../simulation/gameplayCommands';
 import { combatActionLabel, loadoutStrikeStyle, type ResolvedCombatTarget } from '../scenes/combatPresentation';
 import { VitalBarActivity, vitalBarHidden, vitalBarOpacity } from './vitalBars';
@@ -272,8 +271,7 @@ export class GameplayHud {
   private readonly xpBarFill: HTMLDivElement;
   private readonly xpBarValue: HTMLSpanElement;
   private readonly blueprintClaim: HTMLButtonElement;
-  private readonly coinScoreBadge: HTMLDivElement;
-  private readonly coinScoreValue: HTMLSpanElement;
+  private readonly navigationHeader: HTMLDivElement;
   private readonly eventDisplay: HTMLDivElement;
   private readonly survivalTimer: HTMLDivElement;
   private readonly dangerGraceTimer: HTMLDivElement;
@@ -521,34 +519,8 @@ export class GameplayHud {
       this.openBlueprintsMenu();
     });
 
-    this.coinScoreBadge = div({
-      width: '100%',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: '7px',
-      minHeight: '32px',
-      padding: '4px 8px',
-      borderRadius: '7px',
-      color: '#fff0a8',
-      background: 'rgba(9,20,14,0.9)',
-      border: '1px solid rgba(255,255,255,0.16)',
-      boxShadow: '0 3px 12px rgba(0,0,0,0.3)',
-      boxSizing: 'border-box',
-      font: '800 14px system-ui, sans-serif',
-      fontVariantNumeric: 'tabular-nums',
-      whiteSpace: 'nowrap',
-    });
-    this.coinScoreBadge.classList.add('elaris-panel');
-    this.coinScoreBadge.dataset.coinScore = '';
-    this.coinScoreBadge.setAttribute('aria-live', 'polite');
-    const coinIcon = document.createElement('span');
-    setUiIcon(coinIcon, 'coin', 21);
-    const coinLabel = document.createElement('span');
-    coinLabel.textContent = 'Gold';
-    this.coinScoreValue = document.createElement('span');
-    this.coinScoreBadge.append(coinIcon, coinLabel, this.coinScoreValue);
-
+    this.navigationHeader = div({ width: '100%' });
+    this.navigationHeader.dataset.navigationHeader = '';
     this.eventDisplay = div({});
     this.eventDisplay.dataset.eventDisplay = '';
     this.survivalTimer = div({
@@ -1035,12 +1007,13 @@ export class GameplayHud {
 
     // Event information shares one panel; XP belongs inside Character.
     this.eventDisplay.append(this.survivalTimer, this.dangerGraceTimer);
+    this.navigationHeader.append(this.eventDisplay);
     this.statsPanel.prepend(this.xpBar);
     // Timer and vitals are the overworld anchors. Transient vitals stay below the event
     // in priority order, so any one bar (or several together) forms one
     // uninterrupted stack beneath the always-visible pair.
     this.statusStack.append(
-      this.eventDisplay, this.blueprintClaim,
+      this.navigationHeader, this.blueprintClaim,
       this.healthBar, this.staminaBar, this.manaBar,
     );
     this.root.append(this.statusStack, this.resourceFlash, this.target, this.actionButton, this.sprintButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
@@ -1067,10 +1040,8 @@ export class GameplayHud {
     return this.actions.onClaimQuestReward(questId);
   }
 
-  /** The gold readout, mounted by the navigator so it stacks above the mini map. */
-  get coinBadge(): HTMLDivElement {
-    return this.coinScoreBadge;
-  }
+  /** The compass shares the event/vitals stack so it flows above the timer. */
+  get navigationHost(): HTMLDivElement { return this.navigationHeader; }
 
   /**
    * A modal dialog (the taming tutorial) owns the display while it is up, so the overworld status
@@ -1423,9 +1394,6 @@ export class GameplayHud {
           ? `Cloth Mask filtering for ${maskSeconds} more seconds, ${this.state.inventory['cloth-mask']} spare`
           : `Exposure draining ${exposureDamagePerSecond(raid, 1)} health per second and rising`);
     } else this.dangerGraceTimer.removeAttribute('aria-label');
-    const coins = coinScore(this.state);
-    this.coinScoreValue.textContent = coins.toLocaleString('en-US');
-    this.coinScoreBadge.setAttribute('aria-label', `Gold: ${coins}`);
     let ownedRecipes = 0;
     for (const definition of CRAFTABLE_TOOL_DEFINITIONS) {
       if (WORKBENCH_TOOL_IDS.includes(definition.definitionId)) continue;
@@ -1965,15 +1933,6 @@ export class GameplayHud {
     }
     this.actionButton.dataset.combatTarget = lockedTarget ? `${lockedTarget.kind}:${lockedTarget.id}` : '';
     this.actionButton.dataset.combatTargetInRange = lockedTarget ? String(lockedTarget.inRange) : '';
-    if (raider) {
-      this.clearResourceTargetData();
-      const name = raiderDefinition(raider.kindId).displayName;
-      this.target.textContent = this.state.inventory.arrow > 0
-        ? `${name} ${raider.hp}/${raider.maxHp} · ${this.state.inventory.arrow} arrows left`
-        : `${name} closing in · out of arrows`;
-      this.target.style.display = 'block';
-      return;
-    }
     if (this.contextActionOverride) {
       const { label, hint } = this.contextActionOverride;
       this.actionButton.textContent = label;

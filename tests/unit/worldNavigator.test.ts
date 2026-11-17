@@ -97,10 +97,26 @@ describe('quest disclosure', () => {
     navigator.destroy();
   });
 
+  it('collapses only the map with minus, keeps plus available, and opens the atlas from the map', () => {
+    const navigator = new WorldNavigator(document.body, createInitialState(123));
+    const map = document.querySelector<HTMLElement>('[data-world-map-frame]')!;
+    const toggle = document.querySelector<HTMLButtonElement>('[data-map-toggle]')!;
+    toggle.click();
+    expect(map.style.display).toBe('none');
+    expect(toggle.textContent).toBe('+');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(navigator.largeMapOpen).toBe(false);
+    toggle.click();
+    expect(map.style.display).toBe('block');
+    map.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(navigator.largeMapOpen).toBe(true);
+    navigator.destroy();
+  });
+
   it('opens a dedicated large map from the button attached to the mini map', () => {
     const state = createInitialState(123);
     const navigator = new WorldNavigator(document.body, state);
-    const button = document.querySelector<HTMLButtonElement>('[aria-label="Open large map"]')!;
+    const button = document.querySelector<HTMLButtonElement>('[aria-label="Open full-screen map"]')!;
     const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-labelledby="large-world-map-title"]')!;
     const overlay = document.querySelector<HTMLElement>('[data-world-map-overlay]')!;
 
@@ -128,7 +144,7 @@ describe('quest disclosure', () => {
     expect(questPanel.style.display).toBe('none');
     expect(questPanel.textContent).not.toContain('Fiber Run');
 
-    document.querySelector<HTMLButtonElement>('[aria-label="Open large map"]')!.click();
+    document.querySelector<HTMLButtonElement>('[aria-label="Open full-screen map"]')!.click();
     const regions = document.querySelector<HTMLElement>('[aria-label="Regional discoveries and repeatable activities"]')!;
     expect(regions.textContent).toContain('Verdant Reach');
     expect(regions.textContent).toContain('Sungrass Fiber');
@@ -184,9 +200,9 @@ describe('quest disclosure', () => {
     state.player.x = (ELARIS_SANCTUARY_TILE.x + 0.5) * TILE_SIZE;
     state.player.y = (ELARIS_SANCTUARY_TILE.y + 0.5) * TILE_SIZE;
     const travel = vi.fn(() => ({ ok: true, message: 'Travelled' }));
-    const navigator = new WorldNavigator(document.body, state, undefined, travel);
+    const navigator = new WorldNavigator(document.body, state, travel);
 
-    document.querySelector<HTMLButtonElement>('[aria-label="Open large map"]')!.click();
+    document.querySelector<HTMLButtonElement>('[aria-label="Open full-screen map"]')!.click();
     const button = document.querySelector<HTMLButtonElement>(
       '[aria-label="Use waystone to travel to Verdant Reach"]',
     )!;

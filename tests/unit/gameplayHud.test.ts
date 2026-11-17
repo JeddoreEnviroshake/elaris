@@ -90,6 +90,16 @@ describe('click-to-open crafting facility interaction', () => {
     };
   };
 
+  it('does not show a proximity banner when a raider is in range', () => {
+    const state = createInitialState(123);
+    state.raiders = [{ id: 'nearby', kindId: 'scavenger', x: state.player.x, y: state.player.y,
+      hp: 30, maxHp: 30, level: 1, targetBuildingId: null, nextAttackTick: 0 }];
+    const hud = new GameplayHud(document.body, state, actions());
+    hud.refresh(null);
+    expect(document.querySelector<HTMLElement>('[data-target-hint]')!.style.display).toBe('none');
+    hud.destroy();
+  });
+
   it('opens the nearby Furnace in the center and targets that furnace', () => {
     const state = createInitialState(123);
     state.inventory.wood = 2;
@@ -366,7 +376,7 @@ describe('top-right status stack', () => {
     const hud = new GameplayHud(document.body, state, actions);
     const stack = document.querySelector<HTMLElement>('[data-hud-status-stack]')!;
     // Gold lives above the mini map now, so the navigator mounts it instead.
-    const badge = hud.coinBadge;
+    expect(document.querySelector('[data-coin-score]')).toBeNull();
 
     expect(stack.style.top).toContain('safe-area-inset-top');
     expect(stack.style.right).toContain('safe-area-inset-right');
@@ -374,19 +384,11 @@ describe('top-right status stack', () => {
       .find((attribute) => attribute.name.startsWith('data-'))?.name)).toEqual([
       // The blueprint claim strip rides under the XP bar that announced the
       // level, ahead of the vitals that come and go.
-      'data-event-display', 'data-testid', 'data-player-health', 'data-player-stamina', 'data-player-mana',
+      'data-navigation-header', 'data-testid', 'data-player-health', 'data-player-stamina', 'data-player-mana',
     ]);
     expect(stack.style.flexDirection).toBe('column');
     expect(stack.querySelector<HTMLElement>('[data-player-health]')!.style.minHeight).toBe('');
     expect(stack.querySelector<HTMLElement>('[data-player-health]')!.style.height).toBe('34px');
-    expect(badge.textContent).toBe('Gold0');
-    expect(badge.getAttribute('aria-label')).toBe('Gold: 0');
-
-    state.coins = 1_234;
-    hud.refresh(null);
-    expect(badge.textContent).toBe('Gold1,234');
-    expect(badge.getAttribute('aria-label')).toBe('Gold: 1234');
-
     hud.showResourceTotals(['34 wood']);
     const resourceFlash = document.querySelector<HTMLElement>('[data-resource-total-flash]')!;
     expect(resourceFlash.textContent).toBe('34 wood');
