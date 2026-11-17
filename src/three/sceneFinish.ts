@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import type { GameState } from '../simulation/state';
+import type { GameState, ResourceNodeState } from '../simulation/state';
 import { TILE_SIZE } from '../config/platform';
 
 /** A restrained photographic finish; DOM text and controls remain sharp. */
@@ -69,6 +69,9 @@ export class ContactShadows {
   readonly mesh: THREE.InstancedMesh;
   private readonly transform = new THREE.Object3D();
   private index = 0;
+  private resourceCount = 0;
+  private resourceSignature = '';
+  private resourcesDirty = true;
 
   constructor() {
     this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),
@@ -83,14 +86,29 @@ export class ContactShadows {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   }
 
-  update(state: GameState, actors: readonly THREE.Object3D[] = [], playerPosition: Pick<GameState['player'], 'x' | 'y'> = state.player): void {
+  /** Stationary resource matrices change only when a node moves, dies or regrows. */
+  syncResources(nodes: readonly ResourceNodeState[]): void {
+    const signature = nodes.filter(node => node.hp > 0).map(node => `${node.id}:${node.kind}:${node.x}:${node.y}`).join('|');
+    if (signature === this.resourceSignature) return;
+    this.resourceSignature = signature;
     this.index=0;
-    this.add(playerPosition.x/TILE_SIZE,playerPosition.y/TILE_SIZE,.7,.46);
-    for(const node of state.resourceNodes) if(node.hp>0) this.add(node.x/TILE_SIZE,node.y/TILE_SIZE,
+    for(const node of nodes) if(node.hp>0 && this.index < 960) this.add(node.x/TILE_SIZE,node.y/TILE_SIZE,
       node.kind==='tree'?1.35:node.kind==='stone'||node.kind==='metal'?1.25:.65,node.kind==='tree'?.8:.55);
-    for(const creature of state.wildCreatures) this.add(creature.x/TILE_SIZE,creature.y/TILE_SIZE,.95,.65);
+    this.resourceCount = this.index; this.resourcesDirty = true;
+  }
+
+  update(state: GameState, actors: readonly THREE.Object3D[] = [], playerPosition: Pick<GameState['player'], 'x' | 'y'> = state.player,
+    wildlife?: Iterable<{ root: THREE.Object3D }>): void {
+    this.index=this.resourceCount;
+    this.add(playerPosition.x/TILE_SIZE,playerPosition.y/TILE_SIZE,.7,.46);
+    if (wildlife) for (const { root } of wildlife) this.add(root.position.x,root.position.z,.95,.65);
+    else for(const creature of state.wildCreatures) this.add(creature.x/TILE_SIZE,creature.y/TILE_SIZE,.95,.65);
     for(const actor of actors) this.add(actor.position.x,actor.position.z,.8,.55);
-    this.mesh.count=this.index;this.mesh.instanceMatrix.needsUpdate=true;
+    this.mesh.count=this.index;
+    this.mesh.instanceMatrix.clearUpdateRanges();
+    const start = this.resourcesDirty ? 0 : this.resourceCount;
+    this.mesh.instanceMatrix.addUpdateRange(start * 16, (this.index - start) * 16);
+    this.mesh.instanceMatrix.needsUpdate=true; this.resourcesDirty=false;
   }
 
   private add(x:number,z:number,width:number,depth:number): void {

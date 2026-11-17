@@ -20,26 +20,34 @@ function legs(m:Model,positions:readonly (readonly [string,number,number])[],hei
 function tuftle():Model {
   const m=model('tuftle'),s=new Sculpt();
   s.loft([[-.44,0,0,.48],[-.35,.29,.27,.48],[-.1,.39,.34,.49],[.22,.38,.31,.48],[.43,.23,.22,.46],[.52,0,0,.47]],
-    p=>p.y<.4?0xb3c69b:0x6e9b78,[0,0,0],'z');
+    p=>p.y<.4?0xe0dfb9:0xa9bf94,[0,0,0],'z');
   // A soft cotton belly, clustered seed fluff and a little leaf-bud tail.
-  s.ellipsoid([0,.42,-.18],[.29,.25,.26],0xb8caa0);
+  s.ellipsoid([0,.42,-.18],[.31,.26,.27],0xd4d5ac);
   for(const side of [-1,1])for(const z of [-.1,.13,.32])
-    s.ellipsoid([side*.31,.55,z],[.115,.14,.14],0x78a47e);
+    s.ellipsoid([side*.31,.55,z],[.13,.15,.15],0xadc59a);
+  for (let puff=0; puff<9; puff++) {
+    const angle=puff*2.4, z=-.02+Math.sin(angle)*.22, x=Math.cos(angle)*.24;
+    s.add(new THREE.SphereGeometry(1,8,6),puff%3===0?0xeee7c7:0xd5dcb6,
+      [x,.72+Math.cos(angle*2.)*.045,z],[.125,.125,.14]);
+  }
   s.ellipsoid([0,.51,.49],[.15,.17,.15],0xc2d1aa);
   for(const side of [-1,1])s.leaf([side*.18,.64,.27],[side*.36,.77,.48],.12,0x4d8060,.04);
   s.leaf([0,.65,.47],[0,.85,.59],.12,0x638f65,.035);
   s.finish(m.root,'tuftle.cotton-and-foliage');
   const head=moving(m,'head',[0,.74,-.32]),h=new Sculpt();
-  h.ellipsoid([0,0,0],[.277,.257,.247],0x81b492);
+  h.ellipsoid([0,0,0],[.29,.266,.255],0x82b39a);
   for(const side of [-1,1])h.ellipsoid([side*.09,-.10,-.204],[.115,.085,.06],0xd9dbb6);
   h.ellipsoid([0,-.073,-.265],[.034,.024,.017],0x8c7662);
   h.tube([[0,-.09,-.266],[0,-.119,-.258],[-.032,-.13,-.248]], [.006,.005,.003],0x42674e,5,4);
   for(const side of [-1,1])h.ellipsoid([side*.19,-.035,-.18],[.047,.029,.018],0xb3c59a);
-  h.finish(head,'tuftle.velvet-face');sculptEyes(head,-1,.122,.035,-.224,.048,0x65815a);
+  for(const side of [-1,1])h.tube([[side*.17,.09,-.19],[side*.12,.12,-.237],[side*.06,.10,-.247]],
+    [.012,.014,.008],0x4e7b62,6,5);
+  h.finish(head,'tuftle.velvet-face');sculptEyes(head,-1,.125,.035,-.238,.053,0x8e9857);
   for(const side of [-1,1]) {
     const ear=moving(m,side<0?'leftLeaf':'rightLeaf',[side*.14,.16,.015],head),leaf=new Sculpt();
     leaf.leaf([0,0,0],[side*.08,.57,-.025],.15,(_p,uv)=>Math.abs(uv.x-.5)<.06?0xb6c78d:uv.x<.5?0x57865e:0x3c6c52,.075);
     for(const t of [.25,.42,.60,.75])leaf.tube([[0,t*.57,.065],[side*.065+.08,t*.57+.06,.045]], [.004,.002],0x9cba7d,4,4);
+    leaf.add(new THREE.SphereGeometry(.045,6,4),0xd8c985,[0,.035,.025]);
     leaf.finish(ear,`tuftle.${side<0?'left':'right'}-leaf`);
   }
   legs(m,[['leftFoot',-.23,-.16],['rightFoot',.23,-.16],['rearLeft',-.26,.25],['rearRight',.26,.25]],.28,.27,.105,0x618768,0x88a781);
@@ -54,18 +62,24 @@ function craghopper():Model {
   }
   s.tube([[-.38,.76,-.1],[-.30,.85,.04],[-.2,.83,.25]], [.012,.013,.006],0xaaa078,9,5);
   s.tube([[.25,.83,-.14],[.38,.78,.08],[.32,.74,.3]], [.009,.012,.004],0x8b9563,9,5);
+  for(const side of [-1,1]) {
+    s.leaf([side*.29,.79,.20],[side*.39,.92,.30],.055,0x8b9d69,.02);
+    s.tube([[side*.40,.60,-.10],[side*.42,.67,.04],[side*.38,.72,.17]], [.008,.009,.004],0xb4aa7e,7,4);
+  }
   s.finish(m.root,'craghopper.layered-stone-shell');
   const crystals=new Sculpt();
   for(const side of [-1,1])for(const [z,h,r] of [[-.07,.46,.10],[.22,.35,.085]]) {
-    crystals.tube([[side*.29,.80,z!],[side*.37,.97,z!+.025],[side*.41,.8+h!,z!+.05]], [r!,r!*.72,0],0xc29560,8,5);
+    crystals.tube([[side*.29,.80,z!],[side*.37,.97,z!+.025],[side*.41,.8+h!,z!+.05]], [r!,r!*.72,0],
+      (_p,uv)=>uv.x<.35?0xf0c97b:uv.x>.70?0x926537:0xc99e54,8,5);
     crystals.tube([[side*.29,.82,z!],[side*.37,1.0,z!+.04]], [.012,.007],0xebd39b,5,4);
   }
-  crystals.finish(m.root,'craghopper.amber-crystals',.42,0xa36c32);
+  const amber=crystals.finish(m.root,'craghopper.amber-crystals',.32,0xa36c32);
+  (amber.material as THREE.MeshStandardMaterial).metalness=.12;
   const head=moving(m,'head',[0,.65,-.43]),h=new Sculpt();
   h.loft([[-.33,0,0],[-.31,.16,.10],[-.17,.28,.19],[.04,.29,.22],[.22,.15,.16],[.28,0,0]],0x83908a,[0,0,0],'z',12);
   for(const side of [-1,1])h.tube([[side*.06,.12,-.245],[side*.14,.15,-.235],[side*.22,.10,-.19]], [.027,.036,.02],0x55665f,7,6);
   h.tube([[-.10,-.10,-.29],[0,-.12,-.323],[.10,-.10,-.29]], [.008,.008,.005],0x374b49,7,4);
-  h.finish(head,'craghopper.carved-face');sculptEyes(head,-1,.135,.045,-.302,.046,0xb79a51);
+  h.finish(head,'craghopper.carved-face');sculptEyes(head,-1,.135,.045,-.302,.051,0xb79a51);
   for(const side of [-1,1]) {
     const leg=moving(m,side<0?'leftLeg':'rightLeg',[side*.37,.48,.19]),l=new Sculpt();
     l.tube([[0,.02,0],[side*.23,-.12,.12],[side*.16,-.36,-.08],[side*.08,-.42,-.22]], [.16,.18,.09,.055],0x596e68,12,7);
@@ -85,6 +99,10 @@ function stag():Model {
     const z=-.2+(i%4)*.19,y=1.19+Math.floor(i/4)*.13;
     s.ellipsoid([side*(.337-Math.floor(i/4)*.025),y,z],[.013,.023,.027],0xd3c9a4);
   }
+  for(const side of [-1,1]) {
+    s.tube([[side*.26,1.25,-.48],[side*.35,1.33,-.29],[side*.35,1.32,-.04]], [.012,.014,.006],0xe2d6af,8,4);
+    for(let i=0;i<3;i++)s.leaf([side*.29,1.34,-.42+i*.10],[side*.40,1.42,-.35+i*.10],.035,0x758a60,.018);
+  }
   s.finish(m.root,'stag.dappled-coat');
   const neck=moving(m,'neck',[0,1.2,-.64]),n=new Sculpt();
   n.loft([[-.18,0,0],[0,.23,.22,.02],[.28,.19,.18,-.08],[.57,.125,.13,-.20],[.83,.105,.11,-.29],[.88,0,0,-.3]],0xb59b69);
@@ -92,6 +110,8 @@ function stag():Model {
   n.loft([[-.63,0,0,.76],[-.60,.09,.07,.76],[-.45,.13,.10,.78],[-.33,.14,.12,.81],[-.24,0,0,.82]],0xc9bc98,[0,0,0],'z');
   n.ellipsoid([0,.77,-.60],[.093,.059,.048],0x4d5242);
   n.tube([[0,.32,-.24],[0,.53,-.34],[0,.78,-.53]], [.035,.029,.014],0xdad1ad,12,7);
+  for(let i=0;i<4;i++)n.leaf([0,.16+i*.11,-.20-i*.04],
+    [0,.20+i*.11,-.36-i*.04],.075,i%2?0xdfd5b4:0xc4bc91,.025);
   for(const side of [-1,1]) {
     n.leaf([side*.13,.85,-.20],[side*.39,1.04,-.16],.092,0xae9667,.025);
     n.leaf([side*.15,.87,-.221],[side*.35,1.02,-.182],.057,0xd7c6a0,.02);
@@ -101,7 +121,7 @@ function stag():Model {
     }
     n.leaf([side*.25,1.14,-.19],[side*.37,1.24,-.24],.045,0x728c5c,.015);
   }
-  n.finish(neck,'stag.neck-face-and-branching-antlers');sculptEyes(neck,-1,.113,.86,-.509,.035,0x766b43);
+  n.finish(neck,'stag.neck-face-and-branching-antlers');sculptEyes(neck,-1,.113,.86,-.509,.039,0x766b43);
   legs(m,[['frontLeft',-.24,-.50],['frontRight',.24,-.50],['rearLeft',-.265,.49],['rearRight',.265,.49]],
     .96,.94,.079,0x9d8059,0x494e40,true);
   const tail=moving(m,'tail',[0,1.17,.69]);
@@ -115,6 +135,8 @@ function fox():Model {
     p=>p.y<.54?0xd3bb8f:0xa85e3d,[0,0,0],'z');
   s.ellipsoid([0,.64,-.42],[.24,.28,.20],0xd8c4a0);
   for(const side of [-1,1])s.leaf([side*.08,.76,-.37],[side*.25,.47,-.46],.085,0xe3d3af,.06);
+  for(const side of [-1,1])for(let i=0;i<3;i++)s.leaf([side*.16,.74-i*.10,-.35],
+    [side*(.31-i*.025),.67-i*.10,-.48],.065,i%2?0xeadaba:0xcfa575,.04);
   s.finish(m.root,'fox.russet-coat-and-ruff');
   const head=moving(m,'head',[0,.88,-.56]),h=new Sculpt();
   h.ellipsoid([0,0,0],[.255,.235,.26],p=>Math.abs(p.x)>.52&&p.y<.12?0xd7c59d:0xbe8051);
@@ -125,14 +147,15 @@ function fox():Model {
     h.leaf([side*.14,.20,-.015],[side*.195,.47,.022],.077,0xe1c59c,.04);
     h.tube([[side*.07,.10,-.226],[side*.125,.113,-.221],[side*.184,.073,-.177]], [.015,.016,.008],0x693f2f,7,5);
     h.leaf([side*.18,-.02,-.05],[side*.32,-.14,-.03],.075,0xcba476,.02);
+    h.leaf([side*.12,-.07,-.25],[side*.25,-.12,-.20],.049,0xf0ddba,.02);
   }
   h.tube([[-.085,-.1,-.31],[0,-.115,-.4],[.085,-.1,-.31]], [.006,.005,.004],0x705140,9,4);
-  h.finish(head,'fox.long-muzzle-and-ears');sculptEyes(head,-1,.115,.035,-.228,.044,0xb7a16a);
+  h.finish(head,'fox.long-muzzle-and-ears');sculptEyes(head,-1,.115,.035,-.228,.049,0xc8aa59);
   legs(m,[['frontLeft',-.20,-.32],['frontRight',.20,-.32],['rearLeft',-.20,.29],['rearRight',.20,.29]],
     .51,.49,.07,0x80523a,0x3d3d31);
   const tail=moving(m,'tail',[0,.66,.48]);
   new Sculpt().tube([[0,0,0],[0,.18,.3],[.06,.19,.66],[.07,.27,.88],[.03,.37,1.02]],
-    [.12,.20,.22,.14,0],(_p,uv)=>uv.y>.70?0xddd3af:uv.y>.58?0xc18756:0xa45f3b,22,10)
+    [.12,.20,.22,.14,0],(_p,uv)=>uv.y>.70?0xeee1bf:uv.y>.58?0xc49264:uv.x<.3?0xbf7d4e:0x945432,22,10)
     .finish(tail,'fox.full-brush-tail');
   return m;
 }
@@ -141,7 +164,10 @@ function mole():Model {
   const m=model('masonmole'),s=new Sculpt();
   s.loft([[-.47,0,0,.46],[-.35,.30,.29,.47],[-.04,.39,.34,.47],[.28,.35,.30,.47],[.49,.19,.20,.44],[.57,0,0,.43]],
     p=>p.y<.35?0xaaa088:0x726b5c,[0,0,0],'z');
-  s.ellipsoid([0,.46,.48],[.14,.17,.16],0x89816a);s.finish(m.root,'mole.velvet-burrower');
+  s.ellipsoid([0,.46,.48],[.14,.17,.16],0x89816a);
+  for(const side of [-1,1])for(let i=0;i<3;i++)s.leaf([side*.30,.54,-.04+i*.10],
+    [side*.37,.49,.04+i*.10],.05,i%2?0xbab28e:0x91876b,.025);
+  s.finish(m.root,'mole.velvet-burrower');
   const head=moving(m,'head',[0,.62,-.38]),h=new Sculpt();
   h.ellipsoid([0,0,0],[.28,.25,.26],p=>Math.abs(p.x)<.23?0xd0c6a1:0x625f52);
   h.loft([[-.45,0,0,-.04],[-.41,.075,.06,-.03],[-.24,.18,.13,-.015],[-.09,.22,.18],[.07,0,0]],0x9e9b80,[0,0,0],'z');
@@ -151,11 +177,14 @@ function mole():Model {
     h.ellipsoid([side*.235,.12,-.005],[.027,.048,.016],0xada17e,[0,0,side*-.4]);
     for(const y of [-.08,-.03])h.tube([[side*.11,y,-.29],[side*.25,y+.01,-.30],[side*.32,y+.04,-.24]], [.004,.003,.001],0xd0c5a4,7,4);
   }
-  h.finish(head,'mole.mask-and-whiskers');sculptEyes(head,-1,.154,.053,-.229,.034,0x4b4e3e);
+  h.tube([[-.16,.13,-.19],[0,.19,-.22],[.16,.13,-.19]], [.018,.022,.018],0xe0d6b2,9,5);
+  h.finish(head,'mole.mask-and-whiskers');sculptEyes(head,-1,.154,.053,-.229,.039,0x656a47);
   for(const [name,x,z] of [['frontLeft',-.27,-.26],['frontRight',.27,-.26],['rearLeft',-.27,.28],['rearRight',.27,.28]] as const) {
     const leg=moving(m,name,[x,.27,z]),l=new Sculpt(),front=z<0;
     l.tube([[0,.01,0],[Math.sign(x)*.04,-.13,-.02],[0,-.20,-.10]], [.12,.10,.085],0x656452,9,7);
     l.ellipsoid([0,-.20,-.12],[front?.16:.10,.074,front?.17:.13],0xa69b7a);
+    if(front)for(const offset of [-1,0,1])l.tube([[offset*.06,-.14,-.15],[offset*.075,-.18,-.22]],
+      [.008,.005],0xdfd4b0,3,4);
     for(const offset of [-1,0,1])l.tube([[offset*.066,-.18,-.22],[offset*.072,-.18,-.30],[offset*.074,-.23,-.34]],
       [front?.025:.018,.016,0],0xdad0b1,8,5);
     l.finish(leg,`mole.${name}.spade-paw`);
@@ -166,7 +195,8 @@ function mole():Model {
 function slingtail():Model {
   const m=model('slingtail'),s=new Sculpt();
   s.loft([[-.49,0,0,.49],[-.35,.25,.25,.51],[-.10,.30,.30,.50],[.22,.29,.28,.47],[.44,.17,.20,.46],[.51,0,0,.45]],
-    p=>p.y<.42?0xb5af87:0x918262,[0,0,0],'z');
+    p=>p.y<.42?0xd5ca9f:0x8f805e,[0,0,0],'z');
+  for(const side of [-1,1])s.leaf([side*.24,.65,-.23],[side*.33,.72,-.04],.064,0xb3aa7f,.03);
   s.finish(m.root,'slingtail.warm-umber-coat');
   const head=moving(m,'head',[0,.73,-.39]),h=new Sculpt();
   h.ellipsoid([0,0,0],[.26,.24,.245],p=>p.y>.04?0xb7ae84:p.y<-.15?0xcac49b:0x5c6551);
@@ -176,12 +206,13 @@ function slingtail():Model {
     h.leaf([side*.16,.14,.01],[side*.29,.41,.055],.105,0x686d53,.06);
     h.leaf([side*.17,.18,-.003],[side*.26,.36,.033],.065,0xd4c99f,.035);
     h.tube([[side*.055,.088,-.23],[side*.12,.102,-.218],[side*.18,.07,-.18]], [.013,.015,.009],0xd9d0a3,7,5);
+    h.leaf([side*.21,.04,-.10],[side*.31,-.07,-.04],.06,0xcabe96,.035);
   }
-  h.finish(head,'slingtail.masked-face');sculptEyes(head,-1,.121,.025,-.226,.044,0x7c8f5f);
+  h.finish(head,'slingtail.masked-face');sculptEyes(head,-1,.121,.025,-.226,.049,0x85984e);
   legs(m,[['frontLeft',-.21,-.26],['frontRight',.21,-.26],['rearLeft',-.22,.27],['rearRight',.22,.27]],.32,.30,.075,0x7a795b,0x4c5947);
   const tail=moving(m,'tail',[0,.53,.43]);
   new Sculpt().tube([[0,0,0],[.02,.15,.30],[.07,.49,.65],[.12,.87,.62],[.15,1.05,.38],[.16,1.03,.18]],
-    [.11,.15,.18,.20,.18,.015],(_p,uv)=>Math.sin(uv.y*Math.PI*13)>.22?0x4c5e4d:0xb6ad7d,32,10)
+    [.11,.15,.18,.20,.18,.015],(_p,uv)=>Math.sin(uv.y*Math.PI*13)>.22?0x405d50:0xd0bc89,32,10)
     .finish(tail,'slingtail.curled-ringed-tail');
   return m;
 }
@@ -196,6 +227,10 @@ function boar():Model {
       [.23,.13,.21],[0,side*.17,side*-.18]);
     if(i<3)s.leaf([side*.32,1.02-i*.05,-.24+i*.23],[side*.42,1.08-i*.05,-.12+i*.23],.065,0x82916a,.02);
   }
+  for(const side of [-1,1])for(let i=0;i<3;i++) {
+    s.tube([[side*.38,.99-i*.035,-.30+i*.2],[side*.43,.91-i*.035,-.23+i*.2]], [.009,.005],0xa6a07a,4,4);
+    s.leaf([side*.36,.96-i*.035,-.28+i*.2],[side*.49,1.05-i*.035,-.19+i*.2],.042,0x839169,.02);
+  }
   s.finish(m.root,'boar.bark-armour');
   const head=moving(m,'head',[0,.73,-.65]),h=new Sculpt();
   h.ellipsoid([0,.015,0],[.32,.30,.32],0x917556);
@@ -206,10 +241,10 @@ function boar():Model {
     h.leaf([side*.19,.19,.02],[side*.39,.33,-.035],.13,0x796c52,.07);
     h.leaf([side*.23,.225,-.005],[side*.36,.30,-.05],.073,0xb39b76,.04);
     h.tube([[side*.20,-.15,-.31],[side*.28,-.13,-.41],[side*.30,.02,-.46],[side*.245,.13,-.44]],
-      [.055,.047,.027,0],0xe4d9b7,16,8);
+      [.055,.047,.027,0],(_p,uv)=>uv.y>.6?0xf2e6c8:0xc2b691,16,8);
     h.tube([[side*.07,.13,-.26],[side*.16,.16,-.25],[side*.23,.11,-.21]], [.025,.032,.015],0x635e45,8,6);
   }
-  h.finish(head,'boar.curved-tusks-and-snout');sculptEyes(head,-1,.16,.065,-.272,.045,0xa99462);
+  h.finish(head,'boar.curved-tusks-and-snout');sculptEyes(head,-1,.16,.065,-.272,.050,0xb9a35c);
   legs(m,[['frontLeft',-.29,-.41],['frontRight',.29,-.41],['rearLeft',-.28,.36],['rearRight',.28,.36]],
     .48,.45,.12,0x77634a,0x414c3c,true);
   const tail=moving(m,'tail',[0,.66,.61]);
@@ -222,6 +257,8 @@ function finch():Model {
   const m=model('quillfinch'),s=new Sculpt();
   s.ellipsoid([0,.58,0],[.27,.34,.36],p=>p.z<-.25?0xd8ba6c:p.y<-.2?0xe0c791:0xb59455);
   s.ellipsoid([0,.53,-.23],[.20,.25,.13],0xdac187);
+  for(const side of [-1,1])for(let i=0;i<3;i++)s.leaf([side*.13,.66-i*.09,-.27],
+    [side*.20,.60-i*.09,-.30],.029,i%2?0xe8d5a1:0xaf844c,.01);
   for(const x of [-.08,0,.08])s.leaf([x,.59,.23],[x*1.6,.53,.77-Math.abs(x)],.072,0x4e7275,.025);
   s.finish(m.root,'finch.gold-breast-and-tail');
   const head=moving(m,'head',[0,.94,-.22]),h=new Sculpt();
@@ -229,15 +266,16 @@ function finch():Model {
   h.tube([[0,-.035,-.18],[0,-.04,-.32],[0,-.08,-.38]], [.078,.052,.001],0x9c7842,8,5);
   for(const [x,height] of [[-.09,.23],[0,.32],[.09,.24]])
     h.leaf([x!, .14,.015],[x!*1.4,.20+height!,.10],.04,0xd4b464,.025);
-  h.finish(head,'finch.crown-and-beak');sculptEyes(head,-1,.11,.025,-.194,.043,0x5f7155);
+  h.tube([[-.13,.10,-.16],[0,.12,-.21],[.13,.10,-.16]], [.010,.013,.01],0xead69f,8,4);
+  h.finish(head,'finch.crown-and-beak');sculptEyes(head,-1,.11,.025,-.194,.048,0x7a8750);
   for(const side of [-1,1]) {
     const wing=moving(m,side<0?'leftWing':'rightWing',[side*.22,.69,.02]),w=new Sculpt();
     w.ellipsoid([side*.07,-.025,.065],[.14,.075,.24],0x547679);
     for(let i=0;i<6;i++) {
       w.leaf([side*.025,-.015,-.09+i*.055],[side*(.23+i*.022),-.07,.21+i*.055],.058,
-        (_p,uv)=>uv.x<.15||uv.x>.85?0xa5b2a0:i%2?0x607f7e:0x45696c,.025);
+        (_p,uv)=>uv.y>.84?0xc9ceb1:uv.x<.15||uv.x>.85?0x90b2a5:i%2?0x527e7d:0x305b65,.025);
     }
-    w.finish(wing,`finch.${side<0?'left':'right'}-layered-feathers`);
+    w.finish(wing,`finch.${side<0?'left':'right'}-layered-feathers`,.72);
   }
   for(const side of [-1,1]) {
     const foot=moving(m,side<0?'rearLeft':'rearRight',[side*.11,.30,.02]),f=new Sculpt();
@@ -261,12 +299,14 @@ function moth():Model {
     const a=i/7*Math.PI*2;
     h.ellipsoid([Math.cos(a)*.14,-.10,Math.sin(a)*.12+.035],[.07,.09,.065],0xd0d4b7);
   }
+  for(const side of [-1,1])for(let i=0;i<3;i++)h.leaf([side*.10,-.01,.09],
+    [side*(.17+i*.025),-.13,.15+i*.03],.038,0xdce0c0,.025);
   for(const side of [-1,1]) {
     h.tube([[side*.08,.12,.01],[side*.16,.31,-.01],[side*.24,.40,-.065]], [.014,.010,.002],0x626c86,16,5);
     for(const t of [.35,.55,.75])h.leaf([side*(.08+t*.15),.12+t*.27,-t*.04],
       [side*(.12+t*.16),.15+t*.28,-.02-t*.04],.02,0xa9baaf,.008);
   }
-  h.finish(head,'moth.fur-collar-and-feathered-antennae');sculptEyes(head,-1,.086,.025,-.158,.042,0x7679a0);
+  h.finish(head,'moth.fur-collar-and-feathered-antennae');sculptEyes(head,-1,.086,.025,-.158,.046,0x8d83b3);
   for(const side of [-1,1]) {
     const wing=moving(m,side<0?'leftWing':'rightWing',[side*.11,.66,-.015]),w=new Sculpt();
     for(const rear of [false,true]) {
@@ -293,11 +333,11 @@ function moth():Model {
       w.add(geometry,p=>{
         const x=Math.abs(p.x),z=p.z;
         const spot=Math.hypot((x-(rear?.43:.63))/.13,(z-(rear?.30:-.13))/.14);
-        if(spot<.30)return 0x454e78;
-        if(spot<.52)return 0xd8ce9f;
-        if(spot<.70)return 0x817794;
+        if(spot<.30)return 0x344e70;
+        if(spot<.52)return 0xeee0b2;
+        if(spot<.70)return 0x9a8db7;
         const band=Math.sin(x*20+z*8);
-        return x>.78?0x69768d:band>.7?0xc0c6b4:rear?0xa4bdb7:0xa1a8c6;
+        return x>.78?0x71829a:band>.7?0xd5d5bd:rear?0x91bbae:0x9fa7cb;
       });
     }
     for(const z of [-.26,-.04,.21])w.tube([[0,.01,.03],[side*.34,.06,z*.4],[side*.74,.07,z]], [.006,.004,.001],0x7b8c9b,13,4);

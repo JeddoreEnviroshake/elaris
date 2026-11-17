@@ -2,6 +2,77 @@
 
 ## Primary 3D presentation: painted woodland fantasy
 
+### Whole-world finish
+
+Service buildings retain their walk-in shells and original entrances. Original
+merged trim adds chapel buttresses, a stone arch, rosette and open belfry;
+armoury roof bastions; striped market and tavern awnings; a hayloft window and
+wheat cupola at the farm; crystal lanterns and an orbital spire at the Arcanum;
+and a banner gate and crest at the arena. Field settlements share the signs,
+trade props and service-specific craft, including the authored forge hearth.
+Ornate trim is omitted from ruins. No new collision or point lights are added.
+
+`regionalPalette.ts` coordinates six habitat profiles: sage Elaris, golden
+meadow, mossy silverwood forest, slate mountain, russet thicket and peat marsh.
+Each profile controls ground pigments, root litter, undergrowth, water and haze.
+Mountain ground uses mineral strata rather than the meadow map. Original
+regional tree silhouettes use two merged surfaces and three variants per theme;
+their immutable geometry is cached, while individual fade/wind materials remain
+independent. The more detailed entrance grove stays intact. Low grass streams
+with the existing bounded cell cache and avoids roads, water and saved property.
+
+The remaining eight creatures receive layered fur and throat crests, moss and
+etched stone, larger eyes, bark scoring, feather edging or moon-patterned wings.
+Their original action joints, tool and saddle anchors, and animation timing are
+unchanged. All nine remain under 8,000 triangles and twelve surface meshes. The
+menu portraits are rendered again from these same models.
+
+`tests/e2e/world-polish.spec.ts` tours all six themes in overhead and first
+person, measures stationary and moving frames, and walks through the service
+doors. Captures and timings are written to `tmp/world-polish/`. Unit checks cover
+shared geometry ownership, door clearance, ruined trim and deterministic planting
+clear of saved structures across the 49 world areas. These are presentation-only
+changes: no world generation, economy, collision rules or save schema changes.
+
+### Starter woodland slice
+
+The west entrance is an original carved timber gateway with ashlar piers, a
+patinated canopy, a readable Elaris plaque and two warm lanterns. Its opening
+retains the saved gate/bridge axis and clearance. The forge retains its walk-in
+shell and door, with a taller coursed chimney, copper extraction hood, firebrick
+hearth and stacked fuel. Roof pigment is muted copper. Ruined buildings lose
+their roof-level craft, fire and smoke as before.
+
+Continuous signed-distance road verges soften the existing stone streets into
+weathered soil and sage turf. Ground colour has broad moss variation, quiet
+texture and foundation shading. These masks affect pixels only. Grove resource
+trees use original branching oak sculpts and broad layered crowns; harvesting
+still removes the same resource at the same saved position. Low tapered grass
+blades form clustered undergrowth in one instanced draw. Wind bends the tips on
+the GPU. Planting avoids roads, water, service shells and saved player structures;
+adding or removing structures refreshes the undergrowth.
+
+The warden has stronger teal/linen separation, edged lapels, shoulder folds and
+a wider fern-embroidered cloak. Tuftle has pale seed-cotton puffs, mint facial
+planes, larger expressive eyes and leaf buds. Both retain their original joints,
+action timing, tool pivots, foot placement and mount contracts. The portrait atlas
+is regenerated from the same rigs.
+
+Sky/earth reflections are generated once locally; no remote light maps are
+required. Static imported building modules merge by matching surface and texture
+while doors, furnished rooms and actors remain independent. Identical named maps
+within each curated pack share GPU textures. Resource contact-shadow matrices
+upload only after resource changes, and wildlife shadows follow rendered poses.
+Vegetation retains a bounded cache for backtracking: nine live cells plus at most
+twelve cached cells overhead. Initial shared textures and hidden-room shaders
+are prepared under the loading menu.
+
+`tests/e2e/woodland-slice.spec.ts` captures the same seed on desktop and a touch
+phone viewport, walks from the grove through the gate, checks rendering budgets
+and reloads an existing companion/inventory save. Review captures and measured
+timings go to `tmp/woodland-slice/`. Hardware desktop results with a phone viewport
+do not establish performance on a physical phone.
+
 The main game combines Quaternius' textured medieval architecture and nature
 models with original articulated characters. Aim for an inviting woodland town:
 quiet sage meadows, dark forest silhouettes, worn timber, warm windows and brass

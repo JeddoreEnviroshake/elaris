@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { isRoadPosition } from '../content/roads';
 import type { TownBuildingDefinition } from '../content/townBuildings';
-import { coordinateHash } from '../simulation/biomes';
 import { terrainAt } from '../simulation/landscape';
 import type { GameState } from '../simulation/state';
 import type { ModelAssetKey } from './assetRegistry';
@@ -10,11 +9,14 @@ import { ModelLibrary, type ModelPlacement } from './modelLibrary';
 import { finishRoof, SETTLEMENT_ROOFS } from './visualDirection';
 import { addRoofUnderside } from './buildingUndersides';
 import { DOORWAY_HALF_WIDTH, townBuildingShell } from '../content/interiors';
-
-export const artNoise = (seed: number, x: number, z: number): number => {
-  const noise = coordinateHash(seed, x, z);
-  return noise < 0 ? noise + 1 : noise;
-};
+import { batchArchitecture } from './architectureBatch';
+import { buildSettlementCraft } from './settlementCraft';
+import { buildForgeCraft } from './woodlandLandmarks';
+import { artNoise } from './visualNoise';
+import { buildGroundCover, regionalCoverPlacements } from './woodlandUnderstory';
+import { REGIONAL_ART, type RegionalArtPalette } from './regionalPalette';
+import { effectiveBuildingDimensions } from '../simulation/buildingGeometry';
+export { artNoise } from './visualNoise';
 
 export interface ArtModel extends ModelPlacement {
   readonly key: ModelAssetKey;
@@ -271,8 +273,9 @@ export async function buildStyledSettlement(art: QuaterniusArt, root: THREE.Grou
       add('entrance.wall-window',direction*.95,level,0,1.8,direction>0?Math.PI/2:-Math.PI/2,1.9);
       add('entrance.wall',0,level,direction*.95,1.8,direction>0?0:Math.PI,1.9);
     }
-    add('detail.tower-roof',0,level+1.75,0,building.id==='magic-shop'?2.5:1.95,0,2.7,2.7);
-    linings.push(addRoofUnderside(root, 2.68, 2.68, level + 1.73));
+    const capY=level+(building.id==='church'?2.55:1.75);
+    add('detail.tower-roof',0,capY,0,building.id==='magic-shop'?2.5:1.35,0,2.7,2.7);
+    linings.push(addRoofUnderside(root, 2.68, 2.68, capY-.02));
     if (building.id === 'church') {
       const brass = new THREE.MeshStandardMaterial({color:0xd4b36b,metalness:.4,roughness:.65});
       const upright = new THREE.Mesh(new THREE.BoxGeometry(.08,.85,.08),brass); upright.position.set(0,7.1,0);
@@ -284,7 +287,7 @@ export async function buildStyledSettlement(art: QuaterniusArt, root: THREE.Grou
       crystal.position.set(0,7.8,0); root.add(crystal);
     }
   }
-  if (building.id === 'tavern' || building.id === 'weaponsmith') add('entrance.chimney',width*.27,2.6,-depth*.2,2.5);
+  if (building.id === 'tavern') add('entrance.chimney',width*.27,2.6,-depth*.2,2.5);
   if(building.id==='tavern'||building.id==='armoury') {
     for(const x of [-width*.23,width*.23])add('detail.dormer',x,3.0,.6,1.15,0,1.2,1.25);
   }
@@ -317,7 +320,16 @@ export async function buildStyledSettlement(art: QuaterniusArt, root: THREE.Grou
   const base = new THREE.Mesh(new THREE.BoxGeometry(width+.12,.18,depth+.12),new THREE.MeshStandardMaterial({color:0x8c8976,roughness:1}));
   base.position.y=-.07; base.receiveShadow=true; root.add(base);
   void art.surface(base,'entrance.paving',.1);
-  const materials = await art.modules(root,built);
+  const shell = new THREE.Group(); shell.name = 'architecture.shell'; root.add(shell);
+  await art.modules(shell,built);
+  const materials = batchArchitecture(shell);
+  materials.push(...buildSettlementCraft(root,building,ruined));
+  if(building.id==='weaponsmith') {
+    materials.push(...buildForgeCraft(root,depth,ruined));
+    const coals=new THREE.Mesh(new THREE.PlaneGeometry(.78,.48),new THREE.MeshStandardMaterial({color:0xd88944,
+      emissive:0xff6a25,emissiveIntensity:ruined?0:2.2,roughness:.9}));
+    coals.position.set(-2.03,.51,depth/2+.21);root.add(coals);materials.push(coals.material);
+  }
   materials.push(base.material);
   for (const lining of linings) lining.traverse(child => {
     if (child instanceof THREE.Mesh && child.material instanceof THREE.Material && !materials.includes(child.material)) materials.push(child.material);
@@ -340,6 +352,7 @@ export interface RegionalPlant extends ModelPlacement { readonly key: ModelAsset
 /** Decoration is composed by spatial cell so moving the camera can stream it. */
 export function regionalPlanting(state: GameState, cellX: number, cellZ: number,
   footprints: readonly EnvironmentFootprint[]): RegionalPlant[] {
+  const occupied=[...footprints,...state.buildings.map(b=>({tileX:b.tileX,tileY:b.tileY,...effectiveBuildingDimensions(b)}))];
   const result: RegionalPlant[]=[];
   const theme=state.currentArea.theme;
   const density=theme==='forest'||theme==='thicket'?72:theme==='mountain'?18:44;
@@ -349,7 +362,7 @@ export function regionalPlanting(state: GameState, cellX: number, cellZ: number,
     if(x>=160||z>=160||x<0||z<0)continue;
     // The entrance keeps its denser authored planting; other cells use this system.
     if(state.currentArea.key==='0,0'&&x>=43&&x<=84&&z>=65&&z<=104)continue;
-    if(isRoadPosition(state.currentArea.key,x,z,.65)||isInsideBufferedFootprint({x,z},footprints,.85))continue;
+    if(isRoadPosition(state.currentArea.key,x,z,.65)||isInsideBufferedFootprint({x,z},occupied,.85))continue;
     if(terrainAt(state.seed,state.currentArea,Math.floor(x),Math.floor(z))!=='ground')continue;
     const h=artNoise(state.currentArea.seed^0x5354594c,i+cellX*73,cellZ);
     if(artNoise(state.currentArea.seed,Math.floor(x/3),Math.floor(z/3))<.35)continue;
@@ -364,12 +377,28 @@ export function regionalPlanting(state: GameState, cellX: number, cellZ: number,
 /** Only the nearby nine cells occupy the active scene, including while walking. */
 export class VegetationStream {
   readonly root = new THREE.Group();
-  private readonly cells = new Map<string, {root: THREE.Group; art: QuaterniusArt}>();
+  private readonly cells = new Map<string, {root: THREE.Group; art: QuaterniusArt; lastUsed: number}>();
   private cell = '';
+  private sequence = 0;
+  private structures = '';
+
+  get residentCellCount(): number { return this.cells.size; }
 
   constructor(private readonly models: ModelLibrary, private readonly state: GameState,
     private readonly footprints: readonly EnvironmentFootprint[]) {
     this.root.name = 'regional-vegetation';
+    this.structures=this.structureSignature();
+  }
+
+  private structureSignature():string {
+    return this.state.buildings.map(b=>`${b.id}:${b.definitionId}:${b.tileX}:${b.tileY}:${b.rotated}:${b.boundaryEdge}`).join('|');
+  }
+
+  syncStructures():void {
+    const signature=this.structureSignature();if(signature===this.structures)return;
+    this.structures=signature;this.cell='';
+    for(const cell of this.cells.values()){cell.art.retire();releaseArt(cell.root);}
+    this.root.clear();this.cells.clear();
   }
 
   /**
@@ -380,31 +409,46 @@ export class VegetationStream {
     const cx = Math.floor(x / 12), cz = Math.floor(z / 12);
     if (this.cell === `${cx},${cz},${radius}`) return;
     this.cell = `${cx},${cz},${radius}`;
+    this.sequence++;
     const live = new Set<string>();
     for (let dz = -radius; dz <= radius; dz++) for (let dx = -radius; dx <= radius; dx++) {
       const key = `${cx + dx},${cz + dz}`; live.add(key);
-      if (this.cells.has(key)) continue;
+      const cached = this.cells.get(key);
+      if (cached) { cached.lastUsed = this.sequence; this.root.add(cached.root); continue; }
       const root = new THREE.Group(); root.name = `vegetation:${key}`; this.root.add(root);
-      const art = new QuaterniusArt(this.models, root); this.cells.set(key, {root, art});
+      const art = new QuaterniusArt(this.models, root); this.cells.set(key, {root, art, lastUsed: this.sequence});
       const placements = regionalPlanting(this.state, cx + dx, cz + dz, this.footprints);
+      buildGroundCover(root,this.state,regionalCoverPlacements(this.state,cx+dx,cz+dz,this.footprints),
+        `regional.ground-cover.${this.state.currentArea.theme}`);
       const batches = new Map<ModelAssetKey, ModelPlacement[]>();
       for (const placement of placements) {
+        if(placement.key==='entrance.grass')continue;
         const batch = batches.get(placement.key) ?? []; batch.push(placement); batches.set(placement.key, batch);
       }
       for (const [model, instances] of batches) void art.batch(root, model, instances);
     }
-    for (const [key, cell] of this.cells) if (!live.has(key)) {
-      cell.art.retire(); this.root.remove(cell.root); releaseArt(cell.root); this.cells.delete(key);
+    // Keep a bounded ring of detached cells for backtracking at stream edges.
+    // Only the live window remains in the scene; cached cells submit no draws.
+    for (const [key, cell] of this.cells) if (!live.has(key)) this.root.remove(cell.root);
+    const budget = (radius * 2 + 1) ** 2 + 12;
+    const retired = [...this.cells.entries()].filter(([key]) => !live.has(key)).sort((a,b) => a[1].lastUsed - b[1].lastUsed);
+    while (this.cells.size > budget) {
+      const [key, cell] = retired.shift()!;
+      cell.art.retire(); releaseArt(cell.root); this.cells.delete(key);
     }
   }
 
-  retire(): void { for (const cell of this.cells.values()) cell.art.retire(); this.cells.clear(); }
+  retire(): void {
+    for (const cell of this.cells.values()) { cell.art.retire(); if (!cell.root.parent) releaseArt(cell.root); }
+    this.cells.clear();
+  }
 }
 
 const waterTime = {value: 0};
 export function updateStyledWater(time: number, reducedMotion: boolean): void { waterTime.value = reducedMotion ? 0 : time / 1000; }
 
-export function styledWaterMaterial(color: number, opacity: number, depthMask?: Uint8Array): THREE.MeshBasicMaterial {
+export function styledWaterMaterial(color: number, opacity: number, depthMask?: Uint8Array,
+  palette:RegionalArtPalette['water']=REGIONAL_ART.elaris.water): THREE.MeshBasicMaterial {
   const material = new THREE.MeshBasicMaterial({color, transparent:true, opacity});
   const mask=depthMask?new THREE.DataTexture(depthMask,160,160,THREE.RedFormat):null;
   if(mask){mask.minFilter=mask.magFilter=THREE.LinearFilter;mask.needsUpdate=true;material.userData.ownedTextures=[mask];}
@@ -426,9 +470,9 @@ export function styledWaterMaterial(color: number, opacity: number, depthMask?: 
         diffuseColor.rgb += vec3(.006,.014,.012)*smoothstep(.9,1.,ripple);`);
     if(mask){
       shader.uniforms.uWaterDepth={value:mask};
-      shader.uniforms.uShallowColor={value:new THREE.Color(0x6f9884)};
-      shader.uniforms.uDeepColor={value:new THREE.Color(0x285666)};
-      shader.uniforms.uFoamColor={value:new THREE.Color(0xb4bc98)};
+      shader.uniforms.uShallowColor={value:new THREE.Color(palette.shallow)};
+      shader.uniforms.uDeepColor={value:new THREE.Color(palette.deep)};
+      shader.uniforms.uFoamColor={value:new THREE.Color(palette.foam)};
       shader.fragmentShader=`uniform sampler2D uWaterDepth; uniform vec3 uShallowColor; uniform vec3 uDeepColor; uniform vec3 uFoamColor;\n${shader.fragmentShader}`
         .replace('#include <color_fragment>',`#include <color_fragment>
           float depth=texture2D(uWaterDepth,vWaterWorld/160.).r;

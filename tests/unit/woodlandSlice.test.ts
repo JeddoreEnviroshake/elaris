@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { batchArchitecture } from '../../src/three/architectureBatch';
+import { woodlandSurfaceData } from '../../src/three/woodlandSurface';
+import { understoryPlacements } from '../../src/three/woodlandUnderstory';
+import { createInitialState } from '../../src/simulation/state';
+import { townBuildingsInArea } from '../../src/content/townBuildings';
+import { isRoadPosition } from '../../src/content/roads';
+import { terrainAt } from '../../src/simulation/landscape';
+import { createCreatureRig } from '../../src/three/characterRigs';
+import { releaseArt, VegetationStream } from '../../src/three/quaterniusArt';
+import { ContactShadows } from '../../src/three/sceneFinish';
+import type { ModelLibrary } from '../../src/three/modelLibrary';
+
+describe('woodland slice presentation', () => {
+  it('bakes matching wall modules and instances while preserving transforms, source geometry and hinges', () => {
+    const world = new THREE.Group(), shell = new THREE.Group(), namedModule = new THREE.Group();
+    world.position.set(50, 0, 70); world.rotation.y = .4;
+    world.add(shell); shell.add(namedModule); namedModule.position.x = 2;
+    const geometry = new THREE.BoxGeometry(1, 2, .2), original = geometry.getAttribute('position').array.slice();
+    const material = new THREE.MeshStandardMaterial({ color: 0x887766 }); material.name = 'shared-plaster';
+    const wall = new THREE.InstancedMesh(geometry, material, 2);
+    wall.userData.sharedModelGeometry = true;
+    wall.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 1, 0));
+    wall.setMatrixAt(1, new THREE.Matrix4().makeTranslation(2, 1, 0)); namedModule.add(wall);
+    const mirrored = new THREE.Mesh(geometry, material.clone());
+    mirrored.userData.sharedModelGeometry = true; mirrored.scale.x = -1; mirrored.position.set(0, 1, 0); shell.add(mirrored);
+    const hinge = new THREE.Group(); hinge.rotation.y = .7; world.add(hinge);
+    hinge.add(new THREE.Mesh(geometry, material.clone()));
+    world.updateMatrixWorld(true);
+    const before = new THREE.Box3().setFromObject(shell);
+    const retained = batchArchitecture(shell);
+    expect(retained).toHaveLength(1);
+    const baked = shell.children.find(child => child instanceof THREE.Mesh) as THREE.Mesh;
+    expect(baked.geometry.getAttribute('position').count).toBe(108);
+    expect(new THREE.Box3().setFromObject(shell).min.distanceTo(before.min)).toBeLessThan(1e-5);
+    expect(new THREE.Box3().setFromObject(shell).max.distanceTo(before.max)).toBeLessThan(1e-5);
+    expect(geometry.getAttribute('position').array).toEqual(original);
+    expect(hinge.children).toHaveLength(1); expect(hinge.rotation.y).toBe(.7);
+    expect(namedModule.parent).toBe(shell);
+    const vertices = baked.geometry.getAttribute('position'), normal = baked.geometry.getAttribute('normal');
+    for (let i = 0; i < vertices.count; i += 3) {
+      const a = new THREE.Vector3().fromBufferAttribute(vertices, i);
+      const b = new THREE.Vector3().fromBufferAttribute(vertices, i + 1).sub(a);
+      const c = new THREE.Vector3().fromBufferAttribute(vertices, i + 2).sub(a);
+      expect(b.cross(c).dot(new THREE.Vector3().fromBufferAttribute(normal, i))).toBeGreaterThan(0);
+    }
+    releaseArt(world); geometry.dispose();
+  });
+
+  it('keeps different roof finishes in independent batches', () => {
+    const shell = new THREE.Group();
+    for (const color of [0x887755, 0x447766]) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color }));
+      mesh.userData.sharedModelGeometry = true; shell.add(mesh);
+    }
+    expect(batchArchitecture(shell)).toHaveLength(2); releaseArt(shell);
+  });
+
+  it('samples continuous road verges without changing the semantic road or world state', () => {
+    const data = woodlandSurfaceData('0,0', 320);
+    const sample = (x: number, z: number) => data[(Math.floor(z * 2) * 320 + Math.floor(x * 2)) * 4]!;
+    expect(sample(40, 85)).toBeGreaterThan(200);
+    expect(sample(40, 88)).toBeLessThan(100);
+    expect(sample(40, 89)).toBe(0);
+    expect(sample(82, 84)).toBe(255);
+    expect(isRoadPosition('0,0', 40, 85)).toBe(true);
+  });
+
+  it('authors stable undergrowth clear of roads, water and saved structure footprints', () => {
+    const state = createInitialState(42), before = JSON.stringify(state);
+    const footprints = [...townBuildingsInArea('0,0').map(b => b.footprint), { tileX: 43, tileY: 75, tilesWide: 4, tilesHigh: 4 }];
+    const plants = understoryPlacements(state, footprints);
+    expect(plants).toEqual(understoryPlacements(state, footprints));
+    expect(plants.length).toBeGreaterThan(300); expect(plants.length).toBeLessThan(2000);
+    for (const plant of plants) {
+      expect(isRoadPosition('0,0', plant.x, plant.z, .6)).toBe(false);
+      expect(terrainAt(state.seed, state.currentArea, Math.floor(plant.x), Math.floor(plant.z))).toBe('ground');
+      for (const f of footprints) expect(plant.x >= f.tileX - .7 && plant.x <= f.tileX + f.tilesWide + .7
+        && plant.z >= f.tileY - .7 && plant.z <= f.tileY + f.tilesHigh + .7).toBe(false);
+    }
+    expect(JSON.stringify(state)).toBe(before);
+  });
+
+  it('keeps the detailed Tuftle inside the existing character rendering budget', () => {
+    const rig = createCreatureRig('tuftle'); let surfaces = 0, triangles = 0;
+    rig.root.traverse(child => {
+      if (!(child instanceof THREE.Mesh)) return;
+      surfaces++; triangles += (child.geometry.index?.count ?? child.geometry.getAttribute('position').count) / 3;
+    });
+    expect(surfaces).toBeLessThanOrEqual(12); expect(triangles).toBeLessThan(8000);
+    expect(rig.root.getObjectByName('expressive-eyes')).toBeDefined(); releaseArt(rig.root);
+  });
+
+  it('uploads stationary shadow matrices only after resource changes and follows the rendered wildlife pose', () => {
+    const state = createInitialState(42), shadows = new ContactShadows();
+    shadows.syncResources(state.resourceNodes); shadows.update(state);
+    const dynamicOffset = state.resourceNodes.filter(n => n.hp > 0).length * 16;
+    const stationary = shadows.mesh.instanceMatrix.array.slice(0, dynamicOffset);
+    const wildlife = new THREE.Group(); wildlife.position.set(4, 0, 6);
+    shadows.update(state, [], { x: state.player.x + 3, y: state.player.y }, [{ root: wildlife }]);
+    expect(shadows.mesh.instanceMatrix.array.slice(0, dynamicOffset)).toEqual(stationary);
+    expect(shadows.mesh.instanceMatrix.updateRanges[0]?.start).toBe(dynamicOffset);
+    const matrix = new THREE.Matrix4(); shadows.mesh.getMatrixAt(dynamicOffset / 16 + 1, matrix);
+    expect(matrix.elements[12]).toBe(4); expect(matrix.elements[14]).toBe(6);
+    state.resourceNodes.find(n => n.hp > 0)!.hp = 0;
+    shadows.syncResources(state.resourceNodes); shadows.update(state);
+    expect(shadows.mesh.instanceMatrix.updateRanges[0]?.start).toBe(0);
+    shadows.mesh.geometry.dispose(); (shadows.mesh.material as THREE.Material).dispose(); shadows.mesh.dispose();
+  });
+
+  it('reuses streamed planting when backtracking and bounds its retained cells', async () => {
+    const models = { instantiateBatch: async () => new THREE.Group() } as unknown as ModelLibrary;
+    const stream = new VegetationStream(models, createInitialState(42), []);
+    stream.update(84, 84);
+    const original = stream.root.getObjectByName('vegetation:6,6')!.uuid;
+    stream.update(96, 84); expect(stream.root.children).toHaveLength(9);
+    expect(stream.root.getObjectByName('vegetation:6,6')).toBeUndefined();
+    stream.update(84, 84); expect(stream.root.getObjectByName('vegetation:6,6')!.uuid).toBe(original);
+    for (let i = 0; i < 20; i++) {
+      stream.update(i * 12, 84); expect(stream.root.children).toHaveLength(9);
+      expect(stream.residentCellCount).toBeLessThanOrEqual(21);
+    }
+    await Promise.resolve(); stream.retire(); releaseArt(stream.root);
+    expect(stream.residentCellCount).toBe(0);
+  });
+});

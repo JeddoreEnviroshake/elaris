@@ -40,6 +40,23 @@ real deploy).
 
 ## Primary 3D presentation
 
+The starter woodland slice now has a carved and lantern-lit west gateway, a
+distinct copper-hooded forge and taller chimney, blended street verges, broad
+sculpted grove oaks and clustered wind-swept undergrowth. The warden's layered
+outfit and Tuftle's seed-cotton coat share the updated portrait atlas. The pass
+keeps gameplay coordinates, collision, save schemas and existing property intact.
+Rigid building surfaces are batched, repeated maps share GPU textures, and a
+bounded vegetation cache reduces scenery churn while backtracking.
+
+The wider world now follows the same finish: stone chapel arches and a bell,
+armoury battlements, striped trade awnings, a farm cupola, arcane crystal lamps
+and an arena crest. Regional service copies receive matching signs and craft.
+All six habitats have coordinated ground, water and haze, with golden oaks,
+silverwoods, firs, thorn crowns or trailing willows. The remaining eight creatures
+gain layered coats, carved plates, feather edges and clearer faces; their joints
+and interaction timing are preserved. Regional trees share cached geometry and
+each grass cell adds one instanced draw. Saved structures retain clear ground.
+
 Elaris is a fixed-camera 3D game. Three.js is the only world and arena renderer.
 Phaser runs without a renderer for keyboard input, timing and scene lifecycle;
 the shared deterministic simulation and existing saves retain their contracts.

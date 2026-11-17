@@ -61,6 +61,15 @@ are capped at 256 pixels for these small architectural details.
 
 ### Original terrain and finishing work
 
+The 2026-11-16 world finish adds original code-authored geometry in
+`settlementCraft.ts`, `regionalTrees.ts` and `regionalLandmarks.ts`: architectural
+trim, bells, awnings, roof bastions, lanterns, cupolas, regional trees and landmark
+inlays. `regionalPalette.ts` supplies six original pigment profiles for terrain,
+water, haze and vegetation. These additions use no new downloaded assets, external
+services or third-party licenses. Regional tree templates share immutable geometry
+and retain independent instance materials for occlusion and wind. The original
+entrance grove sculpts remain in use around the west gate.
+
 `public/assets/terrain/painted-meadow.png` is an original AI-generated,
 tileable diffuse texture created for Elaris on 2026-11-14 with OpenAI image
 generation. It is separate from the third-party CC0 model packs; no external
@@ -96,11 +105,13 @@ each service. Their field copies use the same architecture. Original arena
 geometry and construction surfaces borrow the matching stone and timber maps;
 Pens use the authored railing and Barns use the tiled roof.
 
-All live trees, stone and iron nodes, fiber plants, berry bushes, and planted
-crops use the shared nature palette. Low decorative planting streams through
+Live trees now use original regional sculpts; stone and iron nodes, fiber plants,
+berry bushes and planted crops retain the curated nature models with original
+merged ore and fruit details. Low decorative planting streams through
 nine nearby 12-by-12-tile cells, with different densities for forest, thicket,
 meadow, mountain and marsh. Cells unload their instance resources as the player
-moves; asynchronous loads are retired on cell/room/region changes. No decorative
+moves, retaining at most twelve detached cells for backtracking; asynchronous
+loads are retired on cell/room/region changes. No decorative
 tree is added over a gameplay resource. Roads and water retain their simulation
 masks. Road texture sampling is continuous in world space, bridges gain authored
 decking, and water uses a restrained animated surface that freezes with reduced

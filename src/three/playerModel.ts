@@ -5,8 +5,8 @@ import { Sculpt, joint, sculptEyes, surface, type Point, type SculptDetail } fro
 /** Original woodland warden, built around the established tool and riding pivots. */
 export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full') {
   const root=new THREE.Group();root.name='player-rig';root.userData.visualStyle='woodland-sculpt';
-  const cloth=palette.cloth??0x3e7367,leather=palette.leather??0x75513b;
-  const skin=palette.skin??0xd1a27d,boot=palette.boot??0x3c342e,cloakColor=palette.cloak??0x345b4e;
+  const cloth=palette.cloth??0x397f79,leather=palette.leather??0x664b35;
+  const skin=palette.skin??0xd1a27d,boot=palette.boot??0x3c342e,cloakColor=palette.cloak??0x245b55;
   const linen=0xd8cba7,brass=0xc5a366;
   const torso=joint(root,'torso',[0,.88,0]);
   const coat=new Sculpt(detail);
@@ -17,6 +17,14 @@ export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full
   coat.tube([[-.22,.36,.12],[-.12,.20,.188],[.02,.03,.18],[.2,-.12,.16]], [.033,.032,.028,.024],0x3e352b,10);
   for(const side of [-1,1])coat.tube([[side*.14,.38,.165],[side*.16,.23,.19],[side*.12,.04,.17]], [.009,.009,.007],brass,8,5);
   for(const y of [.08,.19,.30])coat.ellipsoid([.035,y,.191],[.016,.016,.012],brass);
+  // Broad lapels and folded linen read at gameplay distance; fine embroidery
+  // lives on the same joint surface rather than adding individual draws.
+  for (const side of [-1, 1]) {
+    coat.leaf([side*.21,.35,.18],[side*.07,.05,.207],.075,cloth,.028);
+    coat.tube([[side*.20,.34,.201],[side*.13,.19,.226],[side*.08,.06,.218]], [.008,.009,.006],brass,7,4);
+  }
+  coat.ellipsoid([.13,.24,.205],[.054,.07,.015],0xbba87c);
+  coat.leaf([.12,.21,.224],[.15,.28,.224],.018,cloakColor,.003);
   // Folded scarf and its short asymmetric end.
   coat.tube([[-.15,.43,.02],[-.10,.43,.14],[.08,.43,.15],[.16,.45,.03],[.05,.46,-.12],[-.15,.43,.02]],
     [.06,.06,.052,.05,.045,.06],linen,18,8);
@@ -48,7 +56,8 @@ export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full
     [0,.028,-.035],[.285,.33,.28]);
   face.tube([[0,.16,-.25],[0,.23,-.35],[0,.26,-.43]], [.13,.08,.001],cloakColor,9,10);
   face.tube([[-.245,-.12,.035],[-.27,.09,.06],[-.19,.27,.075],[0,.35,.065],[.19,.27,.075],[.27,.09,.06],[.245,-.12,.035]],
-    [.024,.024,.027,.027,.027,.024,.024],0x78927a,24,6);
+    [.028,.028,.031,.031,.031,.028,.028],0xb8bd88,24,6);
+  face.tube([[0,.32,.038],[0,.34,-.10],[0,.27,-.27],[0,.26,-.39]], [.009,.009,.009,.005],brass,10,5);
   face.finish(head,'warden.hood-and-face');
   sculptEyes(head,1,.081,.014,.194,.034,0x6f8659,detail);
 
@@ -65,7 +74,13 @@ export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full
   belt.tube([[.25,.79,-.015],[.29,.64,.01],[.27,.51,.06]], [.023,.023,.017],0x393b31,7,6);
   belt.finish(root,'warden.belt-and-satchel');
 
-  const cloak=new Sculpt(detail).add(cloakGeometry(detail),(_p,uv)=>uv.y>.95||Math.abs(uv.x-.5)>.47?0x889c76:cloakColor).finish(root,'player.cloak');
+  const cloak=new Sculpt(detail).add(cloakGeometry(detail),(_p,uv)=>{
+    const edge=Math.abs(uv.x-.5);
+    if(uv.y>.91||edge>.455)return 0xc2b680;
+    // An ivory fern hem, woven into the silhouette instead of floating decals.
+    if(uv.y>.72&&uv.y<.86&&Math.sin(uv.x*50.+uv.y*40.)>.55)return 0x8eac8b;
+    return edge>.39?0x3d7a69:cloakColor;
+  }).finish(root,'player.cloak',.94);
   cloak.position.set(0,.94,-.16);cloak.rotation.x=.12;
   const clasp=new Sculpt(detail);
   clasp.ellipsoid([-.19,.43,.15],[.045,.045,.019],brass);
@@ -78,6 +93,8 @@ function arm(root: THREE.Group,name:string,x:number,cloth:number,leather:number,
   const group=joint(root,name,[x,1.26,0]),s=new Sculpt(detail);
   s.loft([[-.38,0,0],[-.37,.083,.079],[-.24,.087,.085],[-.10,.113,.108],[.025,.11,.105],[.075,0,0]],cloth);
   s.ellipsoid([Math.sign(x)*.015,-.02,-.015],[.136,.095,.135],0x547a66);
+  s.leaf([Math.sign(x)*.07,.05,-.10],[Math.sign(x)*.13,-.19,.12],.13,cloth,.04);
+  s.tube([[-.10,-.12,.07],[0,-.14,.135],[.10,-.12,.07]], [.014,.014,.009],linen,7,5);
   s.loft([[-.59,0,0],[-.585,.067,.068],[-.50,.076,.078],[-.37,.086,.085],[-.32,.087,.086],[-.31,0,0]],leather);
   for(const y of [-.48,-.43])s.tube([[-.074,y,.025],[0,y,.082],[.074,y,.025]], [.009,.009,.009],linen,6,5);
   s.ellipsoid([0,-.64,.008],[.075,.086,.065],skin);
@@ -101,7 +118,7 @@ function leg(root:THREE.Group,name:string,x:number,boot:number,leather:number,de
 function cloakGeometry(detail:SculptDetail): THREE.BufferGeometry {
   const vertices:number[]=[],uv:number[]=[],indices:number[]=[],rows=detail==='compact'?6:10,columns=detail==='compact'?8:12;
   for(let r=0;r<=rows;r++)for(let c=0;c<=columns;c++) {
-    const t=r/rows,u=c/columns*2-1,width=.13+t*.28;
+    const t=r/rows,u=c/columns*2-1,width=.16+t*.33;
     vertices.push(u*width,.43-t*.91+(t>.8?Math.cos(u*Math.PI*3)*.018:0),
       -.025-t*.12+Math.cos(u*Math.PI*3)*.023*t);
     uv.push(c/columns,t);

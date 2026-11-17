@@ -1,0 +1,86 @@
+import { expect, it } from 'vitest';
+import * as THREE from 'three';
+import { createCreatureRig } from '../../src/three/characterRigs';
+import { releaseArt, regionalPlanting } from '../../src/three/quaterniusArt';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { RegionalTrees } from '../../src/three/regionalTrees';
+import { REGIONAL_ART } from '../../src/three/regionalPalette';
+import { buildSettlementCraft } from '../../src/three/settlementCraft';
+import { TOWN_BUILDINGS } from '../../src/content/townBuildings';
+import { regionalCoverPlacements } from '../../src/three/woodlandUnderstory';
+import { createInitialState, type AreaThemeId } from '../../src/simulation/state';
+import { describeArea } from '../../src/simulation/areas';
+import { terrainAt } from '../../src/simulation/landscape';
+import { isRoadPosition } from '../../src/content/roads';
+
+it('records the complete creature surface budget', () => {
+  const counts: unknown[] = [];
+  for (const species of ['tuftle','craghopper','glade-stag','snarlfox','masonmole','slingtail','bulwark-boar','quillfinch','mistmoth'] as const) {
+    const rig = createCreatureRig(species); let draws = 0, triangles = 0;
+    rig.root.traverse(child => { if (child instanceof THREE.Mesh) {
+      draws++; triangles += (child.geometry.index?.count ?? child.geometry.getAttribute('position').count) / 3;
+    } });
+    counts.push({ species, draws, triangles });
+    expect(draws).toBeLessThanOrEqual(12); expect(triangles).toBeLessThan(8_000);
+    releaseArt(rig.root);
+  }
+  mkdirSync('tmp/world-polish', { recursive: true });
+  writeFileSync(`tmp/world-polish/creatures-${process.env.ELARIS_VISUAL_STAGE ?? 'after'}.json`, JSON.stringify(counts, null, 2));
+});
+
+it('shares immutable regional tree geometry while isolating each resource fade material',()=>{
+  const library=new RegionalTrees();
+  for(const theme of Object.keys(REGIONAL_ART) as AreaThemeId[]) {
+    const a=library.create(theme,.21),b=library.create(theme,.25);
+    const first=a.getObjectByName('regional.tree-foliage') as THREE.Mesh;
+    const second=b.getObjectByName('regional.tree-foliage') as THREE.Mesh;
+    expect(a.userData.treeStyle).toBe(REGIONAL_ART[theme].tree);
+    expect(first.geometry).toBe(second.geometry);expect(first.material).not.toBe(second.material);
+    (first.material as THREE.Material).opacity=.2;expect((second.material as THREE.Material).opacity).toBe(1);
+    const bounds=new THREE.Box3().setFromObject(a);
+    expect(bounds.min.y).toBeGreaterThan(-.06);expect(bounds.max.y).toBeGreaterThan(3);
+    let triangles=0,draws=0;a.traverse(child=>{if(child instanceof THREE.Mesh){
+      draws++;triangles+=(child.geometry.index?.count??child.geometry.getAttribute('position').count)/3;
+    }});
+    expect(draws).toBe(2);expect(triangles).toBeLessThan(5000);
+    releaseArt(a);releaseArt(b);
+  }
+  library.dispose();
+});
+
+it('keeps all new service trim out of the doorway and removes ornate work in ruins',()=>{
+  for(const building of TOWN_BUILDINGS.filter(b=>b.id!=='weaponsmith')) {
+    const root=new THREE.Group(),before=JSON.stringify(building);
+    const materials=buildSettlementCraft(root,building,false);
+    expect(materials.length).toBeGreaterThan(0);expect(materials.length).toBeLessThanOrEqual(6);
+    const front=root.getObjectByName(`settlement-craft.${building.id}`)!.children[0]!;
+    front.traverse(child=>{
+      if(!(child instanceof THREE.Mesh))return;
+      const vertices=child.geometry.getAttribute('position');
+      for(let i=0;i<vertices.count;i++)if(vertices.getY(i)<1.90)
+        expect(Math.abs(vertices.getX(i)),`${building.id} door clearance`).toBeGreaterThan(.78);
+    });
+    expect(JSON.stringify(building)).toBe(before);releaseArt(root);
+    const ruined=new THREE.Group();expect(buildSettlementCraft(ruined,building,true)).toEqual([]);
+    let meshes=0;ruined.traverse(child=>{if(child instanceof THREE.Mesh)meshes++;});expect(meshes).toBe(0);
+  }
+});
+
+it('keeps regional ground cover deterministic and clear of saved structures across the whole world',()=>{
+  const state=createInitialState(42);
+  state.buildings=[{id:'preserved-home',definitionId:'wood-floor',tileX:86,tileY:86,rotated:true}];
+  for(let y=-3;y<=3;y++)for(let x=-3;x<=3;x++) {
+    state.currentArea=describeArea(state.seed,x,y);
+    const before=JSON.stringify(state),cover=regionalCoverPlacements(state,7,7,[]);
+    expect(cover).toEqual(regionalCoverPlacements(state,7,7,[]));
+    expect(cover.length).toBeLessThanOrEqual(120);
+    for(const p of cover) {
+      expect(isRoadPosition(state.currentArea.key,p.x,p.z,.6)).toBe(false);
+      expect(terrainAt(state.seed,state.currentArea,Math.floor(p.x),Math.floor(p.z))).toBe('ground');
+      expect(p.x>=85.3&&p.x<=87.7&&p.z>=85.3&&p.z<=87.7).toBe(false);
+    }
+    for(const p of regionalPlanting(state,7,7,[]))
+      expect(p.x>=85.15&&p.x<=87.85&&p.z>=85.15&&p.z<=87.85).toBe(false);
+    expect(JSON.stringify(state)).toBe(before);
+  }
+});

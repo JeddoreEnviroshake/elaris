@@ -3,14 +3,18 @@ import { isRoadPosition } from '../content/roads';
 import type { TownBuildingDefinition } from '../content/townBuildings';
 import { coordinateHash as signedCoordinateHash } from '../simulation/biomes';
 import { terrainAt } from '../simulation/landscape';
-import type { GameState } from '../simulation/state';
+import type { AreaThemeId, GameState } from '../simulation/state';
 import type { ModelAssetKey } from './assetRegistry';
 import { ModelLibrary, type ModelPlacement } from './modelLibrary';
 import { isInsideBufferedFootprint, type EnvironmentFootprint } from './environmentComposition';
 import { addRoofUnderside } from './buildingUndersides';
 import { townBuildingShell } from '../content/interiors';
-import { ELARIS_WEST_ENTRANCE } from '../content/townDefences';
 import { settlementModules } from './quaterniusArt';
+import { batchArchitecture } from './architectureBatch';
+import { finishRoof } from './visualDirection';
+import { buildForgeCraft, buildWoodlandGate } from './woodlandLandmarks';
+import { buildUnderstory } from './woodlandUnderstory';
+import { REGIONAL_ART } from './regionalPalette';
 
 // The legacy hash's last XOR returns a signed 32-bit value. Normalize locally
 // without changing existing world generation or save compatibility.
@@ -58,33 +62,56 @@ export function entrancePlanting(seed: number, footprints: readonly EnvironmentF
 }
 
 /** Smooth color variation across the ground, without tile or polygon outlines. */
-export function meadowMaterial(color: number): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ color:new THREE.Color(color).lerp(new THREE.Color(0xffffff),.72), map:groundTexture(), roughness:1 });
+export function meadowMaterial(color: number, surface?: THREE.Texture,theme:AreaThemeId='elaris'): THREE.MeshStandardMaterial {
+  const profile=REGIONAL_ART[theme];
+  const pigment=(hex:number):string=>`vec3(${new THREE.Color(hex).toArray().map(n=>n.toFixed(6)).join(',')})`;
+  const regional=theme!=='elaris';
+  const material = new THREE.MeshStandardMaterial({ color:new THREE.Color(color).lerp(new THREE.Color(0xffffff),.72), map:theme==='mountain'?null:groundTexture(), roughness:1 });
   material.onBeforeCompile = (shader) => {
+    if (surface) shader.uniforms.uWoodlandSurface = { value: surface };
     shader.vertexShader = `varying vec2 vMeadow;\n${shader.vertexShader}`.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\nvMeadow = (modelMatrix * vec4(position, 1.0)).xz;',
     );
-    shader.fragmentShader = `varying vec2 vMeadow;
+    shader.fragmentShader = `${surface ? 'uniform sampler2D uWoodlandSurface;' : ''} varying vec2 vMeadow;
       float meadowHash(vec2 p) { return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float meadowNoise(vec2 p) {
         vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
         return mix(mix(meadowHash(i),meadowHash(i+vec2(1.,0.)),f.x),
           mix(meadowHash(i+vec2(0.,1.)),meadowHash(i+vec2(1.,1.)),f.x),f.y);
       }\n${shader.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
-      float broad = meadowNoise(vMeadow * .24);
-      float fine = meadowNoise(vMeadow * 5.);
-      diffuseColor.rgb *= mix(vec3(.78,.88,.72), vec3(1.12,1.08,.91), broad);
-      diffuseColor.rgb *= .96 + fine * .08;`);
+      float broad = meadowNoise(vMeadow * .13);
+      float fine = meadowNoise(vMeadow * 3.);
+      diffuseColor.rgb *= mix(vec3(.60,.77,.76), vec3(1.04,1.08,.91), broad);
+      diffuseColor.rgb *= .95 + fine * .1;
+      ${regional?`diffuseColor.rgb=mix(${pigment(profile.ground[0])},${pigment(profile.ground[1])},broad*.94+fine*.06);
+        diffuseColor.rgb*=.92+fine*.14;`:''}
+      ${theme==='mountain'?`float ledge=abs(sin(vMeadow.y*.63+meadowNoise(vMeadow*.18)*3.));
+        float crack=1.-smoothstep(.015,.065,ledge);
+        diffuseColor.rgb*=1.-crack*.19;
+        float mineral=smoothstep(.72,.88,meadowNoise(vMeadow*.51));
+        diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(0x958066)},mineral*.22);`:''}
+      ${theme==='forest'||theme==='thicket'?`float litter=smoothstep(.68,.9,meadowNoise(vMeadow*1.8));
+        diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(profile.soil)},litter*.20);`:''}
+      ${theme==='marsh'?`float peat=1.-smoothstep(.19,.40,broad);
+        diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(profile.soil)},peat*.58);`:''}
+      ${surface ? `vec2 groundSurface=texture2D(uWoodlandSurface,vMeadow/160.).rg;
+      float verge=smoothstep(.32,.53,groundSurface.r+(.5-fine)*.04);
+      vec3 earth=${regional?`${pigment(profile.soil)}*(.64+broad*.34)`:'mix(vec3(.11,.095,.06),vec3(.22,.185,.115),broad)'}*(.8+fine*.3);
+      diffuseColor.rgb=mix(diffuseColor.rgb,earth,verge*.88);
+      diffuseColor.rgb*=1.-groundSurface.g*.27;
+      float grove=${regional?'0.':'(1.-smoothstep(48.,57.,vMeadow.x))*smoothstep(65.,71.,vMeadow.y)*(1.-smoothstep(96.,104.,vMeadow.y))'};
+      diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.75,.85,.68),grove*(1.-verge)*(.18+fine*.28));` : ''}`);
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
       THREE.ShaderChunk.map_fragment.replaceAll('vMapUv','vMeadow * .115').replace('diffuseColor *= sampledDiffuseColor;',
-        'float turfLight=dot(sampledDiffuseColor.rgb,vec3(.2126,.7152,.0722)); sampledDiffuseColor.rgb=mix(vec3(turfLight),sampledDiffuseColor.rgb,.62); sampledDiffuseColor.rgb=mix(vec3(.18,.225,.125),sampledDiffuseColor.rgb,.72); diffuseColor *= sampledDiffuseColor;'));
+        'float turfLight=dot(sampledDiffuseColor.rgb,vec3(.2126,.7152,.0722)); sampledDiffuseColor.rgb=mix(vec3(turfLight),sampledDiffuseColor.rgb,.30); sampledDiffuseColor.rgb=mix(vec3(.16,.225,.145),sampledDiffuseColor.rgb,.32); diffuseColor *= sampledDiffuseColor;'));
   };
-  material.customProgramCacheKey = () => 'elaris-meadow-v1';
+  material.customProgramCacheKey = () => `woodland-ground-v4:${theme}:${!!surface}`;
+  if (surface) material.userData.ownedTextures = [surface];
   return material;
 }
 
 /** Small repeating dirt/aggregate map; all road tiles share one material. */
-export function entranceRoadMaterial(mask?: Uint8Array): THREE.MeshStandardMaterial {
+export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture): THREE.MeshStandardMaterial {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
   const context = canvas.getContext('2d')!;
   context.fillStyle = '#9a805b'; context.fillRect(0, 0, 128, 128);
@@ -98,7 +125,7 @@ export function entranceRoadMaterial(mask?: Uint8Array): THREE.MeshStandardMater
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 1 });
+  const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 1, color: 0xbab6a0 });
   const roadMask=mask ? new THREE.DataTexture(mask,160,160,THREE.RedFormat) : null;
   if(roadMask){roadMask.minFilter=roadMask.magFilter=THREE.LinearFilter;roadMask.needsUpdate=true;
     material.transparent=true;material.userData.ownedTextures=[roadMask];}
@@ -112,11 +139,16 @@ export function entranceRoadMaterial(mask?: Uint8Array): THREE.MeshStandardMater
        vRoadWorld = (modelMatrix * roadPosition).xz;`);
     shader.fragmentShader = `varying vec2 vRoadWorld;\n${shader.fragmentShader}`.replace('#include <map_fragment>',
       THREE.ShaderChunk.map_fragment.replaceAll('vMapUv', 'vRoadWorld * .7'));
-    if(roadMask){shader.uniforms.uRoadMask={value:roadMask};
+    if (surface) {
+      shader.uniforms.uWoodlandSurface = { value: surface };
+      material.transparent = true;
+      shader.fragmentShader = `uniform sampler2D uWoodlandSurface;\n${shader.fragmentShader}`.replace('#include <alphatest_fragment>',
+        'diffuseColor.a *= smoothstep(.44,.55,texture2D(uWoodlandSurface,vRoadWorld/160.).r);\n#include <alphatest_fragment>');
+    } else if(roadMask){shader.uniforms.uRoadMask={value:roadMask};
       shader.fragmentShader=`uniform sampler2D uRoadMask;\n${shader.fragmentShader}`.replace('#include <alphatest_fragment>',
         'diffuseColor.a *= smoothstep(.24,.82,texture2D(uRoadMask,vRoadWorld/160.).r);\n#include <alphatest_fragment>');}
   };
-  material.customProgramCacheKey = () => `painted-road-${!!roadMask}`;
+  material.customProgramCacheKey = () => `painted-road-v2-${!!roadMask}:${!!surface}`;
   return material;
 }
 
@@ -130,6 +162,8 @@ export class TownEntrance {
   private disposed = false;
   private smokeOrigin = new THREE.Vector3(76.8, 5.8, 76);
   private readonly forgeGlow = new THREE.PointLight(0xffa456, 3.2, 5.5, 2);
+  private footprints: readonly EnvironmentFootprint[] = [];
+  private understorySignature = '';
 
   constructor(private readonly models: ModelLibrary, private readonly state: GameState) {
     this.root.name = 'town-entrance';
@@ -154,14 +188,25 @@ export class TownEntrance {
   }
 
   build(footprints: readonly EnvironmentFootprint[]): void {
+    this.footprints = footprints;
     const planting = entrancePlanting(this.state.seed, footprints);
     const byKey = new Map<ModelAssetKey, ModelPlacement[]>();
     for (const plant of planting) {
       const group = byKey.get(plant.key) ?? []; group.push(plant); byKey.set(plant.key, group);
     }
     for (const [key, placements] of byKey) void this.batch(key, placements);
+    this.syncUnderstory();
     this.buildRiverbank();
     this.buildGate();
+  }
+
+  syncUnderstory(): void {
+    const signature = `cover:${this.state.buildings.map(b => `${b.id}:${b.tileX}:${b.tileY}:${b.rotated}`).join('|')}`;
+    if (signature === this.understorySignature) return;
+    this.understorySignature = signature;
+    const old = this.root.getObjectByName('grove.wind-swept-understory') as THREE.InstancedMesh | undefined;
+    if (old) { old.removeFromParent(); old.geometry.dispose(); (old.material as THREE.Material).dispose(); old.dispose(); }
+    buildUnderstory(this.root, this.state, this.footprints);
   }
 
   private async batch(key: ModelAssetKey, placements: readonly ModelPlacement[], height?: number): Promise<void> {
@@ -240,22 +285,7 @@ export class TownEntrance {
   }
 
   private buildGate(): void {
-    const timber = new THREE.MeshStandardMaterial({ color: 0x493b2b, roughness: .95 });
-    const stone = new THREE.MeshStandardMaterial({ color: 0x8e8b72, roughness: 1 });
-    // Posts stand just outside the gate's hinges, so the frame, the gate, the
-    // bridge and the road all share one centre line and one width.
-    const { x: gateX, top, bottom } = ELARIS_WEST_ENTRANCE;
-    const postX = gateX + .2, centre = (top + bottom) / 2;
-    for (const z of [top - .15, bottom + .15]) {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(.65,.65,.65),stone); base.position.set(postX,.3,z);
-      const post = new THREE.Mesh(new THREE.BoxGeometry(.23,3.5,.23),timber); post.position.set(postX,1.9,z);
-      base.castShadow = post.castShadow = true; base.receiveShadow = true;
-      this.root.add(base,post);
-      void this.model(this.root,'town.lantern',postX-.33,2.55,z,.55).catch(console.warn);
-      const glow = new THREE.PointLight(0xffc47c,.8,3,2); glow.position.set(postX-.3,2.6,z); this.root.add(glow);
-    }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(.27,.25,bottom-top+.9),timber); beam.position.set(postX,3.65,centre); beam.castShadow=true;
-    this.root.add(beam);
+    buildWoodlandGate(this.root);
   }
 
   /**
@@ -284,7 +314,6 @@ export class TownEntrance {
     if (!ruined) {
       add('entrance.roof',0,wallHeight-.05,0,2.1,0,{width:width+.65,depth:depth+.7});
       lining = addRoofUnderside(group, width + .63, depth + .68, wallHeight - .06);
-      add('entrance.chimney',1.9,2.65,-.75,2.8);
     }
     add('entrance.vine',-width/2-.08,.3,.55,1.7,-Math.PI/2);
     add('entrance.wagon',-1.45,0,-depth/2-.7,.95,Math.PI/2);
@@ -296,38 +325,41 @@ export class TownEntrance {
     foundation.position.y=-.07; foundation.receiveShadow=true; group.add(foundation);
     // A shallow forge opening with emissive coals adds depth without a shadow light.
     const recess = new THREE.Mesh(new THREE.BoxGeometry(.85,.78,.12), new THREE.MeshStandardMaterial({color:0x231d18,roughness:1}));
-    recess.position.set(-1.6,.7,depth/2+.13); group.add(recess);
+    recess.position.set(-2.03,.7,depth/2+.13); group.add(recess);
     const coals = new THREE.Mesh(new THREE.PlaneGeometry(.61,.39),new THREE.MeshStandardMaterial({
       color:0xd97838,emissive:0xff6b20,emissiveIntensity:ruined?0:2.5,roughness:1}));
-    coals.position.set(-1.6,.48,depth/2+.2); group.add(coals);
-    this.forgeGlow.position.set(-1.6,1,depth/2+.65); this.forgeGlow.visible=!ruined; group.add(this.forgeGlow);
+    coals.position.set(-2.03,.48,depth/2+.2); group.add(coals);
+    this.forgeGlow.position.set(-2.03,1,depth/2+.65); this.forgeGlow.visible=!ruined; group.add(this.forgeGlow);
     this.smoke.visible=!ruined;
-    this.smokeOrigin.set(group.position.x+1.9,5.45,group.position.z-.75);
+    this.smokeOrigin.set(group.position.x+1.9,6.18,group.position.z-.75);
+    const craftMaterials = buildForgeCraft(group, depth, ruined);
+    const architecture = new THREE.Group(); architecture.name = 'architecture.shell'; group.add(architecture);
     for (const {key,height,fit,placements} of modules.values()) {
       if (placements.length === 1) {
         const p = placements[0]!;
-        jobs.push(this.model(group,key,p.x,p.y,p.z,height,p.rotation,fit));
+        jobs.push(this.model(architecture,key,p.x,p.y,p.z,height,p.rotation,fit).then(model => {
+          if (key === 'entrance.roof') finishRoof(model, 0x98624e);
+          return model;
+        }));
       } else {
         jobs.push(this.models.instantiateBatch(key,placements,height,fit).then(batch=>{
           if (this.disposed) { this.disposeMaterials(batch); return batch; }
           batch.traverse(child=>{if(child instanceof THREE.Mesh)child.castShadow=true;});
-          group.add(batch); return batch;
+          architecture.add(batch); return batch;
         }));
       }
     }
     const models = await Promise.allSettled(jobs);
-    const materials = new Set<THREE.Material>();
+    const materials = new Set<THREE.Material>(craftMaterials);
     lining?.traverse(child => { if (child instanceof THREE.Mesh && child.material instanceof THREE.Material) materials.add(child.material); });
     for (const result of models) {
       if(result.status==='rejected') { console.warn('[3d] Unable to load forge module', result.reason); continue; }
-      result.value.traverse(child=>{
-        if(!(child instanceof THREE.Mesh))return;
-        for(const material of Array.isArray(child.material)?child.material:[child.material]) {
-          if(ruined && material instanceof THREE.MeshStandardMaterial) material.color.multiplyScalar(.48);
-          materials.add(material);
-        }
+      if (ruined) result.value.traverse(child => {
+        if (child instanceof THREE.Mesh) for (const material of Array.isArray(child.material) ? child.material : [child.material])
+          if (material instanceof THREE.MeshStandardMaterial) material.color.multiplyScalar(.48);
       });
     }
+    for (const material of batchArchitecture(architecture)) materials.add(material);
     materials.add(foundation.material); materials.add(recess.material); materials.add(coals.material);
     group.userData.entranceForgeReady = true;
     group.userData.doorTile = building.door;

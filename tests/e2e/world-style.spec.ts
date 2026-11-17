@@ -4,10 +4,10 @@ import { openApp, waitForDebugHandles } from './app';
 import type { GameState } from '../../src/simulation/state';
 
 type Debug = {
-  __game:{scene:{getScene(key:string):{state:GameState;snapRenderPoseToState():void;performEncounterStart():void}}};
-  __renderer3d:{worldRoot:THREE.Group;entityRoot:THREE.Group;battleStage:{root:THREE.Group};
+  __game:{scene:{getScene(key:string):{state:GameState;snapRenderPoseToState():void;performCreatureAttack(id:string):void}}};
+  __renderer3d:{worldRoot:THREE.Group;entityRoot:THREE.Group;creatureRigs:Map<string,unknown>;
     setCameraOrientation(orientation:{yawDegrees:number;pitchDegrees:number}):void;
-    getSnapshot():{drawCalls:number;triangles:number;interiorActive:boolean;battleActive:boolean}};
+    getSnapshot():{drawCalls:number;triangles:number;interiorActive:boolean;combatEffectInstances:number}};
 };
 
 test('the remaining town buildings share the textured style', async ({page})=>{
@@ -85,21 +85,31 @@ test('walk-in rooms load their stonework and timber inside the town buildings',a
   expect(errors).toEqual([]);
 });
 
-test('battle scenery frames the combatants without changing the combat controls',async({page})=>{
+test('woodland scenery and articulated combatants remain in the real-time overworld',async({page})=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   await openApp(page,'render=3d');await waitForDebugHandles(page);
   await page.evaluate(()=>{
     const scene=(globalThis as unknown as Debug).__game.scene.getScene('world');
-    const wild=scene.state.wildCreatures[0]!;scene.state.player.x=wild.x;scene.state.player.y=wild.y;
-    scene.performEncounterStart();
+    const state=scene.state;
+    state.player.x=67*16;state.player.y=84*16;scene.snapRenderPoseToState();
+    state.tools=[{instanceId:'style-sword',definitionId:'iron-sword',durability:230,maxDurability:230,powerRank:0,speedRank:0,durabilityRank:0}];
+    state.equippedToolId='style-sword';state.actionCooldownUntilTick=0;
+    state.wildCreatures=[{...state.wildCreatures[0]!,id:'style-combatant',speciesId:'tuftle',x:state.player.x+12,y:state.player.y,
+      homeX:state.player.x+12,homeY:state.player.y,hp:500,maxHp:500,aggroUntilTick:0,nextAttackTick:999999}];
   });
-  const dialog=page.getByRole('dialog',{name:'Wild creature encounter'});
-  await expect(dialog).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>{
-    const root=(globalThis as unknown as Debug).__renderer3d.battleStage.root;
-    return !!root.getObjectByName('batch.entrance.fern')&&!!root.getObjectByName('expressive-eyes');
+    const renderer=(globalThis as unknown as Debug).__renderer3d;
+    return renderer.creatureRigs.has('style-combatant')&&!!renderer.worldRoot.getObjectByName('grove.wind-swept-understory')
+      &&!!renderer.entityRoot.getObjectByName('expressive-eyes');
   })).toBe(true);
+  const damage=await page.evaluate(()=>{
+    const scene=(globalThis as unknown as Debug).__game.scene.getScene('world');
+    const before=scene.state.wildCreatures[0]!.hp;scene.performCreatureAttack('style-combatant');
+    return before-scene.state.wildCreatures[0]!.hp;
+  });
+  expect(damage).toBeGreaterThan(0);
+  await expect(page.locator('#elaris-three-canvas')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Menu',exact:true})).toBeVisible();
   await page.screenshot({path:'tmp/world-style-battle.png'});
-  await dialog.getByRole('button',{name:'Move forward'}).click();
   expect(errors).toEqual([]);
 });

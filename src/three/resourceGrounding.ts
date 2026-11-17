@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../config/platform';
-import type { ResourceNodeState } from '../simulation/state';
+import type { AreaThemeId, ResourceNodeState } from '../simulation/state';
 import { releaseArt } from './quaterniusArt';
+import { REGIONAL_ART } from './regionalPalette';
 
 /** Match the meadow surface, rather than leaving imported models above it. */
 export const RESOURCE_GROUND_Y = -.08;
@@ -15,9 +16,10 @@ export class ResourceGrounding {
 
   constructor() { this.root.name = 'resources.ground-contact'; }
 
-  sync(nodes: readonly ResourceNodeState[]): void {
+  sync(nodes: readonly ResourceNodeState[],theme:AreaThemeId='elaris'): void {
     const grounded = nodes.filter(node => node.hp > 0 && ['tree', 'stone', 'metal'].includes(node.kind));
-    const signature = grounded.map(node => `${node.id}:${node.kind}:${node.x}:${node.y}`).join('|');
+    const signature = `${theme}|${grounded.map(node => `${node.id}:${node.kind}:${node.x}:${node.y}`).join('|')}`;
+    const palette=REGIONAL_ART[theme];
     if (signature === this.signature) return;
     this.signature = signature;
     releaseArt(this.root);
@@ -59,7 +61,7 @@ export class ResourceGrounding {
       transform.rotation.set(0, phase, 0);
       transform.scale.set(tree ? 2.5 : 1.9, 1, tree ? 2.1 : 1.6);
       transform.updateMatrix(); patches.setMatrixAt(index, transform.matrix);
-      patches.setColorAt(index, new THREE.Color(tree ? 0x554b32 : 0x536044));
+      patches.setColorAt(index, new THREE.Color(tree ? palette.soil : palette.ground[0]));
       if (tree) for (let j = 0; j < 4; j++) {
         const angle = phase + j * Math.PI / 2;
         const start = new THREE.Vector3(x + Math.cos(angle) * .09, RESOURCE_GROUND_Y + .13, z + Math.sin(angle) * .09);
@@ -78,7 +80,7 @@ export class ResourceGrounding {
         transform.rotation.set(0, angle, 0);
         transform.scale.set(tree ? .095 : .075, tree ? .012 : .035, .045);
         transform.updateMatrix(); litter.setMatrixAt(index * 5 + j, transform.matrix);
-        litter.setColorAt(index * 5 + j, new THREE.Color(tree ? j % 2 ? 0x6c613d : 0x857346 : 0x7b8070));
+        litter.setColorAt(index * 5 + j, new THREE.Color(tree ? j % 2 ? palette.foliage[0] : palette.soil : 0x7b8070));
       }
     });
     this.root.add(patches, roots, litter);

@@ -335,6 +335,7 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
     await worlds.markPlayed(world.id);
     document.documentElement.dataset.worldDatabase = worldDatabaseName('default', world.id);
     document.documentElement.dataset.worldId = world.id;
+    await renderer3d.prepare();
     menu.hide();
   } catch (error) {
     sessionGame?.destroy(true);

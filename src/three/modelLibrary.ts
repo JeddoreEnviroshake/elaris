@@ -19,6 +19,17 @@ export interface ModelPlacement {
 export class ModelLibrary {
   private readonly loader = new GLTFLoader();
   private readonly sources = new Map<ModelAssetKey, Promise<THREE.Group>>();
+  private readonly textures = new Map<string, THREE.Texture>();
+
+  /** Let all currently requested modules and their assembly continuations settle. */
+  async whenReady(): Promise<void> {
+    let count: number;
+    do {
+      count = this.sources.size;
+      await Promise.allSettled([...this.sources.values()]);
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+    } while (count !== this.sources.size);
+  }
 
   /** Borrow immutable authored texture maps for the remaining code-built props. */
   async surface(key: ModelAssetKey): Promise<THREE.MeshStandardMaterial> {
@@ -50,6 +61,7 @@ export class ModelLibrary {
   dispose(): void {
     const sources = [...this.sources.values()];
     this.sources.clear();
+    this.textures.clear();
     void Promise.allSettled(sources).then((results) => {
       const geometries = new Set<THREE.BufferGeometry>();
       const materials = new Set<THREE.Material>();
@@ -68,6 +80,7 @@ export class ModelLibrary {
       for (const texture of textures) texture.dispose();
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
+      this.textures.clear();
     });
   }
 
@@ -156,7 +169,29 @@ export class ModelLibrary {
     const cached = this.sources.get(key);
     if (cached) return cached;
     const asset = modelAsset(key);
-    const pending = this.loader.loadAsync(asset.path).then((gltf) => gltf.scene).catch((error: unknown) => {
+    const pending = this.loader.loadAsync(asset.path).then((gltf) => {
+      // These curated kits embed identical named maps in many GLBs. Retain one
+      // immutable GPU texture per pack/map/sampler instead of one per module.
+      const redundant = new Set<THREE.Texture>();
+      gltf.scene.traverse(child => {
+        if (!(child instanceof THREE.Mesh)) return;
+        for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
+          for (const [property, texture] of Object.entries(material)) {
+            if (!(texture instanceof THREE.Texture) || !texture.name) continue;
+            const key = JSON.stringify([asset.pack, texture.name, texture.colorSpace, texture.wrapS, texture.wrapT,
+              texture.minFilter, texture.magFilter, texture.flipY, texture.offset.toArray(), texture.repeat.toArray(), texture.rotation,
+              texture.image?.width, texture.image?.height]);
+            const existing = this.textures.get(key);
+            if (existing) {
+              (material as unknown as Record<string, unknown>)[property] = existing;
+              if (texture !== existing) redundant.add(texture);
+            } else { texture.anisotropy = 4; this.textures.set(key, texture); }
+          }
+        }
+      });
+      for (const texture of redundant) texture.dispose();
+      return gltf.scene;
+    }).catch((error: unknown) => {
       this.sources.delete(key);
       throw error;
     });
@@ -185,6 +220,7 @@ export class ModelLibrary {
             clone.roughness=1;
           }
           clone.dithering = true;
+          clone.forceSinglePass = true;
           clone.needsUpdate = true;
         }
         cache.set(material, clone);

@@ -102,6 +102,15 @@ import { WoodlandSky } from './woodlandSky';
 import { addGroundedTreeWind, updateTreeWind } from './groundedTreeWind';
 import { FirstPersonHands, firstPersonHandsFrame } from './firstPersonHands';
 import { DurationWindow, type DurationStats } from '../platform/durationWindow';
+import { softenStreet, woodlandSurfaceTexture } from './woodlandSurface';
+import { updateUnderstory } from './woodlandUnderstory';
+import { woodlandLighting } from './woodlandLighting';
+import { createGroveTree } from './groveTree';
+import { buildSettlementCraft } from './settlementCraft';
+import { RegionalTrees } from './regionalTrees';
+import { REGIONAL_ART } from './regionalPalette';
+import { addRegionalLandmarkCraft } from './regionalLandmarks';
+import { Sculpt } from './characterSculpt';
 
 const WORLD_UNIT_PX = TILE_SIZE;
 
@@ -324,6 +333,10 @@ export class Elaris3DRenderer {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly finish: SceneFinish;
   private readonly contactShadows = new ContactShadows();
+  private woodlandSurface: THREE.DataTexture | null = null;
+  private environmentTarget: THREE.WebGLRenderTarget | null = null;
+  private readonly regionalTrees=new RegionalTrees();
+  private disposed = false;
   private readonly resourceGrounding = new ResourceGrounding();
   private readonly woodlandSky = new WoodlandSky();
   private readonly firstPersonHands = new FirstPersonHands();
@@ -599,7 +612,23 @@ export class Elaris3DRenderer {
     };
   }
 
+  /** Upload shared maps and compile hidden rooms while the loading menu covers
+   * the world, so approaching the forge does not pay their first-use cost. */
+  async prepare(): Promise<void> {
+    await this.models.whenReady();
+    if (this.disposed) return;
+    const textures = new Set<THREE.Texture>();
+    this.scene.traverse(child => {
+      if (!(child instanceof THREE.Mesh || child instanceof THREE.Sprite || child instanceof THREE.Points)) return;
+      for (const material of Array.isArray(child.material) ? child.material : [child.material])
+        for (const texture of Object.values(material)) if (texture instanceof THREE.Texture) textures.add(texture);
+    });
+    for (const texture of textures) this.renderer.initTexture(texture);
+    await this.renderer.compileAsync(this.scene, this.camera);
+  }
+
   dispose(): void {
+    this.disposed = true;
     this.resizeObserver.disconnect();
     window.removeEventListener('pointerdown', this.onWorldPointerDown);
     window.removeEventListener('pointermove', this.onWorldPointerMove);
@@ -627,14 +656,19 @@ export class Elaris3DRenderer {
     this.woodlandSky.dispose();
     this.firstPersonHands.dispose();
     this.finish.dispose();
+    this.environmentTarget?.dispose();
     disposePaintedGround();
     this.models.dispose();
+    this.regionalTrees.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.dangerOverlay.remove();
   }
 
   private configureLighting(): void {
+    this.environmentTarget = woodlandLighting(this.renderer);
+    this.scene.environment = this.environmentTarget.texture;
+    this.scene.environmentIntensity = .32;
     this.scene.background = new THREE.Color(0x9fcbb5);
     this.scene.fog = new THREE.Fog(0x9fcbb5, 32, 72);
 
@@ -651,7 +685,7 @@ export class Elaris3DRenderer {
     this.sun.shadow.camera.near = 4;
     this.sun.shadow.camera.far = 90;
     this.sun.shadow.bias = -0.0008;
-    this.sun.shadow.radius = 2;
+    this.sun.shadow.radius = 4;
     this.scene.add(this.sun, this.sun.target);
 
     this.fill.position.set(18, 12, 20);
@@ -786,7 +820,7 @@ export class Elaris3DRenderer {
     this.finish.resize(width, height);
     const aspect = width / height;
     const shortAxis = Math.min(width, height);
-    const viewHeight = shortAxis <= 480 ? 23 : shortAxis <= 900 ? 25 : 27;
+    const viewHeight = shortAxis <= 480 ? 21.5 : shortAxis <= 900 ? 23 : 25;
     this.camera.left = -(viewHeight * aspect) / 2;
     this.camera.right = (viewHeight * aspect) / 2;
     this.camera.top = viewHeight / 2;
@@ -859,7 +893,7 @@ export class Elaris3DRenderer {
     this.hemisphere.groundColor.set(palette.ground).multiplyScalar(0.62);
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(WORLD_TILES, WORLD_TILES),
-      meadowMaterial(palette.ground),
+      meadowMaterial(palette.ground, this.woodlandSurface = woodlandSurfaceTexture(this.state.currentArea.key),this.state.currentArea.theme),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(WORLD_TILES / 2, -0.08, WORLD_TILES / 2);
@@ -907,6 +941,7 @@ export class Elaris3DRenderer {
 
   /** Render the same semantic tile mask that owns collision in the simulation. */
   private buildLandscapeTerrain(): void {
+    const waterPalette=REGIONAL_ART[this.state.currentArea.theme].water;
     const depthMask=new Uint8Array(WORLD_TILES*WORLD_TILES);
     const tiles: Record<Exclude<TerrainKind, 'ground'>, Array<{ x: number; z: number }>> = {
       'shallow-water': [],
@@ -946,11 +981,11 @@ export class Elaris3DRenderer {
     addInstances(
       'landscape.deep-water', tiles['deep-water'], new THREE.BoxGeometry(1.02, 0.045, 1.02),
       // Unlit water retains its depth palette beneath the daylight rig.
-      styledWaterMaterial(0x285666, .95, depthMask), -0.035,
+      styledWaterMaterial(waterPalette.deep, .95, depthMask,waterPalette), -0.035,
     );
     addInstances(
       'landscape.shallow-water', tiles['shallow-water'], new THREE.BoxGeometry(1.02, 0.05, 1.02),
-      styledWaterMaterial(0x6f9884, .93, depthMask), -0.025,
+      styledWaterMaterial(waterPalette.shallow, .93, depthMask,waterPalette), -0.025,
     );
     addInstances(
       'landscape.bridge', tiles.bridge, new THREE.BoxGeometry(1.02, 0.16, 1.02),
@@ -1054,12 +1089,15 @@ export class Elaris3DRenderer {
     }
     // Reuse the forge's authored uneven brick at exactly one world tile per slab.
     // One instanced batch covers the square and every street inside the gates.
-    void this.worldArt?.batch(this.worldRoot, 'entrance.paving', paving, .0101);
+    const surface = this.woodlandSurface;
+    void this.worldArt?.batch(this.worldRoot, 'entrance.paving', paving, .0101).then(batch => {
+      if (batch && surface) softenStreet(batch, surface);
+    });
     if (!tiles.length) return;
     const mask=new Uint8Array(WORLD_TILES*WORLD_TILES);
     for(const {x,y} of tiles)mask[y*WORLD_TILES+x]=255;
     const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.005, 1.005).rotateX(-Math.PI / 2),
-      entranceRoadMaterial(mask), tiles.length);
+      entranceRoadMaterial(mask, surface ?? undefined), tiles.length);
     mesh.name = 'landscape.road'; mesh.receiveShadow = true;
     const matrix = new THREE.Matrix4();
     tiles.forEach(({ x, y }, index) => { matrix.makeTranslation(x + .5, -.025, y + .5); mesh.setMatrixAt(index, matrix); });
@@ -1147,6 +1185,7 @@ export class Elaris3DRenderer {
     }
 
     this.worldRoot.add(group);
+    addRegionalLandmarkCraft(group,definition.landmark.kind);
     this.addLandmarkBeacon(group, new THREE.Color(definition.landmark.color).getHex(), 10.5);
   }
 
@@ -1589,6 +1628,7 @@ export class Elaris3DRenderer {
     fence.castShadow = true;
     void this.worldArt?.surface(fence, 'entrance.deck', .2);
     group.add(fence);
+    buildSettlementCraft(group,building,ruined);
     if (ruined) applyRuinAppearance(group);
     group.name = 'town.arena';
     group.userData.visualStyle = 'quaternius';
@@ -1711,7 +1751,10 @@ export class Elaris3DRenderer {
       });
     }
     for (const key of this.entityVisuals.keys()) if (!live.has(key)) this.removeEntityVisual(key);
-    this.resourceGrounding.sync(this.state.resourceNodes);
+    this.resourceGrounding.sync(this.state.resourceNodes,this.state.currentArea.theme);
+    this.contactShadows.syncResources(this.state.resourceNodes);
+    this.entrance?.syncUnderstory();
+    this.vegetation?.syncStructures();
   }
 
   private buildWorldPickup(id: string, x: number, y: number, color: number, label: string, opened = false): void {
@@ -1847,9 +1890,17 @@ export class Elaris3DRenderer {
       case 'tree': {
         const variant = coordinateHash(this.state.currentArea.seed, Math.floor(position.x), Math.floor(position.z));
         const entranceVariant = variant < 0 ? variant + 1 : variant;
-        const key: ModelAssetKey = this.state.currentArea.theme === 'mountain' || entranceVariant > .72
-          ? 'entrance.pine' : entranceVariant > .38 ? 'entrance.tree-broad' : 'entrance.tree';
-        this.addOccludingModel(root, key, { x: 0, y: TREE_BASE_Y, z: 0 }, variant * Math.PI * 2, undefined, 1.05, 'entity');
+        if (this.state.currentArea.key === '0,0' && position.x >= 38 && position.x <= 57 && position.z >= 65 && position.z <= 104) {
+          const tree = createGroveTree(entranceVariant);
+          tree.position.y = TREE_BASE_Y; tree.userData.modelAssetInstance = true;
+          root.add(tree); this.modelCount++;
+          addGroundedTreeWind(tree);
+          const materials: THREE.Material[] = [];
+          tree.traverse(child => { if (child instanceof THREE.Mesh) materials.push(child.material as THREE.Material); });
+          this.registerOccluder(tree, 1.75, materials, .2, 'entity');
+          break;
+        }
+        this.addRegionalTree(root,{x:0,y:TREE_BASE_Y,z:0},entranceVariant);
         break;
       }
       case 'stone':
@@ -1880,23 +1931,32 @@ export class Elaris3DRenderer {
     root.add(marker);
   }
 
+  private addRegionalTree(root:THREE.Group,position:{x:number;y:number;z:number},variation:number,scale=1):void {
+    const tree=this.regionalTrees.create(this.state.currentArea.theme,variation);
+    tree.position.set(position.x,position.y,position.z);tree.scale.multiplyScalar(scale);
+    tree.userData.modelAssetInstance=true;root.add(tree);this.modelCount++;
+    addGroundedTreeWind(tree);
+    const materials:THREE.Material[]=[];
+    tree.traverse(child=>{if(child instanceof THREE.Mesh)materials.push(child.material as THREE.Material);});
+    this.registerOccluder(tree,1.75*scale,materials,.2,'entity');
+  }
+
   private addOreCrystals(root: THREE.Group): void {
-    const material = new THREE.MeshStandardMaterial({ color: 0xd68a51, emissive: 0x4a1b0c, emissiveIntensity: 0.45, roughness: 0.6 });
+    const sculpt=new Sculpt('compact');
     for (const [x, z, height] of [[-0.28, 0.12, 0.55], [0.08, -0.12, 0.7], [0.3, 0.17, 0.45]] as const) {
-      const crystal = new THREE.Mesh(new THREE.ConeGeometry(0.14, height, 5), material);
-      crystal.position.set(x, 0.54, z);
-      crystal.castShadow = true;
-      root.add(crystal);
+      sculpt.add(new THREE.ConeGeometry(.14,height,5),(_p,uv)=>uv.x<.35?0xe2ba78:0xaa7444,[x,.54,z]);
     }
+    sculpt.finish(root,'ore.amber-veins',.4,0x4a1b0c);
   }
 
   private addBerries(root: THREE.Group): void {
-    const material = new THREE.MeshStandardMaterial({ color: 0xb8404d, roughness: 0.6 });
+    const sculpt=new Sculpt('compact');
     for (const [x, y, z] of [[-0.24, 0.55, 0.3], [0.2, 0.7, 0.15], [0.32, 0.48, -0.22], [-0.18, 0.72, -0.25]] as const) {
-      const berry = new THREE.Mesh(new THREE.SphereGeometry(0.09, 7, 5), material);
-      berry.position.set(x, y, z);
-      root.add(berry);
+      sculpt.add(new THREE.SphereGeometry(.085,8,6),0xa94d55,[x,y,z]);
+      sculpt.add(new THREE.SphereGeometry(.021,6,4),0xd89c83,[x-.025,y+.04,z+.057]);
+      sculpt.leaf([x,y+.06,z],[x+.065,y+.14,z+.02],.035,0x687e48,.015);
     }
+    sculpt.finish(root,'berries.fruit-and-calyxes',.55);
   }
 
   /**
@@ -1929,10 +1989,7 @@ export class Elaris3DRenderer {
     } else {
       // Scale to the wild tree's own size (targetHeight undefined) at maturity.
       const scale = 0.34 + 0.66 * growth;
-      this.addOccludingModel(
-        root, 'entrance.tree', { x: 0.5, y: 0.14, z: 0.5 }, 0, undefined, 1.05 * scale, 'entity',
-        { x: scale, y: scale, z: scale },
-      );
+      this.addRegionalTree(root,{x:.5,y:.14,z:.5},.45,scale);
     }
     if ((building.woodlot?.readyWood ?? 0) > 0) {
       this.addModel(root, 'nature.log-stack', { x: 1.28, y: 0.14, z: 0.5 }, Math.PI / 2, 0.4);
@@ -3311,9 +3368,10 @@ export class Elaris3DRenderer {
     this.updateAmbientMotes(time, reducedMotion);
     this.entrance?.update(time, reducedMotion);
     this.vegetation?.update(player.x, player.z, firstPerson ? 2 : 1);
-    this.contactShadows.update(this.state, this.workerRoot.children, pose);
+    this.contactShadows.update(this.state, this.workerRoot.children, pose, this.creatureRigs.values());
     updateStyledWater(time, reducedMotion);
     updateTreeWind(time, reducedMotion);
+    updateUnderstory(time, reducedMotion);
     // Nothing stands between an eye-level camera and the player.
     if (!firstPerson) this.updateOccluders(player, deltaSeconds, insideRoom?.shell ?? null);
     this.updateAtmosphere(time, reducedMotion);
@@ -3425,30 +3483,6 @@ export class Elaris3DRenderer {
     });
   }
 
-  private addOccludingModel(
-    parent: THREE.Group,
-    key: ModelAssetKey,
-    position: { x: number; y: number; z: number },
-    rotationY: number,
-    targetHeight: number | undefined,
-    radius: number,
-    scope: SceneOccluder['scope'],
-    scale?: { x: number; y: number; z: number },
-  ): void {
-    void this.addModel(parent, key, position, rotationY, targetHeight, undefined, scale).then((model) => {
-      if (model.parent !== parent) return;
-      if (parent.userData.resourceKind === 'tree') addGroundedTreeWind(model);
-      const materials: THREE.Material[] = [];
-      model.traverse((child) => {
-        if (!(child instanceof THREE.Mesh)) return;
-        for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
-          if (!materials.includes(material)) materials.push(material);
-        }
-      });
-      this.registerOccluder(model, radius, materials, 0.2, scope);
-    });
-  }
-
   private registerOccluder(
     object: THREE.Object3D,
     radius: number,
@@ -3457,7 +3491,7 @@ export class Elaris3DRenderer {
     scope: SceneOccluder['scope'],
   ): void {
     if (materials.length === 0) return;
-    for (const material of materials) material.transparent = true;
+    for (const material of materials) { material.transparent = true; material.forceSinglePass = true; }
     this.occluders.push({
       object,
       radius,
@@ -3525,10 +3559,12 @@ export class Elaris3DRenderer {
     );
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(sky);
-      this.scene.fog.near = cue.fogNear;
-      this.scene.fog.far = cue.fogFar;
+      const fogScale=REGIONAL_ART[this.state.currentArea.theme].fogScale;
+      this.scene.fog.near = cue.fogNear*fogScale;
+      this.scene.fog.far = cue.fogFar*fogScale;
     }
     this.renderer.toneMappingExposure = cue.exposure;
+    this.scene.environmentIntensity = .30 - cue.night * .24;
     this.sun.color.setHex(cue.sunColor);
     this.fill.color.setHex(cue.fillColor);
     this.sun.intensity = cue.sunIntensity + pulse;

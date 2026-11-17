@@ -1,0 +1,94 @@
+import * as THREE from 'three';
+import type { AreaThemeId } from '../simulation/state';
+import { Sculpt, type Point } from './characterSculpt';
+import { REGIONAL_ART } from './regionalPalette';
+
+/** Small immutable geometry library. Individual trees own their fading/wind
+ * materials while regional variants reuse the expensive sculpted surfaces. */
+export class RegionalTrees {
+  private readonly templates=new Map<string,THREE.Group>();
+
+  create(theme:AreaThemeId,variation:number):THREE.Group {
+    const bucket=Math.min(2,Math.floor(variation*3)),key=`${theme}:${bucket}`;
+    let template=this.templates.get(key);
+    if(!template){template=sculptRegionalTree(theme,bucket);this.templates.set(key,template);}
+    const root=template.clone(true);
+    root.name=`regional.tree.${theme}`;
+    root.rotation.y=variation*Math.PI*2;
+    root.scale.multiplyScalar(.92+variation*.16);
+    root.traverse(child=>{
+      if(!(child instanceof THREE.Mesh))return;
+      child.material=(child.material as THREE.Material).clone();
+      child.userData.sharedModelGeometry=true;
+    });
+    return root;
+  }
+
+  dispose():void {
+    for(const root of this.templates.values())root.traverse(child=>{
+      if(child instanceof THREE.Mesh){child.geometry.dispose();(child.material as THREE.Material).dispose();}
+    });
+    this.templates.clear();
+  }
+}
+
+function sculptRegionalTree(theme:AreaThemeId,variant:number):THREE.Group {
+  const profile=REGIONAL_ART[theme],root=new THREE.Group(),bark=new Sculpt('compact'),crown=new Sculpt('compact');
+  const silver=profile.tree==='silverwood',willow=profile.tree==='willow',thorn=profile.tree==='thorn',fir=profile.tree==='fir';
+  const height=silver?1.18:thorn?.84:1,lean=(variant-1)*.11;
+  bark.loft([[0,.34,.30],[.18,.27,.25],[1.0,.19,.18,.04],[2.1,.14,.14,lean],[3.2,.095,.09,-.1],[4.3,.025,.02,-.12]],
+    p=>p.x<-.02?profile.bark[0]:profile.bark[1],[0,0,0],'y',9);
+  for(let rootIndex=0;rootIndex<4;rootIndex++) {
+    const angle=rootIndex*Math.PI/2+variant;
+    bark.tube([[0,.31,0],[Math.cos(angle)*.33,.08,Math.sin(angle)*.33],
+      [Math.cos(angle)*.64,-.03,Math.sin(angle)*.64]],[.13,.09,.006],profile.bark[0],6,6);
+  }
+  if(silver)for(let mark=0;mark<9;mark++) {
+    const y=.45+mark*.32,side=mark%2?1:-1;
+    bark.tube([[side*.13,y,-.09],[0,y+.025,-.19],[-side*.08,y+.04,-.16]], [.012,.017,.006],profile.bark[0],5,4);
+  }
+  if(fir) {
+    for(let tier=0;tier<5;tier++) {
+      const radius=1.5-tier*.25,y=2.2+tier*.74;
+      const cone=new THREE.CylinderGeometry(.02,radius,1.85-tier*.17,12,2);
+      const positions=cone.getAttribute('position');
+      for(let i=0;i<positions.count;i++) {
+        const a=Math.atan2(positions.getZ(i),positions.getX(i));
+        positions.setY(i,positions.getY(i)+Math.sin(a*6+variant)*.12);
+      }
+      crown.add(cone,(_p,uv)=>uv.y>.75?profile.foliage[2]:uv.y<.2?profile.foliage[0]:profile.foliage[1],[0,y,0]);
+      for(let branch=0;branch<6;branch++) {
+        const a=branch*Math.PI/3+tier*.4;
+        bark.tube([[0,y-.55,0],[Math.cos(a)*radius*.72,y-.65,Math.sin(a)*radius*.72]],
+          [.055,.008],profile.bark[0],4,5);
+      }
+    }
+  } else {
+    const centers:Point[]=thorn?[[-.9,2.8,.1],[.8,3.1,-.3],[0,3.8,-.1],[-.55,3.4,.8],[.65,3.5,.7]]:
+      [[-1.02,3.3,.15],[.94,3.55,-.15],[-.2,4.65,-.2],[-.6,4.05,-.85],[.6,4.3,.8],[-.6,3.85,.9],[.75,3.9,-.95]];
+    centers.forEach(([x,y,z],i)=>{
+      bark.tube([[0,1.65+i*.08,0],[x*.46,2.8,z*.5],[x,y-.15,z]],[.13,.075,.012],profile.bark[1],8,6);
+      const geometry=new THREE.IcosahedronGeometry(1,2),positions=geometry.getAttribute('position');
+      for(let vertex=0;vertex<positions.count;vertex++) {
+        const px=positions.getX(vertex),py=positions.getY(vertex),pz=positions.getZ(vertex);
+        const noise=1+Math.sin(px*9+variant)*Math.sin(py*8+pz*11+i)*.09;
+        positions.setXYZ(vertex,px*noise,py*noise,pz*noise);
+      }
+      crown.add(geometry,p=>p.y>.4?profile.foliage[2]:p.y<-.3?profile.foliage[0]:profile.foliage[1],
+        [x,y,z],[willow?1.15:1.05,willow?.67:.97,1.08],[0,i*1.7,0]);
+      for(let spray=0;spray<(willow?4:2);spray++) {
+        const a=spray*2.4+i,px=x+Math.cos(a),pz=z+Math.sin(a),py=y+.1;
+        if(willow)crown.leaf([px,py,pz],[px+Math.cos(a)*.12,py-1.3-(i%2)*.25,pz+Math.sin(a)*.15],.11,
+          (_p,uv)=>uv.y>.6?profile.foliage[2]:profile.foliage[1],.12);
+        else crown.leaf([px,py,pz],[px+Math.cos(a)*.34,py+.19,pz+Math.sin(a)*.34],.11,
+          i%2?profile.foliage[1]:profile.foliage[2],.035);
+      }
+    });
+  }
+  bark.finish(root,'regional.tree-bark',.97);
+  const foliage=crown.finish(root,'regional.tree-foliage',.97);
+  (foliage.material as THREE.MeshStandardMaterial).emissive.setHex(profile.foliage[1]);
+  (foliage.material as THREE.MeshStandardMaterial).emissiveIntensity=.12;
+  root.scale.set(1,height,1);root.userData.theme=theme;root.userData.treeStyle=profile.tree;
+  return root;
+}
