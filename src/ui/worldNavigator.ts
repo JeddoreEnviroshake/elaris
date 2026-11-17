@@ -2,14 +2,10 @@ import { WORLD_PX, WORLD_TILES } from '../config/platform';
 import type { GameState, ResourceNodeState } from '../simulation/state';
 import { areaPalette } from '../simulation/areas';
 import { areaDisplayName } from '../simulation/elarisFall';
-import { activeQuest } from '../simulation/progression';
-import { shelterChecklist } from '../simulation/openingShelter';
-import { openingFogGuidance } from '../simulation/openingFog';
-import { paddockView } from '../simulation/openingPaddock';
-import { supplyRunAvailable, supplyRunTarget } from '../simulation/openingSupplyRun';
+import { pinQuest, pinnedQuest } from './questPin';
+import { supplyRunTarget } from '../simulation/openingSupplyRun';
 import { openingGardenAvailable, openingGardenTarget } from '../simulation/openingGarden';
 import { maraChapterWaypoint } from '../simulation/restoration';
-import { hasElarisFallen } from '../simulation/elarisFall';
 import { terrainAtWithBuildings } from '../simulation/landscape';
 import { ELARIS_WATER_TEMPLE } from '../content/elarisWaters';
 import { WorldMapPanel } from './worldMapPanel';
@@ -17,7 +13,7 @@ import {createUiIcon} from './icons';
 import { deathCacheView } from '../simulation/deathCache';
 import { BEACON_COLOR, drawBeaconMarker } from './mapMarkers';
 import { regionalIdentityForArea } from '../content/regions';
-import { hasDiscoveredRegionalLandmark, regionalContractView, regionalMasteryView } from '../simulation/regionalProgress';
+import { hasDiscoveredRegionalLandmark } from '../simulation/regionalProgress';
 import type { WaystoneTravelResult } from '../simulation/waystones';
 import { siteViewsForArea } from '../presentation/siteViews';
 import { drawSiteMarker } from './mapMarkers';
@@ -50,19 +46,10 @@ export class WorldNavigator {
   private readonly questList: HTMLDivElement;
   private readonly questTitle: HTMLElement;
   private readonly questObjective: HTMLDivElement;
-  private readonly shelterSummary: HTMLDivElement;
-  private readonly shelterButton: HTMLButtonElement;
-  private readonly paddockButton: HTMLButtonElement;
-  private readonly paddockSummary: HTMLDivElement;
-  private readonly supplyRunButton: HTMLButtonElement;
-  private readonly gardenButton: HTMLButtonElement;
-  private readonly restorationButton: HTMLButtonElement;
-  private readonly regionalActivity: HTMLDivElement;
   private lastDrawAt = 0;
   private terrainLayer: HTMLCanvasElement | null = null;
   private terrainSignature = '';
   private collapsed = false;
-  private questsExpanded = true;
   private battleMode = false;
 
   constructor(
@@ -70,11 +57,6 @@ export class WorldNavigator {
     private readonly state: GameState,
     coinBadge?: HTMLElement,
     onWaystoneTravel?: (destinationAreaKey: string) => WaystoneTravelResult,
-    onShelterOpen?: () => void,
-    onPaddockOpen?: () => void,
-    onSupplyRunOpen?: () => void,
-    onGardenOpen?: () => void,
-    onRestorationOpen?: () => void,
   ) {
     this.root = document.createElement('div');
     this.root.dataset.worldJournal = '';
@@ -205,15 +187,13 @@ export class WorldNavigator {
       cursor: 'pointer',
       touchAction: 'manipulation',
     } satisfies Partial<CSSStyleDeclaration>);
-    this.questButton.setAttribute('aria-expanded', 'true');
-    this.questButton.setAttribute('aria-controls', 'active-quest-list');
-    this.questButton.setAttribute('aria-label', 'Hide active quest');
+    this.questButton.setAttribute('aria-label', 'Unpin quest objective');
     this.questButton.addEventListener('click', this.toggleQuests);
 
     const questLabel = document.createElement('span');
-    questLabel.textContent = 'Quests';
+    questLabel.textContent = 'Pinned objective';
     const questChevron = document.createElement('span');
-    questChevron.textContent = '▾';
+    questChevron.textContent = 'Close';
     questChevron.setAttribute('aria-hidden', 'true');
     questChevron.dataset.questChevron = '';
     this.questButton.append(questLabel, questChevron);
@@ -238,39 +218,7 @@ export class WorldNavigator {
       fontSize: '11px',
       opacity: '0.82',
     } satisfies Partial<CSSStyleDeclaration>);
-    this.regionalActivity = document.createElement('div');
-    Object.assign(this.regionalActivity.style, {
-      display: 'none',
-      marginTop: '7px',
-      paddingTop: '6px',
-      borderTop: '1px solid rgba(255,255,255,0.1)',
-      color: '#dcebb8',
-      fontSize: '10px',
-    } satisfies Partial<CSSStyleDeclaration>);
-    this.shelterSummary = document.createElement('div');
-    Object.assign(this.shelterSummary.style, { marginTop: '6px', fontSize: '11px', color: '#b5edb5', display: 'none' });
-    this.shelterSummary.setAttribute('role', 'status');
-    this.shelterButton = document.createElement('button');
-    this.shelterButton.textContent = 'Shelter guide';
-    Object.assign(this.shelterButton.style, { minHeight: '44px', width: '100%', marginTop: '5px', cursor: 'pointer', display: 'none', color: '#f5ecd6', background: '#31543b', border: '1px solid #8ca776', borderRadius: '5px' });
-    this.shelterButton.addEventListener('click', () => onShelterOpen?.());
-    this.paddockSummary = document.createElement('div');
-    Object.assign(this.paddockSummary.style, { marginTop: '6px', fontSize: '11px', color: '#b5edb5', display: 'none' });
-    this.paddockSummary.setAttribute('role', 'status');
-    this.paddockButton = document.createElement('button'); this.paddockButton.textContent = 'Paddock guide';
-    this.paddockButton.style.cssText = this.shelterButton.style.cssText;
-    this.paddockButton.addEventListener('click', () => onPaddockOpen?.());
-    this.supplyRunButton = document.createElement('button'); this.supplyRunButton.textContent = 'Supply run guide';
-    this.supplyRunButton.style.cssText = this.shelterButton.style.cssText;
-    this.supplyRunButton.addEventListener('click', () => onSupplyRunOpen?.());
-    this.gardenButton = document.createElement('button'); this.gardenButton.textContent = 'Garden guide';
-    this.gardenButton.style.cssText = this.shelterButton.style.cssText;
-    this.gardenButton.addEventListener('click', () => onGardenOpen?.());
-    this.restorationButton = document.createElement('button');
-    this.restorationButton.textContent = 'Rebuild Elaris';
-    this.restorationButton.style.cssText = this.shelterButton.style.cssText;
-    this.restorationButton.addEventListener('click', () => onRestorationOpen?.());
-    this.questList.append(this.questTitle, this.questObjective, this.restorationButton, this.shelterSummary, this.shelterButton, this.paddockSummary, this.paddockButton, this.supplyRunButton, this.gardenButton, this.regionalActivity);
+    this.questList.append(this.questTitle, this.questObjective);
     this.questPanel.append(this.questButton, this.questList);
     this.root.append(this.mapPanel, this.questPanel, this.worldMapButton);
     if (coinBadge) {
@@ -307,50 +255,10 @@ export class WorldNavigator {
         ? `▲ Cache ${cache.label} · X ${cache.tileX} Y ${cache.tileY}`
         : `▲ Cache ${cache.label} · ${cache.cache.areaName}`
       : '';
-    const quest = activeQuest(this.state);
-    this.restorationButton.style.display = hasElarisFallen(this.state) ? 'block' : 'none';
-    this.questTitle.textContent = quest?.title ?? 'All quests complete';
-    this.questObjective.textContent = quest
-      ? `${quest.objective}${quest.reward ? ` · Reward: ${quest.reward}` : ''}`
-      : 'Your milestone journey is complete.';
-    this.questTitle.style.color = quest ? '#ffe08a' : '#b8e6c5';
-    const fog = openingFogGuidance(this.state);
-    const chapter = this.state.onboarding;
-    const supplyActive = supplyRunAvailable(this.state);
-    const gardenActive = openingGardenAvailable(this.state);
-    this.supplyRunButton.style.display = supplyActive && !gardenActive ? 'block' : 'none';
-    this.gardenButton.style.display = gardenActive ? 'block' : 'none';
-    this.gardenButton.textContent = chapter.status === 'complete' ? 'Journey recap' : 'Garden guide';
-    const paddockActive = !supplyActive && chapter.completedMilestoneIds.includes('weather-fog') && (chapter.status === 'active' || chapter.production?.plan?.areaKey === this.state.currentArea.key);
-    const shelterActive = quest?.id === 'opening-build-shelter' || quest?.id === 'opening-weather-fog' || fog?.notice || fog?.departureWarning
-      || (!supplyActive && !paddockActive && this.state.onboarding.completedMilestoneIds.includes('build-shelter') && this.state.onboarding.shelterHome?.areaKey === this.state.currentArea.key);
-    this.shelterSummary.style.display = shelterActive ? 'block' : 'none';
-    this.shelterButton.style.display = shelterActive ? 'block' : 'none';
-    if (shelterActive) {
-      const check = shelterChecklist(this.state);
-      const done = [check.floor, check.enclosed, check.entrance, check.purifier, check.storage, check.breathable].filter(Boolean).length;
-      this.shelterSummary.textContent = `${done}/6 ready · ${check.area}/8 floor tiles · ${check.protectedHere ? 'Protected here' : 'Outside purified air'}`;
-      if (fog && (quest?.id === 'opening-weather-fog' || fog.notice || fog.departureWarning)) this.shelterSummary.textContent = `${fog.title} · ${check.protectedHere ? 'Protected here' : 'Outside purified air'}`;
-    }
-    this.paddockButton.style.display = paddockActive ? 'block' : 'none';
-    this.paddockSummary.style.display = paddockActive ? 'block' : 'none';
-    if (paddockActive) {
-      const view = paddockView(this.state);
-      this.paddockSummary.textContent = view.working ? `${view.full ? 'Storage full' : `Next fiber in ${view.nextDeliverySeconds}s`} · ${view.bin}/${view.binCapacity} stored`
-        : chapter.completedMilestoneIds.includes('return-to-follow') ? 'Tuftle following · housing reserved' : `${view.area}/8 yard tiles · ${view.creature?.role === 'follow' ? 'Tuftle following' : 'Assign Work in the guide'}`;
-    }
-    const regional = regionalContractView(this.state, this.state.currentArea.key);
-    if (regional) {
-      const discovered = hasDiscoveredRegionalLandmark(this.state, this.state.currentArea.key);
-      const mastery = regionalMasteryView(this.state, this.state.currentArea.key)!;
-      this.regionalActivity.style.display = 'block';
-      this.regionalActivity.textContent = regional.completed
-        ? `${regional.definition.contract.title} complete · Mastery: ${mastery.tier} · Landmark: ${discovered ? regional.definition.landmark.name : 'undiscovered'}`
-        : `${regional.definition.contract.title} ${regional.progress}/${regional.definition.contract.target} ${regional.definition.contract.resourceId} · ${regional.definition.contract.rewardCoins} coins · Mastery: ${mastery.tier} · Landmark: ${discovered ? regional.definition.landmark.name : 'undiscovered'}`;
-    } else {
-      this.regionalActivity.style.display = 'none';
-      this.regionalActivity.textContent = '';
-    }
+    const quest = pinnedQuest(this.state);
+    this.questPanel.style.display = quest ? 'block' : 'none';
+    this.questTitle.textContent = quest?.title ?? '';
+    this.questObjective.textContent = quest?.objective ?? '';
     const now = performance.now();
     if (!force && now - this.lastDrawAt < 125) return;
     this.lastDrawAt = now;
@@ -377,14 +285,8 @@ export class WorldNavigator {
   };
 
   private toggleQuests = (): void => {
-    this.questsExpanded = !this.questsExpanded;
-    this.questList.style.display = this.questsExpanded ? 'block' : 'none';
-    this.questPanel.style.opacity = this.questsExpanded ? '1' : '0.42';
-    this.questPanel.style.background = this.questsExpanded ? 'rgba(9,20,14,0.9)' : 'rgba(9,20,14,0.45)';
-    this.questButton.setAttribute('aria-expanded', this.questsExpanded ? 'true' : 'false');
-    this.questButton.setAttribute('aria-label', this.questsExpanded ? 'Hide active quest' : 'Show active quest');
-    const chevron = this.questButton.querySelector<HTMLElement>('[data-quest-chevron]');
-    if (chevron) chevron.textContent = this.questsExpanded ? '▾' : '▸';
+    pinQuest(null);
+    this.refresh(true);
   };
 
   private onKeyDown = (event: KeyboardEvent): void => {

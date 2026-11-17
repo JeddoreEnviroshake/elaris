@@ -255,7 +255,6 @@ export class GameplayHud {
   private readonly root: HTMLDivElement;
   private readonly statusStack: HTMLDivElement;
   private readonly healthBar: HTMLDivElement;
-  private readonly purifiedAir: HTMLDivElement;
   private readonly healthBarFill: HTMLDivElement;
   private readonly healthBarValue: HTMLSpanElement;
   private readonly staminaBar: HTMLDivElement;
@@ -275,6 +274,7 @@ export class GameplayHud {
   private readonly blueprintClaim: HTMLButtonElement;
   private readonly coinScoreBadge: HTMLDivElement;
   private readonly coinScoreValue: HTMLSpanElement;
+  private readonly eventDisplay: HTMLDivElement;
   private readonly survivalTimer: HTMLDivElement;
   private readonly dangerGraceTimer: HTMLDivElement;
   private readonly target: HTMLDivElement;
@@ -422,20 +422,6 @@ export class GameplayHud {
     this.healthBar = health.root;
     this.healthBarFill = health.fill;
     this.healthBarValue = health.value;
-    this.purifiedAir = div({
-      display: 'none', alignItems: 'center', gap: '6px', padding: '3px 9px',
-      borderRadius: '9px', color: '#b9ebd2', background: 'rgba(9,20,14,0.82)',
-      font: '500 12px system-ui, sans-serif', pointerEvents: 'none',
-    });
-    this.purifiedAir.dataset.purifiedAir = '';
-    this.purifiedAir.setAttribute('role', 'status');
-    const airIcon = document.createElement('span');
-    airIcon.textContent = '≋';
-    airIcon.setAttribute('aria-hidden', 'true');
-    const airLabel = document.createElement('span');
-    airLabel.textContent = 'Purified air';
-    this.purifiedAir.append(airIcon, airLabel);
-    this.purifiedAir.title = 'Protected from poison fog';
     const stamina = this.buildVitalBar('SP', 'playerStamina', '#e2c15a');
     this.staminaBar = stamina.root;
     this.staminaBarFill = stamina.fill;
@@ -503,8 +489,8 @@ export class GameplayHud {
     });
 
     // An earned blueprint the player has not collected is the one thing in the
-    // status stack that wants acting on, so it sits directly under the XP bar
-    // that announced the level and flashes the same gold until it is tapped.
+    // status stack that wants acting on, so it sits directly under the event panel
+    // when a new reward is available and flashes the same gold until it is tapped.
     this.blueprintClaim = document.createElement('button');
     this.blueprintClaim.type = 'button';
     this.blueprintClaim.dataset.testid = 'blueprint-claim-strip';
@@ -563,6 +549,8 @@ export class GameplayHud {
     this.coinScoreValue = document.createElement('span');
     this.coinScoreBadge.append(coinIcon, coinLabel, this.coinScoreValue);
 
+    this.eventDisplay = div({});
+    this.eventDisplay.dataset.eventDisplay = '';
     this.survivalTimer = div({
       width: '100%',
       minHeight: '34px',
@@ -587,24 +575,9 @@ export class GameplayHud {
     this.survivalTimer.setAttribute('aria-live', 'polite');
 
     this.dangerGraceTimer = div({
-      position: 'absolute',
-      top: 'calc(env(safe-area-inset-top) + 50px)',
-      left: '50%',
-      transform: 'translateX(-50%)',
-      minWidth: '154px',
-      minHeight: '30px',
-      display: 'none',
-      placeItems: 'center',
-      padding: '3px 11px',
-      borderRadius: '15px',
-      color: '#ff6b6b',
-      background: 'rgba(58,5,5,0.96)',
-      border: '1px solid #ff4d4d',
-      boxShadow: '0 3px 14px rgba(80,0,0,0.5)',
-      font: '900 14px system-ui, sans-serif',
-      fontVariantNumeric: 'tabular-nums',
-      letterSpacing: '0.04em',
-      whiteSpace: 'nowrap',
+      display: 'none', padding: '6px 8px', color: '#ffd1d1',
+      font: '700 11px/1.4 system-ui, sans-serif', textAlign: 'center',
+      overflowWrap: 'anywhere',
     });
     this.dangerGraceTimer.dataset.dangerGraceTimer = '';
     this.dangerGraceTimer.setAttribute('role', 'timer');
@@ -1060,14 +1033,17 @@ export class GameplayHud {
     this.gatherFeedback.setAttribute('role', 'status');
     this.gatherFeedback.setAttribute('aria-live', 'polite');
 
-    // Timer and XP are the permanent anchors. Transient vitals stay after XP
+    // Event information shares one panel; XP belongs inside Character.
+    this.eventDisplay.append(this.survivalTimer, this.dangerGraceTimer);
+    this.statsPanel.prepend(this.xpBar);
+    // Timer and vitals are the overworld anchors. Transient vitals stay below the event
     // in priority order, so any one bar (or several together) forms one
     // uninterrupted stack beneath the always-visible pair.
     this.statusStack.append(
-      this.survivalTimer, this.xpBar, this.blueprintClaim,
-      this.healthBar, this.purifiedAir, this.staminaBar, this.manaBar,
+      this.eventDisplay, this.blueprintClaim,
+      this.healthBar, this.staminaBar, this.manaBar,
     );
-    this.root.append(this.statusStack, this.resourceFlash, this.dangerGraceTimer, this.target, this.actionButton, this.sprintButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
+    this.root.append(this.statusStack, this.resourceFlash, this.target, this.actionButton, this.sprintButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
     this.feedback.dataset.buildFeedback = '';
     this.resourceFlash.dataset.buildFeedback = '';
     this.root.append(this.gatherFeedback);
@@ -1352,7 +1328,6 @@ export class GameplayHud {
     tameTarget: WildCreatureState | null = null,
   ): void {
     const player = this.state.player;
-    this.purifiedAir.style.display = isPlayerSheltered(this.state) ? 'flex' : 'none';
     this.refreshVitalBar(
       this.healthBar, this.healthBarFill, this.healthBarValue, 'hp', 'Health',
       player.hp, player.maxHp,
@@ -1411,11 +1386,11 @@ export class GameplayHud {
       : timer.openingPhase === 'preparing' ? `FIRST FOG IN  ${timer.label}` : timer.phase === 'safe'
       ? `${copy.timerLabel} IN  ${timer.label}`
       : `${copy.timerLabel}  ${timer.label}${covered ? `  ·  ${coverLabel}` : ''}`;
-    this.survivalTimer.style.color = timer.phase === 'safe' ? '#d7f3df' : covered ? '#fff0a8' : '#ffd1d1';
-    this.survivalTimer.style.background = timer.phase === 'safe'
+    this.eventDisplay.style.color = timer.phase === 'safe' ? '#d7f3df' : covered ? '#fff0a8' : '#ffd1d1';
+    this.eventDisplay.style.background = timer.phase === 'safe'
       ? 'rgba(9,20,14,0.92)'
       : covered ? 'rgba(83,64,18,0.95)' : 'rgba(92,18,18,0.96)';
-    this.survivalTimer.style.borderColor = timer.phase === 'safe'
+    this.eventDisplay.style.borderColor = timer.phase === 'safe'
       ? 'rgba(125,205,147,0.42)'
       : covered ? 'rgba(255,224,138,0.62)' : 'rgba(255,106,106,0.78)';
     this.survivalTimer.setAttribute('aria-label', timer.openingPhase === 'waiting' ? 'First fog waits for a working shelter'

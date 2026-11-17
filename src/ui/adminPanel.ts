@@ -172,6 +172,13 @@ export class AdminPanel {
     if (adminMenuEnabled()) menu.addHeaderAction(this.button);
   }
 
+  /** Camera modes are building/debug controls, kept off the gameplay rail. */
+  mountViewControl(control: HTMLElement): void {
+    this.panel.querySelector('[data-view-toggle]')?.remove();
+    this.systemBar.before(control);
+    control.addEventListener('click', () => this.close());
+  }
+
   toggle(): void { if (this.open) this.close(); else this.openPanel(); }
 
   private openPanel(): void {

@@ -230,6 +230,13 @@
 @media(forced-colors:active){.elaris-menu,.elaris-surface,.elaris-inventory-slot{forced-color-adjust:auto!important;background:Canvas!important;color:CanvasText!important;border-color:CanvasText!important}.elaris-menu-nav [role=tab][aria-selected=true],.elaris-inventory-slot[data-equipped=true]{outline:2px solid Highlight!important}.elaris-menu::before{display:none}}
 @media(prefers-reduced-motion:reduce){.elaris-menu-backdrop{animation:none!important}.elaris-button,.elaris-inventory-slot{transition:none!important}}
 
+/* One event panel owns the countdown and immediate safety instructions. */
+[data-event-display] {border:1px solid #baa16b66;border-radius:8px;background:linear-gradient(135deg,#263f30f2,#112b23f2);overflow:hidden;box-shadow:0 4px 12px #051b1533}
+[data-event-display] [data-survival-timer] {color:inherit!important;background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important}
+[data-event-display] [data-danger-grace-timer] {position:static!important;transform:none!important;min-width:0!important;white-space:normal!important;border-top:1px solid #e6bb7644}
+[aria-label="Active quests"] {max-height:none!important;overflow:visible!important}
+[aria-label="Unpin quest objective"] {min-height:44px!important}
+
 /* Building keeps the world, movement and construction feedback in view. */
 .elaris-build-mode [data-world-journal],
 .elaris-build-mode [data-gameplay-menu-button],

@@ -345,7 +345,7 @@ describe('character menu', () => {
 });
 
 describe('top-right status stack', () => {
-  it('locks XP below the timer and stacks every transient vital beneath it', () => {
+  it('keeps one event panel above transient vitals and XP inside Character', () => {
     const state = createInitialState(123);
     const noop = (): void => {};
     const actions: GameplayHudActions = {
@@ -374,8 +374,7 @@ describe('top-right status stack', () => {
       .find((attribute) => attribute.name.startsWith('data-'))?.name)).toEqual([
       // The blueprint claim strip rides under the XP bar that announced the
       // level, ahead of the vitals that come and go.
-      'data-survival-timer', 'data-player-xp', 'data-testid', 'data-player-health',
-      'data-purified-air', 'data-player-stamina', 'data-player-mana',
+      'data-event-display', 'data-testid', 'data-player-health', 'data-player-stamina', 'data-player-mana',
     ]);
     expect(stack.style.flexDirection).toBe('column');
     expect(stack.querySelector<HTMLElement>('[data-player-health]')!.style.minHeight).toBe('');
@@ -446,6 +445,8 @@ describe('player XP bar', () => {
     const bar = document.querySelector<HTMLElement>('[data-player-xp]')!;
     const fill = bar.querySelector<HTMLElement>('[data-player-xp-fill]')!;
 
+    expect(bar.closest('[aria-label="Character stats"]')).not.toBeNull();
+    expect(bar.closest('[data-hud-status-stack]')).toBeNull();
     expect(bar.textContent).toBe('XP75/150');
     expect(bar.getAttribute('aria-valuenow')).toBe('75');
     expect(bar.getAttribute('aria-valuemax')).toBe('150');
@@ -514,7 +515,7 @@ describe('context action override', () => {
 });
 
 describe('survival timer badge', () => {
-  it('shows purified air in safe weather and fog, and clears it on leaving coverage or losing the purifier', () => {
+  it('folds purified protection into the event panel during fog and clears it on leaving coverage', () => {
     const state = createInitialState(123);
     state.currentArea = { key: '1,1', x: 1, y: 1, name: 'Away', theme: 'forest', seed: 9 };
     state.buildings = [{ id: 'purifier', definitionId: 'air-purifier', tileX: 20, tileY: 20 }];
@@ -527,22 +528,20 @@ describe('survival timer badge', () => {
       onSelectCompanionAbility: noop, onWithdrawFromCache: noop, onSpendAttribute: noop, onClaimQuestReward: () => false, onCraftOpened: noop,
     };
     const hud = new GameplayHud(document.body, state, actions);
-    const badge = document.querySelector<HTMLElement>('[data-purified-air]')!;
-    hud.refresh(null);
-    expect(badge.style.display).toBe('flex');
-    expect(badge.textContent).toContain('Purified air');
+    const timer = document.querySelector<HTMLElement>('[data-survival-timer]')!;
+    expect(document.querySelector('[data-purified-air]')).toBeNull();
     state.tick = 10 * 60 * 60;
     hud.refresh(null);
-    expect(badge.style.display).toBe('flex');
+    expect(timer.textContent).toContain('SHELTERED');
     state.player.x = 24 * 16;
     hud.refresh(null);
-    expect(badge.style.display).toBe('none');
+    expect(timer.textContent).not.toContain('SHELTERED');
     state.player.x = 20 * 16 + 8;
     hud.refresh(null);
-    expect(badge.style.display).toBe('flex');
+    expect(timer.textContent).toContain('SHELTERED');
     state.buildings = [];
     hud.refresh(null);
-    expect(badge.style.display).toBe('none');
+    expect(timer.textContent).not.toContain('SHELTERED');
     hud.destroy();
   });
 
@@ -574,7 +573,7 @@ describe('survival timer badge', () => {
     const grace = document.querySelector<HTMLElement>('[data-danger-grace-timer]')!;
     expect(grace.textContent).toBe('GET TO SAFETY  0:10');
     expect(grace.style.display).toBe('grid');
-    expect(grace.style.color).toBe('rgb(255, 107, 107)');
+    expect(grace.closest('[data-event-display]')).toBe(timer.parentElement);
 
     state.tick += 10 * 60 + 1;
     hud.refresh(null);

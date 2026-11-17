@@ -1,3 +1,4 @@
+import { pinQuest } from '../../src/ui/questPin';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorldNavigator, worldCoordinates } from '../../src/ui/worldNavigator';
 import { createInitialState } from '../../src/simulation/state';
@@ -26,6 +27,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  localStorage.clear();
   vi.restoreAllMocks();
   document.body.replaceChildren();
 });
@@ -67,44 +69,31 @@ describe('quest disclosure', () => {
     navigator.destroy();
   });
 
-  it('shows only the active quest below the mini map and collapses to a translucent label', () => {
+  it('shows one optional pinned objective and lets the player unpin it', () => {
     const state = createInitialState(123);
     state.onboarding.status = 'legacy';
     const navigator = new WorldNavigator(document.body, state);
-    const map = document.querySelector<HTMLElement>('[aria-label="Toggle world map"]')!;
     const panel = document.querySelector<HTMLElement>('[aria-label="Active quests"]')!;
-    const button = panel.querySelector<HTMLButtonElement>('button')!;
-
-    expect(panel.textContent).toContain('Quests');
-    expect(map.parentElement!.style.top).toContain('safe-area-inset-top');
-    expect(map.parentElement!.style.top).toContain('8px');
-    expect(map.nextElementSibling).toBe(panel);
+    expect(panel.style.display).toBe('none');
+    pinQuest('gather-fiber');
+    navigator.refresh(true);
+    expect(panel.style.display).toBe('block');
     expect(panel.textContent).toContain('First Materials');
+    expect(panel.textContent).not.toContain('Reward:');
     expect(panel.textContent).not.toContain('A Better Tool');
-    expect(button.getAttribute('aria-expanded')).toBe('true');
-
-    button.click();
-
-    expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(button.getAttribute('aria-label')).toBe('Show active quest');
-    expect(document.getElementById('active-quest-list')!.style.display).toBe('none');
-    expect(panel.style.opacity).toBe('0.42');
-
+    panel.querySelector<HTMLButtonElement>('button')!.click();
+    expect(panel.style.display).toBe('none');
     navigator.destroy();
   });
 
-  it('refreshes the displayed quest as progression changes', () => {
+  it('hides a completed pin instead of replacing it with another quest', () => {
     const state = createInitialState(123);
     state.onboarding.status = 'legacy';
+    pinQuest('gather-fiber');
     const navigator = new WorldNavigator(document.body, state);
     state.completedQuestIds.push('gather-fiber');
-
-    navigator.refresh();
-
-    const panel = document.querySelector<HTMLElement>('[aria-label="Active quests"]')!;
-    expect(panel.textContent).toContain('A Better Tool');
-    expect(panel.textContent).not.toContain('First Materials');
-
+    navigator.refresh(true);
+    expect(document.querySelector<HTMLElement>('[aria-label="Active quests"]')!.style.display).toBe('none');
     navigator.destroy();
   });
 
@@ -136,8 +125,8 @@ describe('quest disclosure', () => {
     const navigator = new WorldNavigator(document.body, state);
 
     const questPanel = document.querySelector<HTMLElement>('[aria-label="Active quests"]')!;
-    expect(questPanel.textContent).toContain('Fiber Run 0/12 fiber');
-    expect(questPanel.textContent).toContain('Landmark: undiscovered');
+    expect(questPanel.style.display).toBe('none');
+    expect(questPanel.textContent).not.toContain('Fiber Run');
 
     document.querySelector<HTMLButtonElement>('[aria-label="Open large map"]')!.click();
     const regions = document.querySelector<HTMLElement>('[aria-label="Regional discoveries and repeatable activities"]')!;

@@ -1,5 +1,6 @@
 import type { FirstPersonView } from '../three/firstPersonView';
-import { RAIL_BOTTOMS, railButton, uiButton } from './controls';
+import type { AdminPanel } from './adminPanel';
+import { railButton, uiButton } from './controls';
 
 /**
  * The first-person view's own HUD: the rail toggle, a fixed crosshair dot, the
@@ -28,8 +29,8 @@ export class FirstPersonHud {
       onToggle();
     });
     this.toggleButton.dataset.viewToggle = '';
-    this.toggleButton.style.bottom = RAIL_BOTTOMS.view;
-    parent.appendChild(this.toggleButton);
+    this.toggleButton.removeAttribute('data-rail-button');
+    Object.assign(this.toggleButton.style, { position: 'static', minHeight: '44px', width: 'auto', transform: 'none' });
 
     this.crosshair = document.createElement('div');
     this.crosshair.dataset.firstPersonCrosshair = '';
@@ -139,9 +140,14 @@ export class FirstPersonHud {
     this.secondaryButton.style.display = showSecondary ? 'block' : 'none';
   }
 
+  attachToAdmin(admin: AdminPanel): void {
+    admin.mountViewControl(this.toggleButton);
+  }
+
   private syncToggle(): void {
     const firstPerson = this.view.requested === 'first-person';
     this.toggleButton.setAttribute('aria-pressed', String(firstPerson));
+    this.toggleButton.setAttribute('aria-label', firstPerson ? 'Overhead' : 'First person');
     const text = this.toggleButton.lastElementChild;
     if (text) text.textContent = firstPerson ? 'Overhead' : 'First person';
   }
