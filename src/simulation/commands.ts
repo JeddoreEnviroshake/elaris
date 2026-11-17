@@ -1,3 +1,4 @@
+import { reconcileCodexDiscoveries } from './codex';
 import { SLOW_WALK_FACTOR, TILE_SIZE, WORLD_PX } from '../config/platform';
 import type { Facing, GameState } from './state';
 import { advanceGroundDropExpiry, advanceResourceRenewal, advanceTuftleWork, expireToolDrops } from './gameplayCommands';
@@ -288,9 +289,10 @@ export function stepMovement(
     resetGridMovement(movement);
     onPlayerDefeated?.(defeat);
   }
+  const codexChanged = reconcileCodexDiscoveries(state);
   const exposureChanged = exposureStartedAtTick !== state.dangerExposureStartedAtTick;
   const healthChanged = hpBeforeExposure !== state.player.hp;
-  return protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || landmarkDiscovered || sitesDiscovered || searchChanged;
+  return codexChanged || protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || landmarkDiscovered || sitesDiscovered || searchChanged;
 }
 
 interface StepContext {

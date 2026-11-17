@@ -10,7 +10,7 @@ import { companionAbility, isCompanionAbilityId, signatureCompanionAbility } fro
 import type { PortableSave } from './types';
 import { SAVE_VERSION } from './types';
 import {
-  createDefaultGameBalance, DANGER_PHASE_SECONDS, RESOURCE_BALANCE, RESOURCE_NODE_KINDS, RESOURCE_STACK_SIZE,
+  BAG_ITEM_IDS, createDefaultGameBalance, DANGER_PHASE_SECONDS, RESOURCE_BALANCE, RESOURCE_NODE_KINDS, RESOURCE_STACK_SIZE,
   STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, WALL_MATERIAL_IDS,
 } from '../config/balance';
 import { DANGER_THREAT_IDS } from '../content/dangerThreats';
@@ -2295,6 +2295,23 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
     meta: { ...asRecord(raw['meta']), saveVersion: 95 },
     state: { ...asRecord(raw['state']), playerArrowFlight: null },
   }),
+  95: (raw) => {
+    const state = asRecord(raw['state']), inventory = asRecord(state['inventory']);
+    const collected = asRecord(state['resourcesCollected']);
+    const history = asRecord(asRecord(state['questProgress'])['creatureEncounters']);
+    const owned = Array.isArray(state['ownedCreatures']) ? state['ownedCreatures'] : [];
+    const tamed = Array.isArray(state['firstTamedSpeciesIds']) ? state['firstTamedSpeciesIds'] : [];
+    const buildings = Array.isArray(state['buildings']) ? [...state['buildings']] : [];
+    for (const area of Object.values(asRecord(state['visitedAreas']))) {
+      const previous = asRecord(area)['buildings']; if (Array.isArray(previous)) buildings.push(...previous);
+    }
+    const stored = buildings.map(building => asRecord(asRecord(building)['storage']));
+    const resources = BAG_ITEM_IDS.filter(id => Number(inventory[id]) > 0 || Number(collected[id]) > 0 || stored.some(storage => Number(storage[id]) > 0));
+    const creatures = CREATURE_DEFINITIONS.filter(def => tamed.includes(def.speciesId)
+      || Number(history[def.speciesId]) > 0 || owned.some(creature => asRecord(creature)['speciesId'] === def.speciesId)).map(def => def.speciesId);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 96 },
+      state: { ...state, codex: { resources: resources.sort(), creatures: creatures.sort() } } };
+  },
 };
 
 /**
@@ -2454,6 +2471,12 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   requireNumber(state, 'seed');
   requireNumber(state, 'rngState');
   requireNumber(state, 'tick');
+  const codex = asRecord(state['codex']);
+  for (const [key, valid] of [['resources', (id: unknown) => typeof id === 'string' && BAG_ITEM_ID_SET.has(id)],
+    ['creatures', isSpeciesId]] as const) {
+    const ids = codex[key];
+    if (!Array.isArray(ids) || ids.some(id => !valid(id)) || new Set(ids).size !== ids.length) throw new SaveValidationError('invalid codex discoveries');
+  }
   validateOpeningChapter(state);
   if (state['dangerExposureStartedAtTick'] !== null) {
     requireNonNegativeInteger(state, 'dangerExposureStartedAtTick');

@@ -1,3 +1,5 @@
+import { CodexPanel } from './codexPanel';
+import { hasStartedTaming } from '../simulation/codex';
 import { ARROWS_CRAFT_COST, ARROWS_PER_CRAFT, CRAFTABLE_TOOL_DEFINITIONS, IRON_SMELT_INPUTS, CLOTH_MASK_CRAFT_COST, CLOTH_MASK_PROTECTION_SECONDS, REINFORCED_SNARE_CRAFT_COST, REINFORCED_SNARES_PER_CRAFT, TAMING_SNARE_CRAFT_COST, gameToolDefinition, isHandcraftTool, leveledRaiderDefinition, INVENTORY_SLOTS, toolDefinition } from '../config/balance';
 import { CREATURE_DEFINITIONS, MAX_ACTIVE_FOLLOWERS, creatureDefinition } from '../content/creatures';
 import { creatureWorkPassive, type CreatureWorkPassiveDefinition } from '../content/creatureWorkPassives';
@@ -6,7 +8,7 @@ import { FOLLOWER_ACTION_SPEED_CAP_BPS } from '../simulation/creatureRoles';
 import { creatureBondLevel } from '../content/companionAbilities';
 import { eligibleCreatureWorksites, fieldCache, ROWBOAT_CRAFT_COST, rowboatActionLabel, toolUnlockReason, usedInventorySlots } from '../simulation/gameplayCommands';
 import { homesteadRating } from '../simulation/scoring';
-import { tameChance, TAME_PART_LABELS, type TameChancePartId } from '../simulation/tameChance';
+import { tameChance } from '../simulation/tameChance';
 import {
   ATTRIBUTE_DESCRIPTIONS,
   ATTRIBUTE_IDS,
@@ -271,6 +273,10 @@ export class GameplayHud {
   private readonly xpBarFill: HTMLDivElement;
   private readonly xpBarValue: HTMLSpanElement;
   private readonly blueprintClaim: HTMLButtonElement;
+  private readonly codexPanel: CodexPanel;
+  private readonly tameBar: HTMLDivElement;
+  private readonly tameBarFill: HTMLDivElement;
+  private readonly tameBarValue: HTMLSpanElement;
   private readonly navigationHeader: HTMLDivElement;
   private readonly eventDisplay: HTMLDivElement;
   private readonly survivalTimer: HTMLDivElement;
@@ -429,6 +435,9 @@ export class GameplayHud {
     this.manaBarFill = mana.fill;
     this.manaBarValue = mana.value;
 
+    const tame = this.buildVitalBar('Tame', 'creatureTame', '#d8bf7c');
+    this.tameBar = tame.root; this.tameBarFill = tame.fill; this.tameBarValue = tame.value;
+    this.tameBar.style.display = 'none';
     this.xpBar = div({
       width: '100%',
       minHeight: '34px',
@@ -1005,18 +1014,16 @@ export class GameplayHud {
     this.gatherFeedback.setAttribute('role', 'status');
     this.gatherFeedback.setAttribute('aria-live', 'polite');
 
-    // Event information shares one panel; XP belongs inside Character.
+    // Navigation floats independently of the right-side player status.
     this.eventDisplay.append(this.survivalTimer, this.dangerGraceTimer);
     this.navigationHeader.append(this.eventDisplay);
-    this.statsPanel.prepend(this.xpBar);
-    // Timer and vitals are the overworld anchors. Transient vitals stay below the event
-    // in priority order, so any one bar (or several together) forms one
-    // uninterrupted stack beneath the always-visible pair.
+    this.codexPanel = new CodexPanel(this.state);
+    // Transient XP, active taming and vitals share the right-side stack.
     this.statusStack.append(
-      this.navigationHeader, this.blueprintClaim,
+      this.blueprintClaim, this.xpBar, this.tameBar,
       this.healthBar, this.staminaBar, this.manaBar,
     );
-    this.root.append(this.statusStack, this.resourceFlash, this.target, this.actionButton, this.sprintButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
+    this.root.append(this.navigationHeader, this.statusStack, this.resourceFlash, this.target, this.actionButton, this.sprintButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
     this.feedback.dataset.buildFeedback = '';
     this.resourceFlash.dataset.buildFeedback = '';
     this.root.append(this.gatherFeedback);
@@ -1050,6 +1057,7 @@ export class GameplayHud {
   setBattleMode(active: boolean): void {
     this.battleMode = active;
     this.statusStack.style.display = active ? 'none' : 'flex';
+    this.navigationHeader.style.display = active ? 'none' : 'flex';
     const modalActive=active||this.getOpenFacilityId()!==null;
     this.questCelebration.setHidden(modalActive);
     this.blueprintCelebration.setHidden(modalActive);
@@ -1090,15 +1098,6 @@ export class GameplayHud {
   }
 
   /** "Tame 47% · Fed +20 · Unnoticed +10", the breakdown the target card shows. */
-  private tameSummary(wild: WildCreatureState): string {
-    const chance = tameChance(this.state, wild);
-    const parts = (Object.entries(chance.parts) as [TameChancePartId, number][])
-      .filter(([id, value]) => value > 0 && id !== 'base' && id !== 'luck')
-      .map(([id, value]) => `${TAME_PART_LABELS[id]} +${Math.floor(value / 100)}`);
-    const favourite = chance.parts.fed === 0 ? [`loves ${creatureDefinition(wild.speciesId).tame.favourite}`] : [];
-    return [`Tame ${Math.floor(chance.chanceBps / 100)}%`, ...parts, ...favourite].join(' · ');
-  }
-
   /**
    * Whether the player is asking to sprint. The toggle stays on when stamina
    * runs dry — the simulation simply stops honouring it — so travel resumes at
@@ -1164,6 +1163,7 @@ export class GameplayHud {
       this.refreshTools();
     });
     this.progressionGuide.attachToMenu(menu);
+    this.codexPanel.attachToMenu(menu);
     menu.registerTab('creatures', 'Creatures', this.creaturePanel, () => {
       this.creaturePanel.style.display = 'block';
       this.refreshCreatures();
@@ -1218,14 +1218,14 @@ export class GameplayHud {
     });
     root.dataset[datasetKey] = '';
     root.dataset.vitalKind=label;
-    root.style.setProperty('--vital-dark',label==='HP'?'#577c53':label==='SP'?'#a58d47':'#558b98');
-    root.style.setProperty('--vital-light',label==='HP'?'#acd08a':label==='SP'?'#e0c77c':'#a0d3d6');
+    root.style.setProperty('--vital-dark',label==='HP'?'#577c53':label==='SP'?'#a58d47':label==='Tame'?'#9d7c3e':'#558b98');
+    root.style.setProperty('--vital-light',label==='HP'?'#acd08a':label==='SP'?'#e0c77c':label==='Tame'?'#f1d48b':'#a0d3d6');
     root.setAttribute('role', 'progressbar');
     const caption = document.createElement('span');
     const shortLabel=document.createElement('span');shortLabel.className='elaris-sr-only';shortLabel.textContent=label;
     caption.appendChild(shortLabel);
-    caption.appendChild(createUiIcon(label==='HP'?'heart':label==='SP'?'stamina':'mana',15));
-    caption.title=label==='HP'?'Health':label==='SP'?'Stamina':'Mana';
+    caption.appendChild(createUiIcon(label==='HP'?'heart':label==='SP'?'stamina':label==='Tame'?'snare':'mana',15));
+    caption.title=label==='HP'?'Health':label==='SP'?'Stamina':label==='Tame'?'Capture chance':'Mana';
     const track = div({
       position: 'relative',
       flex: '1',
@@ -1326,7 +1326,12 @@ export class GameplayHud {
     this.xpBar.title = hasUnspentAttributePoints
       ? `${this.state.player.attributePoints} attribute point${this.state.player.attributePoints === 1 ? '' : 's'} ready to spend · opens Character`
       : 'Opens Character';
+    const xpActivity = this.vitalActivity.record('xp', this.state.player.xp, this.state.player.level, performance.now());
+    const showXp = performance.now() - xpActivity <= 5000;
+    this.xpBar.style.display = showXp ? 'flex' : 'none';
+    this.xpBar.setAttribute('aria-hidden', String(!showXp));
     this.refreshBlueprintClaim();
+    this.codexPanel.refresh();
 
     const raid = this.state.gameBalance.raid;
     const timer = survivalSchedule(this.state);
@@ -1443,6 +1448,18 @@ export class GameplayHud {
     tameTarget: WildCreatureState | null = null,
   ): void {
     this.tameTarget = tameTarget;
+    const taming = tameTarget ?? targetCreature;
+    const activeTaming = taming !== null && hasStartedTaming(taming);
+    this.tameBar.style.display = activeTaming ? 'flex' : 'none';
+    this.tameBar.setAttribute('aria-hidden', String(!activeTaming));
+    if (activeTaming) {
+      const chance = tameChance(this.state, taming).chanceBps;
+      this.tameBarFill.style.width = `${chance/100}%`;
+      this.tameBarValue.textContent = `${Math.floor(chance/100)}%`;
+      this.tameBar.setAttribute('aria-valuemin', '0'); this.tameBar.setAttribute('aria-valuemax', '10000');
+      this.tameBar.setAttribute('aria-valuenow', String(chance));
+      this.tameBar.setAttribute('aria-label', `${creatureDefinition(taming.speciesId).displayName} capture chance ${Math.floor(chance/100)} percent`);
+    }
     this.refreshAction(targetNode, targetDrop, targetCreature, lockedTarget);
     this.refreshOpenFacility();
   }
@@ -1971,11 +1988,8 @@ export class GameplayHud {
       this.target.style.display = 'block';
     } else if (this.tameTarget ?? targetCreature) {
       this.clearResourceTargetData();
-      // The tame chance and what is feeding it, so the player always knows
-      // which lever they just pulled.
-      const wild = (this.tameTarget ?? targetCreature)!;
-      this.target.textContent = `${creatureDefinition(wild.speciesId).displayName} · ${this.tameSummary(wild)}`;
-      this.target.style.display = 'block';
+      this.target.textContent = '';
+      this.target.style.display = 'none';
     } else if (rowboatActionLabel(this.state)) {
       this.clearResourceTargetData();
       this.target.textContent = rowboatActionLabel(this.state)!;
@@ -2530,6 +2544,7 @@ export class GameplayHud {
     if (this.gatherFeedbackTimer) clearTimeout(this.gatherFeedbackTimer);
     if (this.resourceFlashTimer) clearTimeout(this.resourceFlashTimer);
     this.progressionGuide.destroy();
+    this.codexPanel.destroy();
     this.questCelebration.destroy();
     this.blueprintCelebration.destroy();
     this.root.remove();

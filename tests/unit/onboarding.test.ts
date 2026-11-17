@@ -221,7 +221,8 @@ describe('opening chapter and early Tuftle partnership', () => {
     delete (raw.state as Partial<GameState>).onboarding;
     const { save, migrated } = migrateToCurrent(raw);
     expect(migrated).toBe(true);
-    expect(save.state).toEqual(previous);
+    expect(save.state).toEqual({ ...previous, codex: save.state.codex });
+    expect(save.state.codex.creatures).toContain('tuftle');
     expect(activeQuest(save.state)?.id).not.toMatch(/^opening-/);
     expect(openingQuestViews(save.state)).toEqual([]);
     expect(beginOpeningTrust(save.state).ok).toBe(false);

@@ -100,6 +100,25 @@ describe('click-to-open crafting facility interaction', () => {
     hud.destroy();
   });
 
+  it('keeps selected creature details quiet and shows a tame bar only after an offer', () => {
+    const state = createInitialState(123);
+    const wild = state.wildCreatures[0]!;
+    const hud = new GameplayHud(document.body, state, actions());
+    hud.refreshTargets(null, null, wild, null, wild);
+    const hint = document.querySelector<HTMLElement>('[data-target-hint]')!;
+    const tame = document.querySelector<HTMLElement>('[data-creature-tame]')!;
+    expect(hint.style.display).toBe('none');
+    expect(tame.style.display).toBe('none');
+    wild.captureBonusBps = 2000;
+    hud.refreshTargets(null, null, wild, null, wild);
+    expect(hint.style.display).toBe('none');
+    expect(tame.style.display).toBe('flex');
+    expect(tame.getAttribute('aria-label')).toContain('capture chance');
+    hud.refreshTargets(null);
+    expect(tame.style.display).toBe('none');
+    hud.destroy();
+  });
+
   it('opens the nearby Furnace in the center and targets that furnace', () => {
     const state = createInitialState(123);
     state.inventory.wood = 2;
@@ -384,7 +403,7 @@ describe('top-right status stack', () => {
       .find((attribute) => attribute.name.startsWith('data-'))?.name)).toEqual([
       // The blueprint claim strip rides under the XP bar that announced the
       // level, ahead of the vitals that come and go.
-      'data-navigation-header', 'data-testid', 'data-player-health', 'data-player-stamina', 'data-player-mana',
+      'data-testid', 'data-player-xp', 'data-creature-tame', 'data-player-health', 'data-player-stamina', 'data-player-mana',
     ]);
     expect(stack.style.flexDirection).toBe('column');
     expect(stack.querySelector<HTMLElement>('[data-player-health]')!.style.minHeight).toBe('');
@@ -447,8 +466,8 @@ describe('player XP bar', () => {
     const bar = document.querySelector<HTMLElement>('[data-player-xp]')!;
     const fill = bar.querySelector<HTMLElement>('[data-player-xp-fill]')!;
 
-    expect(bar.closest('[aria-label="Character stats"]')).not.toBeNull();
-    expect(bar.closest('[data-hud-status-stack]')).toBeNull();
+    expect(bar.closest('[data-hud-status-stack]')).not.toBeNull();
+    expect(bar.style.display).toBe('none');
     expect(bar.textContent).toBe('XP75/150');
     expect(bar.getAttribute('aria-valuenow')).toBe('75');
     expect(bar.getAttribute('aria-valuemax')).toBe('150');
@@ -460,6 +479,7 @@ describe('player XP bar', () => {
     state.player.attributePoints = 2;
     hud.refresh(null);
     expect(fill.style.width).toBe('80%');
+    expect(bar.style.display).toBe('flex');
     expect(bar.classList.contains('elaris-xp-points-ready')).toBe(true);
     expect(bar.dataset.unspentAttributePoints).toBe('2');
     expect(bar.title).toBe('2 attribute points ready to spend · opens Character');

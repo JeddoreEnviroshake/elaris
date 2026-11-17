@@ -4,6 +4,7 @@ import { createInitialState, type GameState } from '../../src/simulation/state';
 
 function reorderedCopy(state: GameState): GameState {
   return {
+    codex: structuredClone(state.codex),
     playerArrowFlight: structuredClone(state.playerArrowFlight),
     onboarding: structuredClone(state.onboarding),
     restoration: structuredClone(state.restoration),

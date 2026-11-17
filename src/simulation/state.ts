@@ -1250,6 +1250,8 @@ export interface BlueprintProgress {
  * tools, and cooldowns live here so gathering is deterministic and reload-safe.
  */
 export interface GameState {
+  /** Permanent field-guide discoveries, independent of current possessions. */
+  codex: { resources: ResourceId[]; creatures: SpeciesId[] };
   restoration: RestorationState;
   onboarding: OpeningChapterState;
   seed: number;
@@ -1395,6 +1397,7 @@ export interface GameState {
 export function createInitialState(seed: number, suppliedBalance?: GameBalanceState): GameState {
   const gameBalance = structuredClone(suppliedBalance ?? createDefaultGameBalance());
   return {
+    codex: { resources: [], creatures: [] },
     onboarding: createOpeningChapter(seed),
     restoration: createRestorationState(),
     seed,

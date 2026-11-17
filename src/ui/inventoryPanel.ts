@@ -40,7 +40,7 @@ export interface InventoryPanelActions {
   onQuitToMenu?: () => void | Promise<void>;
 }
 
-export type MenuTabId = 'bag' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration';
+export type MenuTabId = 'codex' | 'bag' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration';
 
 interface MenuTab {
   label:string;
@@ -49,8 +49,9 @@ interface MenuTab {
   onActivate: (() => void) | undefined;
 }
 
-const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'build', 'blueprints', 'quests', 'restoration', 'creatures', 'character', 'shelter', 'paddock', 'supply-run', 'garden'];
+const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'build', 'blueprints', 'quests', 'restoration', 'creatures', 'codex', 'character', 'shelter', 'paddock', 'supply-run', 'garden'];
 const TAB_ART:Record<MenuTabId,{icon:UiIconName;description:string}>={
+  codex:{icon:'quest',description:'Discoveries, uses & creature foods'},
   restoration:{icon:'shelter',description:'Bring the people of Elaris home'},
   bag:{icon:'bag',description:'Equipment & supplies'},craft:{icon:'craft',description:'Tools, equipment & supplies'},build:{icon:'build',description:'Structures, furniture & workstations'},
   blueprints:{icon:'blueprint',description:'Your collected knowledge'},quests:{icon:'quest',description:'Stories worth following'},

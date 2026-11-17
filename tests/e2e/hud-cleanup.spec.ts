@@ -28,7 +28,7 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',wid
     await expect(page.locator('[data-rail-button][aria-label="Admin"]')).toBeHidden();
     const rect=await menu.boundingBox();expect(rect!.x).toBeGreaterThanOrEqual(0);expect(rect!.y).toBeGreaterThanOrEqual(0);
     expect(rect!.x+rect!.width).toBeLessThanOrEqual(viewport.width);expect(rect!.y+rect!.height).toBeLessThanOrEqual(viewport.height);
-    for(const name of ['Bag','Craft','Build','Blueprints','Quests','Creatures','Character']){
+    for(const name of ['Bag','Craft','Build','Blueprints','Quests','Creatures','Codex','Character']){
       const tab=menu.getByRole('tab',{name,exact:true});await tab.click();await expect(tab).toHaveAttribute('aria-selected','true');
       const content=page.locator(`#${await tab.getAttribute('aria-controls')}`);await expect(content).toBeVisible();
       expect(await content.evaluate(element=>element.scrollWidth<=element.clientWidth+1)).toBe(true);
@@ -51,6 +51,8 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',wid
     await admin.locator('[data-view-toggle]').click();await expect(admin).toBeHidden();
     await expect(menu).toBeHidden();
     await expect(page.locator('[data-compass-strip]')).toBeVisible();
+    expect(await page.locator('[data-navigation-header]').evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+    expect(await page.locator('[data-event-display]').evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
     const geometry=await page.evaluate(()=>{
       const rect=(selector:string)=>{const r=document.querySelector<HTMLElement>(selector)!.getBoundingClientRect();return {left:r.left,top:r.top,bottom:r.bottom,right:r.right,height:r.height};};
       return {menu:rect('[data-gameplay-menu-button]'),event:rect('[data-event-display]'),compass:rect('[data-compass-strip]'),

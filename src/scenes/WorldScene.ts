@@ -1,7 +1,7 @@
 import { entityAtWorld } from '../presentation/worldHitTests';
 import Phaser from 'phaser';
 
-import { leveledRaiderDefinition, gameToolDefinition, INTERACTION_RANGE_PX, SNARE_THROW_RANGE_PX, TAMING_RANGE_PX } from '../config/balance';
+import { gameCreatureDefinition, leveledRaiderDefinition, gameToolDefinition, INTERACTION_RANGE_PX, SNARE_THROW_RANGE_PX, TAMING_RANGE_PX } from '../config/balance';
 import { DEFAULT_WORLD_SEED, FIXED_STEP_MS } from '../config/platform';
 
 import type { MoveIntent } from '../simulation/commands';
@@ -14,7 +14,7 @@ import {
 import { FixedStepLoop } from '../simulation/fixedStep';
 import { buildableById, FACILITY_INTERACTION_RANGE_PX, attackFacedWall, collectNearestGroundDrop, depositResourceStackInFieldCache, depositToolInFieldCache, dropResourceStack, selectCompanionAbility, setBattleCompanion, setCreatureRole, craftTool, craftRowboat, equipBareHands, equippedBow, equipTool, gatherNearest, isStructureDamaged, structureHp, structureMaxHp, nearestFacedWall, repairStructure, nearestLiveNode, nearestUsableFacility, nearestWildCreature, repairTool, dropTool, splitResourceStack, withdrawFromFieldCache, withdrawResourceStackFromFieldCache, withdrawToolFromFieldCache, removeBuilding, rowboatActionLabel, toggleRowboat, type CommandResult } from '../simulation/gameplayCommands';
 import { craftArrows, craftClothMask, craftReinforcedSnare, craftTamingSnare } from '../simulation/supplyCrafting';
-import { isEating, isStaggered, tameChance } from '../simulation/tameChance';
+import { isEating, tameChance } from '../simulation/tameChance';
 import { useHotbarItem } from '../simulation/hotbarItems';
 import { autoTargetArrowAim, fireDirectionalArrow, takePlayerArrowHits } from '../simulation/playerArrows';
 import { describeGardenBed, harvestGardenBed, nearestGardenBed } from '../simulation/gardenBeds';
@@ -406,12 +406,10 @@ export class WorldScene extends Phaser.Scene {
    * "Staggered" is the cue to throw.
    */
   private creatureTargetPresentation(creature: WildCreatureState): InteractionTargetPresentation {
-    const chance = tameChance(this.state, creature).chanceBps;
-    const status = isStaggered(this.state, creature) ? ' · Staggered!' : isEating(this.state, creature) ? ' · Eating' : '';
     return {
       kind: 'creature', id: creature.id, x: creature.x, y: creature.y,
-      label: `Tame ${Math.floor(chance / 100)}%${status}`,
-      value: creature.hp, maxValue: creature.maxHp, tameBps: chance,
+      label: gameCreatureDefinition(this.state, creature.speciesId).displayName,
+      value: creature.hp, maxValue: creature.maxHp,
     };
   }
 
@@ -2449,7 +2447,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     if (equippedBow(this.state) && !this.buildMode.placing && !this.buildMode.deleteMode) {
-      this.hud.setContextActionOverride('Shoot', 'Auto-target enemies · arrows fall gradually');
+      this.hud.setContextActionOverride(null);
       this.presentationTarget = null;
       return;
     }
