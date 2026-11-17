@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   FIRST_PERSON_PITCH_LIMIT_DEGREES,
   FirstPersonLook,
+  FirstPersonView,
   groundForward,
   headingFromYaw,
   yawForFacing,
@@ -9,6 +10,33 @@ import {
 import { screenToCameraWorldIntent } from '../../src/three/cameraControls';
 import { facingFromHeading } from '../../src/simulation/commands';
 import { pickCrosshairTarget, type CrosshairCandidate } from '../../src/presentation/crosshairTarget';
+
+describe('view preference', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([null, '', 'invalid', 'first-person'])('defaults to first person with stored value %s', stored => {
+    vi.stubGlobal('localStorage', { getItem: () => stored });
+    expect(new FirstPersonView().requested).toBe('first-person');
+  });
+
+  it('remembers an explicit overhead choice and allows switching back', () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    });
+    const view = new FirstPersonView();
+    expect(view.toggle()).toBe('overhead');
+    expect(new FirstPersonView().requested).toBe('overhead');
+    expect(view.toggle()).toBe('first-person');
+    expect(new FirstPersonView().requested).toBe('first-person');
+  });
+
+  it('defaults to first person when storage is blocked', () => {
+    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked'); } });
+    expect(new FirstPersonView().requested).toBe('first-person');
+  });
+});
 
 describe('first-person look', () => {
   it('turns right when the finger drags right, and looks up when it drags up', () => {

@@ -1,5 +1,5 @@
 /**
- * First-person view: an opt-in, per-device presentation of the overworld.
+ * First-person view: the default, per-device presentation of the overworld.
  *
  * Nothing here is game state. The view mode, look angles and sensitivity live
  * in this module and in localStorage only; they never reach GameState or the
@@ -117,7 +117,7 @@ export class FirstPersonView {
   private readonly listeners = new Set<(mode: ViewMode) => void>();
 
   constructor() {
-    this.requested = readStorage(VIEW_MODE_KEY) === 'first-person' ? 'first-person' : 'overhead';
+    this.requested = readStorage(VIEW_MODE_KEY) === 'overhead' ? 'overhead' : 'first-person';
     const stored = Number(readStorage(SENSITIVITY_KEY));
     this.sensitivity = Number.isFinite(stored) && stored > 0.02 && stored < 3 ? stored : DEFAULT_LOOK_SENSITIVITY;
   }

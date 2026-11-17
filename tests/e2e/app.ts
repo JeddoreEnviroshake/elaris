@@ -12,6 +12,11 @@ export const APP_URL = '/?localBalance=1&admin=1';
 
 /** Open the app, optionally with extra query parameters (`render=3d`, …). */
 export async function openApp(page: Page, query = '', loadingTimeout = 15_000): Promise<void> {
+  // Existing scenarios start overhead, then toggle where needed. Keep this
+  // fixture explicit now that a fresh player's default is first person.
+  await page.addInitScript(() => {
+    if (localStorage.getItem('elaris.viewMode') === null) localStorage.setItem('elaris.viewMode', 'overhead');
+  });
   await page.goto(query ? `${APP_URL}&${query}` : APP_URL);
   await enterWorld(page, loadingTimeout);
 }

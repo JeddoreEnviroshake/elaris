@@ -9,7 +9,7 @@ Two changes, shipped as one prototype:
 1. **Free movement.** The player walks in any direction at any angle, in the
    existing overhead view and in the new first-person view. The one-tile,
    four-direction grid step is retired for the overworld player.
-2. **First-person view.** An opt-in view mode. The left thumb walks forward,
+2. **First-person view.** The default view mode. The left thumb walks forward,
    back and strafes with the existing movement pad. The right thumb drags to
    turn the view. Turning is smooth.
 
@@ -28,7 +28,7 @@ level.
 | World taps in first person | Off. Everything a tap did is done by the action button |
 | Second action button | Allowed if one button cannot cover the cases (see Phase 4) |
 | View mode storage | Per device, local only. Never written to GameState or published balance |
-| Default | Overhead. First person is opt-in so the e2e suite keeps its current view |
+| Default | First person (updated 2026-11-17). Honor saved device preferences; keep Overhead available until its eventual retirement. Existing browser scenarios explicitly select their starting view. |
 
 Hard constraint from the user: the existing 20° camera lean already causes
 motion sickness. Any camera motion that the player's thumb did not directly
