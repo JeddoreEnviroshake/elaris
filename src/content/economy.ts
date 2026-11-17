@@ -99,7 +99,7 @@ export const SKILL_POINT_COST = 100;
 export const MAGIC_STAFF_COST = 3_000;
 
 export const TOOL_POWER_PER_RANK = 3;
-/** Bow power tempering extends its straight-flight distance by 20% of base per rank. */
+/** Bow power tempering extends its effective flight range by 20% of base per rank. */
 export const BOW_RANGE_BONUS_PER_RANK = 0.2;
 export const TOOL_SPEED_BPS_PER_RANK = 1_000;
 export const TOOL_DURABILITY_BPS_PER_RANK = 2_500;

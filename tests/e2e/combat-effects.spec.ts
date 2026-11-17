@@ -68,7 +68,7 @@ test('an overworld strike emits one trail and burst, then releases its instances
 });
 
 
-test('bow trigger fires along aim despite a creature lock, and the selected hotbar slot toggles bare hands', async ({ page }) => {
+test('bow trigger auto-targets a locked creature with a physical arrow, and the selected hotbar slot toggles bare hands', async ({ page }) => {
   test.setTimeout(90_000);
   await seedFight(page);
   await page.evaluate(() => {
@@ -95,11 +95,11 @@ test('bow trigger fires along aim despite a creature lock, and the selected hotb
     (scene as unknown as { performInteractAction(): void }).performInteractAction();
     return { arrow: scene.state.playerArrowFlight!.arrows[0]!, ammo: scene.state.inventory.arrow, hp: scene.state.wildCreatures[0]!.hp };
   });
-  expect(shot.arrow.dx).toBe(1000); expect(shot.arrow.dy).toBe(0);
+  expect(shot.arrow.dx).toBe(0); expect(shot.arrow.dy).toBe(-1000);
   expect(shot.ammo).toBe(9); expect(shot.hp).toBe(500);
   await expect.poll(() => page.evaluate(() => {
     const renderer = (globalThis as unknown as { __renderer3d: { playerArrowMeshes: Map<number, unknown> } }).__renderer3d;
     return renderer.playerArrowMeshes.size;
   })).toBe(0);
-  expect(await page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.wildCreatures[0]!.hp)).toBe(500);
+  await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.wildCreatures[0]!.hp)).toBeLessThan(500);
 });

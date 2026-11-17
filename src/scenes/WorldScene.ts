@@ -16,7 +16,7 @@ import { buildableById, FACILITY_INTERACTION_RANGE_PX, attackFacedWall, collectN
 import { craftArrows, craftClothMask, craftReinforcedSnare, craftTamingSnare } from '../simulation/supplyCrafting';
 import { isEating, isStaggered, tameChance } from '../simulation/tameChance';
 import { useHotbarItem } from '../simulation/hotbarItems';
-import { fireDirectionalArrow, takePlayerArrowHits } from '../simulation/playerArrows';
+import { autoTargetArrowAim, fireDirectionalArrow, takePlayerArrowHits } from '../simulation/playerArrows';
 import { describeGardenBed, harvestGardenBed, nearestGardenBed } from '../simulation/gardenBeds';
 import { describeWoodlotPlanter, harvestWoodlotPlanter, nearestWoodlotPlanter } from '../simulation/woodlotPlanters';
 import type { BuildingState, GameState, GroundDropState, RaiderState, ResourceNodeState, WildCreatureState } from '../simulation/state';
@@ -1230,7 +1230,7 @@ export class WorldScene extends Phaser.Scene {
    * Shoot a raider. A raid is real-time; clicking a raider always shoots.
    */
   private performPlayerShot(raiderId?: string): void {
-    if (equippedBow(this.state)) { this.performBowShot(); return; }
+    if (equippedBow(this.state)) { this.performBowShot(raiderId ? { kind: 'raider', id: raiderId } : undefined); return; }
     const swingStyle = this.heldStrikeVisualStyle();
     // Health before the swing, so damage can be derived here rather than made
     // part of the simulation's return contract. Either command can pick its own
@@ -2005,7 +2005,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private performCreatureAttack(creatureId?: string): void {
-    if (equippedBow(this.state)) { this.performBowShot(); return; }
+    if (equippedBow(this.state)) { this.performBowShot(creatureId ? { kind: 'creature', id: creatureId } : undefined); return; }
     const swingStyle = this.heldStrikeVisualStyle();
     if (this.openingPanel.isOpen) return;
     if (creatureId && isOpeningTuftle(this.state, creatureId)) { this.performOpeningTrust(); return; }
@@ -2034,15 +2034,18 @@ export class WorldScene extends Phaser.Scene {
     this.reportCreatureAttack(result, before, style);
   }
 
-  private performBowShot(): void {
+  private performBowShot(target?: CombatTarget): void {
     if (this.openingPanel.isOpen || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
     const forward = firstPersonView.active ? groundForward(firstPersonView.look.yawDegrees) : this.lastAim;
-    const result = fireDirectionalArrow(this.state, forward, firstPersonView.active ? firstPersonView.look.pitchDegrees : 0);
+    const selected = target ?? (firstPersonView.active ? this.crosshairTarget : null) ?? this.stickyTarget;
+    const preferred = selected?.kind === 'raider' || selected?.kind === 'creature' ? { kind: selected.kind, id: selected.id } : null;
+    const aim = autoTargetArrowAim(this.state, forward, firstPersonView.active ? firstPersonView.look.pitchDegrees : 0, preferred);
+    const result = fireDirectionalArrow(this.state, aim.direction, aim.pitchDegrees);
     if (!result.ok) {
       if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, false);
       return;
     }
-    this.playerActionVisual = { kind: 'ranged', startedAt: this.time.now, x: this.state.player.x + forward.x * playerShotRangePx(this.state), y: this.state.player.y + forward.y * playerShotRangePx(this.state), arrowTracked: true };
+    this.playerActionVisual = { kind: 'ranged', startedAt: this.time.now, x: this.state.player.x + aim.direction.x * playerShotRangePx(this.state), y: this.state.player.y + aim.direction.y * playerShotRangePx(this.state), arrowTracked: true };
     this.onCriticalChanged();
     this.refreshHudNow();
   }
@@ -2434,7 +2437,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     if (equippedBow(this.state) && !this.buildMode.placing && !this.buildMode.deleteMode) {
-      this.hud.setContextActionOverride('Shoot', 'Aim forward · arrows drop after bow range');
+      this.hud.setContextActionOverride('Shoot', 'Auto-target enemies · arrows fall gradually');
       this.presentationTarget = null;
       return;
     }

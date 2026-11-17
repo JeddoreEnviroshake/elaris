@@ -202,6 +202,8 @@ export const PLAYER_SHOT_DAMAGE = 18;
 export const PLAYER_SHOT_COOLDOWN_TICKS = 24;
 export const PLAYER_SHOT_RANGE_TILES = 6;
 export const PLAYER_SHOT_RANGE_PX = TILE_SIZE * PLAYER_SHOT_RANGE_TILES;
+/** Gravity lowers a level shot this many tiles by its effective bow range. */
+export const PLAYER_ARROW_DROP_AT_RANGE_TILES = 0.8;
 
 /**
  * How close an unsheltered player has to be before raiders drop the base and

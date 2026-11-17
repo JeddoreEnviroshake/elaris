@@ -2513,7 +2513,7 @@ export class GameplayHud {
       const blocked = temperToolBlockedReason(this.state, tool.instanceId, axis);
       button.disabled = blocked !== null;
       if (blocked) button.title = blocked;
-      else if (label === 'Range') button.title = 'Adds 20% of the bow’s base range per rank before arrows start to drop.';
+      else if (label === 'Range') button.title = 'Adds 20% of the bow’s base range per rank and flattens its gradual arrow drop.';
       Object.assign(button.style, { fontSize: '11px', padding: '6px 4px', minWidth: '0' });
       axes.appendChild(button);
     }

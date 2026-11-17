@@ -1,9 +1,10 @@
 import { TILE_SIZE } from '../config/platform';
-import { gameToolDefinition } from '../config/balance';
+import { gameToolDefinition, PLAYER_ARROW_DROP_AT_RANGE_TILES } from '../config/balance';
 import { isOpeningTuftle } from '../content/onboarding';
 import { equippedBow } from './gameplayCommands';
 import { payUseCost, useCostShortfall } from './strike';
-import { damageRaider, playerShotDamage, playerShotRangePx } from './raids';
+import { damageRaider, nearestRaiderInRange, playerShotDamage, playerShotRangePx } from './raids';
+import { nearestHuntableCreature } from './creatureStrike';
 import { damageWildCreature } from './tameChance';
 import { provokeCreature } from './creatureCombat';
 import { awardCreatureDefeat } from './creatureDefeat';
@@ -76,6 +77,30 @@ export function takePlayerArrowHits(state: GameState): PlayerArrowHit[] {
   return hits;
 }
 
+/** Aim at the selected enemy, then nearby threats, within the bow's current range. */
+export function autoTargetArrowAim(
+  state: GameState,
+  fallback: { x: number; y: number },
+  pitchDegrees = 0,
+  preferred?: { kind: 'raider' | 'creature'; id: string } | null,
+): { direction: { x: number; y: number }; pitchDegrees: number } {
+  const range = playerShotRangePx(state);
+  const selected = preferred?.kind === 'raider'
+    ? state.raiders.find((enemy) => enemy.id === preferred.id)
+    : preferred?.kind === 'creature'
+      ? state.wildCreatures.find((enemy) => enemy.id === preferred.id && !isOpeningTuftle(state, enemy.id))
+      : null;
+  const inRange = selected && selected.hp > 0
+    && Math.hypot(selected.x - state.player.x, selected.y - state.player.y) <= range;
+  const target = (inRange ? selected : null)
+    ?? nearestRaiderInRange(state, range)
+    ?? nearestHuntableCreature(state, range);
+  if (!target) return { direction: fallback, pitchDegrees };
+  const x = target.x - state.player.x; const y = target.y - state.player.y;
+  const length = Math.hypot(x, y);
+  return { direction: length > 0 ? { x: x / length, y: y / length } : fallback, pitchDegrees: 0 };
+}
+
 /** Shoot along aim once. No target lookup, steering, or melee fallback. */
 export function fireDirectionalArrow(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0): { ok: boolean; message: string } {
   if (state.pendingRespawn) return { ok: false, message: 'Cannot shoot while defeated' };
@@ -103,10 +128,16 @@ export function fireDirectionalArrow(state: GameState, aim: { x: number; y: numb
 }
 
 function heightAt(arrow: PlayerArrow, distance: number): number {
-  // One tile is about a metre: the six-tile Bow range is roughly twenty feet.
-  // Fly straight to that range, then drop rapidly over the following metre.
-  const drop = Math.max(0, (distance - arrow.range) / TILE_SIZE);
-  return 1.05 + arrow.slope / 1000 * distance / TILE_SIZE - 1.4 * drop * drop;
+  // Gravity acts throughout flight. Longer-range bows have a flatter curve,
+  // while a level shot remains within the body hitbox at its effective range.
+  const progress = distance / Math.max(1, arrow.range);
+  return 1.05 + arrow.slope / 1000 * distance / TILE_SIZE - PLAYER_ARROW_DROP_AT_RANGE_TILES * progress * progress;
+}
+
+/** Downward tangent in tiles per tile, shared by flight physics and the mesh. */
+export function playerArrowDropSlope(distance: number, range: number): number {
+  const reach = Math.max(1, range);
+  return -2 * PLAYER_ARROW_DROP_AT_RANGE_TILES * distance * TILE_SIZE / (reach * reach);
 }
 
 /** Fixed-step swept collisions catch the first body crossed, including neutral wildlife. */

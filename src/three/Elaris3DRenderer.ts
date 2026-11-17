@@ -1,6 +1,6 @@
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
-import { playerArrows } from '../simulation/playerArrows';
+import { playerArrows, playerArrowDropSlope } from '../simulation/playerArrows';
 import {MotionTracker,turnTowards,playerStride} from './animationMotion';
 import {creatureStride} from './creatureAnimation';
 import { isRoadTile } from '../content/roads';
@@ -2729,7 +2729,7 @@ export class Elaris3DRenderer {
         this.arrowRoot.add(mesh);
       }
       mesh.position.set(arrow.x / TILE_SIZE, arrow.height, arrow.y / TILE_SIZE);
-      const dropSlope = arrow.distance > arrow.range ? -2.8 * (arrow.distance - arrow.range) / TILE_SIZE : 0;
+      const dropSlope = playerArrowDropSlope(arrow.distance, arrow.range);
       mesh.lookAt(mesh.position.x + arrow.dx, mesh.position.y + arrow.slope + dropSlope, mesh.position.z + arrow.dy);
     }
 

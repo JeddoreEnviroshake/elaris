@@ -4,7 +4,7 @@ import { createInitialState, type GameState, type RaiderState } from '../../src/
 import { newWildCreature } from '../../src/simulation/worldGeneration';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
 import { playerShotRangePx } from '../../src/simulation/raids';
-import { advancePlayerArrows, fireDirectionalArrow, playerArrows, takePlayerArrowHits } from '../../src/simulation/playerArrows';
+import { advancePlayerArrows, autoTargetArrowAim, fireDirectionalArrow, playerArrows, playerArrowDropSlope, takePlayerArrowHits } from '../../src/simulation/playerArrows';
 import { migrateToCurrent } from '../../src/persistence/migrations';
 import { APP_VERSION, CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
 
@@ -69,17 +69,47 @@ describe('directional bow arrows', () => {
     expect(takePlayerArrowHits(state)).toHaveLength(1);
   });
 
-  it('flies level for roughly twenty feet and drops, with range increased by tempering', () => {
+  it('falls gradually throughout flight and keeps the bow range upgrade effective', () => {
     const state = world(); fireDirectionalArrow(state, { x: 1, y: 0 });
-    run(state, 20);
+    const heights: number[] = [];
+    for (let sample = 0; sample < 4; sample++) {
+      run(state, 5); heights.push(playerArrows(state)[0]!.height);
+    }
+    expect(heights[0]).toBeLessThan(1.05);
+    expect(heights[1]).toBeLessThan(heights[0]!);
+    expect(heights[2]).toBeLessThan(heights[1]!);
+    expect(heights[3]).toBeCloseTo(0.25);
     expect(playerArrows(state)[0]!.distance).toBeCloseTo(6 * TILE_SIZE);
-    expect(playerArrows(state)[0]!.height).toBe(1.05);
-    run(state, 1); expect(playerArrows(state)[0]!.height).toBeLessThan(1.05);
-    run(state, 5); expect(playerArrows(state)).toHaveLength(0);
+    run(state, 6); expect(playerArrows(state)).toHaveLength(0);
     state.tools[0]!.powerRank = 2;
     expect(playerShotRangePx(state)).toBe(Math.round(6 * TILE_SIZE * 1.4));
-    fireDirectionalArrow(state, { x: 1, y: 0 }); run(state, 21);
-    expect(playerArrows(state)[0]!.height).toBe(1.05);
+    fireDirectionalArrow(state, { x: 1, y: 0 }); run(state, 20);
+    expect(playerArrows(state)[0]!.height).toBeGreaterThan(heights[3]!);
+    expect(playerArrows(state)[0]!.height).toBeLessThan(1.05);
+  });
+
+  it('turns down smoothly across the range boundary rather than pitching sharply', () => {
+    const range = 6 * TILE_SIZE;
+    expect(playerArrowDropSlope(0, range)).toBeCloseTo(0);
+    const before = playerArrowDropSlope(range - 0.01, range);
+    const at = playerArrowDropSlope(range, range);
+    const after = playerArrowDropSlope(range + 0.01, range);
+    expect(before).toBeLessThan(0);
+    expect(before).toBeCloseTo(at, 3);
+    expect(after).toBeCloseTo(at, 3);
+    expect(playerArrowDropSlope(range, range * 1.4)).toBeGreaterThan(at);
+  });
+
+  it('still hits an auto-targeted enemy at the base and upgraded bow range', () => {
+    for (const rank of [0, 2]) {
+      const state = world(); state.tools[0]!.powerRank = rank;
+      const target = raider(state, playerShotRangePx(state));
+      const aim = autoTargetArrowAim(state, { x: 0, y: 1 });
+      fireDirectionalArrow(state, aim.direction, aim.pitchDegrees);
+      run(state, 40);
+      expect(target.hp).toBeLessThan(100);
+      expect(takePlayerArrowHits(state)).toHaveLength(1);
+    }
   });
 
   it('uses the view pitch without snapping a shot onto a body below it', () => {
@@ -120,5 +150,51 @@ describe('directional bow arrows', () => {
     const old = world();
     delete (old as Partial<GameState>).playerArrowFlight;
     expect(migrateToCurrent(portable(old, 94)).save.state.playerArrowFlight).toBeNull();
+  });
+});
+
+
+describe('bow automatic targeting', () => {
+  it('aims at the selected creature ahead of a nearer raider and still resolves a physical hit', () => {
+    const state = world(); raider(state, 24);
+    const creature = newWildCreature('selected', 'craghopper', 600, 536);
+    state.wildCreatures = [creature]; const hp = creature.hp;
+    const aim = autoTargetArrowAim(state, { x: 1, y: 0 }, 45, { kind: 'creature', id: creature.id });
+    expect(aim).toEqual({ direction: { x: 0, y: -1 }, pitchDegrees: 0 });
+    fireDirectionalArrow(state, aim.direction, aim.pitchDegrees);
+    expect(creature.hp).toBe(hp);
+    run(state, 20); expect(creature.hp).toBeLessThan(hp);
+  });
+
+  it('acquires the nearest raider before hostile wildlife when no target is selected', () => {
+    const state = world(); raider(state, 64); raider(state, 0, -32);
+    state.wildCreatures = [newWildCreature('nearby', 'snarlfox', 608, 600)];
+    expect(autoTargetArrowAim(state, { x: -1, y: 0 }).direction).toEqual({ x: 0, y: -1 });
+    state.raiders = [];
+    expect(autoTargetArrowAim(state, { x: -1, y: 0 }).direction).toEqual({ x: 1, y: 0 });
+  });
+
+  it('does not acquire an out-of-range target until the bow range is upgraded', () => {
+    const state = world(); const target = raider(state, 0, -112);
+    const preferred = { kind: 'raider' as const, id: target.id };
+    expect(autoTargetArrowAim(state, { x: 1, y: 0 }, 30, preferred)).toEqual({ direction: { x: 1, y: 0 }, pitchDegrees: 30 });
+    state.tools[0]!.powerRank = 1;
+    expect(autoTargetArrowAim(state, { x: 1, y: 0 }, 30, preferred).direction).toEqual({ x: 0, y: -1 });
+  });
+
+  it('keeps the collision hitbox when aiming at a target behind another creature', () => {
+    const state = world(); const target = raider(state, 0, -64);
+    const creature = newWildCreature('interceptor', 'craghopper', 600, 568);
+    state.wildCreatures = [creature]; const hp = creature.hp;
+    const aim = autoTargetArrowAim(state, { x: 1, y: 0 }, 0, { kind: 'raider', id: target.id });
+    fireDirectionalArrow(state, aim.direction, aim.pitchDegrees); run(state, 30);
+    expect(creature.hp).toBeLessThan(hp); expect(target.hp).toBe(100);
+  });
+
+  it('leaves neutral wildlife alone unless selected', () => {
+    const state = world();
+    state.wildCreatures = [newWildCreature('neutral', 'tuftle', 600, 568)];
+    expect(autoTargetArrowAim(state, { x: 1, y: 0 }).direction).toEqual({ x: 1, y: 0 });
+    expect(autoTargetArrowAim(state, { x: 1, y: 0 }, 0, { kind: 'creature', id: 'neutral' }).direction).toEqual({ x: 0, y: -1 });
   });
 });
