@@ -52,14 +52,17 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',wid
     await expect(menu).toBeHidden();
     await expect(page.locator('[data-compass-strip]')).toBeVisible();
     const geometry=await page.evaluate(()=>{
-      const rect=(selector:string)=>{const r=document.querySelector<HTMLElement>(selector)!.getBoundingClientRect();return {top:r.top,bottom:r.bottom,right:r.right,height:r.height};};
+      const rect=(selector:string)=>{const r=document.querySelector<HTMLElement>(selector)!.getBoundingClientRect();return {left:r.left,top:r.top,bottom:r.bottom,right:r.right,height:r.height};};
       return {menu:rect('[data-gameplay-menu-button]'),event:rect('[data-event-display]'),compass:rect('[data-compass-strip]'),
-        hotbar:rect('[data-hotbar-dock]'),action:rect('[data-action-button]'),pad:rect('[data-dpad-base]')};
+        map:rect('[data-world-map-frame]'),hotbar:rect('[data-hotbar-dock]'),action:rect('[data-action-button]'),pad:rect('[data-dpad-base]')};
     });
-    expect(geometry.menu.top).toBeLessThan(20);expect(geometry.menu.bottom).toBeLessThanOrEqual(geometry.event.top);
-    expect(geometry.event.right).toBeCloseTo(geometry.menu.right,0);
+    expect(geometry.menu.top).toBeLessThan(20);
+    expect(viewport.width-geometry.menu.right).toBeCloseTo(18,0);
+    expect((geometry.event.left+geometry.event.right)/2).toBeCloseTo(viewport.width/2,0);
+    expect((geometry.compass.left+geometry.compass.right)/2).toBeCloseTo(viewport.width/2,0);
     expect(geometry.compass.height).toBeLessThanOrEqual(20);expect(geometry.compass.bottom).toBeLessThan(geometry.event.top);
     if(viewport.name==='phone'){
+      expect(geometry.map.top).toBeGreaterThan(geometry.event.bottom);
       expect(viewport.height-geometry.hotbar.bottom).toBeLessThan(16);
       expect(geometry.pad.bottom).toBeLessThan(geometry.hotbar.top);expect(geometry.action.bottom).toBeLessThan(geometry.hotbar.top);
     }
