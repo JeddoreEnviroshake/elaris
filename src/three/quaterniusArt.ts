@@ -16,6 +16,8 @@ import { artNoise } from './visualNoise';
 import { buildGroundCover, regionalCoverPlacements } from './woodlandUnderstory';
 import { REGIONAL_ART, type RegionalArtPalette } from './regionalPalette';
 import { effectiveBuildingDimensions } from '../simulation/buildingGeometry';
+import { DOOR_HEIGHT } from '../simulation/wallStacking';
+import { buildSettlementRuin } from './settlementRuins';
 export { artNoise } from './visualNoise';
 
 export interface ArtModel extends ModelPlacement {
@@ -151,11 +153,11 @@ export function releaseArt(root: THREE.Object3D): void {
   for (const material of materials) material.dispose();
 }
 
-const SETTLEMENT_WALL_HEIGHTS: Partial<Record<TownBuildingDefinition['id'], number>> = { church: 2.8, 'magic-shop': 2.7 };
-
 /** Wall height of a walk-in settlement building. */
 export function settlementWallHeight(building: TownBuildingDefinition): number {
-  return SETTLEMENT_WALL_HEIGHTS[building.id] ?? 2.4;
+  // Match the opening in each authored wall, while keeping the leaf exactly
+  // the same two-block height as a player-built door.
+  return DOOR_HEIGHT / (building.id === 'church' ? .75 : .69);
 }
 
 /** Visible doorway width as a fraction of each doorway wall model's own width. */
@@ -192,7 +194,6 @@ function shellFrame(building: TownBuildingDefinition) {
 /** The swinging leaf for a building's doorway. */
 export function settlementDoor(building: TownBuildingDefinition): SettlementDoor {
   const { width, depth, northSouth, side, alongDoor } = shellFrame(building);
-  const wallHeight = settlementWallHeight(building);
   const church = building.id === 'church';
   const leafWidth = DOORWAY_HALF_WIDTH * 2 - .04;
   // The leaf hangs in the middle of the masonry, which runs from 0.24 inside
@@ -209,7 +210,7 @@ export function settlementDoor(building: TownBuildingDefinition): SettlementDoor
     hingeZ: northSouth ? wallLine : hingeAlong,
     rotation,
     width: leafWidth,
-    height: church ? 2.1 : wallHeight * .69,
+    height: DOOR_HEIGHT,
     centreX: northSouth ? alongDoor : wallLine,
     centreZ: northSouth ? wallLine : alongDoor,
   };
@@ -255,20 +256,26 @@ export function settlementModules(building: TownBuildingDefinition): ArtModel[] 
   return pieces;
 }
 
-/** Roof-level art a ruin has lost; its walls still stand around an open floor. */
-const ROOF_KEYS: ReadonlySet<ModelAssetKey> = new Set<ModelAssetKey>(['entrance.roof', 'detail.tower-roof', 'detail.dormer', 'entrance.chimney', 'detail.wood-roof']);
-
 export async function buildStyledSettlement(art: QuaterniusArt, root: THREE.Group, building: TownBuildingDefinition,
   ruined: boolean): Promise<THREE.Material[]> {
   const pieces = settlementModules(building);
   const { width, depth } = shellFrame(building);
   const wallHeight = settlementWallHeight(building);
+  if (ruined) {
+    const materials = buildSettlementRuin(root, building, pieces, wallHeight);
+    if (building.id === 'weaponsmith') materials.push(...buildForgeCraft(root, depth, true));
+    root.userData.quaterniusReady = true;
+    root.userData.visualStyle = 'quaternius';
+    return materials;
+  }
+  const rise = wallHeight - 2.4;
   const linings: THREE.Group[] = ruined ? [] : [addRoofUnderside(root, width + .58, depth + .68, wallHeight - .05)];
   const add = (key: ModelAssetKey,x:number,y:number,z:number,height:number,rotation=0,width?:number,modelDepth?:number): void => {
     pieces.push({key,x,y,z,height,rotation,roofColor:SETTLEMENT_ROOFS[building.id],...(width===undefined?{}:{width}),...(modelDepth===undefined?{}:{depth:modelDepth})});
   };
   if ((building.id === 'church' || building.id === 'magic-shop') && !ruined) {
-    const level = building.id === 'church' ? 3.2 : 3;
+    const rise = wallHeight - (building.id === 'church' ? 2.8 : 2.7);
+    const level = (building.id === 'church' ? 3.2 : 3) + rise;
     for (const direction of [-1,1]) {
       add('entrance.wall-window',direction*.95,level,0,1.8,direction>0?Math.PI/2:-Math.PI/2,1.9);
       add('entrance.wall',0,level,direction*.95,1.8,direction>0?0:Math.PI,1.9);
@@ -278,28 +285,28 @@ export async function buildStyledSettlement(art: QuaterniusArt, root: THREE.Grou
     linings.push(addRoofUnderside(root, 2.68, 2.68, capY-.02));
     if (building.id === 'church') {
       const brass = new THREE.MeshStandardMaterial({color:0xd4b36b,metalness:.4,roughness:.65});
-      const upright = new THREE.Mesh(new THREE.BoxGeometry(.08,.85,.08),brass); upright.position.set(0,7.1,0);
-      const crossbar = new THREE.Mesh(new THREE.BoxGeometry(.48,.08,.08),brass); crossbar.position.set(0,7.22,0);
+      const upright = new THREE.Mesh(new THREE.BoxGeometry(.08,.85,.08),brass); upright.position.set(0,7.1+rise,0);
+      const crossbar = new THREE.Mesh(new THREE.BoxGeometry(.48,.08,.08),brass); crossbar.position.set(0,7.22+rise,0);
       root.add(upright,crossbar);
     } else {
       const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(.42),new THREE.MeshStandardMaterial({color:0xb7b4f4,
         emissive:0x7766bd,emissiveIntensity:1.2,roughness:.45}));
-      crystal.position.set(0,7.8,0); root.add(crystal);
+      crystal.position.set(0,7.8+rise,0); root.add(crystal);
     }
   }
-  if (building.id === 'tavern') add('entrance.chimney',width*.27,2.6,-depth*.2,2.5);
+  if (building.id === 'tavern') add('entrance.chimney',width*.27,2.6+rise,-depth*.2,2.5);
   if(building.id==='tavern'||building.id==='armoury') {
-    for(const x of [-width*.23,width*.23])add('detail.dormer',x,3.0,.6,1.15,0,1.2,1.25);
+    for(const x of [-width*.23,width*.23])add('detail.dormer',x,3.0+rise,.6,1.15,0,1.2,1.25);
   }
   if(building.id==='tavern'||building.id==='farm') {
     const front=building.door.tileY===building.footprint.tileY?-1:1;
-    for(const x of [-1.9,1.2])add('detail.support',x,0,front*(depth/2+.1),2.15,front<0?Math.PI:0);
+    for(const x of [-1.9,1.2])add('detail.support',x,0,front*(depth/2+.1),2.15+rise,front<0?Math.PI:0);
     if(building.id==='farm') {
-      add('detail.wood-roof',-.35,2.15,front*(depth/2+.65),.55,front<0?Math.PI:0,4,1.65);
-      if (!ruined) linings.push(addRoofUnderside(root, 3.98, 1.63, 2.13, -.35, front * (depth / 2 + .65)));
+      add('detail.wood-roof',-.35,2.15+rise,front*(depth/2+.65),.55,front<0?Math.PI:0,4,1.65);
+      linings.push(addRoofUnderside(root, 3.98, 1.63, 2.13+rise, -.35, front * (depth / 2 + .65)));
     }
   }
-  if(building.id==='magic-shop')add('detail.balcony',0,2.1,depth/2+.15,.6,0,2.2,.6);
+  if(building.id==='magic-shop')add('detail.balcony',0,2.1+rise,depth/2+.15,.6,0,2.2,.6);
   // Street dressing stands outside the walls: inside them is now a furnished room.
   if (building.id === 'market') {
     add('town.stall-green',-width*.3,0,-depth/2-.08,1.7,Math.PI,1.9,.8);
@@ -315,7 +322,7 @@ export async function buildStyledSettlement(art: QuaterniusArt, root: THREE.Grou
     }
   }
   add('detail.vine',-width/2-.05,.15,depth*.12,1.4,-Math.PI/2);
-  const built = ruined ? pieces.filter((piece) => !ROOF_KEYS.has(piece.key)) : pieces;
+  const built = pieces;
   // The foundation's top is flush with the room floor so nobody wades into it.
   const base = new THREE.Mesh(new THREE.BoxGeometry(width+.12,.18,depth+.12),new THREE.MeshStandardMaterial({color:0x8c8976,roughness:1}));
   base.position.y=-.07; base.receiveShadow=true; root.add(base);
@@ -335,13 +342,6 @@ export async function buildStyledSettlement(art: QuaterniusArt, root: THREE.Grou
     if (child instanceof THREE.Mesh && child.material instanceof THREE.Material && !materials.includes(child.material)) materials.push(child.material);
   });
   // Window openings stay unglazed so you can see into the rooms from outside.
-  if (ruined) {
-    // Broken walls at two-thirds height: a ruin is open to the sky.
-    root.scale.y=.62;
-    for (const material of materials) if (material instanceof THREE.MeshStandardMaterial) {
-      material.color.multiplyScalar(.45); material.emissive.setHex(0);
-    }
-  }
   root.userData.quaterniusReady=true;
   root.userData.visualStyle='quaternius';
   return materials;

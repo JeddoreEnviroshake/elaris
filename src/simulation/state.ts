@@ -561,6 +561,8 @@ export interface OwnedCreatureState {
   /** Deterministic relationship progress; ability unlocks are derived from it. */
   bondXp: number;
   selectedBattleAbilityId: CompanionAbilityId;
+  /** Shared across abilities; absent on older creatures means ready. */
+  nextBattleAbilityTick?: number;
   /**
    * The level the creature was tamed at. Carried over rather than reset so
    * hunting down a high-level specimen is worth the trip — a tamed level 4
@@ -1388,6 +1390,10 @@ export interface GameState {
   /** Hostile raiders in the current area during a danger minute; empty otherwise. */
   raiders: RaiderState[];
   /** Arrows in flight, in fixed-point thousandths; null before the first shot. */
+  /** Optional for saves created before selectable magic. */
+  selectedMagic?: import('./magicStatus').MagicAbility;
+  levitationPaidUntilTick?: number;
+  magicShieldUntilTick?: number;
   playerArrowFlight: PlayerArrowFlightState | null;
   /** Scheduled arcane strikes for the storm currently running, if any. */
   arcaneStorm: ArcaneStormState;

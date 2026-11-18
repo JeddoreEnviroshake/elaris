@@ -63,7 +63,10 @@ test('Elaris streets and service entrances stay readable in both camera views', 
     return { addedDrawCalls: before.drawCalls - hidden.drawCalls };
   });
   expect(artCost.addedDrawCalls).toBeLessThan(85);
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await page.evaluate(async () => {
+    const path = '/src/three/firstPersonView.ts';
+    (await import(path)).firstPersonView.setRequested('first-person');
+  });
   for (const id of ids) {
     const info = await page.evaluate(async id => {
       const debug = globalThis as unknown as Debug;
@@ -105,7 +108,10 @@ test('Elaris streets and service entrances stay readable in both camera views', 
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: testInfo.outputPath('elaris-arena-mobile.png') });
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await page.evaluate(async () => {
+    const path = '/src/three/firstPersonView.ts';
+    (await import(path)).firstPersonView.setRequested('overhead');
+  });
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__renderer3d.firstPersonFrame)).toBe(false);
   expect(errors).toEqual([]);
 });

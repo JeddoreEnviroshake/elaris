@@ -910,7 +910,7 @@ export function setCreatureRole(state: GameState, creatureId: string, role: Crea
   };
 }
 
-/** Select one eligible follower to support future encounters, or clear it. */
+/** Select one eligible follower to accompany player attacks, or clear it. */
 export function setBattleCompanion(state: GameState, creatureId: string | null): CommandResult {
   if (creatureId === null) {
     state.battleCompanionId = null;
@@ -924,7 +924,7 @@ export function setBattleCompanion(state: GameState, creatureId: string | null):
   return { ok: true, message: `${creature.name} is your Battle Companion` };
 }
 
-/** Free deterministic tactic selection. It never advances a turn or consumes RNG. */
+/** Select an attack without firing it or resetting the shared creature cooldown. */
 export function selectCompanionAbility(state: GameState, abilityId: import('./state').CompanionAbilityId, creatureId?: string): CommandResult {
   const companionId = creatureId ?? state.battleCompanionId;
   const creature = state.ownedCreatures.find((candidate) => candidate.id === companionId);

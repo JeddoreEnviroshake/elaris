@@ -1,3 +1,5 @@
+import { castSelectedMagic } from '../simulation/magicAbilities';
+import { selectedMagic } from '../simulation/magicStatus';
 import { entityAtWorld } from '../presentation/worldHitTests';
 import Phaser from 'phaser';
 
@@ -16,7 +18,7 @@ import { buildableById, FACILITY_INTERACTION_RANGE_PX, attackFacedWall, collectN
 import { craftArrows, craftClothMask, craftReinforcedSnare, craftTamingSnare } from '../simulation/supplyCrafting';
 import { isEating, tameChance } from '../simulation/tameChance';
 import { useHotbarItem } from '../simulation/hotbarItems';
-import { autoTargetArrowAim, fireDirectionalArrow, fireLightningBolt, autoTargetLightningAim, takePlayerArrowHits } from '../simulation/playerArrows';
+import { autoTargetArrowAim, fireDirectionalArrow, autoTargetLightningAim, takePlayerArrowHits } from '../simulation/playerArrows';
 import { describeGardenBed, harvestGardenBed, nearestGardenBed } from '../simulation/gardenBeds';
 import { describeWoodlotPlanter, harvestWoodlotPlanter, nearestWoodlotPlanter } from '../simulation/woodlotPlanters';
 import type { BuildingState, GameState, GroundDropState, RaiderState, ResourceNodeState, WildCreatureState } from '../simulation/state';
@@ -290,6 +292,9 @@ export class WorldScene extends Phaser.Scene {
   private craftKey: Phaser.Input.Keyboard.Key | null = null;
   private buildKey: Phaser.Input.Keyboard.Key | null = null;
   private inventoryKey: Phaser.Input.Keyboard.Key | null = null;
+  private runeKeys: Phaser.Input.Keyboard.Key[] = [];
+  private readonly runeShortcutHandlers = Array.from({ length: 4 }, (_, index) =>
+    () => { if (!this.state.pendingRespawn && !this.interiorSession.ownsOverlayInput && this.interiorSession.allowsWorldInteraction) this.hotbar.selectRune(index); });
   private hotbarKeys: Phaser.Input.Keyboard.Key[] = [];
   private readonly hotbarShortcutHandlers = Array.from({ length: HOTBAR_SLOTS }, (_, slot) =>
     () => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.hotbar.select(slot); },
@@ -603,6 +608,12 @@ export class WorldScene extends Phaser.Scene {
       },
     });
     this.hotbar = new Hotbar(parent, this.state, {
+      onSelectMagic: (ability) => {
+        if (this.state.pendingRespawn || !this.interiorSession.allowsWorldInteraction) return;
+        this.state.selectedMagic = ability;
+        this.onCriticalChanged();
+        this.refreshHudNow();
+      },
       onEquipTool: (toolId) => this.performToolCommand(() => equipTool(this.state, toolId), false),
       onEquipBareHands: () => this.performToolCommand(() => equipBareHands(this.state), false),
       onUseItem: (resource) => this.performHotbarItem(resource),
@@ -853,7 +864,7 @@ export class WorldScene extends Phaser.Scene {
     const alpha = this.loop.advance(deltaMs);
     for (const hit of takePlayerArrowHits(this.state)) {
       this.spawnFloatingText(hit.x, hit.y, `−${hit.damage}${hit.killed ? ' · Down!' : ''}`);
-      this.hud.showFeedback(hit.killed ? hit.kind === 'resource' ? 'Resource depleted' : hit.kind === 'structure' ? 'Structure destroyed' : 'Target down' : hit.projectileKind === 'lightning' ? 'Lightning hit' : 'Arrow hit', true);
+      this.hud.showFeedback(hit.killed ? hit.kind === 'resource' ? 'Resource depleted' : hit.kind === 'structure' ? 'Structure destroyed' : 'Target down' : hit.projectileKind === 'fireball' ? 'Fireball hit' : hit.projectileKind === 'lightning' ? 'Lightning hit' : 'Arrow hit', true);
       this.syncGroundDrops();
       if (hit.kind === 'resource' || hit.kind === 'structure') { this.simulationVisualsDirty = true; this.onCriticalChanged(); }
       this.refreshHudNow();
@@ -874,7 +885,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.interiorSession.allowsWorldInteraction
       && (this.state.player.x !== poseBefore.x || this.state.player.y !== poseBefore.y)) this.onMoved();
     if (!inputBlocked) {
-      if (this.hud.magicPressed && this.state.player.mana >= this.state.gameBalance.lightning.manaCost) this.performMagicAttack();
+      if (selectedMagic(this.state) === 'lightning' && this.hud.magicPressed && this.state.player.mana >= this.state.gameBalance.lightning.manaCost) this.performMagicAttack();
       this.updateSustainedFire();
     }
 
@@ -1440,6 +1451,8 @@ export class WorldScene extends Phaser.Scene {
       this.inventoryKey = kb.addKey(K.I);
       const digits = [K.ONE, K.TWO, K.THREE, K.FOUR, K.FIVE];
       this.hotbarKeys = digits.slice(0, HOTBAR_SLOTS).map((code) => kb.addKey(code));
+      this.runeKeys = [K.SIX, K.SEVEN, K.EIGHT, K.NINE].map(code => kb.addKey(code));
+      this.runeKeys.forEach((key, index) => key.on('down', this.runeShortcutHandlers[index]!));
       this.bareHandsKey = kb.addKey(K.ZERO);
       this.cancelKey = kb.addKey(K.ESC);
       this.confirmKey = kb.addKey(K.ENTER);
@@ -2073,7 +2086,7 @@ export class WorldScene extends Phaser.Scene {
     const selected = (firstPersonView.active ? this.crosshairTarget : null) ?? this.stickyTarget;
     const aim = autoTargetLightningAim(this.state, forward, firstPersonView.active ? firstPersonView.look.pitchDegrees : 0, selected);
     const range = this.state.gameBalance.lightning.rangePx;
-    const result = fireLightningBolt(this.state, aim.direction, aim.pitchDegrees);
+    const result = castSelectedMagic(this.state, aim.direction, aim.pitchDegrees);
     if (!result.ok) {
       if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, false);
       return;
@@ -2881,6 +2894,7 @@ export class WorldScene extends Phaser.Scene {
     // shutdown after the camera manager is already down; the throw used to abort
     // teardown here and leave the old HUD/panels in the page beside the new ones.
     this.cameras?.main?.stopFollow();
+    this.runeKeys.forEach((key, index) => key.off('down', this.runeShortcutHandlers[index]!));
     this.hotbarKeys.forEach((key, slot) => key.off('down', this.hotbarShortcutHandlers[slot]!));
     this.joystick.destroy();
     this.hud.destroy();

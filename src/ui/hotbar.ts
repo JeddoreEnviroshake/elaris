@@ -1,3 +1,4 @@
+import { MAGIC_ABILITIES, selectedMagic, type MagicAbility } from '../simulation/magicStatus';
 import { toolDefinition } from '../config/balance';
 import type { GameState, ResourceId } from '../simulation/state';
 import { isHotbarItem } from '../simulation/hotbarItems';
@@ -23,6 +24,8 @@ type ToolSlot = Extract<SlotEntry, { kind: 'tool' }>;
 type HotbarEntry = { kind: 'tool'; entry: ToolSlot } | { kind: 'item'; resource: ResourceId; count: number };
 
 export interface HotbarActions {
+  /** Select a rune without casting or replacing the equipped tool. */
+  onSelectMagic?: (ability: MagicAbility) => void;
   /** A slot holding a tool was selected (tap/click or 1–5 key). */
   onEquipTool: (toolId: string) => void;
   /** A slot holding a usable item (food, snare) was selected: use it now. */
@@ -54,6 +57,7 @@ export class Hotbar {
   /** Arrow readout above the strip; only on screen while a Bow is equipped. */
   private readonly quiver: HTMLDivElement;
   private readonly quiverCount: HTMLSpanElement;
+  private readonly runes: HTMLButtonElement[] = [];
   private readonly slots: SlotElements[] = [];
   private readonly slotSignatures:string[]=Array(HOTBAR_SLOTS).fill('');
   private quiverSignature='';
@@ -190,12 +194,45 @@ export class Hotbar {
       this.root.appendChild(slot);
     }
 
-    this.column.appendChild(this.root);
+    const runeBar = document.createElement('div');
+    runeBar.className = 'elaris-panel';
+    runeBar.setAttribute('role', 'toolbar');
+    runeBar.setAttribute('aria-label', 'Magic runes');
+    Object.assign(runeBar.style, { display: 'flex', gap: '4px', padding: '4px', pointerEvents: 'auto', borderRadius: '9px' });
+    for (const [index, ability] of MAGIC_ABILITIES.entries()) {
+      const rune = document.createElement('button');
+      rune.className = 'elaris-button';
+      rune.dataset.magicRune = ability.id;
+      rune.textContent = ability.icon;
+      rune.title = `${index + 6}: ${ability.label} · ${ability.description}`;
+      rune.setAttribute('aria-label', `Select ${ability.label}: ${ability.description}`);
+      Object.assign(rune.style, { position: 'relative', width: '44px', height: '44px', padding: '2px', fontSize: '18px', touchAction: 'manipulation' });
+      const keyHint = document.createElement('small');
+      keyHint.textContent = String(index + 6);
+      Object.assign(keyHint.style, { position: 'absolute', top: '1px', left: '3px', fontSize: '9px', opacity: '.65' });
+      rune.appendChild(keyHint);
+      rune.addEventListener('pointerdown', event => event.stopPropagation());
+      rune.addEventListener('click', event => {
+        event.stopPropagation();
+        this.selectRune(index);
+      });
+      this.runes.push(rune);
+      runeBar.appendChild(rune);
+    }
+    this.column.append(runeBar, this.root);
     parent.appendChild(this.column);
     this.refresh();
   }
 
-  /** Equip the tool in the given 0-based slot, use its item, or go bare-handed when it is empty. */
+  /** Select one of the four persistent spell runes. */
+  selectRune(index: number): void {
+    const ability = MAGIC_ABILITIES[index];
+    if (!ability || this.suppressed) return;
+    this.actions.onSelectMagic?.(ability.id);
+    this.refresh();
+  }
+
+  /** Equip a tool, use an item, or select bare hands for an empty slot. */
   select(index: number): void {
     const entry = this.entries()[index];
     if (entry?.kind === 'item') this.actions.onUseItem?.(entry.resource);
@@ -393,6 +430,12 @@ export class Hotbar {
   }
 
   refresh(): void {
+    this.runes.forEach((rune, index) => {
+      const active = MAGIC_ABILITIES[index]!.id === selectedMagic(this.state);
+      rune.setAttribute('aria-pressed', String(active));
+      rune.style.border = active ? '2px solid #b9d9ff' : '1px solid rgba(255,255,255,.2)';
+      rune.style.background = active ? '#344b78' : 'rgba(9,20,14,.9)';
+    });
     const entries = this.entries();
     this.refreshQuiver();
     for (let index = 0; index < HOTBAR_SLOTS; index += 1) {

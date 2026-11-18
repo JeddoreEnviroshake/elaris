@@ -1,3 +1,4 @@
+import { magicShieldActive } from './magicStatus';
 import { leveledCreatureDefinition } from '../config/balance';
 import { isOpeningTuftle } from '../content/onboarding';
 import { TILE_SIZE, WORLD_PX } from '../config/platform';
@@ -335,7 +336,7 @@ function contactAttack(
   // The encounter's contact formula, moved intact: armour shaves the hit, but a
   // connected hit always costs at least a point.
   const damage = Math.max(1, definition.encounter.attackPower - defensePower(state));
-  state.player.hp = Math.max(0, state.player.hp - damage);
+  if (!magicShieldActive(state)) state.player.hp = Math.max(0, state.player.hp - damage);
   if (state.player.hp > 0) return { changed: true };
   // Cleared so a stale start tick cannot bill the defeated player for exposure
   // seconds spent on the respawn screen.

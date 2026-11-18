@@ -1,3 +1,4 @@
+import { magicShieldActive } from './magicStatus';
 import { TICKS_PER_SECOND } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
 import { addGroundDrop } from './gameplayCommands';
@@ -301,7 +302,7 @@ function resolveStrike(
     addGroundDrop(state, 'iron-ore', strike.rewardIronOre, strike.x, strike.y, rewardExpiresAtTick);
   }
 
-  if (!playerTakesStrike(state, strike)) return null;
+  if (magicShieldActive(state) || !playerTakesStrike(state, strike)) return null;
   state.player.hp = Math.max(0, state.player.hp - state.gameBalance.storm.playerDamage);
   return state.player.hp === 0 ? beginPlayerDefeat(state, 'arcane-storm') : null;
 }

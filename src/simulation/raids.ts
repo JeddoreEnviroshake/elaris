@@ -1,3 +1,5 @@
+import { magicShieldActive } from './magicStatus';
+import { prepareCompanionAttack, finishCompanionAttack } from './companionCombat';
 import { INTERACTION_RANGE_PX, TICKS_PER_SECOND, gameRaiderDefinition, gameToolDefinition, leveledRaiderDefinition } from '../config/balance';
 import { scaleByLevel, spawnLevel } from './enemyLevels';
 import { TILE_SIZE, WORLD_PX } from '../config/platform';
@@ -495,7 +497,7 @@ function huntPlayer(
     raider.targetBuildingId = null;
     if (state.tick < raider.nextAttackTick) return { changed: false };
     raider.nextAttackTick = state.tick + definition.attackCooldownTicks;
-    player.hp = Math.max(0, player.hp - Math.max(0, Math.floor(definition.playerDamage)));
+    if (!magicShieldActive(state)) player.hp = Math.max(0, player.hp - Math.max(0, Math.floor(definition.playerDamage)));
     if (player.hp > 0) return { changed: true };
     // Cleared so a stale start tick cannot bill the defeated player for
     // exposure seconds spent on the respawn screen.
@@ -1097,12 +1099,14 @@ export function firePlayerShot(state: GameState, raiderId?: string): PlayerShotR
   const bowBroke = bow.durability === 0;
   if (bowBroke) state.equippedToolId = null;
   const name = `Level ${target.level} ${gameRaiderDefinition(state, target.kindId).displayName}`;
-  const { killed, bounty, blueprintId } = damageRaider(state, target, playerShotDamage(state));
+  const assist = prepareCompanionAttack(state, target.hp, playerShotDamage(state));
+  const { killed, bounty, blueprintId } = damageRaider(state, target, playerShotDamage(state) + assist.damage);
+  finishCompanionAttack(state, assist, killed);
   const looted = blueprintId ? ` · Blueprint: ${blueprintId.replace(/-/g, ' ')}` : '';
   return {
     ok: true,
     message: (killed ? `${name} down · +${bounty} coins${looted}` : `Hit ${name} (${target.hp}/${target.maxHp})`)
-      + (bowBroke ? ' · Bow broke' : ''),
+      + (bowBroke ? ' · Bow broke' : '') + assist.message,
     raiderId: target.id,
     killed,
     ...(killed ? { bounty } : {}),
@@ -1140,14 +1144,16 @@ export function strikeRaiderMelee(state: GameState, raiderId?: string): PlayerSh
   }
 
   const name = `Level ${target.level} ${gameRaiderDefinition(state, target.kindId).displayName}`;
-  const { killed, bounty, blueprintId } = damageRaider(state, target, profile.damage);
+  const assist = prepareCompanionAttack(state, target.hp, profile.damage);
+  const { killed, bounty, blueprintId } = damageRaider(state, target, profile.damage + assist.damage);
+  finishCompanionAttack(state, assist, killed);
   const looted = blueprintId ? ` · Blueprint: ${blueprintId.replace(/-/g, ' ')}` : '';
   const toolBroke = payStrikeCost(state, profile);
   return {
     ok: true,
-    message: killed
+    message: (killed
       ? `${name} down · +${bounty} coins${looted}${toolBroke ? ' · Tool broke' : ''}`
-      : `Hit ${name} (${target.hp}/${target.maxHp})${toolBroke ? ' · Tool broke' : ''}`,
+      : `Hit ${name} (${target.hp}/${target.maxHp})${toolBroke ? ' · Tool broke' : ''}`) + assist.message,
     raiderId: target.id,
     killed,
     toolBroke,

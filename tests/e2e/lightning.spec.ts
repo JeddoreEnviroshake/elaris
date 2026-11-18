@@ -114,3 +114,44 @@ for (const width of [1280, 390]) {
     expect(await page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.player.mana)).toBe(16);
   });
 }
+
+for (const width of [1280, 390]) {
+  test(`rune switching and sustained magic at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openApp(page, 'render=3d', 60_000); await waitForDebugHandles(page);
+    await page.evaluate(() => {
+      const scene = (globalThis as unknown as Debug).__game.scene.getScene('world'), s = scene.state;
+      s.player.maxMana = 30; s.player.mana = 30; s.actionCooldownUntilTick = 0;
+      s.gameBalance.characterDefaults.manaRegenBaseHundredths = 0;
+      s.player.attributes.manaRegen = 0; s.wildCreatures = []; s.raiders = [];
+      scene.refreshHudNow();
+    });
+    const runes = page.getByRole('toolbar', { name: 'Magic runes', exact: true });
+    await runes.getByRole('button', { name: /^Select Shield:/ }).click();
+    const cast = page.locator('[data-magic-attack]');
+    await expect(cast).toContainText('10 MP');
+    await cast.click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.player.mana)).toBe(20);
+    await runes.getByRole('button', { name: /^Select Levitation:/ }).click();
+    await page.evaluate(() => { (globalThis as unknown as Debug).__game.scene.getScene('world').state.actionCooldownUntilTick = 0; });
+    await cast.click();
+    await expect(cast).toContainText('Land');
+    const box = (await cast.boundingBox())!;
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.player.mana)).toBeLessThanOrEqual(15);
+    await expect(cast).toContainText('Land');
+    await page.screenshot({ path: `output/magic-runes-${width}.png` });
+    const runeBox = (await runes.boundingBox())!;
+    expect(runeBox.y + runeBox.height).toBeLessThanOrEqual(844);
+    // Portrait controls sit above the rune strip, with separate touch targets.
+    if (width === 390) expect(box.y + box.height).toBeLessThanOrEqual(runeBox.y);
+    await cast.click(); await expect(cast).toContainText('Levitation');
+    if (width === 1280) await page.keyboard.press('8');
+    else await runes.getByRole('button', { name: /^Select Fireball:/ }).click();
+    await expect(runes.getByRole('button', { name: /^Select Fireball:/ })).toHaveAttribute('aria-pressed', 'true');
+    await page.evaluate(() => { (globalThis as unknown as Debug).__game.scene.getScene('world').state.actionCooldownUntilTick = 0; });
+    await cast.click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.player.mana)).toBe(0);
+    await runes.getByRole('button', { name: /^Select Lightning:/ }).click();
+    await expect(page.getByRole('button', { name: 'Cast lightning bolt' })).toContainText('2 MP');
+  });
+}

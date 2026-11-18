@@ -10,7 +10,7 @@ function addTool(state: GameState, instanceId: string, definitionId: ToolDefinit
 }
 
 function slots(): HTMLButtonElement[] {
-  return [...document.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')];
+  return [...document.querySelectorAll<HTMLButtonElement>('[role="toolbar"][aria-label="Hotbar"] button')];
 }
 
 function pointer(target: EventTarget, type: string, x = 20, y = 120): void {

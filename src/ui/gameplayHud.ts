@@ -1,3 +1,4 @@
+import { MAGIC_ABILITIES, selectedMagic, isLevitating, magicShieldActive } from '../simulation/magicStatus';
 import { lightningDamage } from '../simulation/playerArrows';
 import { CodexPanel } from './codexPanel';
 import { hasStartedTaming } from '../simulation/codex';
@@ -722,11 +723,13 @@ export class GameplayHud {
       this.withdrawButtons.set(resource, button);
       withdraw.appendChild(button);
     }
+    const abilityHint = div({ fontSize: '11px', opacity: '0.8' });
+    abilityHint.textContent = 'Your Battle Companion uses its selected ability only when you hit a creature or Raider. It never attacks on its own.';
     this.creaturePanel.append(
       workerHeading, this.creatureRoster, this.creatureStatus,
       paletteSection('Assignment'), assignments,
       paletteSection('Battle Companion'), this.battleCompanionButton,
-      paletteSection('Battle Abilities'), this.creatureAbilities,
+      paletteSection('Battle Abilities'), abilityHint, this.creatureAbilities,
       paletteSection('Roster'), this.releaseCreatureButton,
       paletteSection('Storage Box (small)'), withdraw,
     );
@@ -1958,9 +1961,20 @@ export class GameplayHud {
       return;
     }
     const spell = this.state.gameBalance.lightning;
-    this.magicCost.textContent = `${spell.manaCost} MP`;
-    this.magicButton.title = `Lightning bolt · ${lightningDamage(this.state, 'creature')} damage vs creatures · ${spell.manaCost} MP · ${(spell.rangePx / 16).toFixed(1)} tiles · ${(60 / spell.cooldownTicks).toFixed(1)} shots/s · hold to repeat`;
-    this.magicButton.style.opacity = this.state.player.mana >= spell.manaCost ? '1' : '0.55';
+    const ability = MAGIC_ABILITIES.find(entry => entry.id === selectedMagic(this.state))!;
+    const levitating = isLevitating(this.state);
+    const shielded = magicShieldActive(this.state);
+    this.magicButton.firstChild!.textContent = `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : ability.label}`;
+    this.magicButton.setAttribute('aria-label', ability.id === 'lightning' ? 'Cast lightning bolt' : `${ability.id === 'levitation' && levitating ? 'End' : 'Cast'} ${ability.label}`);
+    this.magicCost.textContent = ability.id === 'lightning' ? `${spell.manaCost} MP`
+      : ability.id === 'fireball' ? `${this.state.player.mana} MP / DMG`
+      : ability.id === 'levitation' ? levitating ? 'Active · 5 MP/s' : '5 MP/s'
+      : shielded ? `${Math.ceil(((this.state.magicShieldUntilTick ?? 0) - this.state.tick) / 60)}s left` : '10 MP';
+    this.magicButton.title = ability.id === 'lightning'
+      ? `Lightning bolt · ${lightningDamage(this.state, 'creature')} damage vs creatures · ${spell.manaCost} MP · hold to repeat`
+      : ability.description;
+    const cost = ability.id === 'lightning' ? spell.manaCost : ability.id === 'shield' ? 10 : ability.id === 'levitation' && levitating ? 0 : 1;
+    this.magicButton.style.opacity = this.state.player.mana >= cost ? '1' : '0.55';
     this.actionButton.disabled = false;
     this.actionButton.style.opacity = '1';
 
@@ -2365,7 +2379,7 @@ export class GameplayHud {
       const title = div({ fontWeight: '700', fontSize: '12px' });
       title.textContent = ability.displayName;
       const detail = div({ marginTop: '3px', fontSize: '10px', opacity: '0.78', lineHeight: '1.3' });
-      detail.textContent = unlocked ? `${ability.description} · CD ${ability.cooldownTurns}` : `Locked · Bond ${ability.unlockBondLevel}`;
+      detail.textContent = unlocked ? `${ability.description} · Cooldown ${ability.cooldownSeconds}s` : `Locked · Bond ${ability.unlockBondLevel}`;
       button.append(title, detail);
       Object.assign(button.style, { minWidth: '0', minHeight: '58px', padding: '7px', textAlign: 'left', background: selected ? '#2f6b43' : 'rgba(30,48,37,0.94)', borderColor: selected ? '#ffe08a' : 'rgba(255,255,255,0.16)' });
       button.disabled = !unlocked;

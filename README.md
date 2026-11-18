@@ -164,6 +164,13 @@ through explicit, ordered storage destinations without losing blocked output.
 
 ## Controls
 
+Select a rune above the hotbar, then press the magic button to cast. Lightning is
+the default and supports holding to repeat. Levitation toggles floating one block
+above ground, spending 5 MP per second; cast again to land. Fireball spends all
+current MP and deals that much damage on impact. Shield costs 10 MP and prevents
+all player damage for five seconds. Selecting a rune costs no MP and keeps your
+equipped tool. Spell selection and active effects survive saving and loading.
+
 New games begin with a roadside Tuftle southeast of the starting position.
 Approach it and choose **Help Tuftle** (or press `E` / `Space`) to earn its trust.
 The guided interaction shows Calm, Fear, and each action's effect; berries come
@@ -238,6 +245,7 @@ and are never locked by a one-time device check.
 | Build menu | `B` |
 | Inventory panel | `I` |
 | Equip hotbar tool / bare hands | `1`–`5` / `0` |
+| Select magic rune | `6` Lightning, `7` Levitation, `8` Fireball, `9` Shield |
 | Place structure (in build mode) | `E`, `Space`, **Gather**, or **Place** |
 | Cancel / close menus | `Esc` |
 

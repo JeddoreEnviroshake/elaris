@@ -1,3 +1,4 @@
+import { prepareCompanionAttack, finishCompanionAttack } from './companionCombat';
 /**
  * Striking a wild creature in the overworld.
  *
@@ -63,19 +64,21 @@ export function strikeCreatureMelee(state: GameState, creatureId?: string): Crea
 
   const definition = leveledCreatureDefinition(state, target);
   const name = `Level ${target.level} ${definition.displayName}`;
-  const { staggered } = damageWildCreature(state, target, profile.damage);
+  const assist = prepareCompanionAttack(state, target.hp, profile.damage);
+  const { staggered } = damageWildCreature(state, target, profile.damage + assist.damage);
   // Hitting something makes it fight back. This finally wires up the aggro
   // machinery creatureCombat already had but nothing ever called.
   provokeCreature(state, target);
   const killed = target.hp === 0;
+  finishCompanionAttack(state, assist, killed);
   const payout = killed ? awardCreatureDefeat(state, target) : null;
   const toolBroke = payStrikeCost(state, profile);
 
   return {
     ok: true,
-    message: payout
+    message: (payout
       ? `${name} down · ${payout.granted.join(', ')}${toolBroke ? ' · Tool broke' : ''}`
-      : `Hit ${name} (${target.hp}/${target.maxHp})${staggered ? ' · Staggered!' : ''}${toolBroke ? ' · Tool broke' : ''}`,
+      : `Hit ${name} (${target.hp}/${target.maxHp})${staggered ? ' · Staggered!' : ''}${toolBroke ? ' · Tool broke' : ''}`) + assist.message,
     creatureId: target.id,
     killed,
     toolBroke,
@@ -127,18 +130,21 @@ export function fireCreatureShot(state: GameState, creatureId?: string): Creatur
 
   const definition = leveledCreatureDefinition(state, target);
   const name = `Level ${target.level} ${definition.displayName}`;
-  const { staggered } = damageWildCreature(state, target, playerShotDamage(state, 'creature'));
+  const shotDamage = playerShotDamage(state, 'creature');
+  const assist = prepareCompanionAttack(state, target.hp, shotDamage);
+  const { staggered } = damageWildCreature(state, target, shotDamage + assist.damage);
   // An arrow is a provocation like any other. Shooting something from six tiles
   // away and having it keep grazing would read as the shot having missed.
   provokeCreature(state, target);
   const killed = target.hp === 0;
+  finishCompanionAttack(state, assist, killed);
   const payout = killed ? awardCreatureDefeat(state, target) : null;
 
   return {
     ok: true,
     message: (payout
       ? `${name} down · ${payout.granted.join(', ')}`
-      : `Hit ${name} (${target.hp}/${target.maxHp})${staggered ? ' · Staggered!' : ''}`) + (bowBroke ? ' · Bow broke' : ''),
+      : `Hit ${name} (${target.hp}/${target.maxHp})${staggered ? ' · Staggered!' : ''}`) + (bowBroke ? ' · Bow broke' : '') + assist.message,
     creatureId: target.id,
     killed,
     toolBroke: bowBroke,

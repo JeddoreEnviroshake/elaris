@@ -1,3 +1,4 @@
+import { isLevitating, magicShieldActive } from '../simulation/magicStatus';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
 import { playerArrows, playerArrowDropSlope } from '../simulation/playerArrows';
@@ -392,6 +393,8 @@ export class Elaris3DRenderer {
   private readonly roomLight = new THREE.PointLight(0xffc98a, 0, 7.5, 2);
   private readonly focusRing: THREE.Mesh;
   private readonly playerRing: THREE.Mesh;
+  private readonly magicShield = new THREE.Mesh(new THREE.SphereGeometry(.85, 24, 16),
+    new THREE.MeshBasicMaterial({ color: 0x8fcfff, transparent: true, opacity: .23, depthWrite: false, wireframe: true }));
   private targetStatus: THREE.Sprite | null = null;
   private readonly resizeObserver: ResizeObserver;
   private worldRevision = 0;
@@ -568,6 +571,9 @@ export class Elaris3DRenderer {
     this.playerRing = this.createPlayerRing();
     this.scene.add(this.focusRing);
     this.playerRoot.add(this.playerRing);
+    this.magicShield.position.y = .8;
+    this.magicShield.visible = false;
+    this.playerRoot.add(this.magicShield);
 
     const start = worldToThree(state.player.x, state.player.y);
     this.cameraTarget.set(start.x, 0, start.z);
@@ -1564,7 +1570,7 @@ export class Elaris3DRenderer {
     this.worldRoot.add(group);
     const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), TOWN_CUT_OPEN);
     const revision = this.worldRevision;
-    this.hangTownDoor(group, building, cut);
+    if (!ruined) this.hangTownDoor(group, building, cut);
     const assembly = this.entrance && building.id === 'weaponsmith'
       ? this.entrance.buildForge(group, building, ruined)
       : buildStyledSettlement(this.worldArt!, group, building, ruined);
@@ -1667,14 +1673,22 @@ export class Elaris3DRenderer {
       const angle = fenceAngles[i]!;
       const at = point(angle);
       const gatePost = Math.abs(Math.abs(angle - gateAngle) - gateHalf) < 1e-6;
-      fenceParts.push(new THREE.BoxGeometry(gatePost ? .34 : .26, gatePost ? 2.3 : 1.35, gatePost ? .34 : .26)
-        .translate(at.x, gatePost ? 1.15 : 0.68, at.z));
+      const postHeight = gatePost ? 2.3 : ruined ? (i % 4 === 0 ? .48 : 1.25) : 1.35;
+      fenceParts.push(new THREE.BoxGeometry(gatePost ? .34 : .26, postHeight, gatePost ? .34 : .26)
+        .rotateZ(ruined && !gatePost ? .16 * Math.sin(i * 2) : 0)
+        .translate(at.x, postHeight / 2, at.z));
       const nextAngle = fenceAngles[(i + 1) % fenceAngles.length]! + (i + 1 === fenceAngles.length ? Math.PI * 2 : 0);
       const middle = (angle + nextAngle) / 2;
       if (inGate(middle)) continue;
       const next = point(nextAngle);
       const span = next.clone().sub(at);
       for (const y of [0.55, 1.05]) {
+        if (ruined && (i % 3 === 0 || y > .6)) {
+          if (y > .6 && i % 3 === 0) fenceParts.push(new THREE.BoxGeometry(span.length() * .8, .1, .09)
+            .rotateY(-Math.atan2(span.z, span.x) + .35)
+            .translate((at.x + next.x) * .46, .12, (at.z + next.z) * .46));
+          continue;
+        }
         fenceParts.push(new THREE.BoxGeometry(span.length(), 0.1, 0.09)
           .rotateY(-Math.atan2(span.z, span.x))
           .translate((at.x + next.x) / 2, y, (at.z + next.z) / 2));
@@ -2769,7 +2783,8 @@ export class Elaris3DRenderer {
     for (const arrow of active) {
       let mesh = this.playerArrowMeshes.get(arrow.id);
       if (!mesh) {
-        mesh = arrow.kind === 'lightning' ? new THREE.Group() : createArrowMesh();
+        mesh = arrow.kind ? new THREE.Group() : createArrowMesh();
+        if (arrow.kind === 'fireball') mesh.add(new THREE.Mesh(new THREE.SphereGeometry(.18, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff7518, toneMapped: false })));
         if (arrow.kind === 'lightning') {
           const points = [new THREE.Vector3(0,0,-.65), new THREE.Vector3(.12,0,-.25),
             new THREE.Vector3(-.1,0,-.1), new THREE.Vector3(.1,0,.2), new THREE.Vector3(0,0,.55)];
@@ -2782,7 +2797,7 @@ export class Elaris3DRenderer {
         this.arrowRoot.add(mesh);
       }
       mesh.position.set(arrow.x / TILE_SIZE, arrow.height, arrow.y / TILE_SIZE);
-      const dropSlope = arrow.kind === 'lightning' ? 0 : playerArrowDropSlope(arrow.distance, arrow.range);
+      const dropSlope = arrow.kind ? 0 : playerArrowDropSlope(arrow.distance, arrow.range);
       mesh.lookAt(mesh.position.x + arrow.dx, mesh.position.y + arrow.slope + dropSlope, mesh.position.z + arrow.dy);
     }
 
@@ -2996,7 +3011,9 @@ export class Elaris3DRenderer {
     const player = worldToThree(pose.x, pose.y);
     const reducedMotion = presentation?.prefersReducedMotion ?? false;
     const activeTarget = presentation?.placement ? null : presentation?.target ?? null;
-    this.playerRoot.position.set(player.x, PLAYER_Y, player.z);
+    const levitationHeight = isLevitating(this.state) ? 1 : 0;
+    this.playerRoot.position.set(player.x, PLAYER_Y + levitationHeight, player.z);
+    this.magicShield.visible = magicShieldActive(this.state);
     this.updateTravelAngle(player.x, player.z, time);
     const action=presentation?.playerAction;
     const facingTarget=action??(presentation?.gathering?presentation.target:null);
@@ -3083,7 +3100,7 @@ export class Elaris3DRenderer {
       // rotation is the look state itself, with no easing. The sun and the
       // shadow frustum follow the player through cameraTarget.
       this.cameraTarget.set(player.x, 0, player.z);
-      this.firstPersonCamera.position.set(player.x, FIRST_PERSON_EYE_HEIGHT, player.z);
+      this.firstPersonCamera.position.set(player.x, FIRST_PERSON_EYE_HEIGHT + levitationHeight, player.z);
       this.firstPersonCamera.rotation.set(
         THREE.MathUtils.degToRad(firstPersonView.look.pitchDegrees),
         THREE.MathUtils.degToRad(firstPersonView.look.yawDegrees),
@@ -3535,11 +3552,10 @@ export class Elaris3DRenderer {
 
 /**
  * Burn a finished building shell down in place: soot every surface, kill any
- * light it was casting, and drop its height so the roofline reads as collapsed.
+ * light it was casting. Broken arena rails are assembled separately.
  * Working on the assembled group means a ruin needs no second set of models.
  */
 function applyRuinAppearance(group: THREE.Object3D): void {
-  group.scale.y = 0.62;
   group.traverse((child) => {
     if (child instanceof THREE.Light) {
       child.intensity = 0;

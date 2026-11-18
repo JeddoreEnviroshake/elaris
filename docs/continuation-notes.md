@@ -1,7 +1,7 @@
 # Elaris development checkpoint
 
 Updated November 18, 2026. The user requested deploying all pending changes,
-including two-block doors and the Workbench blueprint registration message.
+including selectable magic, the rune bar, companion combat, and town visuals.
 
 ## Agreed direction
 
@@ -16,7 +16,23 @@ The detailed design and remaining checklist are in
 
 ## Completed checkpoint
 
-- Current release: All four player-built door materials are two blocks tall.
+- Current release: Four selectable magic runes sit above the tool hotbar. Keys
+  6–9 select Lightning (default), Levitation, Fireball, and Shield; the magic
+  button casts the selected spell. Levitation floats one block above ground and
+  spends 5 MP/sec until toggled off or MP runs out. Fireball spends all current
+  MP for equal impact damage. Shield costs 10 MP and prevents player damage for
+  five seconds. Selection, timed effects, and fireball flight are saved.
+- Includes pending companion combat: the selected following companion attacks
+  the enemy hit by the player, with bond unlocks and second-based cooldowns.
+  Creature ability descriptions and the creature panel reflect those attacks.
+- Includes taller Elaris service buildings and broken ruin geometry, replacing
+  compressed intact building models. Preserve the gradual resident restoration.
+- Validation: all 1,449 unit tests and 15 magic/town browser checks pass,
+  including desktop/phone rune controls and town visual checks. Production
+  build succeeds. Save schema is 103; content version is 75. Existing saves retain their
+  state and default to Lightning. See Firebase release history for deployment.
+
+- Previous release: All four player-built door materials are two blocks tall.
   Walls stack above doors, and ceilings attach at their top edge. A doorway
   remains passable beneath raised walls. Placement previews and aiming follow
   door height; demolition and Undo protect supported ceilings and settle walls.

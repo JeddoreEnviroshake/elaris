@@ -46,6 +46,10 @@ import type { BuildingState } from '../simulation/state';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Absent magic fields resolve to Lightning with no active effects.
+  102: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 103 } }),
+  // Existing ability IDs remain valid; absent overworld cooldowns mean ready.
+  101: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 102, contentVersion: 75 } }),
   100: raw => {
     const state = asRecord(raw['state']);
     const known = Array.isArray(state['unlockedItemIds']) ? state['unlockedItemIds'] as string[] : [];
@@ -2929,6 +2933,12 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       throw new SaveValidationError('creature hp exceeds maxHp');
     }
   }
+  if (state['selectedMagic'] !== undefined && !['lightning', 'levitation', 'fireball', 'shield'].includes(state['selectedMagic'] as string)) {
+    throw new SaveValidationError('invalid selected magic');
+  }
+  for (const field of ['levitationPaidUntilTick', 'magicShieldUntilTick']) {
+    if (state[field] !== undefined) requireNonNegativeInteger(state, field);
+  }
   const flight = state['playerArrowFlight'];
   if (flight !== null) {
     if (!isRecord(flight) || typeof flight['area'] !== 'string' || !Array.isArray(flight['arrows']) || flight['arrows'].length > 256) {
@@ -2939,7 +2949,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     const arrowIds = new Set<number>();
     for (const arrow of flight['arrows']) {
       if (!isRecord(arrow)) throw new SaveValidationError('invalid player arrow');
-      if (arrow['kind'] !== undefined && arrow['kind'] !== 'lightning') throw new SaveValidationError('invalid projectile kind');
+      if (arrow['kind'] !== undefined && arrow['kind'] !== 'lightning' && arrow['kind'] !== 'fireball') throw new SaveValidationError('invalid projectile kind');
       for (const field of ['id', 'originX', 'originY', 'x', 'y', 'height', 'dx', 'dy', 'slope', 'distance', 'range', 'damage']) {
         if (!Number.isSafeInteger(arrow[field])) throw new SaveValidationError('invalid player arrow ' + field);
       }
@@ -2997,6 +3007,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       throw new SaveValidationError('invalid creature housing');
     }
     requireNonNegativeInteger(creature, 'bondXp');
+    if (creature['nextBattleAbilityTick'] !== undefined) requireNonNegativeInteger(creature, 'nextBattleAbilityTick');
     if (!isCompanionAbilityId(creature['selectedBattleAbilityId'])
       || !companionAbility(creature['speciesId'], creature['selectedBattleAbilityId'])) {
       throw new SaveValidationError('invalid owned creature battle ability');

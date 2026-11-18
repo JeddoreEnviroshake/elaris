@@ -1,3 +1,4 @@
+import { prepareCompanionAttack, finishCompanionAttack } from './companionCombat';
 import { TILE_SIZE } from '../config/platform';
 import { gameToolDefinition, PLAYER_ARROW_DROP_AT_RANGE_TILES, type StrikeTarget } from '../config/balance';
 import { isOpeningTuftle } from '../content/onboarding';
@@ -16,7 +17,7 @@ import type { GameState } from './state';
 export interface PlayerArrow {
   id: number;
   /** Absent on existing saves and bow arrows. */
-  kind?: 'lightning';
+  kind?: 'lightning' | 'fireball';
   originX: number;
   originY: number;
   x: number;
@@ -33,7 +34,7 @@ export interface PlayerArrow {
 
 export interface PlayerArrowHit {
   kind: 'raider' | 'creature' | 'resource' | 'structure';
-  projectileKind?: 'lightning';
+  projectileKind?: 'lightning' | 'fireball';
   id: string;
   x: number;
   y: number;
@@ -179,8 +180,26 @@ export function fireLightningBolt(state: GameState, aim: { x: number; y: number 
   return { ok: true, message: 'Lightning bolt fired' };
 }
 
+/** Fireball snapshots its damage before spending the player's entire mana pool. */
+export function fireFireball(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0): { ok: boolean; message: string } {
+  if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
+  if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
+  if (state.player.mana < 1) return { ok: false, message: 'Not enough MP' };
+  const length = Math.hypot(aim.x, aim.y);
+  if (!Number.isFinite(length) || length === 0 || !Number.isFinite(pitchDegrees)) return { ok: false, message: 'Choose a direction to cast' };
+  const flight = runtime(state);
+  flight.arrows.push({ id: ++flight.nextId, kind: 'fireball', originX: state.player.x, originY: state.player.y,
+    x: state.player.x * 1000, y: state.player.y * 1000, height: 1050,
+    dx: Math.round(aim.x / length * 1000), dy: Math.round(aim.y / length * 1000),
+    slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
+    distance: 0, range: state.gameBalance.lightning.rangePx, damage: state.player.mana });
+  state.player.mana = 0;
+  state.actionCooldownUntilTick = state.tick + 60;
+  return { ok: true, message: 'Fireball fired' };
+}
+
 function heightAt(arrow: PlayerArrow, distance: number): number {
-  if (arrow.kind === 'lightning') return 1.05 + arrow.slope / 1000 * distance / TILE_SIZE;
+  if (arrow.kind) return 1.05 + arrow.slope / 1000 * distance / TILE_SIZE;
   // Gravity acts throughout flight. Longer-range bows have a flatter curve,
   // while a level shot remains within the body hitbox at its effective range.
   const progress = distance / Math.max(1, arrow.range);
@@ -200,17 +219,18 @@ export function advancePlayerArrows(state: GameState): boolean {
   let changed = false;
   flight.arrows = flight.arrows.filter((arrow) => {
     const before = arrow.distance / 1000;
-    const lightning = arrow.kind === 'lightning';
-    const after = lightning ? Math.min(arrow.range, before + state.gameBalance.lightning.speedPxPerSecond / 60) : before + TILE_SIZE * 18 / 60;
+    const magicProjectile = arrow.kind !== undefined;
+    const spellDamage = (target: StrikeTarget) => arrow.kind === 'fireball' ? arrow.damage : lightningDamage(state, target);
+    const after = magicProjectile ? Math.min(arrow.range, before + state.gameBalance.lightning.speedPxPerSecond / 60) : before + TILE_SIZE * 18 / 60;
     let hit: { kind: PlayerArrowHit['kind']; id: string; distance: number } | null = null;
-    if (lightning) {
+    if (magicProjectile) {
       for (const node of state.resourceNodes) {
-        if (node.hp <= 0 || lightningDamage(state, node.kind) === 0) continue;
+        if (node.hp <= 0 || spellDamage(node.kind) === 0) continue;
         const entry = circleEntry(arrow, node.x, node.y, TILE_SIZE * .4, before, after);
         if (entry !== null && (!hit || entry < hit.distance)) hit = { kind: 'resource', id: node.id, distance: entry };
       }
       for (const building of state.buildings) {
-        if ((structureHp(building, state.gameBalance) ?? 0) <= 0 || lightningDamage(state, 'structure') === 0) continue;
+        if ((structureHp(building, state.gameBalance) ?? 0) <= 0 || spellDamage('structure') === 0) continue;
         const center = buildingCenterPx(building), size = effectiveBuildingDimensions(building);
         let width = size.tilesWide * TILE_SIZE, depth = size.tilesHigh * TILE_SIZE;
         if (buildableById(building.definitionId).layer === 'boundary') {
@@ -225,7 +245,7 @@ export function advancePlayerArrows(state: GameState): boolean {
     for (const kind of ['raider', 'creature'] as const) {
       const entities = kind === 'raider' ? state.raiders : state.wildCreatures;
       for (const entity of entities) {
-        if (entity.hp <= 0 || (lightning ? lightningDamage(state, kind) === 0
+        if (entity.hp <= 0 || (magicProjectile ? spellDamage(kind) === 0
           : state.gameBalance.tools.bow.damageMultiplierBpsByTarget[kind] === 0)) continue;
         const x = entity.x - arrow.originX; const y = entity.y - arrow.originY;
         const along = (x * arrow.dx + y * arrow.dy) / 1000;
@@ -244,7 +264,7 @@ export function advancePlayerArrows(state: GameState): boolean {
       const node = hit.kind === 'resource' ? state.resourceNodes.find(n => n.id === hit.id)! : null;
       const building = hit.kind === 'structure' ? state.buildings.find(b => b.id === hit.id)! : null;
       const target: StrikeTarget = node ? node.kind : 'structure';
-      const damage = lightningDamage(state, target);
+      const damage = spellDamage(target);
       const hp = node ? node.hp : structureHp(building!, state.gameBalance)!;
       const point = node ?? buildingCenterPx(building!);
       if (node) damageResourceNode(state, node, damage);
@@ -252,7 +272,7 @@ export function advancePlayerArrows(state: GameState): boolean {
       const remaining = node ? node.hp : building!.hp ?? hp;
       const hits = hitEvents.get(state) ?? [];
       hitEvents.set(state, hits);
-      hits.push({ kind: hit.kind, projectileKind: 'lightning', id: hit.id, x: point.x, y: point.y,
+      hits.push({ kind: hit.kind, projectileKind: arrow.kind!, id: hit.id, x: point.x, y: point.y,
         damage: hp - remaining, killed: remaining === 0 });
       changed = true;
       return false;
@@ -263,18 +283,20 @@ export function advancePlayerArrows(state: GameState): boolean {
         : state.wildCreatures.find((creature) => creature.id === hit.id)!;
       if (hit.kind === 'creature' && isOpeningTuftle(state, hit.id)) return false;
       const hp = entity.hp;
-      const damage = lightning ? lightningDamage(state, hit.kind as 'raider' | 'creature')
+      const damage = magicProjectile ? spellDamage(hit.kind as 'raider' | 'creature')
         : multipliedDamage(arrow.damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget[hit.kind as 'raider' | 'creature']);
-      if (hit.kind === 'raider') damageRaider(state, state.raiders.find((raider) => raider.id === hit.id)!, damage);
+      const assist = prepareCompanionAttack(state, entity.hp, damage);
+      if (hit.kind === 'raider') damageRaider(state, state.raiders.find((raider) => raider.id === hit.id)!, damage + assist.damage);
       else {
         const creature = state.wildCreatures.find((wild) => wild.id === hit.id)!;
-        damageWildCreature(state, creature, damage);
+        damageWildCreature(state, creature, damage + assist.damage);
         provokeCreature(state, creature);
         if (creature.hp === 0) awardCreatureDefeat(state, creature);
       }
+      finishCompanionAttack(state, assist, entity.hp === 0);
       const hits = hitEvents.get(state) ?? [];
       hitEvents.set(state, hits);
-      hits.push({ ...(lightning ? { projectileKind: 'lightning' as const } : {}), kind: hit.kind, id: hit.id, x: entity.x, y: entity.y, damage: hp - entity.hp, killed: entity.hp === 0 });
+      hits.push({ ...(magicProjectile ? { projectileKind: arrow.kind } : {}), kind: hit.kind, id: hit.id, x: entity.x, y: entity.y, damage: hp - entity.hp, killed: entity.hp === 0 });
       changed = true;
       return false;
     }
@@ -282,7 +304,7 @@ export function advancePlayerArrows(state: GameState): boolean {
     arrow.x = Math.round(arrow.originX * 1000 + arrow.dx * after);
     arrow.y = Math.round(arrow.originY * 1000 + arrow.dy * after);
     arrow.height = Math.round(heightAt(arrow, after) * 1000);
-    return arrow.height > 0 && (lightning ? after < arrow.range : after <= arrow.range + TILE_SIZE * 5);
+    return arrow.height > 0 && (magicProjectile ? after < arrow.range : after <= arrow.range + TILE_SIZE * 5);
   });
   return changed;
 }

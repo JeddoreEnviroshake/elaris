@@ -1,3 +1,4 @@
+import { magicShieldActive } from './magicStatus';
 import {
   CLOTH_MASK_PROTECTION_SECONDS,
   DANGER_PHASE_SECONDS,
@@ -568,7 +569,7 @@ export function advanceSurvivalCycle(state: GameState): PlayerDefeatResult | nul
   const damagingTicks = exposedTicks - graceTicks;
   if (damagingTicks % TICKS_PER_SECOND !== 0) return null;
   const damage = exposureDamagePerSecond(raid, damagingTicks / TICKS_PER_SECOND);
-  state.player.hp = Math.max(0, state.player.hp - damage);
+  if (!magicShieldActive(state)) state.player.hp = Math.max(0, state.player.hp - damage);
   if (state.player.hp > 0) return null;
 
   state.dangerExposureStartedAtTick = null;
@@ -604,6 +605,8 @@ export function beginPlayerDefeat(
   // than an obituary.
   const lostItemCount = applySafeguardCharms(state);
   state.clothMaskActiveUntilTick = null;
+  state.levitationPaidUntilTick = 0;
+  state.magicShieldUntilTick = 0;
   state.player.hp = 0;
   state.pendingRespawn = {
     cause,

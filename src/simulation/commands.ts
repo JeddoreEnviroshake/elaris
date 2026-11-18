@@ -1,3 +1,4 @@
+import { advanceMagic } from './magicStatus';
 import { reconcileCodexDiscoveries } from './codex';
 import { SLOW_WALK_FACTOR, TILE_SIZE, WORLD_PX } from '../config/platform';
 import type { Facing, GameState } from './state';
@@ -191,6 +192,7 @@ export function stepMovement(
     return false;
   }
   state.tick += 1;
+  const magicChanged = advanceMagic(state);
   const arrowsChanged = advancePlayerArrows(state);
   const openingChanged = advanceOpeningFog(state);
   const protectionExpired = state.respawnProtectionUntilTick !== null
@@ -230,7 +232,7 @@ export function stepMovement(
     onPlayerDefeated?.(hostileDefeat);
     return true;
   }
-  const raidChanged = arrowsChanged || openingChanged || storm.changed || raid.changed || roamers.changed || creatures.changed;
+  const raidChanged = magicChanged || arrowsChanged || openingChanged || storm.changed || raid.changed || roamers.changed || creatures.changed;
   const workerChanged = advanceTuftleWork(state);
   // Work passives run after production and after the hostiles have moved, so a
   // Masonmole repairs the wall a raider just hit rather than the one it is

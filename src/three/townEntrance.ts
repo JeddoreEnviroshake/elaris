@@ -9,7 +9,7 @@ import { ModelLibrary, type ModelPlacement } from './modelLibrary';
 import { isInsideBufferedFootprint, type EnvironmentFootprint } from './environmentComposition';
 import { addRoofUnderside } from './buildingUndersides';
 import { townBuildingShell } from '../content/interiors';
-import { settlementModules } from './quaterniusArt';
+import { QuaterniusArt, buildStyledSettlement, settlementModules, settlementWallHeight } from './quaterniusArt';
 import { batchArchitecture } from './architectureBatch';
 import { finishRoof } from './visualDirection';
 import { buildForgeCraft, buildWoodlandGate } from './woodlandLandmarks';
@@ -297,9 +297,13 @@ export class TownEntrance {
    * can swing.
    */
   async buildForge(group: THREE.Group, building: TownBuildingDefinition, ruined: boolean): Promise<THREE.Material[]> {
-    if (ruined) group.scale.y = .62;
+    if (ruined) {
+      this.forgeGlow.visible = false;
+      this.smoke.visible = false;
+      return buildStyledSettlement(new QuaterniusArt(this.models, group), group, building, true);
+    }
     const shell = townBuildingShell(building);
-    const width = shell.right - shell.left, depth = shell.bottom - shell.top, wallHeight = 2.4;
+    const width = shell.right - shell.left, depth = shell.bottom - shell.top, wallHeight = settlementWallHeight(building);
     const jobs: Promise<THREE.Group>[] = [];
     const modules = new Map<string, {key:ModelAssetKey;height:number|undefined;fit:{width:number;depth?:number}|undefined;placements:ModelPlacement[]}>();
     const add = (key: ModelAssetKey,x:number,y:number,z:number,height?:number,rotation=0,fit?:{width:number;depth?:number}) => {
