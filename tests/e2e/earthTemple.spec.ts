@@ -1,3 +1,4 @@
+import { NpcDialogueController } from '../../src/presentation/npcDialogue';
 import { expect, test, type Page } from '@playwright/test';
 import { openApp, reloadApp } from './app';
 import { readSavedState, releaseSaveWriter } from './save';
@@ -47,6 +48,7 @@ async function place(page: Page, tileX: number, tileY: number, change: (state: G
 }
 function adventurer(): GameState {
   const state = createInitialState(731);
+  new NpcDialogueController().start(state, 'lyra-apprentice');
   state.onboarding = createOpeningChapter(731, true);
   state.player.level = 10;
   const tool = (id: string, definitionId: string) => ({ instanceId: id, definitionId, durability: 200, maxDurability: 240, powerRank: 0, speedRank: 0, durabilityRank: 0 }) as GameState['tools'][number];
@@ -172,7 +174,7 @@ test('an old save loses its extra spells once, with the fade notice shown exactl
   await writeSnapshot(page, old, 104);
   await expect(page.getByText(MAGIC_FADE_NOTICE)).toBeVisible();
   const migrated = await saved(page);
-  expect(migrated.unlockedMagic).toEqual(['lightning']);
+  expect(migrated.unlockedMagic).toEqual([]);
   expect(migrated.selectedMagic).toBe('lightning');
   await expect(page.locator('[data-magic-rune="fireball"]')).toHaveAttribute('data-locked', 'true');
   await expect.poll(async () => (await saved(page)).elementalTemples?.fadeNoticePending).toBe(false);

@@ -1,8 +1,33 @@
 # Elaris development checkpoint
 
+## Latest hosting release — November 18, 2026
+
+The production build containing **The Broken Courtyard** movement prototype is
+deployed to Firebase Hosting project `elaris-abb6d`:
+<https://elaris-abb6d.web.app/?movementLab=1>. The world menu also has
+"Try the movement courtyard". This separate, unsaved sandbox has stairs, a
+raised broken walkway, jumping, an underpass, a Levitation ledge, safe falls,
+overhead/first-person views, and touch controls. Jumping/elevation have not been
+added to normal worlds or temples, and the sandbox grants no permanent spells.
+
+**Current live build (later on November 18):** entry `/assets/index-6Krx54BN.js`,
+built 16:42 from the full working tree. Besides the courtyard it includes
+**Night Raid ground emergence** (save schema 107 / content 79: staggered
+ground warnings, rise animation, stalker flanking, raid detour pathing), Bolt
+taught by Lyra (schema 106), and the Earth temple / resident chapter work. The
+earlier courtyard-only publish used `index-D_v_WL8c.js`. This whole working tree
+was committed afterwards on branch `elemental-temples-earth`, so the commit
+matches what is live. Verification at commit time: typecheck clean, 1,556 unit
+tests passed (Playwright not re-run). Known minor issue: raiders detouring around
+obstacles can pause up to ~0.5 s at each detour waypoint.
+
+The first courtyard publish was verified on a fresh Pixel 7 browser (touch jump,
+Levitation, first-person view, no page errors). The development sections below
+are older checkpoints; their "not deployed" labels predate these releases.
+
 Updated November 18, 2026. The five other original resident rebuilding chapters
-are implemented locally, and Claude Code's share of the elemental temples (build
-order steps 1–4) is in the working tree. Nothing here is committed or deployed.
+and Claude Code's share of the elemental temples (build order steps 1–4) are
+committed and deployed as part of the build above.
 Previous deployed release details remain below.
 
 ## Agreed direction
@@ -24,8 +49,11 @@ code. Split of work: Claude Code builds rules, saves and tests in `src/simulatio
 `src/content`, `src/persistence`, `src/config` and `tests`; ChatGPT builds the art
 in `src/three`, scene presentation, `public` and UI icons at the same time.
 
-- **Spell locking (save schema 105 / content 77):** only Lightning is innate.
-  Every older save migrates to Lightning only, with levitation, shield and any
+- **Spell locking (save schema 106 / content 78):** new players start without
+  spells and learn Bolt on their first conversation with Lyra (including beside
+  Selene after the fall), without a level requirement. Existing saves preserve
+  prior Lyra meetings and temple rewards.
+  The earlier temple migration resets temple spells, with levitation, shield and any
   fireball in flight cleared, and shows "The elemental magic has faded. Lyra
   believes the old temples can restore it." once. Locked runes stay on the rune
   bar dimmed with where they are earned; keys 6–9 count unlocked runes only.

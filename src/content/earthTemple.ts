@@ -84,7 +84,7 @@ export const EARTH_TEMPLE_LAYOUT: TempleLayout = {
       goal: 'Each sigil stays lit for 6 s. Light all three together to open the Door of Three Eyes to the north.',
       progress: { parts: ['fs-timed-west', 'fs-timed-north', 'fs-timed-south'], label: 'sigils lit' } },
     { id: 'far-sight-weight', name: 'The Counterweight', solvedBy: 'fs-brazier', rooms: [{ x: 28, y: 64, w: 15, h: 19 }],
-      goal: 'The plate holds the north door open. Shoot the lantern rope so its counterweight drops onto the plate (a companion can hold it too), then light the brazier with Lightning.',
+      goal: 'The plate holds the north door open. Shoot the lantern rope so its counterweight drops onto the plate (a companion can hold it too), then light the brazier with Bolt.',
       progress: { parts: ['fs-weight-plate', 'fs-brazier'], label: 'done' } },
     { id: 'held-breath', name: 'Held Breath', solvedBy: 'hb-brazier', rooms: [{ x: 91, y: 80, w: 42, h: 25 }],
       goal: 'Push the block onto the plate (or send a companion) to clear the far half of the maze. Shoot the near vent valve from inside the fog. Light the brazier at the far end.',

@@ -27,10 +27,12 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 
       const door = buildMode.confirm(false);
       buildMode.startPlacing('wood-ceiling');
       buildMode.moveGhostToWorld(40.5 * 16, 40.5 * 16);
+      buildMode.confirm(false); // Set start
       const ceiling = buildMode.confirm(false);
       buildMode.startPlacing('wood-wall');
       buildMode.moveGhostToWorld(40 * 16, 40.5 * 16);
       const preview = buildMode.getPresentationState();
+      buildMode.confirm(false); // Set start
       const wall = buildMode.confirm(false);
       return { door, ceiling, wall, preview };
     });
@@ -66,12 +68,12 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 
       scene.buildMenu.beginPlacement('wood-ceiling');
       scene.buildMode.moveGhostToWorld(40.5 * 16, 40.5 * 16);
     });
-    await expect(page.getByRole('button', { name: 'Place', exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: 'Place', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Set start', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Set start', exact: true }).click();
     await page.evaluate(() => {
       (globalThis as unknown as { __game: { scene: { getScene(key: string): { buildMode: BuildModeController } } } }).__game.scene.getScene('world').buildMode.moveGhostToWorld(41.5 * 16, 40.5 * 16);
     });
-    await page.getByRole('button', { name: 'Place', exact: true }).click();
+    await page.getByRole('button', { name: 'Build 2', exact: true }).click();
     await expect.poll(() => page.evaluate(() => {
       const debug = globalThis as unknown as { __game: { scene: { getScene(key: string): { state: GameState } } }; __renderer3d: { entityVisuals: Map<string, { root: { position: { y: number }; visible: boolean; children: unknown[] } }> } };
       const scene = debug.__game.scene.getScene('world');
@@ -113,7 +115,7 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 
       state.unlockedItemIds.push('wood-wall');
       buildMode.startPlacing('wood-wall');
       buildMode.moveGhostToWorld(40.5 * 16, 40 * 16);
-      const placed = [buildMode.confirm(false), buildMode.confirm(false), buildMode.confirm(false)];
+      const placed = Array.from({ length: 3 }, () => { buildMode.confirm(false); return buildMode.confirm(false); });
       return { placed, levels: state.buildings.map(block => block.wallLevel), preview: buildMode.getPresentationState() };
     });
     expect(result.placed).toEqual([true, true, true]);

@@ -18,11 +18,12 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       s.gameBalance.characterDefaults.manaRegenBaseHundredths = 0;
       s.player.attributes.manaRegen = 0;
       s.actionCooldownUntilTick = 0; s.equippedToolId = null;
+      s.unlockedMagic = ['lightning'];
       s.wildCreatures = []; s.raiders = [];
       scene.stickyTarget = null; scene.lastAim = { x: 1, y: 0 };
       scene.refreshHudNow();
     });
-    const magic = page.getByRole('button', { name: 'Cast lightning bolt' });
+    const magic = page.getByRole('button', { name: 'Cast Bolt' });
     await expect(magic).toBeVisible();
     await expect(magic).toContainText('2 MP');
     const box = (await magic.boundingBox())!;
@@ -77,6 +78,7 @@ for (const width of [1280, 390]) {
       scene.globalBalance.publish = async () => 123;
       s.player.mana = 20; s.player.maxMana = 20; s.player.attributes.magic = 1;
       s.gameBalance.characterDefaults.manaRegenBaseHundredths = 0; s.player.attributes.manaRegen = 0;
+      s.unlockedMagic = ['lightning'];
       s.wildCreatures = []; s.raiders = []; s.buildings = [];
       s.resourceNodes = [{ id: 'lightning-ui-tree', kind: 'tree', x: s.player.x + 28, y: s.player.y,
         hp: 10, maxHp: 10, respawnAtTick: null }];
@@ -87,7 +89,7 @@ for (const width of [1280, 390]) {
     await page.getByRole('button', { name: 'Admin', exact: true }).click();
     const admin = page.getByRole('dialog', { name: 'Admin stat editor' });
     await admin.getByRole('tab', { name: 'Global Values' }).click();
-    const spell = admin.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Lightning Bolt/ }) });
+    const spell = admin.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Bolt/ }) });
     await spell.locator('summary').click();
     await expect(spell.getByLabel('MP per shot', { exact: true })).toHaveValue('2');
     await spell.getByLabel('MP per shot', { exact: true }).fill('4');
@@ -102,7 +104,7 @@ for (const width of [1280, 390]) {
     await admin.getByRole('button', { name: 'Close', exact: true }).click();
     const menu = page.getByRole('dialog', { name: 'Game menu', exact: true });
     if (await menu.isVisible()) await page.keyboard.press('Escape');
-    const magic = page.getByRole('button', { name: 'Cast lightning bolt' });
+    const magic = page.getByRole('button', { name: 'Cast Bolt' });
     await expect(magic).toContainText('4 MP');
     // Admin reconciliation adjusts the fixture to the resource definition; set only its current HP back.
     await page.evaluate(() => {
@@ -123,7 +125,8 @@ for (const width of [1280, 390]) {
       const scene = (globalThis as unknown as Debug).__game.scene.getScene('world'), s = scene.state;
       s.player.maxMana = 30; s.player.mana = 30; s.actionCooldownUntilTick = 0;
       s.gameBalance.characterDefaults.manaRegenBaseHundredths = 0;
-      s.player.attributes.manaRegen = 0; s.wildCreatures = []; s.raiders = [];
+      s.player.attributes.manaRegen = 0; s.unlockedMagic = ['lightning'];
+      s.wildCreatures = []; s.raiders = [];
       // Every rune is earned at an elemental temple now; this spec exercises all four.
       s.unlockedMagic = ['lightning', 'levitation', 'fireball', 'shield'];
       scene.refreshHudNow();
@@ -163,7 +166,7 @@ for (const width of [1280, 390]) {
     await page.evaluate(() => { (globalThis as unknown as Debug).__game.scene.getScene('world').state.actionCooldownUntilTick = 0; });
     await cast.click();
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.player.mana)).toBe(0);
-    await runes.getByRole('button', { name: /^Select Lightning:/ }).click();
-    await expect(page.getByRole('button', { name: 'Cast lightning bolt' })).toContainText('2 MP');
+    await runes.getByRole('button', { name: /^Select Bolt:/ }).click();
+    await expect(page.getByRole('button', { name: 'Cast Bolt' })).toContainText('2 MP');
   });
 }

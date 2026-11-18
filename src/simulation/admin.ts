@@ -216,19 +216,19 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
       return `${label} must be a whole number of tenths of a degree from ${range.min} to ${range.max}`;
     }
   }
-  for (const [label, loadout] of [['Bare Hands', balance.hands], ['Lightning Bolt', balance.lightning], ...Object.entries(balance.tools)] as const) {
+  for (const [label, loadout] of [['Bare Hands', balance.hands], ['Bolt', balance.lightning], ...Object.entries(balance.tools)] as const) {
     for (const target of STRIKE_TARGETS) {
       if (!nonNegativeInteger(loadout?.damageMultiplierBpsByTarget?.[target])) return `${label} ${target} damage multiplier must be non-negative`;
     }
   }
   const lightning = balance.lightning;
-  if (!lightning) return 'Lightning Bolt values are missing';
-  if (!nonNegativeInteger(lightning.manaCost)) return 'Lightning Bolt MP cost must be non-negative';
+  if (!lightning) return 'Bolt values are missing';
+  if (!nonNegativeInteger(lightning.manaCost)) return 'Bolt MP cost must be non-negative';
   for (const key of ['cooldownTicks', 'rangePx', 'speedPxPerSecond'] as const) {
-    if (!positiveInteger(lightning[key])) return `Lightning Bolt ${key} must be positive`;
+    if (!positiveInteger(lightning[key])) return `Bolt ${key} must be positive`;
   }
   for (const target of STRIKE_TARGETS) {
-    if (!nonNegativeInteger(lightning.damageByTarget?.[target])) return `Lightning Bolt ${target} damage must be non-negative`;
+    if (!nonNegativeInteger(lightning.damageByTarget?.[target])) return `Bolt ${target} damage must be non-negative`;
   }
   if (!positiveInteger(balance.hands.actionTicks)) return 'Bare Hands action ticks must be positive';
   if (!positiveInteger(balance.hands.rangePx)) return 'Bare Hands range must be a positive whole number of pixels';

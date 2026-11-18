@@ -14,7 +14,7 @@ import { provokeCreature } from './creatureCombat';
 import { awardCreatureDefeat } from './creatureDefeat';
 import type { GameState } from './state';
 import { stunTempleAdd, templeAimAssist, templeProjectileHit } from './temples';
-import { selectedMagic } from './magicStatus';
+import { isMagicUnlocked, selectedMagic } from './magicStatus';
 
 export interface PlayerArrow {
   id: number;
@@ -171,6 +171,7 @@ export function lightningDamage(state: GameState, target: StrikeTarget): number 
 }
 
 export function fireLightningBolt(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0): { ok: boolean; message: string } {
+  if (!isMagicUnlocked(state, 'lightning')) return { ok: false, message: 'Learn Bolt by talking to Lyra' };
   if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
   if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
   const spell = state.gameBalance.lightning;
@@ -187,7 +188,7 @@ export function fireLightningBolt(state: GameState, aim: { x: number; y: number 
   });
   state.player.mana -= spell.manaCost;
   state.actionCooldownUntilTick = state.tick + spell.cooldownTicks;
-  return { ok: true, message: 'Lightning bolt fired' };
+  return { ok: true, message: 'Bolt fired' };
 }
 
 /** Fireball snapshots its damage before spending the player's entire mana pool. */

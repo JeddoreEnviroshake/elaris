@@ -6,7 +6,6 @@ import {
   TOWN_AIR_PURIFIERS,
   TOWN_PERIMETER_POINTS,
   TOWN_PERIMETER_SEGMENTS,
-  isWithinTownSafeZoneWorldPosition,
   townFenceBlocksWorldMove,
 } from '../../src/content/townDefences';
 import { createInitialState } from '../../src/simulation/state';
@@ -127,10 +126,8 @@ describe('Elaris town defences', () => {
     expect(crossGate({ x: 61, y: 84 }, { x: 1, y: 0, slow: false })).toEqual({ x: 62, y: 84 });
   });
 
-  it('places two municipal purifiers inside a safe zone from fog and raids', () => {
-    expect(TOWN_AIR_PURIFIERS).toHaveLength(2);
-    expect(TOWN_AIR_PURIFIERS.every((purifier) =>
-      isWithinTownSafeZoneWorldPosition(px(purifier.x + 0.5), px(purifier.y + 0.5)))).toBe(true);
+  it('uses one permanent purifier while standing Elaris retains its town protection', () => {
+    expect(TOWN_AIR_PURIFIERS).toHaveLength(0);
 
     const state = createInitialState(456);
     state.player.x = px(80.5);
@@ -145,7 +142,7 @@ describe('Elaris town defences', () => {
   });
 
   it('keeps the permanent purifier breathing after Elaris falls', () => {
-    expect(PERMANENT_AIR_PURIFIER).toEqual({ x: 69, y: 90 });
+    expect(PERMANENT_AIR_PURIFIER).toEqual({ x: 102, y: 85 });
 
     const state = createInitialState(4242);
     state.player.level = ELARIS_LAST_SAFE_LEVEL + 1;

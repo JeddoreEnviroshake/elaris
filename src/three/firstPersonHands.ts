@@ -103,10 +103,14 @@ export class FirstPersonHands {
     const casting = motion === 'magic' || (gather && tool === 'staff');
     const harvest = gather && (frame.resourceKind === 'plant' || frame.resourceKind === 'berry-bush');
     const twoHandPick = tool === 'pick' && (motion === 'idle' || gather);
-    this.left.open.visible = casting || (tool === 'hands' && gather);
+    this.left.open.visible = casting || (!twoHandPick && tool !== 'bow' && motion !== 'melee');
     this.left.grip.visible = !this.left.open.visible;
     this.right.open.visible = tool === 'hands' && motion !== 'melee';
     this.right.grip.visible = !this.right.open.visible;
+    if (motion === 'idle') {
+      if (this.left.open.visible) left.rotation.x = -.30;
+      if (this.right.open.visible) right.rotation.x = -.30;
+    }
 
     if ((gather || motion === 'melee') && !casting && !reducedMotion) {
       if (tool === 'hands') {

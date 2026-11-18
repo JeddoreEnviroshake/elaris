@@ -196,6 +196,7 @@ function activateArea(state: GameState, area: AreaSnapshot): void {
   state.containers = area.containers;
   state.buildings = area.buildings;
   state.raiders = [];
+  state.raidEmergences = [];
   reconcileRoadResources(state);
   recordAreaVisit(state);
 }

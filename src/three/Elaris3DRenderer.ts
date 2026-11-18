@@ -1,3 +1,6 @@
+import { RaidEmergenceArt } from './raidEmergenceArt';
+import { RAID_RISE_TICKS } from '../simulation/raids';
+import { createWaystoneMonument, animateWaystoneMonument } from './waystoneArt';
 import { RESIDENT_CHAPTERS, RESTORATION_MESSAGE_BOARDS } from '../content/residentRestoration';
 import { isLevitating, magicShieldActive } from '../simulation/magicStatus';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -8,7 +11,7 @@ import {creatureStride} from './creatureAnimation';
 import { isRoadTile } from '../content/roads';
 import { townBuildingsInArea, type TownBuildingDefinition } from '../content/townBuildings';
 import { hasElarisFallen, isTownBuildingServing, townBuildingStatusLabel } from '../simulation/elarisFall';
-import { PERMANENT_AIR_PURIFIER, TOWN_AIR_PURIFIERS, TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
+import { PERMANENT_AIR_PURIFIER, TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
 import { ELARIS_PUBLIC_WORKBENCH_SIZE, ELARIS_PUBLIC_WORKBENCH_TILE } from '../simulation/elarisWorkbench';
 import { ELARIS_WATER_TEMPLE } from '../content/elarisWaters';
 import { creatureDefinition } from '../content/creatures';
@@ -119,7 +122,7 @@ import { REGIONAL_ART, REGIONAL_SCENE_PALETTE } from './regionalPalette';
 import { addRegionalLandmarkCraft } from './regionalLandmarks';
 import { Sculpt } from './characterSculpt';
 import { ConstructionArt, placeConstruction } from './constructionArt';
-import { createConstructionLeaf } from './constructionModels';
+import { createConstructionLeaf, createConstructionModel } from './constructionModels';
 import { CraftGeometry, CRAFT } from './craftGeometry';
 import { TempleExterior, TEMPLE_CORNERS } from './templeExteriors';
 import { earthExteriorSolidTile } from '../content/earthTempleExterior';
@@ -320,6 +323,7 @@ type WorldPointerHandler = (
   intent: 'tap' | 'long-press' | 'hover' | 'paint-start' | 'paint-move' | 'paint-end',
   clientX: number,
   clientY: number,
+  wallHeight?: number,
 ) => void;
 
 export function worldToThree(x: number, y: number): { x: number; z: number } {
@@ -451,6 +455,7 @@ export class Elaris3DRenderer {
   // Raiders live outside entityRoot: they move every tick, and entityRoot is
   // torn down and rebuilt whenever the entity signature changes.
   private readonly raiderRoot = new THREE.Group();
+  private readonly raidEmergenceArt = new RaidEmergenceArt();
   private readonly raiderVisuals = new Map<string, RaiderVisual>();
   // Working creatures live outside entityRoot for the same reason as raiders:
   // they walk their worksite loop every frame.
@@ -511,6 +516,7 @@ export class Elaris3DRenderer {
     worldY: number;
     opened: boolean;
     painting: boolean;
+    wallBlockPixels: number;
     timer: number;
   } | null = null;
 
@@ -551,7 +557,7 @@ export class Elaris3DRenderer {
     this.container.appendChild(this.dangerOverlay);
 
     this.scene.add(
-      this.worldRoot, this.entityRoot, this.constructionArt.root, this.raiderRoot, this.workerRoot, this.stormRoot, this.arrowRoot,
+      this.worldRoot, this.entityRoot, this.constructionArt.root, this.raiderRoot, this.raidEmergenceArt.root, this.workerRoot, this.stormRoot, this.arrowRoot,
       this.feedbackRoot, this.protectionRoot, this.playerRoot, this.combatEffects.root,
       this.roomLight,
       this.contactShadows.mesh,
@@ -686,6 +692,7 @@ export class Elaris3DRenderer {
     this.disposeObject(this.worldRoot);
     this.disposeObject(this.entityRoot);
     this.disposeObject(this.raiderRoot);
+    this.raidEmergenceArt.clear();
     this.disposeObject(this.workerRoot);
     this.disposeObject(this.stormRoot);
     this.disposeObject(this.arrowRoot);
@@ -748,7 +755,7 @@ export class Elaris3DRenderer {
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(pointer, this.activeCamera());
     const placement = this.presentationProvider?.()?.placement;
-    if (placement?.layer === 'ceiling') {
+    if (firstPersonView.active && placement?.layer === 'ceiling') {
       const ceiling = ceilingBuildRayTarget(this.state.buildings, raycaster.ray.origin, raycaster.ray.direction, this.camera.far);
       if (ceiling) return { worldX: ceiling.x * TILE_SIZE, worldY: ceiling.y * TILE_SIZE };
     }
@@ -785,7 +792,10 @@ export class Elaris3DRenderer {
     this.cancelHeldPointer();
     const hit = this.raycastGround(event.clientX, event.clientY);
     if (!hit) return;
+    const base = new THREE.Vector3(hit.worldX / TILE_SIZE, 0, hit.worldY / TILE_SIZE).project(this.activeCamera());
+    const top = new THREE.Vector3(hit.worldX / TILE_SIZE, WALL_BLOCK_HEIGHT, hit.worldY / TILE_SIZE).project(this.activeCamera());
     const held = {
+      wallBlockPixels: Math.max(12, Math.abs(top.y - base.y) * this.renderer.domElement.getBoundingClientRect().height / 2),
       id: event.pointerId,
       clientX: event.clientX,
       clientY: event.clientY,
@@ -831,8 +841,11 @@ export class Elaris3DRenderer {
       return;
     }
     if (held.painting) {
-      const hit = this.raycastGround(event.clientX, event.clientY);
-      if (hit) this.worldPointerHandler?.(hit.worldX, hit.worldY, 'paint-move', event.clientX, event.clientY);
+      const placement = this.presentationProvider?.()?.placement;
+      const wall = placement && buildableById(placement.definitionId).boundaryClass === 'wall';
+      const height = wall ? 1 + Math.max(0, Math.floor((held.clientY - event.clientY) / held.wallBlockPixels)) : 1;
+      const hit = this.raycastGround(event.clientX, height > 1 ? held.clientY : event.clientY);
+      if (hit) this.worldPointerHandler?.(hit.worldX, hit.worldY, 'paint-move', event.clientX, event.clientY, height);
       return;
     }
     if (Math.hypot(event.clientX - held.clientX, event.clientY - held.clientY) > 10) this.cancelHeldPointer();
@@ -922,6 +935,7 @@ export class Elaris3DRenderer {
     // A raid belongs to one area; crossing a boundary drops its wave and any
     // arrow still in the air, and re-seeds the tracker against the new area.
     this.clearGroup(this.raiderRoot);
+    this.raidEmergenceArt.clear();
     // Worksites are area-local, so the workers staffing them do not travel.
     this.clearGroup(this.workerRoot);
     this.clearGroup(this.stormRoot);
@@ -1014,8 +1028,8 @@ export class Elaris3DRenderer {
       buildSettlement(settlementBuildings);
       this.buildTownDefences(fallen);
       this.buildWaterTemple();
-      // The beacon is the town's "you are safe here" light. It goes out with it.
-      if (!fallen) this.buildSanctuaryBeacon();
+      // The permanent sanctuary and travel network survive the fall.
+      this.buildSanctuaryBeacon();
     } else if (settlementBuildings.length > 0) {
       buildSettlement(settlementBuildings);
     }
@@ -1388,26 +1402,10 @@ export class Elaris3DRenderer {
     const root = new THREE.Group();
     root.name = 'landmark.elaris-waylight';
     root.position.set(ELARIS_SANCTUARY_TILE.x + 0.5, 0.04, ELARIS_SANCTUARY_TILE.y + 0.5);
-    const plinth = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.42, 0.58, 0.32, 8),
-      new THREE.MeshStandardMaterial({ color: 0x425d50, roughness: 0.9, flatShading: true }),
-    );
-    plinth.position.y = 0.16;
-    plinth.castShadow = true;
-    const crystal = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.3, 0),
-      new THREE.MeshStandardMaterial({
-        color: 0xcaf9cf,
-        emissive: 0x3d9b68,
-        emissiveIntensity: 1.7,
-        roughness: 0.28,
-        flatShading: true,
-      }),
-    );
-    crystal.position.y = 0.72;
-    const light = new THREE.PointLight(0x8ff0b2, 2.4, 7, 2);
-    light.position.y = 1.05;
-    root.add(plinth, crystal, light);
+    root.add(createWaystoneMonument());
+    const label = this.createWorldLabel('Waystone - Fast travel');
+    label.position.set(0, 4.4, 0);
+    root.add(label);
     this.worldRoot.add(root);
     this.addLandmarkBeacon(root, 0x9bf5bd, 9.5);
   }
@@ -1506,18 +1504,13 @@ export class Elaris3DRenderer {
     this.worldRoot.add(bench);
 
     // A cold purifier is removed, never dimmed: its glow is the player's cue
-    // that the air here is safe. The permanent column never goes cold, so it
+    // that the air here is safe. The permanent purifier never goes cold, so it
     // survives the fall and stays lit — in the ruins it is the only green light
     // left, which is exactly the reading a roaming player needs.
-    const stone = new THREE.MeshStandardMaterial({ color: 0x68716f, roughness: 0.98 });
-    for (const purifier of fallen ? [PERMANENT_AIR_PURIFIER] : [...TOWN_AIR_PURIFIERS, PERMANENT_AIR_PURIFIER]) {
-      const root = new THREE.Group();
+    for (const purifier of [PERMANENT_AIR_PURIFIER]) {
+      const root = createConstructionModel('air-purifier', true);
       root.name = `town.air-purifier.${purifier.x}.${purifier.y}`;
       root.position.set(purifier.x + 0.5, 0, purifier.y + 0.5);
-      const column = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.1, 0.62), stone);
-      column.position.y = 0.55;
-      column.castShadow = true;
-      root.add(column);
       const vent = new THREE.PointLight(0x7fe3b0, 2, 3, 2);
       vent.position.y = 1.2;
       root.add(vent);
@@ -2660,6 +2653,7 @@ export class Elaris3DRenderer {
    * its own rig rather than sharing an instanced mesh.
    */
   private syncRaiders(time: number, deltaSeconds: number, reducedMotion: boolean): void {
+    this.raidEmergenceArt.sync(this.state, reducedMotion);
     for (const [id, visual] of this.raiderVisuals) {
       if (this.state.raiders.some((raider) => raider.id === id)) continue;
       this.raiderRoot.remove(visual.rig.root);
@@ -2700,7 +2694,8 @@ export class Elaris3DRenderer {
         const delta = ((desired - visual.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
         visual.heading += delta * (1 - Math.pow(RAIDER_TURN_RATE, deltaSeconds));
       }
-      visual.rig.root.position.set(visual.x, 0, visual.z);
+      const rise = raider.emergedAtTick === undefined ? 1 : Math.min(1, Math.max(0, (this.state.tick - raider.emergedAtTick) / RAID_RISE_TICKS));
+      visual.rig.root.position.set(visual.x, reducedMotion ? 0 : -1.8 * (1 - rise), visual.z);
       visual.rig.root.rotation.y = visual.heading;
       // Attacking is the sim's own read: a raider stops walking the moment it
       // has a structure in reach, and that is exactly when it swings.
@@ -3183,6 +3178,8 @@ export class Elaris3DRenderer {
     if (!this.performanceMode) this.updateAmbientMotes(time, reducedMotion);
     if (this.ambientMotes) this.ambientMotes.points.visible = !this.performanceMode;
     this.entrance?.update(time, reducedMotion);
+    const waystone = this.worldRoot.getObjectByName('waystone.monument');
+    if (waystone) animateWaystoneMonument(waystone, time, reducedMotion);
     this.vegetation?.update(player.x, player.z, this.performanceMode ? 0 : firstPerson ? 2 : 1);
     this.contactShadows.update(this.state, this.workerRoot.children, pose, this.creatureRigs.values());
     updateStyledWater(time, reducedMotion);

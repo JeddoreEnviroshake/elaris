@@ -46,6 +46,9 @@ function raidingState(): { state: GameState; turret: BuildingState } {
   state.buildings.push(turret);
   state.tick = RAID_ARRIVAL_TICK;
   advanceRaid(state);
+  state.tick += 120;
+  advanceRaid(state);
+  state.tick += 30;
   const victim = state.raiders[0]!;
   victim.x = 11 * TILE_SIZE + 8;
   victim.y = 12 * TILE_SIZE + 8;

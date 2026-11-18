@@ -1,3 +1,4 @@
+import { NpcDialogueController } from '../../src/presentation/npcDialogue';
 import { describe, expect, it } from 'vitest';
 import { TICKS_PER_SECOND, leveledCreatureDefinition } from '../../src/config/balance';
 import { APP_VERSION, CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
@@ -15,6 +16,7 @@ import { canonicalizeGameState } from '../../src/simulation/determinism';
 
 function world(speciesId: SpeciesId = 'tuftle') {
   const state = createInitialState(77);
+  new NpcDialogueController().start(state, 'lyra-apprentice');
   state.player.x = 600; state.player.y = 600;
   state.buildings = []; state.resourceNodes = []; state.wildCreatures = []; state.raiders = [];
   state.tools = []; state.equippedToolId = null;

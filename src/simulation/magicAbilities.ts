@@ -5,7 +5,7 @@ import { isLevitating, isMagicUnlocked, magicShieldActive, selectedMagic } from 
 export function castSelectedMagic(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0): { ok: boolean; message: string } {
   if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
   const ability = selectedMagic(state);
-  // selectedMagic already falls back to Lightning; this guards a direct caller.
+  // No spells are usable until earned, including the initial Bolt placeholder.
   if (!isMagicUnlocked(state, ability)) return { ok: false, message: 'That spell has not been earned yet' };
   if (ability === 'lightning') return fireLightningBolt(state, aim, pitchDegrees);
   if (ability === 'fireball') return fireFireball(state, aim, pitchDegrees);

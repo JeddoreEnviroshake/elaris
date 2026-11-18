@@ -100,13 +100,14 @@ test('3D world draws an owned Tuftle follower and removes it when resting', asyn
   await expect.poll(count).toBe(0);
 });
 
-test('3D pointer input previews and builds floor areas and wall lines', async ({ page }) => {
+test('3D pointer input previews and builds floor and ceiling areas and upward wall drags', async ({ page }) => {
   await openApp(page, 'render=3d');
   await waitForDebugHandles(page);
   const fixture = createInitialState(42);
   fixture.resourceNodes = []; fixture.wildCreatures = [];
   fixture.onboarding = createOpeningChapter(42, true);
   fixture.inventory.fiber = 100;
+  fixture.unlockedItemIds.push('thatch-floor', 'thatch-wall', 'thatch-ceiling');
   const site = findShelterSite(fixture)!;
   fixture.player.x = (site.tileX + 1.5) * 16; fixture.player.y = (site.tileY + 3) * 16;
   await page.evaluate((state) => {
@@ -123,10 +124,11 @@ test('3D pointer input previews and builds floor areas and wall lines', async ({
       return { x: bounds.left + (projected.x + 1) * bounds.width / 2, y: bounds.top + (1 - projected.y) * bounds.height / 2 };
     }, { x, y });
     await page.mouse.click(point.x, point.y);
+    return point;
   };
   const palette = await openBuildPalette(page);
   await palette.getByRole('button', { name: /Thatch Floor/ }).click();
-  await page.getByLabel('Placement shape', { exact: true }).selectOption('area');
+  await expect(page.getByLabel('Placement shape', { exact: true })).toHaveCount(0);
   await aim(site.tileX + .5, site.tileY + .5);
   await page.getByRole('button', { name: 'Set start', exact: true }).click();
   await aim(site.tileX + 3.5, site.tileY + 1.5);
@@ -135,12 +137,43 @@ test('3D pointer input previews and builds floor areas and wall lines', async ({
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __game: { scene: { getScene: (key: string) => { state: { buildings: unknown[] } } } } }).__game.scene.getScene('world').state.buildings.length)).toBe(8);
   const walls = await openBuildPalette(page);
   await walls.getByRole('button', { name: /Thatch Wall/ }).click();
-  await page.getByLabel('Placement shape', { exact: true }).selectOption('line');
+
   await aim(site.tileX + .5, site.tileY + .01);
   await page.getByRole('button', { name: 'Set start', exact: true }).click();
   await aim(site.tileX + 3.5, site.tileY + .01);
   await page.getByRole('button', { name: 'Build 4', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __game: { scene: { getScene: (key: string) => { state: { buildings: unknown[] } } } } }).__game.scene.getScene('world').state.buildings.length)).toBe(12);
+  // Add two rows above the chosen wall edge by dragging straight up.
+  const start = await aim(site.tileX + .5, site.tileY + .01);
+  await page.getByRole('button', { name: 'Set start', exact: true }).click();
+  const blockPixels = await page.evaluate(() => {
+    type Vector = { set: (x: number, y: number, z: number) => Vector; project: (camera: unknown) => { y: number } };
+    const camera = (globalThis as unknown as { __renderer3d: { camera: { position: { clone: () => Vector } } } }).__renderer3d.camera;
+    const bottom = camera.position.clone().set(0, 0, 0).project(camera);
+    const top = camera.position.clone().set(0, 1.1, 0).project(camera);
+    return Math.max(12, Math.abs(top.y - bottom.y) * document.querySelector('#elaris-three-canvas')!.getBoundingClientRect().height / 2);
+  });
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x, start.y - blockPixels * 1.2, { steps: 8 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Build 2', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const scene = (globalThis as unknown as { __game: { scene: { getScene: (key: string) => { state: { buildings: Array<{ wallLevel?: number }> } } } } }).__game.scene.getScene('world');
+    return scene.state.buildings.filter(part => (part.wallLevel ?? 0) > 0).map(part => part.wallLevel);
+  })).toEqual([1, 2]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  const ceilings = await openBuildPalette(page);
+  await ceilings.getByRole('button', { name: /Thatch Ceiling/ }).click();
+  await aim(site.tileX + .5, site.tileY + .5);
+  await page.getByRole('button', { name: 'Set start', exact: true }).click();
+  await aim(site.tileX + 3.5, site.tileY + 1.5);
+  await page.getByRole('button', { name: 'Build 8', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const scene = (globalThis as unknown as { __game: { scene: { getScene: (key: string) => { state: { buildings: Array<{ ceilingLevel?: number }> } } } } }).__game.scene.getScene('world');
+    return scene.state.buildings.filter(part => part.ceilingLevel === 1).length;
+  })).toBe(8);
+
 });
 
 test('Admin stages the camera tilt as a global value and previews it live', async ({ page }) => {

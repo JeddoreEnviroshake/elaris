@@ -229,10 +229,11 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
   parent.add(root);
   const sign = new THREE.Group(); sign.name = `building-sign.${building.id}`;
   sign.userData.buildingName = building.displayName;
-  // The tavern's diagonal porch braces hide a wall plaque; its sign stands
-  // on the street side of the porch instead.
-  const postMounted = building.id === 'arena' || building.id === 'tavern';
-  sign.position.set(frame.signSide * (building.id === 'arena' ? 2.25 : 1.7), 1.96, building.id === 'tavern' ? 1.8 : .17);
+  // Mount the tavern plaque high on the wall, above the awning and beside
+  // the porch braces. Only the arena needs a freestanding signpost.
+  const postMounted = building.id === 'arena';
+  sign.position.set(frame.signSide * (building.id === 'arena' ? 2.25 : building.id === 'tavern' ? .7 : 1.7),
+    building.id === 'tavern' ? 2.79 : 1.96, .17);
   if (ruined) sign.rotation.z = .08;
   root.add(sign);
   const timber = new Sculpt('compact');

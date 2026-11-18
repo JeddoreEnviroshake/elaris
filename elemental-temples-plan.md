@@ -33,8 +33,8 @@ come back.
 
 | Question | Decision | Why |
 | --- | --- | --- |
-| Which spells are locked behind temples? | **Lightning stays the starter spell. Fireball, Levitation and Shield move behind temples. Air gives a new fifth spell** | Progression means nothing while all four are free on keys 6–9 |
-| Existing saves that already have all four? | **Reset to Lightning only** (decided 2026-11-18). On the migration, `unlockedMagic` = {lightning} and `selectedMagic` = lightning. Turn off any active Levitation/Shield and any fireball in flight. Show a one-time notice on load: *"The elemental magic has faded. Lyra believes the old temples can restore it."* That notice points to Lyra's intro | Every player goes through the same progression. The notice turns the loss into the story hook instead of making it feel like a bug |
+| Which spells are locked behind temples? | **Bolt is learned on the first conversation with Lyra. Fireball, Levitation and Shield move behind temples. Air gives a new fifth spell** | Progression means nothing while all four are free on keys 6–9 |
+| Existing saves that already have all four? | **Reset temple spells; keep Bolt only for players who have met Lyra** (decided 2026-11-18). On the migration, `unlockedMagic` starts empty until meeting Lyra (the saved Bolt ID remains `lightning`). Turn off any active Levitation/Shield and any fireball in flight. Show a one-time notice on load: *"The elemental magic has faded. Lyra believes the old temples can restore it."* That notice points to Lyra's intro | Every player goes through the same progression. The notice turns the loss into the story hook instead of making it feel like a bug |
 | Order | Earth → Fire → Water → Air. Each gate is hard: you can't enter without the previous spell | You asked for each temple to build on the last |
 | Is the temple an outdoor area or an interior? | **An outside shell fills most of the area tile. Going through the door loads a separate interior instance** | Puzzles stay deterministic. Raids, wild creatures and the open-world neighbour ticking stay out. Teleport-style loads are already accepted (open-world-plan.md) |
 | World threats inside? | The interior is a **Sanctuary**: no fog/raid/storm cycles. Temples use their own hazards | Puzzles must not depend on what the world clock happens to be doing |
@@ -70,7 +70,7 @@ lights one socket on **every** door, and the world map shows the corner icons.
 ## The progression chain
 
 ```
-Start:  bow · arrows · cloth masks · pick/axe/sickle · Lightning
+Start:  bow · arrows · cloth masks · pick/axe/sickle · Bolt (learned from Lyra)
   │
   ▼ EARTH  — "The Choking Deep"     ⟶ reward: FIREBALL     (+ Elemental Heart, Root Sigil)
   ▼ FIRE   — "The Unbanked Forge"   ⟶ reward: LEVITATION   (+ Elemental Heart, Ember Sigil)

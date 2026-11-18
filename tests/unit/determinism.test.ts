@@ -68,6 +68,7 @@ function reorderedCopy(state: GameState): GameState {
       nextStrikeIndex: state.arcaneStorm.nextStrikeIndex,
       cycleIndex: state.arcaneStorm.cycleIndex,
     },
+    ...(state.raidEmergences ? { raidEmergences: structuredClone(state.raidEmergences) } : {}),
     raidCycleIndex: state.raidCycleIndex,
     raidSettledAreaKeys: [...state.raidSettledAreaKeys],
     ownedCreatures: state.ownedCreatures.map((creature) => ({

@@ -1,25 +1,25 @@
 import type { GameState } from './state';
 
 export const MAGIC_ABILITIES = [
-  { id: 'lightning', label: 'Lightning', icon: '⚡', description: 'Lightning bolt · hold to repeat' },
+  { id: 'lightning', label: 'Bolt', icon: '⚡', description: 'Bolt · hold to repeat' },
   { id: 'levitation', label: 'Levitation', icon: '🪶', description: 'Toggle floating one block above ground and water · 5 MP/sec' },
   { id: 'fireball', label: 'Fireball', icon: '🔥', description: 'Spend all current MP · deal that much damage on impact' },
   { id: 'shield', label: 'Shield', icon: '🛡', description: 'Invincible for 5 seconds · 10 MP' },
 ] as const;
 export type MagicAbility = typeof MAGIC_ABILITIES[number]['id'];
-/** Lightning is the starter spell; every other rune is earned at an elemental temple. */
-export const STARTER_MAGIC: readonly MagicAbility[] = ['lightning'];
+/** Players learn their first spell from Lyra; other runes come from temples. */
+export const STARTER_MAGIC: readonly MagicAbility[] = [];
 /** Shown on a locked rune; the temple order is Earth → Fire → Water → Air. */
 export const MAGIC_UNLOCK_SOURCE: Readonly<Record<MagicAbility, string | null>> = {
-  lightning: null, fireball: 'Earned at the Earth Temple', levitation: 'Earned at the Fire Temple', shield: 'Earned at the Water Temple',
+  lightning: 'Learned by talking to Lyra', fireball: 'Earned at the Earth Temple', levitation: 'Earned at the Fire Temple', shield: 'Earned at the Water Temple',
 };
 export function isMagicUnlocked(state: GameState, ability: MagicAbility): boolean {
   return (state.unlockedMagic ?? STARTER_MAGIC).includes(ability);
 }
-/** A locked selection (an old save, an admin edit) always falls back to Lightning. */
+/** Prefer an earned rune; the Bolt placeholder stays locked when no runes are earned. */
 export function selectedMagic(state: GameState): MagicAbility {
   const selected = state.selectedMagic ?? 'lightning';
-  return isMagicUnlocked(state, selected) ? selected : 'lightning';
+  return isMagicUnlocked(state, selected) ? selected : state.unlockedMagic?.[0] ?? 'lightning';
 }
 /** The rune a 6–9 key press means: keys count unlocked runes only, in bar order. */
 export function magicForRuneKey(state: GameState, keyIndex: number): MagicAbility | null {

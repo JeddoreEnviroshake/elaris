@@ -583,7 +583,6 @@ export class WorldScene extends Phaser.Scene {
         this.buildMode.setSelectedBuilding(null);
         if (active) { this.inventoryPanel.close(); this.hud.closeFacility(); }
       },
-      onShapeChanged: (shape) => this.buildMode.setShape(shape),
       onStartPlacing: (id) => {
         this.inventoryPanel.close();
         this.buildMode.startPlacing(id);
@@ -882,7 +881,7 @@ export class WorldScene extends Phaser.Scene {
         this.onCriticalChanged(); this.refreshHudNow(); continue;
       }
       this.spawnFloatingText(hit.x, hit.y, `−${hit.damage}${hit.killed ? ' · Down!' : ''}`);
-      this.hud.showFeedback(hit.killed ? hit.kind === 'resource' ? 'Resource depleted' : hit.kind === 'structure' ? 'Structure destroyed' : 'Target down' : hit.projectileKind === 'fireball' ? 'Fireball hit' : hit.projectileKind === 'lightning' ? 'Lightning hit' : 'Arrow hit', true);
+      this.hud.showFeedback(hit.killed ? hit.kind === 'resource' ? 'Resource depleted' : hit.kind === 'structure' ? 'Structure destroyed' : 'Target down' : hit.projectileKind === 'fireball' ? 'Fireball hit' : hit.projectileKind === 'lightning' ? 'Bolt hit' : 'Arrow hit', true);
       this.syncGroundDrops();
       if (hit.kind === 'resource' || hit.kind === 'structure') { this.simulationVisualsDirty = true; this.onCriticalChanged(); }
       this.refreshHudNow();
@@ -1534,6 +1533,7 @@ export class WorldScene extends Phaser.Scene {
     intent: 'tap' | 'long-press' | 'hover' | 'paint-start' | 'paint-move' | 'paint-end',
     clientX: number,
     clientY: number,
+    wallHeight = 1,
   ): void {
     if (this.state.pendingRespawn || !this.interiorSession.allowsWorldInteraction) return;
     // First person has no world taps: the canvas is the look pad, and the
@@ -1550,7 +1550,10 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     if (intent === 'paint-move') {
-      if (this.buildMode.placing) this.buildMode.handleWorldPointerMove(worldX, worldY, 0);
+      if (this.buildMode.placing) {
+        this.buildMode.handleWorldPointerMove(worldX, worldY, 0);
+        this.buildMode.setWallDragHeight(wallHeight);
+      }
       return;
     }
     // Releasing a drag leaves the ghost where it was aimed; nothing to commit.

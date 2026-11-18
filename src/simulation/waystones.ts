@@ -25,6 +25,16 @@ export interface WaystoneTravelResult {
   readonly message: string;
 }
 
+/** Proximity remains readable while travel is asleep during a danger phase. */
+export function isNearWaystone(state: GameState): boolean {
+  if (state.pendingRespawn) return false;
+  const landmark = REGIONAL_IDENTITIES.find((entry) => entry.areaKey === state.currentArea.key)?.landmark;
+  const tile = state.currentArea.key === ELARIS_KEY ? ELARIS_SANCTUARY_TILE
+    : landmark ? { x: landmark.tileX, y: landmark.tileY } : null;
+  return tile !== null && Math.hypot(state.player.x - (tile.x + .5) * TILE_SIZE,
+    state.player.y - (tile.y + .5) * TILE_SIZE) <= WAYSTONE_USE_RADIUS_PX;
+}
+
 export function waystoneOriginView(state: GameState): WaystoneOriginView {
   if (state.pendingRespawn) return { active: false, name: null, reason: 'Choose where to awaken first.' };
   if (survivalSchedule(state).phase === 'danger') {

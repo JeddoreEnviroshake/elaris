@@ -134,6 +134,9 @@ describe('save-backed Admin updates', () => {
     // Cycle 1's danger phase — the first one that is a raid rather than fog.
     state.tick = (SAFE_PHASE_SECONDS + DANGER_PHASE_SECONDS) * 60 + SAFE_PHASE_SECONDS * 60;
     advanceRaid(state);
+    expect(state.raiders).toHaveLength(0);
+    state.tick += 120;
+    advanceRaid(state);
     expect(state.raiders).toHaveLength(2);
     // Through the levelled definition: the wave takes the level of the ground
     // the base stands on, so the edited base health is what it scales from.

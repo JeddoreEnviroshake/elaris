@@ -10,7 +10,7 @@ import type { BuildPlacementPresentation } from '../three/presentationState';
 import { buildableById, checkPlacement, clampTileToBounds, defaultGhostTile, defaultBoundaryEdgeFromFacing, placeBuilding, placementTargetFromWorld, undoBuildingPlacement, type BuildableDefinition, type BuildableId, type PlacementCheck, type PlaceResult } from './buildPlacement';
 import { nearestBuilding, nextBuildingInDirection } from './deleteSelection';
 import { upgradeTarget } from '../simulation/partUpgrades';
-import { batchCost, checkBuildBatch, placeBuildBatch, shapedBuildRequests, undoBuildGroup, type BuildRequest, type PlacementShape } from '../simulation/batchBuilding';
+import { batchCost, defaultPlacementShape, orderedBuildRequests, checkBuildBatch, placeBuildBatch, shapedBuildRequests, undoBuildGroup, type BuildRequest, type PlacementShape } from '../simulation/batchBuilding';
 export interface BatchPreview { mode: PlacementShape; anchored: boolean; count: number; cost: ReturnType<typeof batchCost>; fixed: boolean }
 
 export interface BuildModeCallbacks {
@@ -51,6 +51,7 @@ export class BuildModeController {
   private readonly placementHistory: string[][] = [];
   private shape: PlacementShape = 'single';
   private batchAnchor: { tileX: number; tileY: number; edge: BoundaryEdge } | null = null;
+  private wallHeight = 1;
   private fixedBatch: BuildRequest[] | null = null;
   private batchCacheKey = '';
   private batchCheck: PlacementCheck | null = null;
@@ -73,11 +74,6 @@ export class BuildModeController {
 
   get placing(): boolean { return this.def !== null; }
 
-  setShape(shape: PlacementShape): void {
-    this.shape = shape; this.batchAnchor = null; this.fixedBatch = null;
-    this.refreshValidity(true);
-  }
-
   setBatchRequests(requests: BuildRequest[]): void {
     if (!this.def || !requests.length) return;
     this.fixedBatch = requests;
@@ -95,17 +91,21 @@ export class BuildModeController {
       return this.fixedBatch.map((request) => ({ ...request, tileX: request.tileX + this.ghostTileX - first.tileX, tileY: request.tileY + this.ghostTileY - first.tileY }));
     }
     if (this.shape === 'single' || !this.batchAnchor) return [];
-    return shapedBuildRequests(this.def.id, this.shape, this.batchAnchor, { tileX: this.ghostTileX, tileY: this.ghostTileY }, this.batchAnchor.edge);
+    return shapedBuildRequests(this.def.id, this.shape, this.batchAnchor, { tileX: this.ghostTileX, tileY: this.ghostTileY }, this.batchAnchor.edge, this.wallHeight);
   }
 
   getBatchPresentationStates(): BuildPlacementPresentation[] {
-    const requests = this.batchRequests();
+    const requests = orderedBuildRequests(this.state.buildings, this.batchRequests());
+    const draft = [...this.state.buildings];
     const check = this.lastValidity ?? { ok: true, message: '' };
     return requests.map((request) => {
       const definition = buildableById(request.definitionId);
+      const wallLevel = wallPlacementLevel(draft, definition, request.tileX, request.tileY, request);
+      const ceilingLevel = definition.layer === 'ceiling' ? ceilingPlacementLevel(draft, request.tileX, request.tileY) ?? 1 : undefined;
+      draft.push({ id: `preview-${draft.length}`, ...request, wallLevel, ...(ceilingLevel !== undefined ? { ceilingLevel } : {}) });
       return { definitionId: request.definitionId, tileX: request.tileX, tileY: request.tileY,
-        wallLevel: wallPlacementLevel(this.state.buildings, definition, request.tileX, request.tileY, request),
-        ...(definition.layer === 'ceiling' ? { ceilingLevel: ceilingPlacementLevel(this.state.buildings, request.tileX, request.tileY) ?? 1 } : {}),
+        wallLevel,
+        ...(ceilingLevel !== undefined ? { ceilingLevel } : {}),
         ...placementDimensions(definition, request), rotated: request.rotated ?? false,
         boundaryEdge: request.boundaryEdge ?? null, environmentKind: null, layer: definition.layer,
         valid: check.ok, message: check.message, blockedCells: check.blockedCells ?? [] };
@@ -287,6 +287,7 @@ export class BuildModeController {
     this.placementHistory.push(...history);
     this.callbacks.onUndoAvailable(history.length > 0);
     this.def = buildableById(id);
+    this.shape = defaultPlacementShape(id);
     const { tileX, tileY } = defaultGhostTile(this.state, this.def);
     this.ghostTileX = tileX;
     this.ghostTileY = tileY;
@@ -313,6 +314,7 @@ export class BuildModeController {
       worldX,
       worldY,
       this.placementOptions(),
+      this.shape !== 'area',
     );
     if (this.def.layer === 'boundary' && placement.boundaryEdge) {
       if (
@@ -345,6 +347,13 @@ export class BuildModeController {
   handleWorldPointerMove(worldX: number, worldY: number, _pointerId: number | null = null): void {
     if (!this.def) return;
     this.moveGhostToWorld(worldX, worldY);
+  }
+
+  /** Vertical drag keeps the selected starting edge and adds whole wall rows. */
+  setWallDragHeight(height: number): void {
+    if (!this.batchAnchor || this.fixedBatch || this.def?.boundaryClass !== 'wall') return;
+    this.wallHeight = Math.max(1, Math.floor(height));
+    this.refreshValidity();
   }
 
   /**
@@ -428,6 +437,7 @@ export class BuildModeController {
       if (result.ok && result.buildings) {
         this.placementHistory.push(result.buildings.map((building) => building.id));
         this.batchAnchor = null;
+        this.wallHeight = 1;
         this.callbacks.onUndoAvailable(true);
         this.refreshValidity(true);
       }
@@ -472,6 +482,7 @@ export class BuildModeController {
   }
 
   cancel(): void {
+    this.wallHeight = 1;
     this.shape = 'single'; this.batchAnchor = null; this.fixedBatch = null; this.batchCacheKey = ''; this.batchCheck = null;
     this.callbacks.onBatchPreview?.(null);
 

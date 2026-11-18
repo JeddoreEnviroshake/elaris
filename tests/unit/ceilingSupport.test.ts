@@ -157,6 +157,7 @@ describe('ceilings supported by walls', () => {
     const controller = new BuildModeController(state, { onValidity: vi.fn(), onPlaced: vi.fn(), onUndo: vi.fn(), onUndoAvailable: vi.fn(), onBuildingLongPress: vi.fn(), onDeleteTarget: vi.fn() });
     controller.startPlacing('wood-ceiling'); controller.moveGhostToWorld(40.5 * 16, 40.5 * 16);
     expect(controller.getPresentationState()).toMatchObject({ layer: 'ceiling', ceilingLevel: 2, valid: true });
+    expect(controller.confirm(false)).toBe(true); // Set start
     expect(controller.confirm(false)).toBe(true);
     const block = state.buildings.at(-1)!;
     const art = new ConstructionArt(), root = art.create(block);

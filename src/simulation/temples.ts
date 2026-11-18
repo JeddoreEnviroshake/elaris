@@ -44,7 +44,7 @@ export interface TempleResult { ok: boolean; message: string }
 export const MAGIC_FADE_NOTICE = 'The elemental magic has faded. Lyra believes the old temples can restore it.';
 
 const TICKS_PER_SECOND = 60;
-/** Stone Warden adds: two or three Lightning bolts, or one sword swing. */
+/** Stone Warden adds: two or three Bolts, or one sword swing. */
 export const PEBBLE_MITE_HP = 4;
 /** Lightning stuns a Pebble-mite: it cannot bite for this long. */
 export const PEBBLE_MITE_STUN_TICKS = 180;
@@ -122,7 +122,7 @@ export function createTempleInstance(state: GameState, temple: TempleDefinition)
 export function templeGateStatus(state: GameState, temple: TempleDefinition): TempleResult {
   const progress = templeProgress(state, temple.id);
   if (temple.requires && !isMagicUnlocked(state, temple.requires)) {
-    const spell = { fireball: 'Fireball', levitation: 'Levitation', shield: 'Shield', lightning: 'Lightning' }[temple.requires];
+    const spell = { fireball: 'Fireball', levitation: 'Levitation', shield: 'Shield', lightning: 'Bolt' }[temple.requires];
     return { ok: false, message: `The ${temple.name} answers only to ${spell}. Lyra believes the previous temple holds it.` };
   }
   if (temple.gate === 'fire-seal' && !progress.gateOpen)

@@ -49,6 +49,21 @@ import type { BuildingState } from '../simulation/state';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Bolt is taught on meeting Lyra. Preserve temple rewards and prior meetings.
+  // Night Raid queues are additive; preserve live enemies and every rebuilding flag.
+  106: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 107, contentVersion: 79 },
+    state: { ...asRecord(raw['state']), raidEmergences: [] } }),
+  105: raw => {
+    const state = asRecord(raw['state']);
+    const temples = asRecord(state['elementalTemples']);
+    const visits = asRecord(asRecord(state['npcMemory'])['visits']);
+    const metLyra = Number(visits['lyra-apprentice'] ?? 0) > 0 || Number(temples['lyraStep'] ?? 0) > 0
+      || ((asRecord(state['restoration'])['fallenAtTick'] != null || Number(asRecord(state['player'])['level']) > ELARIS_LAST_SAFE_LEVEL) && Number(visits['selene-arcanist'] ?? 0) > 0);
+    const unlocked = Array.isArray(state['unlockedMagic']) ? state['unlockedMagic'] as string[] : [];
+    const unlockedMagic = metLyra ? [...new Set(['lightning', ...unlocked])] : unlocked.filter(id => id !== 'lightning');
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 106, contentVersion: 78 },
+      state: { ...state, unlockedMagic } };
+  },
   // Elemental temples: Fireball, Levitation and Shield move behind the temples.
   // Every existing save resets to Lightning only, with nothing timed still
   // running (no levitation, no shield, no fireball in flight) and a one-time
@@ -3010,6 +3025,11 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     requirePositiveInteger(raider, 'hp'); requirePositiveInteger(raider, 'maxHp');
     requirePositiveInteger(raider, 'level');
     requireNonNegativeInteger(raider, 'nextAttackTick');
+    if (raider['emergedAtTick'] !== undefined) requireNonNegativeInteger(raider, 'emergedAtTick');
+    if (raider['raidWaypoint'] !== undefined) {
+      if (!isRecord(raider['raidWaypoint'])) throw new SaveValidationError('invalid raid waypoint');
+      for (const key of ['x', 'y', 'untilTick']) requireNonNegativeInteger(raider['raidWaypoint'], key);
+    }
     if ((raider['hp'] as number) > (raider['maxHp'] as number)) throw new SaveValidationError('raider hp exceeds maxHp');
     if (raider['targetBuildingId'] !== null && typeof raider['targetBuildingId'] !== 'string') {
       throw new SaveValidationError('invalid raider target');
@@ -3022,6 +3042,17 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     }
   }
   validateArcaneStorm(state, entityIds);
+  if (state['raidEmergences'] !== undefined) {
+    if (!Array.isArray(state['raidEmergences'])) throw new SaveValidationError('invalid raid emergences');
+    for (const entry of state['raidEmergences']) {
+      if (!isRecord(entry) || typeof entry['id'] !== 'string' || !entityIds.add(entry['id'])
+        || typeof entry['areaKey'] !== 'string' || !isRaiderKindId(entry['kindId'])
+        || raiderDefinition(entry['kindId']).roaming) throw new SaveValidationError('invalid raid emergence');
+      for (const key of ['x', 'y', 'cycleIndex', 'warningAtTick', 'emergesAtTick']) requireNonNegativeInteger(entry, key);
+      requirePositiveInteger(entry, 'level');
+      if ((entry['warningAtTick'] as number) >= (entry['emergesAtTick'] as number)) throw new SaveValidationError('invalid raid emergence timing');
+    }
+  }
   if (state['raidCycleIndex'] !== null) requireNonNegativeInteger(state, 'raidCycleIndex');
   if (!Array.isArray(state['raidSettledAreaKeys']) || state['raidSettledAreaKeys'].some((key) => typeof key !== 'string')) {
     throw new SaveValidationError('invalid raidSettledAreaKeys');
@@ -3737,7 +3768,7 @@ const TEMPLE_ID_SET: ReadonlySet<string> = new Set(TEMPLE_IDS);
 /** Spell unlocks, per-player temple progress, and the temple instance (if any). */
 function validateElementalTemples(state: Record<string, unknown>): void {
   const unlocked = state['unlockedMagic'];
-  if (!Array.isArray(unlocked) || !unlocked.includes('lightning') || unlocked.some(id => typeof id !== 'string' || !MAGIC_IDS.has(id))
+  if (!Array.isArray(unlocked) || unlocked.some(id => typeof id !== 'string' || !MAGIC_IDS.has(id))
     || new Set(unlocked).size !== unlocked.length) throw new SaveValidationError('invalid unlocked magic');
   const temples = state['elementalTemples'];
   if (!isRecord(temples) || typeof temples['fadeNoticePending'] !== 'boolean') throw new SaveValidationError('invalid elemental temples');

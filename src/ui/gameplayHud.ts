@@ -1,4 +1,4 @@
-import { MAGIC_ABILITIES, selectedMagic, isLevitating, magicShieldActive } from '../simulation/magicStatus';
+import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, selectedMagic, isLevitating, magicShieldActive } from '../simulation/magicStatus';
 import { lightningDamage } from '../simulation/playerArrows';
 import { CodexPanel } from './codexPanel';
 import { hasStartedTaming } from '../simulation/codex';
@@ -615,10 +615,10 @@ export class GameplayHud {
       fontWeight: '700',
     });
 
-    this.magicButton = uiButton('⚡ Lightning', () => this.actions.onMagicAttack?.());
+    this.magicButton = uiButton('⚡ Bolt', () => this.actions.onMagicAttack?.());
     this.magicButton.dataset.magicAttack = '';
-    this.magicButton.setAttribute('aria-label', 'Cast lightning bolt');
-    this.magicButton.title = 'Lightning bolt · 2 MP · 1 damage · short range · hold to repeat';
+    this.magicButton.setAttribute('aria-label', 'Cast Bolt');
+    this.magicButton.title = 'Bolt · 2 MP · 1 damage · short range · hold to repeat';
     this.magicButton.addEventListener('pointerdown', () => { this.magicHeld = true; });
     for (const event of ['pointerup', 'pointercancel', 'pointerleave', 'blur'] as const) {
       this.magicButton.addEventListener(event, () => { this.magicHeld = false; });
@@ -1965,16 +1965,18 @@ export class GameplayHud {
     const levitating = isLevitating(this.state);
     const shielded = magicShieldActive(this.state);
     this.magicButton.firstChild!.textContent = `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : ability.label}`;
-    this.magicButton.setAttribute('aria-label', ability.id === 'lightning' ? 'Cast lightning bolt' : `${ability.id === 'levitation' && levitating ? 'End' : 'Cast'} ${ability.label}`);
+    this.magicButton.setAttribute('aria-label', ability.id === 'lightning' ? 'Cast Bolt' : `${ability.id === 'levitation' && levitating ? 'End' : 'Cast'} ${ability.label}`);
     this.magicCost.textContent = ability.id === 'lightning' ? `${spell.manaCost} MP`
       : ability.id === 'fireball' ? `${this.state.player.mana} MP / DMG`
       : ability.id === 'levitation' ? levitating ? 'Active · 5 MP/s' : '5 MP/s'
       : shielded ? `${Math.ceil(((this.state.magicShieldUntilTick ?? 0) - this.state.tick) / 60)}s left` : '10 MP';
     this.magicButton.title = ability.id === 'lightning'
-      ? `Lightning bolt · ${lightningDamage(this.state, 'creature')} damage vs creatures · ${spell.manaCost} MP · hold to repeat`
+      ? `Bolt · ${lightningDamage(this.state, 'creature')} damage vs creatures · ${spell.manaCost} MP · hold to repeat`
       : ability.description;
     const cost = ability.id === 'lightning' ? spell.manaCost : ability.id === 'shield' ? 10 : ability.id === 'levitation' && levitating ? 0 : 1;
-    this.magicButton.style.opacity = this.state.player.mana >= cost ? '1' : '0.55';
+    this.magicButton.disabled = !isMagicUnlocked(this.state, ability.id);
+    if (this.magicButton.disabled) this.magicButton.title = MAGIC_UNLOCK_SOURCE[ability.id] ?? ability.description;
+    this.magicButton.style.opacity = !this.magicButton.disabled && this.state.player.mana >= cost ? '1' : '0.55';
     this.actionButton.disabled = false;
     this.actionButton.style.opacity = '1';
 

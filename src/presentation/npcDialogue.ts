@@ -4,6 +4,7 @@ import type { GameState } from '../simulation/state';
 import { hasElarisFallen } from '../simulation/elarisFall';
 import { performResidentAction, performMaraAction } from '../simulation/restoration';
 import { lyraLocation, performLyraTempleAction } from '../simulation/temples';
+import { unlockMagic } from '../simulation/magicStatus';
 import { lyraTempleChapterOpen } from '../content/lyraTempleChapter';
 
 export interface DialogueChoiceView {
@@ -32,7 +33,7 @@ export interface DialogueStartContext {
   readonly recentPurchaseService?: NpcService;
 }
 
-/** Renderer-neutral conversation state. Only visits/seen moments touch GameState. */
+/** Renderer-neutral conversation state, including first-meeting spell teaching. */
 export class NpcDialogueController {
   private active: { state: GameState; npcId: NpcId; node: DialogueNodeDefinition; visitsBefore: number; context: DialogueStartContext } | null = null;
 
@@ -47,7 +48,12 @@ export class NpcDialogueController {
     state.npcMemory.visits[npcId] = visitsBefore + 1;
     this.active = { state, npcId, node, visitsBefore, context };
     this.rememberMoment(node);
-    return this.view();
+    const meetsLyra = (npcId === 'lyra-apprentice' && lyraLocation(state) === 'elaris')
+      || (npcId === 'selene-arcanist' && lyraLocation(state) === 'sylvaren');
+    const learnedBolt = meetsLyra && unlockMagic(state, 'lightning');
+    if (learnedBolt) state.selectedMagic = 'lightning';
+    const view = this.view();
+    return learnedBolt ? { ...view, text: `Lyra guides a spark into your palm. “Your first spell: Bolt. Aim, then let it fly.”\n\nBolt learned!\n\n${view.text}` } : view;
   }
 
   choose(choiceId: string): DialogueChoiceResult {

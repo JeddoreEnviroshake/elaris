@@ -638,9 +638,9 @@ export class AdminPanel {
       + 'Use 1 for normal damage, 1.5 for 50% more, 2 for double, or 0.25 for a quarter. '
       + 'Zero disables that target. Damage rounds to whole HP, with a minimum of 1 for an enabled hit. '
       + 'Bow shots use Your shot damage as their base.';
-    this.content.append(damageHelp, this.heading('Lightning Bolt'));
+    this.content.append(damageHelp, this.heading('Bolt'));
     const lightning = this.draft.gameBalance.lightning;
-    const spell = this.details('Lightning Bolt', `${lightning.manaCost} MP per shot`);
+    const spell = this.details('Bolt', `${lightning.manaCost} MP per shot`);
     const spellBody = spell.querySelector('[data-body]')!;
     spellBody.append(
       this.numberField('MP per shot', lightning.manaCost, v => { lightning.manaCost = v; }, 0),

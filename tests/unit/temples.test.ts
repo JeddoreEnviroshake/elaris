@@ -34,6 +34,7 @@ function portable(state: GameState, version = SAVE_SCHEMA_VERSION) {
 }
 function adventurer(): GameState {
   const state = createInitialState(77);
+  new NpcDialogueController().start(state, 'lyra-apprentice');
   state.wildCreatures = []; state.raiders = []; state.resourceNodes = []; state.buildings = []; state.containers = [];
   state.player.level = 10;
   const tool = (id: string, definitionId: string) => ({ instanceId: id, definitionId, durability: 200, maxDurability: 240, powerRank: 0, speedRank: 0, durabilityRank: 0 }) as GameState['tools'][number];
@@ -127,24 +128,64 @@ function atEarthDoor(state: GameState): Run {
 }
 
 describe('spell locking', () => {
-  it('starts new characters with Lightning only and no fade notice', () => {
+  it('starts new characters without spells and no fade notice', () => {
     const state = createInitialState(5);
-    expect(state.unlockedMagic).toEqual(['lightning']);
+    expect(state.unlockedMagic).toEqual([]);
     expect(state.elementalTemples.fadeNoticePending).toBe(false);
     expect(selectMagic(state, 'fireball')).toEqual({ ok: false, message: 'Fireball is locked · Earned at the Earth Temple' });
     expect(selectedMagic(state)).toBe('lightning');
   });
 
-  it('falls back to Lightning when the selected spell is locked', () => {
+  it('learns Bolt immediately from Lyra at level 1, once, and saves it', () => {
     const state = createInitialState(5);
+    const aim = { x: 1, y: 0 };
+    const mana = state.player.mana;
+    expect(castSelectedMagic(state, aim).ok).toBe(false);
+    expect(magicForRuneKey(state, 0)).toBeNull();
+    const controller = new NpcDialogueController();
+    controller.start(state, 'selene-arcanist');
+    expect(state.unlockedMagic).toEqual([]);
+    const first = controller.start(state, 'lyra-apprentice');
+    expect(first.text).toContain('Bolt learned!');
+    expect(state.unlockedMagic).toEqual(['lightning']);
+    expect(state.player.mana).toBe(mana);
+    expect(controller.start(state, 'lyra-apprentice').text).not.toContain('Bolt learned!');
+    const reloaded = migrateToCurrent(portable(state)).save.state;
+    expect(reloaded.unlockedMagic).toEqual(['lightning']);
+    expect(castSelectedMagic(reloaded, aim).ok).toBe(true);
+  });
+
+  it('teaches Bolt through Lyra at Sylvaren after the fall', () => {
+    const state = createInitialState(5);
+    state.player.level = 8;
+    const view = new NpcDialogueController().start(state, 'selene-arcanist');
+    expect(view.text).toContain('Bolt learned!');
+    expect(state.unlockedMagic).toEqual(['lightning']);
+  });
+
+  it('migrates Bolt according to Lyra meetings while retaining temple rewards', () => {
+    for (const metLyra of [false, true]) {
+      const state = createInitialState(5);
+      state.unlockedMagic = ['lightning', 'fireball'];
+      if (metLyra) state.npcMemory.visits['lyra-apprentice'] = 1;
+      const migrated = migrateToCurrent(portable(state, 105)).save.state;
+      expect(migrated.unlockedMagic).toEqual(metLyra ? ['lightning', 'fireball'] : ['fireball']);
+      expect(migrateToCurrent(portable(migrated)).save.state.unlockedMagic).toEqual(migrated.unlockedMagic);
+    }
+  });
+
+  it('falls back to Bolt when the selected spell is locked', () => {
+    const state = createInitialState(5);
+    unlockMagic(state, 'lightning');
     state.selectedMagic = 'shield';
     expect(selectedMagic(state)).toBe('lightning');
     state.player.mana = 20;
-    expect(castSelectedMagic(state, { x: 1, y: 0 }).message).toBe('Lightning bolt fired');
+    expect(castSelectedMagic(state, { x: 1, y: 0 }).message).toBe('Bolt fired');
   });
 
   it('keys 6–9 count unlocked runes only, so locked runes are skipped', () => {
     const state = createInitialState(5);
+    unlockMagic(state, 'lightning');
     expect([0, 1, 2, 3].map(key => magicForRuneKey(state, key))).toEqual(['lightning', null, null, null]);
     unlockMagic(state, 'fireball'); unlockMagic(state, 'fireball');
     expect(state.unlockedMagic).toEqual(['lightning', 'fireball']);
@@ -155,6 +196,7 @@ describe('spell locking', () => {
 
   it('shows locked runes as locked silhouettes and keys skip them', () => {
     const state = createInitialState(5);
+    unlockMagic(state, 'lightning');
     const hotbar = new Hotbar(document.body, state, {
       onEquipTool: () => {}, onEquipBareHands: () => {}, onSelectMagic: ability => { selectMagic(state, ability); },
     });
@@ -181,9 +223,9 @@ describe('spell locking', () => {
     for (const field of ['unlockedMagic', 'elementalTemples', 'templeInstance']) delete raw.state[field];
     return migrateToCurrent(raw).save.state;
   }
-  it('migrates an old save with Fireball selected to Lightning only', () => {
+  it('migrates an old save with Fireball selected to no spells before meeting Lyra', () => {
     const state = oldSave(s => { s.selectedMagic = 'fireball'; });
-    expect(state.unlockedMagic).toEqual(['lightning']);
+    expect(state.unlockedMagic).toEqual([]);
     expect(state.selectedMagic).toBe('lightning');
     expect(state.elementalTemples.fadeNoticePending).toBe(true);
   });
@@ -210,7 +252,7 @@ describe('spell locking', () => {
   });
   it('rejects saves with unknown or missing spell unlocks', () => {
     const state = createInitialState(3);
-    state.unlockedMagic = ['fireball'];
+    state.unlockedMagic = ['unknown' as never];
     expect(() => migrateToCurrent(portable(state))).toThrow();
   });
 });

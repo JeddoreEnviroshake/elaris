@@ -1,6 +1,6 @@
+import { drawMapRelief, drawPlayerArrow } from './mapArt';
 import { WORLD_PX, WORLD_TILES } from '../config/platform';
 import type { GameState, ResourceNodeState } from '../simulation/state';
-import { areaPalette } from '../simulation/areas';
 import { areaDisplayName } from '../simulation/elarisFall';
 import { pinQuest, pinnedQuest } from './questPin';
 import { supplyRunTarget } from '../simulation/openingSupplyRun';
@@ -13,7 +13,8 @@ import { deathCacheView } from '../simulation/deathCache';
 import { BEACON_COLOR, drawBeaconMarker } from './mapMarkers';
 import { regionalIdentityForArea } from '../content/regions';
 import { hasDiscoveredRegionalLandmark } from '../simulation/regionalProgress';
-import type { WaystoneTravelResult } from '../simulation/waystones';
+import { isNearWaystone, waystoneOriginView, waystoneDestinations, type WaystoneTravelResult } from '../simulation/waystones';
+import { ELARIS_WAYSTONE_TILE } from '../content/townDefences';
 import { siteViewsForArea } from '../presentation/siteViews';
 import { drawSiteMarker } from './mapMarkers';
 import { areaApproachLabels } from '../presentation/areaApproach';
@@ -34,6 +35,9 @@ export function worldCoordinates(x: number, y: number): { x: number; y: number }
 /** Compact, clickable map and live coordinate readout for orientation. */
 export class WorldNavigator {
   private readonly root: HTMLDivElement;
+  private readonly waystonePrompt: HTMLDivElement;
+  private readonly waystoneStatus: HTMLDivElement;
+  private readonly waystoneButton: HTMLButtonElement;
   private readonly mapPanel: HTMLDivElement;
   private readonly coordinates: HTMLDivElement;
   private readonly areaApproach: HTMLDivElement;
@@ -79,7 +83,7 @@ export class WorldNavigator {
       padding: '5px',
       borderRadius: '9px',
       background: 'rgba(9,20,14,0.84)',
-      border: '1px solid rgba(255,255,255,0.16)',
+      border: '1px solid #a18a54',
       boxShadow: '0 3px 12px rgba(0,0,0,0.3)',
       color: '#e8f0ea',
       font: '600 11px system-ui, sans-serif',
@@ -99,13 +103,13 @@ export class WorldNavigator {
     this.canvas.width = MAP_SIZE;
     this.canvas.height = MAP_SIZE;
     this.canvas.setAttribute('role', 'img');
-    this.canvas.setAttribute('aria-label', 'World map');
+    this.canvas.setAttribute('aria-label', 'Local map: arrow shows your facing, circles are creatures, coral triangles are hostiles, and roof shapes are buildings');
     Object.assign(this.canvas.style, {
       display: 'block',
       width: `${MAP_SIZE}px`,
       height: `${MAP_SIZE}px`,
       borderRadius: '5px',
-      imageRendering: 'pixelated',
+      imageRendering: 'auto',
     } satisfies Partial<CSSStyleDeclaration>);
     const context = this.canvas.getContext('2d');
     if (!context) throw new Error('Mini map canvas is unavailable');
@@ -165,7 +169,7 @@ export class WorldNavigator {
       borderRadius: '7px',
       overflow: 'hidden',
       background: 'rgba(9,20,14,0.9)',
-      border: '1px solid rgba(255,255,255,0.16)',
+      border: '1px solid #a18a54',
       boxShadow: '0 3px 12px rgba(0,0,0,0.3)',
       color: '#e8f0ea',
       font: '12px system-ui, sans-serif',
@@ -235,6 +239,28 @@ export class WorldNavigator {
       lineHeight: '1.4', whiteSpace: 'pre-line', pointerEvents: 'none',
     } satisfies Partial<CSSStyleDeclaration>);
     this.root.append(this.mapPanel, this.areaApproach, this.questPanel, this.mapToggleButton);
+    this.waystonePrompt = document.createElement('div');
+    this.waystonePrompt.dataset.waystonePrompt = '';
+    this.waystonePrompt.classList.add('elaris-panel');
+    this.waystonePrompt.setAttribute('aria-label', 'Nearby waystone');
+    Object.assign(this.waystonePrompt.style, { width: '220px', maxWidth: '60vw', padding: '10px',
+      boxSizing: 'border-box', color: '#e0f7ec', background: 'rgba(9,28,23,.94)',
+      border: '1px solid #b8a473', borderRadius: '9px', font: '12px system-ui',
+      lineHeight: '1.4', pointerEvents: 'auto' });
+    const title = document.createElement('strong');
+    title.textContent = 'Waystone - Fast travel';
+    const help = document.createElement('div');
+    help.textContent = 'Fast travel to mastered regions. Discover a landmark and complete its contract in three different cycles to unlock its route.';
+    this.waystoneStatus = document.createElement('div');
+    this.waystoneStatus.style.marginTop = '6px';
+    this.waystoneButton = document.createElement('button');
+    this.waystoneButton.type = 'button';
+    this.waystoneButton.classList.add('elaris-button');
+    this.waystoneButton.textContent = 'Choose destination';
+    Object.assign(this.waystoneButton.style, { minHeight: '40px', width: '100%', marginTop: '7px' });
+    this.waystoneButton.addEventListener('click', this.openWaystone);
+    this.waystonePrompt.append(title, help, this.waystoneStatus, this.waystoneButton);
+    this.root.append(this.waystonePrompt);
     parent.appendChild(this.root);
     this.refresh(true);
   }
@@ -258,6 +284,15 @@ export class WorldNavigator {
     const approach = areaApproachLabels(this.state).join('\n');
     if (this.areaApproach.textContent !== approach) this.areaApproach.textContent = approach;
     this.areaApproach.style.display = approach ? 'block' : 'none';
+    const nearWaystone = isNearWaystone(this.state);
+    this.waystonePrompt.style.display = nearWaystone ? 'block' : 'none';
+    if (nearWaystone) {
+      const origin = waystoneOriginView(this.state);
+      const count = waystoneDestinations(this.state).length;
+      this.waystoneStatus.textContent = !origin.active ? origin.reason
+        : count ? `${count} destination${count === 1 ? '' : 's'} available.`
+        : 'No routes unlocked yet. Your first expedition will open the network.';
+    }
     const cache = deathCacheView(this.state);
     this.cacheTimer.style.display = cache ? 'block' : 'none';
     this.cacheTimer.textContent = cache
@@ -281,6 +316,7 @@ export class WorldNavigator {
     this.mapPanel.removeEventListener('keydown', this.onKeyDown);
     this.mapToggleButton.removeEventListener('click', this.toggleCollapsed);
     this.questButton.removeEventListener('click', this.toggleQuests);
+    this.waystoneButton.removeEventListener('click', this.openWaystone);
     this.worldMap.destroy();
     this.root.remove();
   }
@@ -306,6 +342,10 @@ export class WorldNavigator {
     }
   };
 
+  private openWaystone = (): void => {
+    this.worldMap.showWaystone(this.waystoneButton);
+  };
+
   private openWorldMap = (): void => {
     this.worldMap.show(this.mapPanel);
   };
@@ -325,35 +365,10 @@ export class WorldNavigator {
     if (!ctx) throw new Error('Mini map terrain context is unavailable');
     this.terrainLayer = layer;
     this.terrainSignature = signature;
-    ctx.fillStyle = areaPalette(this.state.currentArea.theme).minimap;
-    ctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
-
-    // Landscape is sampled from the same authoritative terrain queries as
-    // movement and both world renderers. Two-tile sampling keeps this redraw
-    // inexpensive while retaining rivers, lakes, bridges, and ridge walls.
-    for (let tileY = 0; tileY < WORLD_TILES; tileY += 2) {
-      for (let tileX = 0; tileX < WORLD_TILES; tileX += 2) {
-        const terrain = terrainAtWithBuildings(this.state.seed, this.state.currentArea, this.state.buildings, tileX, tileY);
-        if (terrain === 'ground') continue;
-        ctx.fillStyle = terrain === 'deep-water' ? '#245f78'
-          : terrain === 'shallow-water' ? '#4a9ca0'
-            : terrain === 'bridge' ? '#b3834f'
-              : '#4d5653';
-        const x = Math.floor(tileX / WORLD_TILES * MAP_SIZE);
-        const y = Math.floor(tileY / WORLD_TILES * MAP_SIZE);
-        const size = Math.max(1, Math.ceil(2 / WORLD_TILES * MAP_SIZE));
-        ctx.fillRect(x, y, size, size);
-      }
-    }
-
-    // A subtle grid makes the 160-tile coordinate system legible without noise.
-    ctx.strokeStyle = 'rgba(232,240,234,0.14)';
-    ctx.lineWidth = 1;
-    for (let tile = 40; tile < WORLD_TILES; tile += 40) {
-      const p = Math.round(tile / WORLD_TILES * MAP_SIZE) + 0.5;
-      ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, MAP_SIZE); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(MAP_SIZE, p); ctx.stroke();
-    }
+    drawMapRelief(ctx, MAP_SIZE, 2, area.theme, (x, y) =>
+      terrainAtWithBuildings(this.state.seed, area, this.state.buildings, x, y));
+    ctx.fillStyle = '#fff0c1'; ctx.font = 'bold 9px Georgia, serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText('N', 4, 3);
 
     return layer;
   }
@@ -375,10 +390,38 @@ export class WorldNavigator {
         landscape ? 2 : 3,
         landscape ? 2 : 3,
       );
+      if (!landscape) {
+        const x = building.tileX / WORLD_TILES * MAP_SIZE;
+        const y = building.tileY / WORLD_TILES * MAP_SIZE;
+        ctx.strokeStyle = '#544630'; ctx.lineWidth = 1;
+        if (building.definitionId === 'bed') {
+          ctx.fillStyle = '#fff0c1'; ctx.fillRect(x - 2, y - 1, 4, 2);
+          ctx.strokeRect(x - 2, y - 1, 4, 2);
+        } else {
+          ctx.beginPath(); ctx.moveTo(x - 2, y - 1); ctx.lineTo(x, y - 3);
+          ctx.lineTo(x + 2, y - 1); ctx.stroke();
+        }
+      }
     }
-    for (const creature of this.state.wildCreatures) this.dot(creature.x, creature.y, '#b995df', 2);
+    for (const creature of this.state.wildCreatures) {
+      const x = creature.x / WORLD_PX * MAP_SIZE; const y = creature.y / WORLD_PX * MAP_SIZE;
+      ctx.fillStyle = '#d8b6ee'; ctx.strokeStyle = '#493a52'; ctx.lineWidth = .8;
+      ctx.beginPath(); ctx.arc(x, y, 1.7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
     // Hostiles read as red so a danger minute is legible at a glance.
-    for (const raider of this.state.raiders) this.dot(raider.x, raider.y, '#ff4136', 3);
+    for (const raider of this.state.raiders) {
+      const x = raider.x / WORLD_PX * MAP_SIZE; const y = raider.y / WORLD_PX * MAP_SIZE;
+      ctx.fillStyle = '#ff6c51'; ctx.strokeStyle = '#492b25'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, y - 3); ctx.lineTo(x + 3, y + 2);
+      ctx.lineTo(x - 3, y + 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    if (this.state.currentArea.key === '0,0') {
+      const x = (ELARIS_WAYSTONE_TILE.x + .5) / WORLD_TILES * MAP_SIZE;
+      const y = (ELARIS_WAYSTONE_TILE.y + .5) / WORLD_TILES * MAP_SIZE;
+      ctx.fillStyle = '#9bf2e9'; ctx.strokeStyle = '#183c34'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, y - 3); ctx.lineTo(x + 3, y);
+      ctx.lineTo(x, y + 3); ctx.lineTo(x - 3, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
     this.drawWaterTemple();
     this.drawRegionalLandmark();
     this.drawSites();
@@ -389,7 +432,8 @@ export class WorldNavigator {
       ctx.fillStyle = '#8de4ed'; ctx.strokeStyle = '#122d35'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x + 4, y); ctx.lineTo(x, y + 4); ctx.lineTo(x - 4, y); ctx.closePath(); ctx.fill(); ctx.stroke();
     }
-    this.dot(this.state.player.x, this.state.player.y, '#fff4bd', 3);
+    drawPlayerArrow(ctx, Math.max(5, Math.min(MAP_SIZE - 5, this.state.player.x / WORLD_PX * MAP_SIZE)),
+      Math.max(5, Math.min(MAP_SIZE - 5, this.state.player.y / WORLD_PX * MAP_SIZE)), this.state.player.facing, 5);
   }
 
   /**
@@ -465,7 +509,13 @@ export class WorldNavigator {
 
   private drawNode(node: ResourceNodeState): void {
     const color = node.hp <= 0 ? '#617165' : node.kind === 'tree' ? '#123d25' : node.kind === 'stone' ? '#9ca8a0' : node.kind === 'berry-bush' ? '#c75b72' : '#86bd5f';
-    this.dot(node.x, node.y, color, 1);
+    const x = node.x / WORLD_PX * MAP_SIZE; const y = node.y / WORLD_PX * MAP_SIZE;
+    if (node.kind === 'tree' && node.hp > 0) {
+      this.context.fillStyle = 'rgba(20,40,24,.25)'; this.context.fillRect(x, y, 3, 3);
+      this.context.fillStyle = '#315a3b'; this.context.beginPath();
+      this.context.arc(x, y, 1.8, 0, Math.PI * 2); this.context.fill();
+      this.context.fillStyle = '#6e9860'; this.context.fillRect(x - 1, y - 1, 1, 1);
+    } else this.dot(node.x, node.y, color, node.kind === 'stone' ? 2 : 1);
   }
 
   private dot(x: number, y: number, color: string, size: number): void {

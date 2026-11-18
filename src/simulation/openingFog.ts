@@ -3,7 +3,7 @@ import { TICKS_PER_SECOND } from '../config/balance';
 import { TILE_SIZE, WORLD_PX } from '../config/platform';
 import { completeOpeningMilestone } from './onboardingProgress';
 import { shelterChecklist } from './openingShelter';
-import { isPlayerSheltered, survivalSchedule } from './survivalCycle';
+import { ELARIS_SANCTUARY_TILE, isPlayerSheltered, survivalSchedule } from './survivalCycle';
 import type { GameState } from './state';
 
 /** Called by simulation, never by animations. Tick sampling cannot be advanced by opening a menu. */
@@ -81,10 +81,10 @@ export function openingFogGuidance(state: GameState): { title: string; detail: s
   if (schedule.phase === 'danger' && schedule.threat === 'fog') {
     return { title: `Fog clears in ${schedule.label}`, detail: isPlayerSheltered(state)
       ? 'You are protected here. Organize your Storage Box or finish safe construction while the fog passes. Keep the purifier inside an enclosed room.'
-      : 'You are exposed. Enter purified air now. A broken enclosure reduces the purifier to its nearby tiles. Repair the missing edge or reach Elaris sanctuary at X 70, Y 90.', notice: false };
+      : `You are exposed. Enter purified air now. A broken enclosure reduces the purifier to its nearby tiles. Repair the missing edge or reach Elaris sanctuary at X ${ELARIS_SANCTUARY_TILE.x}, Y ${ELARIS_SANCTUARY_TILE.y}.`, notice: false };
   }
   if (schedule.openingPhase === 'preparing') return {
-    title: `First fog in ${schedule.label}`, detail: `Get inside purified air before the countdown ends. The Purified air indicator confirms protection. Place or inspect an Air Purifier to see its coverage. Prepare storage and keep your entrance clear. Elaris sanctuary at X 70, Y 90 is a fallback. Leaving Elaris ends guided protection.`, notice: false };
+    title: `First fog in ${schedule.label}`, detail: `Get inside purified air before the countdown ends. The Purified air indicator confirms protection. Place or inspect an Air Purifier to see its coverage. Prepare storage and keep your entrance clear. Elaris sanctuary at X ${ELARIS_SANCTUARY_TILE.x}, Y ${ELARIS_SANCTUARY_TILE.y} is a fallback. Leaving Elaris ends guided protection.`, notice: false };
   const home = chapter.shelterHome;
-  return { title: 'Weather the next fog', detail: `The ordinary threat cycle is running. Spend time in purified air during a fog and survive until it clears.${home ? ` Your home is in ${home.areaKey} at X ${home.tileX}, Y ${home.tileY}.` : ''} Elaris sanctuary at X 70, Y 90 is a fallback.`, notice: false };
+  return { title: 'Weather the next fog', detail: `The ordinary threat cycle is running. Spend time in purified air during a fog and survive until it clears.${home ? ` Your home is in ${home.areaKey} at X ${home.tileX}, Y ${home.tileY}.` : ''} Elaris sanctuary at X ${ELARIS_SANCTUARY_TILE.x}, Y ${ELARIS_SANCTUARY_TILE.y} is a fallback.`, notice: false };
 }

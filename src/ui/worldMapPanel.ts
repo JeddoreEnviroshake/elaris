@@ -1,3 +1,4 @@
+import { drawAtlasSettlement, drawMapRelief, drawPlayerArrow } from './mapArt';
 import { RESIDENT_CHAPTERS } from '../content/residentRestoration';
 import { WORLD_PX, WORLD_TILES } from '../config/platform';
 import {
@@ -8,7 +9,7 @@ import {
   WORLD_BOUNDS,
   type AuthoredWorldArea,
 } from '../content/world';
-import { areaPalette, describeArea } from '../simulation/areas';
+import { describeArea } from '../simulation/areas';
 import { terrainAt } from '../simulation/landscape';
 import { questViews } from '../simulation/progression';
 import type { BuildingState, GameState } from '../simulation/state';
@@ -20,12 +21,12 @@ import { deathCacheView, type DeathCacheView } from '../simulation/deathCache';
 import { BEACON_COLOR, drawBeaconMarker, drawSiteMarker } from './mapMarkers';
 import { discoveredSitesByArea, type SiteView } from '../presentation/siteViews';
 
-const CANVAS_SIZE = 560;
-const MAP_INSET = 34;
+const CANVAS_SIZE = 1000;
+const MAP_INSET = 64;
 const GRID_WIDTH = CANVAS_SIZE - MAP_INSET * 2;
 const CELL_WIDTH = GRID_WIDTH / WORLD_AREA_COLUMNS;
 const CELL_HEIGHT = GRID_WIDTH / WORLD_AREA_ROWS;
-const TERRAIN_SAMPLE_TILES = 16;
+const TERRAIN_SAMPLE_TILES = 4;
 
 interface BedMarker {
   readonly areaX: number;
@@ -45,6 +46,7 @@ export class WorldMapPanel {
   private readonly regionCards: HTMLDivElement;
   private readonly waystonePanel: HTMLDivElement;
   private readonly closeButton: HTMLButtonElement;
+  private readonly terrainLayers = new Map<string, { signature: string; canvas: HTMLCanvasElement }>();
   private returnFocus: HTMLElement | null = null;
 
   constructor(
@@ -74,13 +76,13 @@ export class WorldMapPanel {
     this.dialog.setAttribute('aria-modal', 'true');
     this.dialog.setAttribute('aria-labelledby', 'large-world-map-title');
     Object.assign(this.dialog.style, {
-      width: 'min(720px, 100%)',
+      width: 'min(1080px, 100%)',
       maxHeight: '100%',
       overflow: 'auto',
       boxSizing: 'border-box',
       padding: '12px',
       color: '#f5ecd6',
-      background: 'linear-gradient(#203328, #101a14)',
+      background: 'linear-gradient(135deg, #314334, #15251c)',
       font: '13px system-ui, sans-serif',
     } satisfies Partial<CSSStyleDeclaration>);
 
@@ -123,13 +125,13 @@ export class WorldMapPanel {
 
     const mapFrame = document.createElement('div');
     Object.assign(mapFrame.style, {
-      width: 'min(68vh, 100%)',
+      width: 'min(84vh, 100%)',
       maxWidth: `${CANVAS_SIZE}px`,
       margin: '0 auto',
       padding: '7px',
       boxSizing: 'border-box',
       border: '3px double #9b7b3c',
-      background: '#0a120d',
+      background: '#b99c62',
       boxShadow: 'inset 0 0 20px rgba(0,0,0,.75), 0 5px 18px rgba(0,0,0,.45)',
     } satisfies Partial<CSSStyleDeclaration>);
 
@@ -143,7 +145,7 @@ export class WorldMapPanel {
       width: '100%',
       height: 'auto',
       aspectRatio: '1',
-      imageRendering: 'pixelated',
+      imageRendering: 'auto',
     } satisfies Partial<CSSStyleDeclaration>);
     const context = this.canvas.getContext('2d');
     if (!context) throw new Error('Large world map canvas is unavailable');
@@ -162,13 +164,13 @@ export class WorldMapPanel {
       fontSize: '12px',
     } satisfies Partial<CSSStyleDeclaration>);
     for (const [symbol, label, color] of [
-      ['◆', 'Elaris', '#ffe08a'],
-      ['⬟', 'Town', '#bdda72'],
+      ['⌂', 'Elaris', '#ffe08a'],
+      ['⌂', 'Settlement', '#bdda72'],
       ['✦', 'Quest', '#f7cd67'],
-      ['●', 'You', '#fff4bd'],
+      ['➤', 'You', '#fff4bd'],
       ['▰', 'Bed', '#d9b36c'],
       ['▲', 'Your cache', BEACON_COLOR],
-      ['■', 'Undiscovered', '#27322b'],
+      ['▧', 'Uncharted', '#cfbd94'],
     ] as const) {
       const item = document.createElement('span');
       item.textContent = `${symbol} ${label}`;
@@ -235,6 +237,11 @@ export class WorldMapPanel {
     this.closeButton.focus();
   };
 
+  showWaystone(returnFocus?: HTMLElement): void {
+    this.show(returnFocus);
+    this.waystonePanel.scrollIntoView?.({ block: 'nearest' });
+  }
+
   close = (): void => {
     if (!this.open) return;
     this.overlay.style.display = 'none';
@@ -267,7 +274,7 @@ export class WorldMapPanel {
   private draw(): void {
     const ctx = this.context;
     ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    ctx.fillStyle = '#09130f';
+    ctx.fillStyle = '#dec99a';
     ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
     const discovered = new Set(this.state.questProgress.areaKeysVisited);
@@ -282,17 +289,20 @@ export class WorldMapPanel {
         const top = this.areaTop(areaY);
         const known = discovered.has(key);
 
-        ctx.fillStyle = known ? areaPalette(descriptor.theme).minimap : '#202b24';
+        ctx.fillStyle = '#d4c399';
         ctx.fillRect(left, top, CELL_WIDTH + 0.5, CELL_HEIGHT + 0.5);
         if (known) this.drawAreaTerrain(descriptor, left, top);
         else {
-          ctx.fillStyle = 'rgba(4, 9, 6, 0.36)';
-          ctx.fillRect(left, top, CELL_WIDTH + 0.5, CELL_HEIGHT + 0.5);
+          ctx.fillStyle = 'rgba(115,96,58,.045)';
+          for (let line = 0; line < 12; line++) ctx.fillRect(left + 6, top + line * 11, CELL_WIDTH - 12, .6);
+          ctx.fillStyle = '#9e8b62'; ctx.font = 'italic 12px Georgia, serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText('Uncharted', left + CELL_WIDTH / 2, top + CELL_HEIGHT * .8);
         }
       }
     }
 
-    ctx.strokeStyle = 'rgba(222, 205, 158, 0.16)';
+    ctx.strokeStyle = 'rgba(80,65,34,0.08)';
     ctx.lineWidth = 1;
     for (let column = 0; column <= WORLD_AREA_COLUMNS; column += 1) {
       const x = MAP_INSET + column * CELL_WIDTH;
@@ -303,6 +313,7 @@ export class WorldMapPanel {
       ctx.beginPath(); ctx.moveTo(MAP_INSET, y); ctx.lineTo(MAP_INSET + GRID_WIDTH, y); ctx.stroke();
     }
 
+    this.drawPaperDetails();
     this.drawElaris(hasElarisFallen(this.state));
     for (const area of AUTHORED_WORLD_AREAS) {
       if (area.key !== '0,0') this.drawSettlement(area, discovered.has(area.key));
@@ -332,8 +343,8 @@ export class WorldMapPanel {
     ctx.lineWidth = 2;
     ctx.strokeRect(MAP_INSET - 8, MAP_INSET - 8, GRID_WIDTH + 16, GRID_WIDTH + 16);
 
-    ctx.fillStyle = '#9cad9f';
-    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.fillStyle = '#76633f';
+    ctx.font = '600 12px Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let x = WORLD_BOUNDS.minX; x <= WORLD_BOUNDS.maxX; x += 1) {
@@ -454,7 +465,20 @@ export class WorldMapPanel {
       });
       buttons.append(button);
     }
-    this.waystonePanel.replaceChildren(heading, status, buttons);
+    const help = document.createElement('div');
+    help.textContent = 'Stand near a waystone, then choose a destination here to travel instantly. Discover a regional landmark and complete its contract in three different cycles to reach Mastered and awaken its route. Travel pauses during danger phases. Find the Elaris waystone in the eastern square at X 104, Y 85. It is also a permanent respawn point, beside its air filter.';
+    help.style.marginTop = '6px';
+    const destinations = waystoneDestinations(this.state);
+    if (origin.active && destinations.length === 0) {
+      status.textContent = 'No destinations unlocked yet. Explore a region and earn Mastered status to open its route.';
+    }
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.classList.add('elaris-button');
+    close.textContent = 'Return to world';
+    Object.assign(close.style, { minHeight: '40px', marginTop: '8px', padding: '6px 12px' });
+    close.addEventListener('click', this.close);
+    this.waystonePanel.replaceChildren(heading, status, buttons, help, close);
   }
 
   private drawRegionalLandmark(areaKey: string, areaDiscovered: boolean): void {
@@ -491,24 +515,20 @@ export class WorldMapPanel {
     top: number,
   ): void {
     const ctx = this.context;
-    const sampleWidth = CELL_WIDTH * TERRAIN_SAMPLE_TILES / WORLD_TILES;
-    const sampleHeight = CELL_HEIGHT * TERRAIN_SAMPLE_TILES / WORLD_TILES;
-    for (let tileY = 0; tileY < WORLD_TILES; tileY += TERRAIN_SAMPLE_TILES) {
-      for (let tileX = 0; tileX < WORLD_TILES; tileX += TERRAIN_SAMPLE_TILES) {
-        const terrain = terrainAt(this.state.seed, descriptor, tileX, tileY);
-        if (terrain === 'ground') continue;
-        ctx.fillStyle = terrain === 'deep-water' ? '#1d536b'
-          : terrain === 'shallow-water' ? '#3b858c'
-            : terrain === 'bridge' ? '#aa7945'
-              : '#434c49';
-        ctx.fillRect(
-          left + tileX / WORLD_TILES * CELL_WIDTH,
-          top + tileY / WORLD_TILES * CELL_HEIGHT,
-          Math.ceil(sampleWidth),
-          Math.ceil(sampleHeight),
-        );
-      }
+    const storedArea = descriptor.key === this.state.currentArea.key
+      ? this.state.currentArea : this.state.visitedAreas[descriptor.key];
+    const terrainArea = { ...descriptor, landClearingTiles: storedArea?.landClearingTiles ?? [] };
+    const signature = JSON.stringify([this.state.seed, terrainArea]);
+    let cached = this.terrainLayers.get(descriptor.key);
+    if (!cached || cached.signature !== signature) {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(CELL_WIDTH); canvas.height = Math.ceil(CELL_HEIGHT);
+      const context = canvas.getContext('2d')!;
+      drawMapRelief(context, canvas.width, TERRAIN_SAMPLE_TILES, descriptor.theme,
+        (x, y) => terrainAt(this.state.seed, terrainArea, x, y), true);
+      cached = { signature, canvas }; this.terrainLayers.set(descriptor.key, cached);
     }
+    ctx.drawImage(cached.canvas, left, top, CELL_WIDTH, CELL_HEIGHT);
     const buildings = descriptor.key === this.state.currentArea.key
       ? this.state.buildings
       : this.state.visitedAreas[descriptor.key]?.buildings ?? [];
@@ -531,47 +551,56 @@ export class WorldMapPanel {
     const y = this.areaTop(0) + CELL_HEIGHT / 2;
     const forgeRestored = this.state.restoration.maraStage === 'returned';
     const restoredCount = Number(forgeRestored) + RESIDENT_CHAPTERS.filter(chapter => this.state.restoration.residents[chapter.id].step === chapter.steps.length).length;
-    ctx.fillStyle = restoredCount > 0 ? '#ca9157' : fallen ? '#7d7266' : '#ffe08a';
-    ctx.strokeStyle = '#4b3214';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x, y - 9);
-    ctx.lineTo(x + 7, y);
-    ctx.lineTo(x, y + 9);
-    ctx.lineTo(x - 7, y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = fallen ? '#a49688' : '#fff4bd';
-    ctx.font = '700 10px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(restoredCount > 0 ? `ELARIS (${restoredCount}/6 RESTORED)` : fallen ? 'ELARIS (RUINS)' : 'ELARIS', x, y - 11);
+    const restored = [forgeRestored, ...RESIDENT_CHAPTERS.map(chapter =>
+      this.state.restoration.residents[chapter.id].step === chapter.steps.length)];
+    drawAtlasSettlement(ctx, x, y, 'Elaris', fallen ? restored : undefined);
+    this.drawMapLabel(restoredCount > 0 ? `ELARIS (${restoredCount}/6)` : fallen ? 'ELARIS · RUINS' : 'ELARIS', x, y + 26);
   }
 
   private drawSettlement(area: AuthoredWorldArea, discovered: boolean): void {
-    const ctx = this.context;
     const x = this.areaLeft(area.x) + CELL_WIDTH / 2;
     const y = this.areaTop(area.y) + CELL_HEIGHT / 2;
-    ctx.fillStyle = discovered ? area.mapColor : '#7b897d';
-    ctx.strokeStyle = '#1a201b';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let point = 0; point < 6; point += 1) {
-      const angle = Math.PI / 3 * point - Math.PI / 2;
-      const px = x + Math.cos(angle) * 7;
-      const py = y + Math.sin(angle) * 7;
-      if (point === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+    if (discovered) drawAtlasSettlement(this.context, x, y, area.name);
+    else {
+      // Keep the existing known settlement names, but withhold their illustration.
+      this.context.fillStyle = '#9d8b65'; this.context.font = 'italic 22px Georgia, serif';
+      this.context.textAlign = 'center'; this.context.fillText('?', x, y);
     }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = discovered ? area.mapColor : '#b7c0b7';
-    ctx.font = '700 8px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(area.mapLabel, x, y - 9);
+    this.drawMapLabel(area.mapLabel, x, y + 26, !discovered);
+  }
+
+  private drawMapLabel(label: string, x: number, y: number, muted = false): void {
+    const ctx = this.context;
+    ctx.font = 'bold 12px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(233,216,175,.94)';
+    const width = Math.min(CELL_WIDTH - 5, label.length * 8 + 12);
+    ctx.fillRect(x - width / 2, y - 9, width, 18);
+    ctx.fillStyle = muted ? '#7b6947' : '#463b28';
+    ctx.fillText(label, x, y, width - 6);
+  }
+
+  private drawPaperDetails(): void {
+    const ctx = this.context;
+    // Stable flecks and faint folds belong to the page, not to the geography.
+    for (let i = 0; i < 1800; i++) {
+      const x = (i * 137.53) % CANVAS_SIZE; const y = (i * 79.31) % CANVAS_SIZE;
+      ctx.fillStyle = i % 2 ? 'rgba(77,52,20,.035)' : 'rgba(255,244,211,.09)';
+      ctx.fillRect(x, y, 1.5, .7);
+    }
+    ctx.fillStyle = 'rgba(91,65,30,.045)';
+    ctx.fillRect(CANVAS_SIZE / 2 - 2, MAP_INSET, 4, GRID_WIDTH);
+    ctx.fillRect(MAP_INSET, CANVAS_SIZE / 2 - 2, GRID_WIDTH, 4);
+    ctx.fillStyle = '#685337'; ctx.textAlign = 'center'; ctx.font = 'italic 17px Georgia, serif';
+    ctx.fillText('A field atlas of the lands of Elaris', CANVAS_SIZE / 2, 26);
+    ctx.font = 'italic 13px Georgia, serif';
+    ctx.fillText('Charted by your journeys · The road home endures', CANVAS_SIZE / 2, CANVAS_SIZE - 22);
+    // Compass rose in the lower margin.
+    const x = CANVAS_SIZE - 32; const y = CANVAS_SIZE - 35;
+    ctx.strokeStyle = '#81683e'; ctx.lineWidth = 1; ctx.beginPath();
+    ctx.moveTo(x, y - 15); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 12);
+    ctx.lineTo(x - 5, y); ctx.closePath(); ctx.stroke();
+    ctx.moveTo(x - 12, y); ctx.lineTo(x + 12, y); ctx.stroke();
+    ctx.font = 'bold 11px Georgia, serif'; ctx.fillText('N', x, y - 20);
   }
 
   private drawQuestDestination(areaKey: string): void {
@@ -580,12 +609,12 @@ export class WorldMapPanel {
     const ctx = this.context;
     const x = this.areaLeft(area.x) + CELL_WIDTH / 2;
     const y = this.areaTop(area.y) + CELL_HEIGHT / 2;
-    ctx.strokeStyle = '#f7cd67';
+    ctx.strokeStyle = '#995c25';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(x, y, 12, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = '#fff2a8';
+    ctx.fillStyle = '#653d19';
     ctx.font = '900 10px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -598,13 +627,7 @@ export class WorldMapPanel {
       + this.state.player.x / WORLD_PX * CELL_WIDTH;
     const y = this.areaTop(this.state.currentArea.y)
       + this.state.player.y / WORLD_PX * CELL_HEIGHT;
-    ctx.fillStyle = '#fff4bd';
-    ctx.strokeStyle = '#1a1408';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(x, y, 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    drawPlayerArrow(ctx, x, y, this.state.player.facing, 8);
   }
 
   /** Discovered field sites in one area, each labelled with its refill state. */
@@ -617,7 +640,7 @@ export class WorldMapPanel {
       const x = this.areaLeft(areaX!) + view.x / WORLD_PX * CELL_WIDTH;
       const y = this.areaTop(areaY!) + view.y / WORLD_PX * CELL_HEIGHT;
       drawSiteMarker(ctx, x, y, 4, view.color, view.searchedCount >= view.containerCount);
-      ctx.fillStyle = '#f5ecd6';
+      ctx.fillStyle = '#423a28';
       ctx.font = '700 8px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';

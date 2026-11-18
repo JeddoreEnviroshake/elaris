@@ -55,7 +55,8 @@ describe('stacked wall blocks', () => {
       controller.startPlacing('wood-wall');
       controller.moveGhostToWorld(40 * 16, 40.5 * 16);
       expect(controller.getPresentationState()).toMatchObject({ wallLevel: 2, valid: true });
-      expect(controller.confirm(false)).toBe(true);
+      expect(controller.confirm(false)).toBe(true); // Set start
+    expect(controller.confirm(false)).toBe(true);
       const top = state.buildings[1]!;
       expect(top.wallLevel).toBe(2);
       expect(buildOccupancy(state.buildings).boundaries.get(boundaryEdgeKey(40, 40, 'west'))).toBe(door);
@@ -103,8 +104,10 @@ describe('stacked wall blocks', () => {
     controller.startPlacing('wood-wall');
     controller.moveGhostToWorld(40.5 * 16, 40 * 16);
     expect(controller.getPresentationState()).toMatchObject({ wallLevel: 0, valid: true });
+    expect(controller.confirm(false)).toBe(true); // Set start
     expect(controller.confirm(false)).toBe(true);
     expect(controller.getPresentationState()).toMatchObject({ wallLevel: 1, valid: true });
+    expect(controller.confirm(false)).toBe(true); // Set start
     expect(controller.confirm(false)).toBe(true);
     expect(controller.getPresentationState()).toMatchObject({ wallLevel: 2, valid: true });
     expect(controller.undoLastPlacement()).toBe(true);

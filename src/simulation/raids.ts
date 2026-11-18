@@ -1,3 +1,7 @@
+import { terrainAtWithBuildings, terrainCapabilities } from './landscape';
+import { isTownPositionBlocked, townBuildingAroundPlayer, townBuildingContaining, townShellFor } from './town';
+import { shellDoorstep } from '../content/interiors';
+import { TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
 import { inTempleSanctuary } from './temples';
 import { magicShieldActive } from './magicStatus';
 import { prepareCompanionAttack, finishCompanionAttack } from './companionCombat';
@@ -33,20 +37,19 @@ import { hasElarisFallen, isElarisSanctuary } from './elarisFall';
 import { isWithinTownSafeZoneWorldPosition } from '../content/townDefences';
 import {
   beginPlayerDefeat, dangerThreatFor, isPlayerEnclosed,
-  isRespawnProtected, raidNumberFor, shelteredEnvironments, survivalSchedule,
+  isRespawnProtected, raidNumberFor, shelteredEnvironments, survivalSchedule, enclosedEnvironmentAt,
   type PlayerDefeatResult,
 } from './survivalCycle';
 import type {
   AreaSnapshot, BuildingState, EditableRaidBalance, GameBalanceState, GameState,
-  RaiderKindId, RaiderState, ResourceId,
+  RaiderKindId, RaiderState, ResourceId, RaidEmergenceState,
 } from './state';
 
 /**
  * Raid night as a tower-defence round.
  *
- * Raids fall on every other danger phase; the cycles in between bring poison
- * fog instead, and the two never overlap. That separation is what makes this
- * module's job coherent: on a raid night the air is clean, so the player is
+ * Raid nights alternate with other scheduled threats and never overlap them.
+ * On a raid night the air is clean, so the player is
  * free to leave the house and fight, and raiders are free to come looking for
  * them. See dangerThreatFor.
  *
@@ -236,74 +239,98 @@ function squaredDistance(ax: number, ay: number, bx: number, by: number): number
 /* Spawning                                                                    */
 /* -------------------------------------------------------------------------- */
 
-/**
- * Put this cycle's wave on the edge of the current area, spread along the side
- * nearest the base so a raid arrives as a front rather than a single file.
- */
+/** Two full seconds to react before a hostile can move or be targeted. */
+export const RAID_EMERGENCE_WARNING_TICKS = 2 * TICKS_PER_SECOND;
+export const RAID_RISE_TICKS = Math.floor(TICKS_PER_SECOND / 2);
+
+/** Ground must be outside rooms, town shells, water, scenery and protected Elaris. */
+export function canRaidEmergeAt(state: GameState, x: number, y: number, clearanceTiles = 6): boolean {
+  if (x < TILE_SIZE || y < TILE_SIZE || x >= WORLD_PX - TILE_SIZE || y >= WORLD_PX - TILE_SIZE) return false;
+  if (squaredDistance(x, y, state.player.x, state.player.y) < (clearanceTiles * TILE_SIZE) ** 2) return false;
+  if (isElarisSanctuary(state) && isWithinTownSafeZoneWorldPosition(x, y)) return false;
+  if (isTownPositionBlocked(state, x, y) || townBuildingContaining(state.currentArea.key, x, y)
+    || enclosedEnvironmentAt(state.buildings, x, y)) return false;
+  if (!terrainCapabilities(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings,
+    Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))).spawnable) return false;
+  if (state.buildings.some((building) => {
+    if (buildableById(building.definitionId).layer === 'boundary') return false;
+    const size = effectiveBuildingDimensions(building);
+    return x >= building.tileX * TILE_SIZE && y >= building.tileY * TILE_SIZE
+      && x < (building.tileX + size.tilesWide) * TILE_SIZE && y < (building.tileY + size.tilesHigh) * TILE_SIZE;
+  })) return false;
+  return !state.resourceNodes.some((node) => squaredDistance(x, y, node.x, node.y) < TILE_SIZE ** 2);
+}
+
+/** Same burst timing for live raids and off-screen settlement. */
+function emergenceOffsetTicks(seed: number, key: string, raid: number, index: number, size: number, span: number): number {
+  if (index < 2) return 0;
+  const rng = createRng(waveSeed(seed ^ index ^ 0x42555253, key, raid));
+  const fraction = Math.min(1000, Math.floor(Math.floor(index / 2) * 1000 / Math.max(1, Math.ceil(size / 2) - 1)) + rng.nextInt(-90, 91));
+  return Math.max(0, Math.floor(span * fraction / 1000));
+}
+
+/** Schedule a finite roster in irregular bursts, independent of the shared RNG. */
 export function spawnRaidersForCurrentArea(state: GameState): boolean {
+  if (inTempleSanctuary(state)) return false;
   const balance = state.gameBalance;
-  const exposedBuildings = raidableBuildings(state.buildings, isElarisSanctuary(state));
-  const targets = raidTargets(exposedBuildings, balance.raid.targetPriority, balance);
-  // Under 'player-first' the wave is coming for the player, so a base-less
-  // player is still raided; every other priority needs something to break.
-  const huntsPlayer = balance.raid.targetPriority === 'player-first';
-  if (targets.length === 0 && !huntsPlayer) return false;
-
-  const wave = raidWaveFor(
-    state.seed,
-    state.currentArea.key,
-    raidNumberFor(survivalSchedule(state).cycleIndex),
-    ratingTenths(exposedBuildings),
-    balance,
-    // Blueprints left in the open — carried or stashed in a box — bring extra
-    // raiders. The wave itself is what grows, so the pressure is felt as more
-    // of them coming rather than as the same wave behaving oddly.
-    blueprintWaveBonus(state),
-  );
-  if (wave.length === 0) return false;
-
-  const anchor = targets[0]
-    ? buildingCenter(targets[0])
-    : { x: Math.round(state.player.x), y: Math.round(state.player.y) };
-  // Approach from whichever edge the base is closest to; a base tucked into a
-  // corner is genuinely easier to wall off, and that should be a real reward.
-  const distances = [
-    { edge: 'west' as const, distance: anchor.x },
-    { edge: 'east' as const, distance: WORLD_PX - anchor.x },
-    { edge: 'north' as const, distance: anchor.y },
-    { edge: 'south' as const, distance: WORLD_PX - anchor.y },
-  ];
-  const closest = distances.reduce((best, candidate) => (candidate.distance < best.distance ? candidate : best));
-
-  const spread = TILE_SIZE * 2;
+  const exposed = raidableBuildings(state.buildings, isElarisSanctuary(state));
+  const targets = raidTargets(exposed, balance.raid.targetPriority, balance);
+  const timer = survivalSchedule(state);
+  if (timer.phase !== 'danger' || timer.threat !== 'raid') return false;
+  const raidNumber = raidNumberFor(timer.cycleIndex);
+  const wave = raidWaveFor(state.seed, state.currentArea.key, raidNumber, ratingTenths(exposed), balance, blueprintWaveBonus(state));
+  const rng = createRng(waveSeed(state.seed ^ 0x47524f55, state.currentArea.key, raidNumber));
+  const base = targets[0] ? buildingCenter(targets[0]) : state.player;
+  const anchor = balance.raid.targetPriority === 'player-first' ? state.player : base;
+  const remaining = Math.max(0, (timer.dangerDurationTicks ?? 0) - (timer.dangerElapsedTicks ?? 0));
+  // Reserve a final fighting window; never produce a warning that outlives dawn.
+  const spreadTicks = Math.max(0, remaining - RAID_EMERGENCE_WARNING_TICKS - 8 * TICKS_PER_SECOND);
+  const queue = state.raidEmergences ??= [];
   wave.forEach((kindId, index) => {
-    // Wave raiders take the level of the base they are walking at, so a camp
-    // built out on the map's edge is raided by the same rank of enemy that
-    // roams around it rather than by the level 1s the home area gets.
-    const level = spawnLevel(state.currentArea.key, anchor.x, anchor.y, state.gameBalance.world);
-    const definition = leveledRaiderDefinition(state, { kindId, level });
-    // Alternate either side of the anchor so the wave straddles the base line.
-    const offset = (index % 2 === 0 ? 1 : -1) * Math.ceil(index / 2) * spread;
-    const along = clampToWorld((closest.edge === 'west' || closest.edge === 'east' ? anchor.y : anchor.x) + offset);
-    const spawn = closest.edge === 'west' ? { x: TILE_SIZE / 2, y: along }
-      : closest.edge === 'east' ? { x: WORLD_PX - TILE_SIZE / 2, y: along }
-        : closest.edge === 'north' ? { x: along, y: TILE_SIZE / 2 }
-          : { x: along, y: WORLD_PX - TILE_SIZE / 2 };
-
-    state.raiders.push({
-      id: `raider-${state.nextEntityId}`,
-      kindId,
-      x: Math.round(spawn.x),
-      y: Math.round(spawn.y),
-      hp: definition.maxHp,
-      maxHp: definition.maxHp,
-      level,
-      targetBuildingId: null,
-      nextAttackTick: state.tick + definition.attackCooldownTicks,
-    });
-    state.nextEntityId += 1;
+    let spawn: { x: number; y: number } | undefined;
+    for (let attempt = 0; attempt < 240; attempt += 1) {
+      const radius = rng.nextInt(9, 23);
+      const angle = rng.nextFloat() * Math.PI * 2;
+      const candidate = {
+        x: Math.floor(clampToWorld(anchor.x + Math.cos(angle) * radius * TILE_SIZE) / TILE_SIZE) * TILE_SIZE + TILE_SIZE / 2,
+        y: Math.floor(clampToWorld(anchor.y + Math.sin(angle) * radius * TILE_SIZE) / TILE_SIZE) * TILE_SIZE + TILE_SIZE / 2,
+      };
+      if (canRaidEmergeAt(state, candidate.x, candidate.y)
+        && queue.every((entry) => squaredDistance(entry.x, entry.y, candidate.x, candidate.y) >= (2 * TILE_SIZE) ** 2)) {
+        spawn = candidate; break;
+      }
+    }
+    if (!spawn || remaining < RAID_EMERGENCE_WARNING_TICKS) return;
+    const warningAtTick = state.tick + emergenceOffsetTicks(state.seed, state.currentArea.key, raidNumber, index, wave.length, spreadTicks);
+    queue.push({ id: `raider-${state.nextEntityId++}`, areaKey: state.currentArea.key, cycleIndex: timer.cycleIndex,
+      kindId, ...spawn, level: spawnLevel(state.currentArea.key, Math.round(anchor.x), Math.round(anchor.y), balance.world),
+      warningAtTick, emergesAtTick: warningAtTick + RAID_EMERGENCE_WARNING_TICKS });
   });
-  return true;
+  return queue.length > 0;
+}
+
+/** Only active warnings are exposed to presentation; queued enemies cannot be shot. */
+export function raidEmergenceWarnings(state: GameState): readonly RaidEmergenceState[] {
+  return (state.raidEmergences ?? []).filter((entry) => entry.areaKey === state.currentArea.key
+    && entry.cycleIndex === state.raidCycleIndex && entry.warningAtTick <= state.tick && entry.emergesAtTick > state.tick);
+}
+
+function advanceEmergences(state: GameState): boolean {
+  let changed = false;
+  state.raidEmergences = (state.raidEmergences ?? []).filter((entry) => {
+    // Travel keeps the existing rule: a departed live raid is settled, not replayed.
+    if (entry.areaKey !== state.currentArea.key || entry.cycleIndex !== state.raidCycleIndex) { changed = true; return false; }
+    if (state.tick < entry.emergesAtTick) return true;
+    changed = true;
+    // Building over a warning, or moving onto it, must never create an indoor ambush.
+    if (!canRaidEmergeAt(state, entry.x, entry.y, 2)) return false;
+    const definition = leveledRaiderDefinition(state, entry);
+    state.raiders.push({ id: entry.id, kindId: entry.kindId, x: entry.x, y: entry.y, level: entry.level,
+      hp: definition.maxHp, maxHp: definition.maxHp, targetBuildingId: null,
+      emergedAtTick: state.tick, nextAttackTick: state.tick + RAID_RISE_TICKS + definition.attackCooldownTicks });
+    return false;
+  });
+  return changed;
 }
 
 function clampToWorld(value: number): number {
@@ -336,6 +363,7 @@ export function advanceRaid(state: GameState): RaidAdvanceResult {
     }
     state.raidCycleIndex = cycleIndex;
     state.raidSettledAreaKeys = [];
+    state.raidEmergences = [];
     // Only the finished wave is swept. Roamers live in the world, not in the
     // raid, and clearing them here would delete the overworld's only enemies
     // every time a cycle ticked over.
@@ -348,6 +376,7 @@ export function advanceRaid(state: GameState): RaidAdvanceResult {
 
   const timer = survivalSchedule(state);
   if (timer.phase !== 'danger' || timer.threat !== 'raid') {
+    if (state.raidEmergences?.length) { state.raidEmergences = []; changed = true; }
     if (state.raiders.some((raider) => !raider.roaming)) {
       state.raiders = state.raiders.filter((raider) => raider.roaming);
       changed = true;
@@ -370,6 +399,8 @@ export function advanceRaid(state: GameState): RaidAdvanceResult {
     if (spawnRaidersForCurrentArea(state)) changed = true;
   }
 
+  if (advanceEmergences(state)) changed = true;
+
   if (state.raiders.length === 0) return absentReports ? { changed: true, absentReports } : { changed };
 
   const advance = advanceRaiders(state);
@@ -389,20 +420,7 @@ interface RaiderAdvance {
   defeat?: PlayerDefeatResult;
 }
 
-/**
- * Whether the player is on the menu at all.
- *
- * Sealed inside any enclosed room the player is invisible to a raid, and this
- * is the rule that keeps "wait it out" a real option: raiders go back to
- * chewing the base, which costs some structure health but never the run. Note
- * it asks for enclosure, not purification — raid night is survived behind
- * walls, and the Air Purifier is a fog-night concern.
- */
-/**
- * Whether anything hostile is allowed to come for the player right now.
- * Shared with wild creatures so a respawning or walled-in player is off limits
- * to every hostile in the world, not just to raiders.
- */
+/** Enclosure blocks damage, while wave pursuit can continue toward the refuge. */
 export function playerIsHuntable(state: GameState): boolean {
   return state.pendingRespawn === null
     && state.player.hp > 0
@@ -417,9 +435,7 @@ function advanceRaiders(state: GameState): RaiderAdvance {
     balance.raid.targetPriority,
     balance,
   );
-  const huntable = playerIsHuntable(state);
-  // 'player-first' is aggro at unlimited range: the wave crosses the map for the
-  // player and only remembers the base once they are sealed in or down.
+  // Admin player-first overrides initial detection range; shelter still blocks damage.
   const alwaysHunts = balance.raid.targetPriority === 'player-first';
   // An unregistered blueprint widens the net raiders notice you from. Applied
   // here rather than baked into balance so the Admin panel keeps showing the
@@ -434,10 +450,17 @@ function advanceRaiders(state: GameState): RaiderAdvance {
     // Roamers are advanced by advanceRoamers; a raid never commands them.
     if (raider.roaming) continue;
     const definition = leveledRaiderDefinition(state, raider);
-
-    if (huntable
-      && (alwaysHunts
-        || squaredDistance(raider.x, raider.y, state.player.x, state.player.y) <= aggroRangeSq)) {
+    if (raider.emergedAtTick !== undefined && state.tick < raider.emergedAtTick + RAID_RISE_TICKS) continue;
+    const distance = squaredDistance(raider.x, raider.y, state.player.x, state.player.y);
+    const hasBaseTarget = (groups[0]?.length ?? 0) > 0;
+    // Breakers hold their siege assignment unless the player is in melee range.
+    // Stalkers detect farther out; every detected wave enemy remembers the player.
+    const detects = distance <= aggroRangeSq * (raider.kindId === 'stalker' ? 4 : 1);
+    const pursues = alwaysHunts || raider.chasingPlayer || detects || !hasBaseTarget;
+    const breakerSieging = raider.kindId === 'breaker' && hasBaseTarget && distance > ATTACK_REACH_SQ;
+    const mayPursue = state.player.hp > 0 && !isRespawnProtected(state) && !inTempleSanctuary(state);
+    if (mayPursue && pursues && !breakerSieging) {
+      raider.chasingPlayer = true;
       const hunt = huntPlayer(state, raider, definition);
       if (hunt.changed) changed = true;
       if (hunt.defeat) return { changed: true, defeat: hunt.defeat };
@@ -488,6 +511,14 @@ function huntPlayer(
   definition: RaiderDefinition,
 ): RaiderAdvance {
   const player = state.player;
+  const approach = raidPursuitPoint(state, raider);
+  const canHit = playerIsHuntable(state);
+  if (!canHit) {
+    const blocking = stepRaider(state, raider, definition, approach);
+    raider.targetBuildingId = blocking?.id ?? null;
+    if (blocking) attack(state, raider, definition, blocking);
+    return { changed: true };
+  }
   if (squaredDistance(raider.x, raider.y, player.x, player.y) <= ATTACK_REACH_SQ) {
     // In reach is not the same as reachable. A raider pressed against the far
     // side of a wall swings at the wall, never through it — the player may shoot
@@ -512,12 +543,48 @@ function huntPlayer(
   // raider positions must stay whole — an unrounded target would hand stepRaider
   // a fractional step and break the canonical state hash mid-raid.
   const blocking = stepRaider(state, raider, definition, {
-    x: Math.round(player.x),
-    y: Math.round(player.y),
+    x: approach.x,
+    y: approach.y,
   });
   raider.targetBuildingId = blocking?.id ?? null;
   if (blocking) attack(state, raider, definition, blocking);
   return { changed: true };
+}
+
+/** Preserve safe refuges without erasing the pursuing threat. */
+export function raidPursuitPoint(state: GameState, raider: RaiderState): { x: number; y: number } {
+  const player = state.player;
+  if (isElarisSanctuary(state) && isWithinTownSafeZoneWorldPosition(player.x, player.y)) {
+    let best = { x: raider.x, y: raider.y };
+    let score = Infinity;
+    for (const segment of TOWN_PERIMETER_SEGMENTS) {
+      const ax = segment.start.x * TILE_SIZE, ay = segment.start.y * TILE_SIZE;
+      const dx = (segment.end.x - segment.start.x) * TILE_SIZE, dy = (segment.end.y - segment.start.y) * TILE_SIZE;
+      const t = Math.max(0, Math.min(1, ((player.x - ax) * dx + (player.y - ay) * dy) / (dx * dx + dy * dy)));
+      for (const sign of [-1, 1]) {
+        const length = Math.hypot(dx, dy);
+        const point = { x: Math.round(ax + dx * t - sign * dy / length * TILE_SIZE), y: Math.round(ay + dy * t + sign * dx / length * TILE_SIZE) };
+        if (isWithinTownSafeZoneWorldPosition(point.x, point.y)) continue;
+        const value = squaredDistance(point.x, point.y, player.x, player.y) + Math.floor(squaredDistance(point.x, point.y, raider.x, raider.y) / 4);
+        if (value < score) { best = point; score = value; }
+      }
+    }
+    return best;
+  }
+  const shop = townBuildingAroundPlayer(state);
+  if (shop) {
+    const door = shellDoorstep(townShellFor(shop));
+    return { x: Math.round((shop.footprint.tileX + door.x) * TILE_SIZE), y: Math.round((shop.footprint.tileY + door.y) * TILE_SIZE) };
+  }
+  let x = Math.round(player.x), y = Math.round(player.y);
+  if (!raider.roaming && playerIsHuntable(state) && raider.kindId === 'stalker' && squaredDistance(raider.x, raider.y, x, y) > (4 * TILE_SIZE) ** 2) {
+    // Stable left/right flank; it closes directly once within striking distance.
+    const side = [...raider.id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2 ? 1 : -1;
+    const dx = x - raider.x, dy = y - raider.y, length = Math.hypot(dx, dy);
+    x += Math.round(-dy / length * 3 * TILE_SIZE * side);
+    y += Math.round(dx / length * 3 * TILE_SIZE * side);
+  }
+  return { x: clampToWorld(x), y: clampToWorld(y) };
 }
 
 function nearestTarget(raider: RaiderState, targets: readonly BuildingState[]): BuildingState | null {
@@ -549,20 +616,70 @@ function stepRaider(
   definition: RaiderDefinition,
   target: { x: number; y: number },
 ): BuildingState | null {
-  const dx = target.x - raider.x;
-  const dy = target.y - raider.y;
-  const horizontal = Math.abs(dx) >= Math.abs(dy);
+  let destination = target;
+  const waypoint = raider.raidWaypoint;
+  if (waypoint && state.tick < waypoint.untilTick && waypoint.x === raider.x && waypoint.y === raider.y) return null;
+  if (waypoint && state.tick < waypoint.untilTick
+    && squaredDistance(raider.x, raider.y, waypoint.x, waypoint.y) > 1) destination = waypoint;
+  else delete raider.raidWaypoint;
+  let dx = destination.x - raider.x, dy = destination.y - raider.y;
+  let horizontal = Math.abs(dx) >= Math.abs(dy);
+  const directX = raider.x + (horizontal ? Math.sign(dx) : 0) * Math.min(definition.speedPxPerTick, Math.abs(dx));
+  const directY = raider.y + (horizontal ? 0 : Math.sign(dy)) * Math.min(definition.speedPxPerTick, Math.abs(dy));
+  if (!raider.roaming && raidGroundBlocked(state, directX, directY)) {
+    destination = raidDetour(state, raider, target);
+    const stalled = destination.x === raider.x && destination.y === raider.y;
+    raider.raidWaypoint = { ...destination, untilTick: state.tick + (stalled ? 15 : TICKS_PER_SECOND) };
+    dx = destination.x - raider.x; dy = destination.y - raider.y;
+    horizontal = Math.abs(dx) >= Math.abs(dy);
+  }
   const directionX = horizontal ? Math.sign(dx) as -1 | 0 | 1 : 0;
   const directionY = horizontal ? 0 : Math.sign(dy) as -1 | 0 | 1;
   if (directionX === 0 && directionY === 0) return null;
-
   const blocking = blockingBoundary(state.buildings, raider.x, raider.y, directionX, directionY);
   if (blocking) return blocking;
-
   const step = Math.min(definition.speedPxPerTick, Math.abs(horizontal ? dx : dy));
-  raider.x += directionX * step;
-  raider.y += directionY * step;
+  const nextX = raider.x + directionX * step, nextY = raider.y + directionY * step;
+  if (!raider.roaming && raidGroundBlocked(state, nextX, nextY)) return null;
+  raider.x = nextX; raider.y = nextY;
   return null;
+}
+
+function raidGroundBlocked(state: GameState, x: number, y: number): boolean {
+  return x < 0 || y < 0 || x >= WORLD_PX || y >= WORLD_PX
+    || isTownPositionBlocked(state, x, y)
+    || (isElarisSanctuary(state) && isWithinTownSafeZoneWorldPosition(x, y))
+    || !terrainCapabilities(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings,
+      Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))).walkable;
+}
+
+/** Bounded deterministic A*: route around authored shells/water, break player walls. */
+function raidDetour(state: GameState, raider: RaiderState, target: { x: number; y: number }): { x: number; y: number } {
+  const sx = Math.floor(raider.x / TILE_SIZE), sy = Math.floor(raider.y / TILE_SIZE);
+  type Node = { x: number; y: number; cost: number; first: { x: number; y: number } };
+  const heuristic = (x: number, y: number) => Math.abs(x - target.x / TILE_SIZE) + Math.abs(y - target.y / TILE_SIZE);
+  const open: Node[] = [{ x: sx, y: sy, cost: 0, first: { x: raider.x, y: raider.y } }];
+  const seen = new Set<string>();
+  const queued = new Set<string>([`${sx},${sy}`]);
+  let best = open[0]!;
+  for (let count = 0; open.length && count < 400; count++) {
+    let index = 0;
+    for (let i = 1; i < open.length; i++) if (open[i]!.cost + heuristic(open[i]!.x, open[i]!.y) < open[index]!.cost + heuristic(open[index]!.x, open[index]!.y)) index = i;
+    const node = open.splice(index, 1)[0]!;
+    const key = `${node.x},${node.y}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (heuristic(node.x, node.y) < heuristic(best.x, best.y)) best = node;
+    if (heuristic(node.x, node.y) <= 1) return node.first;
+    for (const [ox, oy] of [[1,0],[0,1],[-1,0],[0,-1]] as const) {
+      const x = node.x + ox, y = node.y + oy;
+      const point = { x: x * TILE_SIZE + TILE_SIZE / 2, y: y * TILE_SIZE + TILE_SIZE / 2 };
+      if (queued.has(`${x},${y}`) || raidGroundBlocked(state, point.x, point.y)) continue;
+      queued.add(`${x},${y}`);
+      open.push({ x, y, cost: node.cost + 1, first: node.cost === 0 ? point : node.first });
+    }
+  }
+  return best.first;
 }
 
 /**
@@ -626,6 +743,7 @@ function nudge(
   const x = clampToWorld(raider.x + directionX * distance);
   const y = clampToWorld(raider.y + directionY * distance);
   if (x === raider.x && y === raider.y) return false;
+  if (!raider.roaming && raidGroundBlocked(state, x, y)) return false;
   raider.x = x;
   raider.y = y;
   return true;
@@ -753,11 +871,11 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
   if (spawnSiteGuardsIfShort(state)) changed = true;
 
   const balance = state.gameBalance.defense;
+  const huntable = playerIsHuntable(state);
   const safetyBps = snarlfoxDetectionMultiplierBps(state, state.player.x, state.player.y);
   const roamerLeashSq = (balance.roamerLeashTiles * TILE_SIZE) ** 2;
   // Guards give up at a shorter distance from the player than other roamers.
   const guardLeashSq = (state.gameBalance.outlands.guardLeashTiles * TILE_SIZE) ** 2;
-  const huntable = playerIsHuntable(state);
 
   // Copied so defeat can stop hostility immediately without carrying on
   // through stale combat decisions.
@@ -1244,15 +1362,17 @@ function settleBase(
     raidTargets(exposedBuildings, balance.raid.targetPriority, balance)[0] ?? exposedBuildings[0]!,
   );
   const level = spawnLevel(key, anchor.x, anchor.y, balance.world);
-  for (const kindId of wave) {
+  for (const [index, kindId] of wave.entries()) {
     const definition = leveledRaiderDefinition(state, { kindId, level });
     if (firepower >= definition.maxHp) {
       firepower -= definition.maxHp;
       defeated += 1;
       continue;
     }
-    // A survivor spends the whole danger minute hitting the base.
-    structureDamage += definition.damage * Math.floor(roundTicks / definition.attackCooldownTicks);
+    const span = Math.max(0, roundTicks - RAID_EMERGENCE_WARNING_TICKS - 8 * TICKS_PER_SECOND);
+    const arrival = emergenceOffsetTicks(state.seed, key, raidNumberFor(cycleIndex), index, wave.length, span);
+    const fightingTicks = Math.max(0, roundTicks - arrival - RAID_EMERGENCE_WARNING_TICKS - RAID_RISE_TICKS);
+    structureDamage += definition.damage * Math.floor(fightingTicks / definition.attackCooldownTicks);
   }
 
   const destroyed = applyStructureDamage(state, area, structureDamage);

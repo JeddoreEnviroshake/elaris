@@ -169,9 +169,9 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
       game.events.off(Phaser.Core.Events.POST_STEP, renderer3d.renderFrame);
       renderer3d.dispose();
     });
-    renderer3d.setWorldPointerHandler((worldX, worldY, intent, clientX, clientY) => {
+    renderer3d.setWorldPointerHandler((worldX, worldY, intent, clientX, clientY, wallHeight) => {
       const scene = game.scene.getScene('world') as WorldScene | null;
-      scene?.handle3DWorldPointer(worldX, worldY, intent, clientX, clientY);
+      scene?.handle3DWorldPointer(worldX, worldY, intent, clientX, clientY, wallHeight);
     });
 
     // --- orientation-change scale correction ---
@@ -366,4 +366,10 @@ window.addEventListener('pagehide', (event: PageTransitionEvent) => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') void activeController?.flush();
 });
-await showMenu();
+if (new URLSearchParams(location.search).has('movementLab')) {
+  const { startMovementLab } = await import('./three/movementLab');
+  const disposeLab = startMovementLab(appEl);
+  window.addEventListener('pagehide', () => disposeLab(), { once: true });
+} else {
+  await showMenu();
+}

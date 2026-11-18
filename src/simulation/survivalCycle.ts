@@ -1,3 +1,4 @@
+import { ELARIS_WAYSTONE_TILE } from '../content/townDefences';
 import { magicShieldActive } from './magicStatus';
 import {
   CLOTH_MASK_PROTECTION_SECONDS,
@@ -43,7 +44,7 @@ export const SURVIVAL_CYCLE_TICKS = SURVIVAL_CYCLE_SECONDS * TICKS_PER_SECOND;
 /** An unenclosed purifier protects its own tile and every immediately adjacent tile. */
 export const OUTDOOR_PURIFIER_RADIUS_TILES = 1;
 export const RESPAWN_PROTECTION_SECONDS = 5;
-export const ELARIS_SANCTUARY_TILE = { x: 70, y: 90 } as const;
+export const ELARIS_SANCTUARY_TILE = ELARIS_WAYSTONE_TILE;
 
 /**
  * Cycle timing as the shipped defaults describe it. Every function here accepts

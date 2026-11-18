@@ -222,7 +222,7 @@ describe('opening chapter and early Tuftle partnership', () => {
     const { save, migrated } = migrateToCurrent(raw);
     expect(migrated).toBe(true);
     // v105 resets every older save to Lightning only and queues the one-time fade notice.
-    expect(save.state).toEqual({ ...previous, codex: save.state.codex, selectedMagic: 'lightning',
+    expect(save.state).toEqual({ ...previous, unlockedMagic: [], codex: save.state.codex, selectedMagic: 'lightning',
       levitationPaidUntilTick: 0, magicShieldUntilTick: 0,
       elementalTemples: { ...previous.elementalTemples, fadeNoticePending: true } });
     expect(save.state.codex.creatures).toContain('tuftle');

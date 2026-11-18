@@ -88,7 +88,11 @@ export class SessionMenu {
     this.message.setAttribute('role', 'status'); this.message.setAttribute('aria-live', 'polite');
     this.retry = uiButton('Try again', () => { void this.run(() => this.actions.onRetry()); });
     this.retry.hidden = true;
-    choices.append(buttons, this.form, this.message, this.retry);
+    const movementLab = uiButton('Try the movement courtyard', () => {
+      const url = new URL(location.href); url.searchParams.set('movementLab', '1'); location.assign(url);
+    });
+    movementLab.style.marginTop = '14px';
+    choices.append(buttons, this.form, this.message, this.retry, movementLab);
     const note = document.createElement('p'); note.className = 'elaris-session-note';
     note.textContent = 'Local worlds are saved on this device and playable offline. Export a save to keep a portable copy.';
     inner.append(brand, card, choices, note); this.root.append(style, inner); parent.append(this.root);

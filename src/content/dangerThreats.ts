@@ -84,7 +84,7 @@ export const DANGER_THREAT_COPY: Readonly<Record<DangerThreat, DangerThreatCopy>
     spokenName: 'night raid',
     spokenNameCapitalized: 'Night raid',
     preparation: 'Close your walls, load the turrets, and carry arrows.',
-    active: 'Hold the walls or seal yourself in until dawn.',
+    active: 'Watch the ground. Hold the walls and survive until dawn.',
     cover: { badge: 'SEALED IN', spoken: 'sealed in' },
   },
   storm: {

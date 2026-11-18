@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type * as THREE from 'three';
 import type { FirstPersonHands } from '../../src/three/firstPersonHands';
 import type { GameState } from '../../src/simulation/state';
@@ -13,12 +13,21 @@ type Debug = {
   __renderer3d: { firstPersonHands: FirstPersonHands; firstPersonCamera: THREE.PerspectiveCamera };
 };
 
+// The view switch lives in Admin now; these checks exercise the hand renderer.
+async function setView(page: Page, mode: 'first-person' | 'overhead'): Promise<void> {
+  await page.evaluate(async mode => {
+    const path = '/src/three/firstPersonView.ts';
+    const { firstPersonView } = await import(path);
+    firstPersonView.setRequested(mode);
+  }, mode);
+}
+
 test('first-person hands animate real gathering and combat without moving the camera', async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (/Shader Error|VALIDATE_STATUS/.test(message.text())) errors.push(message.text()); });
   await openApp(page); await waitForDebugHandles(page);
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await setView(page, 'first-person');
   await page.evaluate(async () => {
     const path = '/src/three/firstPersonView.ts';
     const { firstPersonView } = await import(path);
@@ -65,14 +74,13 @@ test('first-person hands animate real gathering and combat without moving the ca
       const cameraBefore = [...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov];
       const hp = resource ? scene.state.resourceNodes[0]!.hp : scene.state.wildCreatures[0]!.hp;
       if (resource) scene.performContextAction(); else scene.performCreatureAttack('hand-enemy');
-      const damage = hp - (resource ? scene.state.resourceNodes[0]!.hp : scene.state.wildCreatures[0]!.hp);
       const frames: Array<{ motion: unknown; pose: number[]; camera: number[] }> = [];
       const start = performance.now();
       return new Promise<{ damage: number; frames: typeof frames; cameraBefore: number[] }>(resolve => {
         const sample = (): void => {
           frames.push({ motion: hands.root.userData.motion, pose: [...hands.right.root.position.toArray(), ...hands.right.root.quaternion.toArray()],
             camera: [...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov] });
-          if (performance.now() - start > 750) resolve({ damage, frames, cameraBefore });
+          if (performance.now() - start > 750) resolve({ damage: hp - (resource ? scene.state.resourceNodes[0]!.hp : scene.state.wildCreatures[0]!.hp), frames, cameraBefore });
           else requestAnimationFrame(sample);
         };
         requestAnimationFrame(sample);
@@ -83,7 +91,7 @@ test('first-person hands animate real gathering and combat without moving the ca
     expect(new Set(samples.frames.map(frame => JSON.stringify(frame.pose))).size).toBeGreaterThan(2);
     expect(samples.frames.every(frame => JSON.stringify(frame.camera) === JSON.stringify(samples.cameraBefore))).toBe(true);
   }
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await setView(page, 'overhead');
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__renderer3d.firstPersonHands.root.visible)).toBe(false);
   expect(errors).toEqual([]);
 });
@@ -97,7 +105,7 @@ test('first-person hands remain steady and readable in portrait and landscape', 
     scene.state.tools = [{ instanceId: 'phone-sword', definitionId: 'iron-sword', durability: 230, maxDurability: 230, powerRank: 0, speedRank: 0, durabilityRank: 0 }];
     scene.state.equippedToolId = 'phone-sword';
   });
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await setView(page, 'first-person');
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__renderer3d.firstPersonHands.root.visible)).toBe(true);
   for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
     await page.setViewportSize(viewport);
@@ -145,7 +153,7 @@ test('Mine Stone hits the rock in the crosshair instead of a closer rock behind 
     scene.stickyTarget = null;
     scene.buildResourceNodes(); scene.syncWildCreatures(); scene.snapRenderPoseToState();
   });
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await setView(page, 'first-person');
   await page.evaluate(async () => {
     const path = '/src/three/firstPersonView.ts';
     const { firstPersonView } = await import(path);

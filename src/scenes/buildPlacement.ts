@@ -272,6 +272,7 @@ export function placementTargetFromWorld(
   worldX: number,
   worldY: number,
   options: PlacementOptions = {},
+  snapToValid = true,
 ): PlacementTarget {
   if (def.layer === 'boundary') {
     const target = boundaryPlacementNearSurface(state.buildings, def, worldX, worldY);
@@ -285,7 +286,7 @@ export function placementTargetFromWorld(
     def,
     options.rotated === true,
   );
-  if (checkPlacement(state, state.buildings, def, raw.tileX, raw.tileY, options).ok) {
+  if (!snapToValid || checkPlacement(state, state.buildings, def, raw.tileX, raw.tileY, options).ok) {
     return { ...raw, magnetized: false };
   }
 

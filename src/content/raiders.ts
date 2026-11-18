@@ -92,7 +92,7 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     levelMultiplierBps: 2_500,
   },
   {
-    // Fast and fragile: reaches the facilities first if the outer ring is thin.
+    // Fast hunter: detects farther out and approaches the player from a flank.
     kindId: 'stalker',
     displayName: 'Stalker',
     maxHp: 45,

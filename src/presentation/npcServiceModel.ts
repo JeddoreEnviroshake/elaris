@@ -197,13 +197,15 @@ function arcaneStudyOffer(state: GameState): NpcServiceOfferModel {
   return offer(
     'arcane-study',
     `Arcane Study · ${cost} coins`,
-    `Next lesson: ${lesson} · studied ${state.arcaneStudyPurchases} times; each lesson costs more`,
+    next
+      ? `Buy a building blueprint: ${lesson}. Permanently learn it for building. Each purchase costs more.`
+      : 'You have learned all available building blueprints.',
     [action(
       'purchase-arcane-study',
-      `Study${unavailable === null ? ` · score → ${state.coins - cost}` : ''}`,
-      'Purchase Arcane Study',
+      `Buy blueprint${unavailable === null ? ` · score → ${state.coins - cost}` : ''}`,
+      next ? `Buy ${lesson} building blueprint` : 'Buy building blueprint',
       unavailable,
-      unavailable ?? `Learn the ${lesson} blueprint`,
+      unavailable ?? `Permanently learn the ${lesson} building blueprint`,
       () => buyArcaneStudy(state),
     )],
   );

@@ -167,7 +167,7 @@ function breakerRig(): RaiderRig {
   });
 }
 
-/** Fast and fragile: reaches the facilities first if the outer ring is thin. */
+/** Lean flanking hunter with a forward sprinter stance. */
 function stalkerRig(): RaiderRig {
   const root = new THREE.Group();
   root.name = 'stalker-rig';

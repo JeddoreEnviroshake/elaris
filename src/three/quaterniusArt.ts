@@ -1,3 +1,4 @@
+import { isElarisWaystonePlaza } from '../content/townDefences';
 import * as THREE from 'three';
 import { isRoadPosition } from '../content/roads';
 import type { TownBuildingDefinition } from '../content/townBuildings';
@@ -362,7 +363,7 @@ export function regionalPlanting(state: GameState, cellX: number, cellZ: number,
     if(x>=160||z>=160||x<0||z<0)continue;
     // The entrance keeps its denser authored planting; other cells use this system.
     if(state.currentArea.key==='0,0'&&x>=43&&x<=84&&z>=65&&z<=104)continue;
-    if(isRoadPosition(state.currentArea.key,x,z,.65)||isInsideBufferedFootprint({x,z},occupied,.85))continue;
+    if((state.currentArea.key==='0,0' && isElarisWaystonePlaza(x,z))||isRoadPosition(state.currentArea.key,x,z,.65)||isInsideBufferedFootprint({x,z},occupied,.85))continue;
     if(terrainAt(state.seed,state.currentArea,Math.floor(x),Math.floor(z))!=='ground')continue;
     const h=artNoise(state.currentArea.seed^0x5354594c,i+cellX*73,cellZ);
     if(artNoise(state.currentArea.seed,Math.floor(x/3),Math.floor(z/3))<.35)continue;

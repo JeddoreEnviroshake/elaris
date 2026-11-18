@@ -15,12 +15,10 @@ import { canAffordCost } from './costs';
 import { AREA_TIERS } from '../config/areaGates';
 import { RAIL_BOTTOMS, div, railButton, uiButton, wireDisclosure } from './controls';
 import { stockedCostText } from './costs';
-import type { PlacementShape } from '../simulation/batchBuilding';
 import type { BatchPreview } from '../scenes/buildMode';
 
 export interface BuildMenuActions {
   onBuildModeChanged?: (active: boolean) => void;
-  onShapeChanged?: (shape: PlacementShape) => void;
   /** A palette entry was chosen; the scene spawns the placement ghost. */
   onStartPlacing: (id: BuildableId) => void;
   /** The Place button was pressed; the scene confirms at the ghost tile. */
@@ -182,7 +180,6 @@ export class BuildMenu {
   private currentMode: BuildMenuMode = 'closed';
   private placingId: BuildableId | null = null;
   private embedded = false;
-  private readonly shapeSelect: HTMLSelectElement;
   private batchPreview: BatchPreview | null = null;
 
   constructor(
@@ -344,14 +341,7 @@ export class BuildMenu {
       const option = document.createElement('option'); option.value = value; option.textContent = label; this.markerKind.appendChild(option);
     }
     this.markerKind.addEventListener('change', () => actions.onMarkerKindChanged(this.markerKind.value as EnvironmentKind));
-    this.shapeSelect = document.createElement('select');
-    this.shapeSelect.setAttribute('aria-label', 'Placement shape');
-    Object.assign(this.shapeSelect.style, { minHeight: '44px', pointerEvents: 'auto', font: 'inherit', padding: '6px 10px', borderRadius: '6px' });
-    for (const [value, label] of [['single', 'Single part'], ['area', 'Floor area'], ['line', 'Wall line']]) {
-      const option = document.createElement('option'); option.value = value!; option.textContent = label!; this.shapeSelect.append(option);
-    }
-    this.shapeSelect.addEventListener('change', () => this.actions.onShapeChanged?.(this.shapeSelect.value as PlacementShape));
-    this.actionBar.append(this.placingTitle, this.quickRow, this.shapeSelect, this.hint, this.markerKind);
+    this.actionBar.append(this.placingTitle, this.quickRow, this.hint, this.markerKind);
 
     /**
      * One thumb per job. The d-pad owns the bottom-left, so the placement
@@ -505,7 +495,6 @@ export class BuildMenu {
    * not only the palette's own button.
    */
   enterDeleteMode(): void {
-    this.shapeSelect.style.display = 'none';
     this.leaveActiveMode();
     this.currentMode = 'deleting';
     this.placingId = null;
@@ -531,7 +520,6 @@ export class BuildMenu {
    * the enclosure the lit part belongs to, all or nothing.
    */
   enterUpgradeMode(): void {
-    this.shapeSelect.style.display = 'none';
     this.leaveActiveMode();
     this.currentMode = 'upgrading';
     this.placingId = null;
@@ -608,7 +596,9 @@ export class BuildMenu {
     this.placeButton.disabled = !check.ok;
     if (check.ok) {
       this.hint.textContent = this.batchPreview
-        ? this.batchPreview.anchored ? 'Aim the group · total cost shown above · Build commits the whole group' : 'Aim first corner · Set start · aim opposite corner · Build commits'
+        ? this.batchPreview.anchored
+          ? this.batchPreview.mode === 'line' ? 'Aim along the wall; drag upward for height; Build commits' : 'Aim opposite corner; Build commits the whole area'
+          : 'Aim first corner; Set start; aim opposite corner; Build commits'
         : 'Aim to position · move to walk · Place builds';
       this.hint.style.color = '#e8f0ea';
     } else {
@@ -627,7 +617,6 @@ export class BuildMenu {
     this.batchPreview = preview;
     this.placeButton.textContent = preview ? preview.anchored ? `Build ${preview.count}` : 'Set start' : 'Place';
     this.rotateButton.disabled = preview?.anchored ?? false;
-    this.shapeSelect.disabled = preview?.fixed ?? false;
     if (preview && this.placingId) this.placingTitle.textContent = `${preview.count || 'Choose'} parts · Total: ${stockedCostText(this.state, preview.cost) || 'choose an area'}`;
   }
 
@@ -641,10 +630,6 @@ export class BuildMenu {
     if (!active) return;
     this.placingId = id;
     this.placingTitle.textContent = `${active.displayName} · ${stockedCostText(this.state, active.cost)}`;
-    for (const option of Array.from(this.shapeSelect.options)) {
-      option.disabled = option.value === 'area' ? active.layer !== 'surface'
-        : option.value === 'line' ? active.layer !== 'boundary' || active.tilesWide !== 1 || active.tilesHigh !== 1 : false;
-    }
     if (this.batchPreview) this.setBatchPreview(this.batchPreview);
 
     const material = materialOf(id);
@@ -717,8 +702,6 @@ export class BuildMenu {
   }
 
   private select(id: BuildableId): void {
-    this.shapeSelect.style.display = 'block';
-    this.shapeSelect.value = 'single';
     // Swapping parts mid-placement must keep its undo history, so only a
     // standing delete cursor is torn down here.
     if (this.currentMode === 'deleting' || this.currentMode === 'upgrading') this.actions.onDeletingCancelled();

@@ -14,6 +14,7 @@ import { APP_VERSION, CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } 
 
 function world(): GameState {
   const state = createInitialState(77);
+  state.unlockedMagic = ['lightning'];
   state.player.x = 600; state.player.y = 600;
   state.wildCreatures = []; state.raiders = []; state.resourceNodes = []; state.buildings = [];
   state.tools = [{ instanceId: 'bow-test', definitionId: 'bow', durability: 120, maxDurability: 120, powerRank: 0, speedRank: 0, durabilityRank: 0 }];
@@ -204,7 +205,14 @@ describe('bow automatic targeting', () => {
 });
 
 
-describe('starter lightning bolt', () => {
+describe('Bolt', () => {
+  it('cannot fire before learning from Lyra', () => {
+    const state = createInitialState(77);
+    const mana = state.player.mana;
+    expect(fireLightningBolt(state, { x: 1, y: 0 }).ok).toBe(false);
+    expect(state.player.mana).toBe(mana);
+    expect(playerArrows(state)).toEqual([]);
+  });
   it('costs 2 MP per shot, works bare-handed, and repeats after a quarter second', () => {
     const state = world(); state.equippedToolId = null; state.player.mana = 4;
     const stamina = state.player.stamina;
@@ -317,9 +325,9 @@ describe('lightning objects and Global settings', () => {
     expect(playerArrows(state)[0]!.distance).toBe(10); expect(node.hp).toBe(20);
     run(state, 100); expect(node.hp).toBe(13);
     expect(state.tools[0]!.durability).toBe(120);
-    expect(validateGameBalance({ ...draft, lightning: { ...draft.lightning, cooldownTicks: 0 } })).toContain('Lightning');
-    expect(validateGameBalance({ ...draft, lightning: { ...draft.lightning, manaCost: -1 } })).toContain('Lightning');
-    expect(validateGameBalance({ ...draft, lightning: { ...draft.lightning, damageByTarget: { ...draft.lightning.damageByTarget, stone: .5 } } })).toContain('Lightning');
+    expect(validateGameBalance({ ...draft, lightning: { ...draft.lightning, cooldownTicks: 0 } })).toContain('Bolt');
+    expect(validateGameBalance({ ...draft, lightning: { ...draft.lightning, manaCost: -1 } })).toContain('Bolt');
+    expect(validateGameBalance({ ...draft, lightning: { ...draft.lightning, damageByTarget: { ...draft.lightning.damageByTarget, stone: .5 } } })).toContain('Bolt');
   });
 
   it('adds spell settings to older saves without changing existing balance edits', () => {

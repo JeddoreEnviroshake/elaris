@@ -1,3 +1,4 @@
+import { isElarisWaystonePlaza } from '../content/townDefences';
 import * as THREE from 'three';
 import { isRoadPosition } from '../content/roads';
 import { terrainAt } from '../simulation/landscape';
@@ -19,7 +20,7 @@ export function understoryPlacements(state: GameState, footprints: readonly Envi
     const z = 69 + artNoise(state.seed ^ 0x53414745, i, 2) * 31;
     const cluster = artNoise(state.seed, Math.floor(x / 2.5), Math.floor(z / 2.5));
     if (cluster < .38 || (x > 58 && i % 3 !== 0)) continue;
-    if (isRoadPosition('0,0', x, z, .6) || isInsideBufferedFootprint({ x, z }, occupied, .7)) continue;
+    if (isElarisWaystonePlaza(x,z) || isRoadPosition('0,0', x, z, .6) || isInsideBufferedFootprint({ x, z }, occupied, .7)) continue;
     if (terrainAt(state.seed, state.currentArea, Math.floor(x), Math.floor(z)) !== 'ground') continue;
     result.push(new THREE.Vector3(x, -.075, z));
   }
@@ -41,7 +42,7 @@ export function regionalCoverPlacements(state:GameState,cellX:number,cellZ:numbe
     if(x<0||x>=160||z<0||z>=160)continue;
     if(state.currentArea.key==='0,0'&&x>=39&&x<=84&&z>=65&&z<=104)continue;
     if(artNoise(state.currentArea.seed,Math.floor(x/2.8),Math.floor(z/2.8))<.27)continue;
-    if(isRoadPosition(state.currentArea.key,x,z,.6)||isInsideBufferedFootprint({x,z},occupied,.7))continue;
+    if((state.currentArea.key==='0,0' && isElarisWaystonePlaza(x,z))||isRoadPosition(state.currentArea.key,x,z,.6)||isInsideBufferedFootprint({x,z},occupied,.7))continue;
     if(terrainAt(state.seed,state.currentArea,Math.floor(x),Math.floor(z))!=='ground')continue;
     result.push(new THREE.Vector3(x,-.075,z));
   }

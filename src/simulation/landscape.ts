@@ -4,7 +4,7 @@ import { townPrecinctForArea } from '../content/townBuildings';
 import { isRegionalLandmarkTileClear } from '../content/regions';
 import { elarisAuthoredWaterAt, elarisUnderlyingWaterAt, isElarisWaterTempleReservedTile } from '../content/elarisWaters';
 import { isRoadTile } from '../content/roads';
-import { ELARIS_WEST_ENTRANCE } from '../content/townDefences';
+import { ELARIS_WEST_ENTRANCE, isElarisWaystonePlaza } from '../content/townDefences';
 import { coordinateHash } from './biomes';
 import { templeTerrainAt } from './templeTerrain';
 import { earthExteriorSolidTile } from '../content/earthTempleExterior';
@@ -115,6 +115,7 @@ function naturalTerrainAt(worldSeed: number, area: LandscapeContext, tileX: numb
   if (temple) return temple;
   if (area.landClearingTiles && clearingSet(area.landClearingTiles).has(`${tileX},${tileY}`)) return 'ground';
   if (isRegionalLandmarkTileClear(areaKey, tileX, tileY)) return 'ground';
+  if (areaKey === '0,0' && isElarisWaystonePlaza(tileX, tileY)) return 'ground';
 
   const elarisWater = areaKey === '0,0' ? elarisUnderlyingWaterAt(tileX, tileY) : null;
 

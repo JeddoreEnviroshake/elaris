@@ -505,6 +505,19 @@ export interface WildCreatureState {
  */
 export type RaiderKindId = 'scavenger' | 'breaker' | 'stalker' | 'drifter' | 'poacher';
 
+/** A saved, finite wave entry; no hostile exists until its ground warning finishes. */
+export interface RaidEmergenceState {
+  id: string;
+  areaKey: string;
+  cycleIndex: number;
+  kindId: RaiderKindId;
+  x: number;
+  y: number;
+  level: number;
+  warningAtTick: number;
+  emergesAtTick: number;
+}
+
 export interface RaiderState {
   id: string;
   kindId: RaiderKindId;
@@ -518,6 +531,10 @@ export interface RaiderState {
   /** The structure currently being attacked; null while still walking. */
   targetBuildingId: string | null;
   nextAttackTick: number;
+  /** Ground-rise animation starts here; absent on legacy enemies and roamers. */
+  emergedAtTick?: number;
+  /** A short-lived navigation waypoint around authored obstacles. */
+  raidWaypoint?: { x: number; y: number; untilTick: number };
   /**
    * Set on hostiles that live in the world rather than arriving with a raid.
    * Roamers ignore buildings entirely, return home after the player escapes, and
@@ -1394,7 +1411,7 @@ export interface GameState {
   /** Optional for saves created before selectable magic. */
   selectedMagic?: import('./magicStatus').MagicAbility;
   /**
-   * Spells this player has earned, in rune-bar order. Lightning is innate;
+   * Spells this player has earned, in rune-bar order. Bolt is taught by Lyra;
    * Fireball, Levitation and Shield are earned at the elemental temples.
    */
   unlockedMagic: import('./magicStatus').MagicAbility[];
@@ -1411,6 +1428,8 @@ export interface GameState {
   /** Scheduled arcane strikes for the storm currently running, if any. */
   arcaneStorm: ArcaneStormState;
   /** Survival cycle index the raid bookkeeping below belongs to; null before any raid. */
+  /** Optional for saves written before staggered ground emergence. */
+  raidEmergences?: RaidEmergenceState[];
   raidCycleIndex: number | null;
   /**
    * Area keys already settled this cycle, live or abstractly. An area the
@@ -1502,10 +1521,11 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     wildCreatures: [...generateWildCreatures(seed, '', true, undefined, seed, '0,0', gameBalance.world), generateOpeningTuftle(seed)],
     raiders: [],
     playerArrowFlight: null,
-    unlockedMagic: ['lightning'],
+    unlockedMagic: [],
     elementalTemples: createElementalTempleState(),
     templeInstance: null,
     arcaneStorm: createArcaneStormState(),
+    raidEmergences: [],
     raidCycleIndex: null,
     raidSettledAreaKeys: [],
     ownedCreatures: [],
