@@ -49,6 +49,8 @@ import type { BuildingState } from '../simulation/state';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Roof stairs: an optional stairLevel; existing stairs stay on the ground.
+  108: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 109, contentVersion: 81 } }),
   // Jumping and stairs: everyone knows Wood Stairs; heights are optional and default to the ground.
   107: raw => {
     const state = asRecord(raw['state']);
@@ -2824,6 +2826,10 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     if (building['stairFacing'] !== undefined
       && (building['definitionId'] !== 'wood-stairs' || !['north', 'east', 'south', 'west'].includes(building['stairFacing'] as string))) {
       throw new SaveValidationError('invalid stair facing');
+    }
+    if (building['stairLevel'] !== undefined && (building['definitionId'] !== 'wood-stairs'
+      || !Number.isSafeInteger(building['stairLevel']) || (building['stairLevel'] as number) < 1)) {
+      throw new SaveValidationError('invalid stair level');
     }
     if (definition.layer === 'boundary' && !['north', 'east', 'south', 'west'].includes(building['boundaryEdge'] as string)) {
       throw new SaveValidationError('invalid building boundary edge');

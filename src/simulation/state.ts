@@ -1243,6 +1243,8 @@ export interface BuildingState {
   ceilingLevel?: number;
   /** Stairs only: the direction you walk to climb them. */
   stairFacing?: StairFacing;
+  /** Stairs only: the roof height (in wall blocks) they stand on; absent means the ground. */
+  stairLevel?: number;
   /** Present only on Environment Markers; the marker declares the region kind. */
   environmentKind?: EnvironmentKind;
   /** Present only on Storage Boxes (small). Kept on the building so contents persist. */

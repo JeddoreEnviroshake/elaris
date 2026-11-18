@@ -1,4 +1,4 @@
-import { isStairs, stairFacingFromPlayer, STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
+import { isStairs, stairFacingFromPlayer, stairPlacementLevel, STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
 import { RaidEmergenceArt } from './raidEmergenceArt';
 import { RAID_RISE_TICKS } from '../simulation/raids';
 import { createWaystoneMonument, animateWaystoneMonument } from './waystoneArt';
@@ -2357,7 +2357,7 @@ export class Elaris3DRenderer {
 
   private updatePlacementGhost(placement: BuildPlacementPresentation | null): void {
     const signature = placement
-      ? `${placement.definitionId}|${placement.tileX}|${placement.tileY}|${placement.wallLevel ?? 0}|${placement.ceilingLevel ?? 0}|${placement.tilesWide}|${placement.tilesHigh}|${placement.rotated ? 1 : 0}|${placement.boundaryEdge ?? ''}|${isStairs(placement.definitionId) ? stairFacingFromPlayer(this.state.player.x, this.state.player.y, placement.tileX, placement.tileY, placement.rotated === true) : ''}|${placement.valid ? 1 : 0}|${placement.message}|${placement.blockedCells.map((cell) => `${cell.tileX},${cell.tileY}:${cell.reason}`).join(';')}`
+      ? `${placement.definitionId}|${placement.tileX}|${placement.tileY}|${placement.wallLevel ?? 0}|${placement.ceilingLevel ?? 0}|${placement.tilesWide}|${placement.tilesHigh}|${placement.rotated ? 1 : 0}|${placement.boundaryEdge ?? ''}|${isStairs(placement.definitionId) ? stairFacingFromPlayer(this.state.player.x, this.state.player.y, placement.tileX, placement.tileY, placement.rotated === true) : ''}|${isStairs(placement.definitionId) ? stairPlacementLevel(this.state.buildings, placement.tileX, placement.tileY, placement.rotated === true) ?? 0 : ''}|${placement.valid ? 1 : 0}|${placement.message}|${placement.blockedCells.map((cell) => `${cell.tileX},${cell.tileY}:${cell.reason}`).join(';')}`
       : '';
     if (signature === this.placementSignature) return;
     this.placementSignature = signature;
@@ -2488,6 +2488,8 @@ export class Elaris3DRenderer {
         const facing = stairFacingFromPlayer(this.state.player.x, this.state.player.y, placement.tileX, placement.tileY, placement.rotated === true);
         const dx = facing === 'east' ? 1 : facing === 'west' ? -1 : 0, dz = facing === 'south' ? 1 : facing === 'north' ? -1 : 0;
         const depth = STAIR_LENGTH_TILES / STAIR_STEPS;
+        // Roof stairs rise from the roof they sit on.
+        root.position.y = (stairPlacementLevel(this.state.buildings, placement.tileX, placement.tileY, placement.rotated === true) ?? 0) * WALL_BLOCK_HEIGHT;
         for (let i = 0; i < STAIR_STEPS; i++) {
           const h = (i + 1) * STAIR_STEP_HEIGHT / 1000, along = -STAIR_LENGTH_TILES / 2 + (i + 0.5) * depth;
           const step = new THREE.Mesh(new THREE.BoxGeometry(dx ? depth : 0.86, h, dz ? depth : 0.86), material);

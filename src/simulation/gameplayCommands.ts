@@ -1,4 +1,4 @@
-import { isStairs, stairFacingFromPlayer } from './verticalMovement';
+import { isStairs, stairFacingFromPlayer, stairPlacementLevel } from './verticalMovement';
 import {
   INTERACTION_RANGE_PX,
   TAMING_RANGE_PX,
@@ -192,7 +192,13 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
       Math.min(Math.max(tileY, ruin.anchorTileY - SITE_HALF_TILES), tileY + dimensions.tilesHigh - 1),
     );
   }
-  for (let y = tileY; def.layer !== 'ceiling' && y < tileY + dimensions.tilesHigh; y += 1) {
+  // Stairs stand on open ground or on one flat roof; roof stairs skip the ground checks below.
+  const stairLevel = isStairs(def.id) ? stairPlacementLevel(state.buildings, tileX, tileY, resolvedOptions.rotated === true) : 0;
+  if (stairLevel === null) {
+    return blockedPlacement('Stairs need open ground or one flat roof under every step', tileX, tileY, 'Uneven footing');
+  }
+  const onRoof = stairLevel > 0;
+  for (let y = tileY; def.layer !== 'ceiling' && !onRoof && y < tileY + dimensions.tilesHigh; y += 1) {
     for (let x = tileX; x < tileX + dimensions.tilesWide; x += 1) {
       const generatedTerrain = terrainAt(state.seed, state.currentArea, x, y);
       const resolvedTerrain = terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, x, y);
@@ -207,7 +213,11 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
       }
     }
   }
-  const conflictingBuilding = footprintConflict(state.buildings, def, tileX, tileY, resolvedOptions);
+  const conflictingBuilding = onRoof
+    ? state.buildings.find((other) => isStairs(other.definitionId) && (other.stairLevel ?? 0) === stairLevel
+      && rectsOverlap(tileX, tileY, dimensions.tilesWide, dimensions.tilesHigh, other.tileX, other.tileY,
+        effectiveBuildingDimensions(other).tilesWide, effectiveBuildingDimensions(other).tilesHigh)) ?? null
+    : footprintConflict(state.buildings, def, tileX, tileY, resolvedOptions);
   if (conflictingBuilding) {
     const conflictingDefinition = buildableById(conflictingBuilding.definitionId);
     const message = def.layer === 'boundary'
@@ -220,7 +230,7 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
   // Only standing resources block a footprint. A knocked-down node is cleared
   // ground the player earned: building over it is allowed, and `placeBuilding`
   // removes it so it can never renew under the structure.
-  for (const node of def.layer === 'boundary' || def.layer === 'ceiling' ? [] : state.resourceNodes) {
+  for (const node of def.layer === 'boundary' || def.layer === 'ceiling' || onRoof ? [] : state.resourceNodes) {
     if (node.hp <= 0) continue;
     const x = Math.floor(node.x / TILE_SIZE); const y = Math.floor(node.y / TILE_SIZE);
     if (x >= tileX && x < tileX + dimensions.tilesWide && y >= tileY && y < tileY + dimensions.tilesHigh) {
@@ -229,7 +239,7 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
     }
   }
   // Standing on a new floor tile is fine; solid parts cannot appear under you.
-  if (def.layer === 'footprint') {
+  if (def.layer === 'footprint' && !onRoof) {
     const playerX = Math.floor(state.player.x / TILE_SIZE); const playerY = Math.floor(state.player.y / TILE_SIZE);
     if (playerX >= tileX && playerX < tileX + dimensions.tilesWide && playerY >= tileY && playerY < tileY + dimensions.tilesHigh) {
       return blockedPlacement("You're standing there", playerX, playerY, 'Player');
@@ -301,6 +311,8 @@ export function placeBuilding(state: GameState, placed: BuildingState[], def: Bu
     ...(def.boundaryClass === 'wall' ? { wallLevel: wallPlacementLevel(state.buildings, def, tileX, tileY, resolvedOptions) } : {}),
     ...(def.layer === 'ceiling' ? { ceilingLevel: ceilingPlacementLevel(state.buildings, tileX, tileY)! } : {}),
     ...(isStairs(def.id) ? { stairFacing: stairFacingFromPlayer(state.player.x, state.player.y, tileX, tileY, resolvedOptions.rotated === true) } : {}),
+    ...(isStairs(def.id) && (stairPlacementLevel(state.buildings, tileX, tileY, resolvedOptions.rotated === true) ?? 0) > 0
+      ? { stairLevel: stairPlacementLevel(state.buildings, tileX, tileY, resolvedOptions.rotated === true)! } : {}),
     ...(def.footprintKind === 'marker' ? {
       environmentKind: resolvedOptions.environmentKind ?? markerKindForPlacement(state, tileX, tileY),
     } : {}),

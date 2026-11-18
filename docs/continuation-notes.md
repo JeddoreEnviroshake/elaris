@@ -23,7 +23,15 @@ jumps (E is the context action; Space still confirms a placement ghost); the
 touch Jump button sits above the spell button. Verified: 1,563 unit tests,
 typecheck, and a dev-browser climb (stairs → wall top → roof, jump from the
 roof, fall off the edge). Not verified: Playwright e2e, Levitation in browser.
-Not built yet: stairs on upper floors (stairs start at ground level only).
+**Roof stairs (schema 109 / content 81):** stairs can stand on a roof when all
+four tiles have a ceiling at one shared height (`stairPlacementLevel`; saved as
+`stairLevel` in wall blocks, absent = ground). Part-roof or mixed heights are
+refused ("Stairs need open ground or one flat roof under every step"). Roof
+stairs skip ground/terrain/resource/"standing there" checks, conflict only with
+other stairs at the same level, never block the room below, and render and
+ghost at roof height. Ground stairs under a ceiling act as a stairwell (you
+step up through onto the roof). Not handled: deleting the ceiling under roof
+stairs leaves them standing in the air.
 
 The production build containing **The Broken Courtyard** movement prototype is
 deployed to Firebase Hosting project `elaris-abb6d`:

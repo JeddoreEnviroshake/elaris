@@ -6,6 +6,6 @@ import { buildInfo } from '../platform/buildInfo';
  * change in a way that affects saved references.
  */
 export const WORLD_GEN_VERSION = 13;
-export const CONTENT_VERSION = 80;
-export const SAVE_SCHEMA_VERSION = 108;
+export const CONTENT_VERSION = 81;
+export const SAVE_SCHEMA_VERSION = 109;
 export const APP_VERSION = buildInfo.commit;

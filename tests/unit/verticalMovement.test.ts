@@ -4,6 +4,7 @@ import { createInitialState, type BuildingState, type GameState } from '../../sr
 import { createGridMovementState, requestJump, stepMovement, type GridMovementState, type MoveIntent } from '../../src/simulation/commands';
 import { playerIsHuntable } from '../../src/simulation/raids';
 import { STAIR_RISE } from '../../src/simulation/verticalMovement';
+import { buildableById, placeBuilding } from '../../src/simulation/gameplayCommands';
 
 const SEED = 4242;
 const tileCentre = (tile: number) => tile * TILE_SIZE + TILE_SIZE / 2;
@@ -124,5 +125,45 @@ describe('main-world jumping (courtyard rules)', () => {
     tick(state, movement, still, 30);
     expect(state.player.elevation).toBe(2200);
     expect(playerIsHuntable(state)).toBe(false);
+  });
+});
+
+describe('stairs on roofs', () => {
+  const roof = (fromX: number, toX: number, level = 2): BuildingState[] => Array.from({ length: toX - fromX + 1 }, (_, i) => (
+    { id: `roof-${level}-${fromX + i}`, definitionId: 'wood-ceiling', tileX: fromX + i, tileY: 40, ceilingLevel: level }
+  ));
+
+  it('places stairs on a flat roof at the roof height, and refuses part-roof footing', () => {
+    const { state } = world(roof(41, 44));
+    state.inventory.wood = 20;
+    const placed = placeBuilding(state, state.buildings, buildableById('wood-stairs'), 41, 40, { rotated: true });
+    expect(placed.ok).toBe(true);
+    expect(placed.building).toMatchObject({ stairLevel: 2, stairFacing: 'east' });
+
+    const partial = world(roof(41, 42));
+    partial.state.inventory.wood = 20;
+    const refused = placeBuilding(partial.state, partial.state.buildings, buildableById('wood-stairs'), 41, 40, { rotated: true });
+    expect(refused.ok).toBe(false);
+    expect(refused.message).toMatch(/flat roof/);
+
+    const uneven = world([...roof(41, 42, 2), ...roof(43, 44, 3)]);
+    uneven.state.inventory.wood = 20;
+    expect(placeBuilding(uneven.state, uneven.state.buildings, buildableById('wood-stairs'), 41, 40, { rotated: true }).ok).toBe(false);
+  });
+
+  it('climbs roof stairs to the next storey, and they never block the room below', () => {
+    const stairs: BuildingState = { id: 'up', definitionId: 'wood-stairs', tileX: 41, tileY: 40, rotated: true, stairFacing: 'east', stairLevel: 2 };
+    const upper = world([...roof(40, 45), stairs]);
+    upper.state.player.elevation = 2200;
+    tick(upper.state, upper.movement, still, 3);
+    expect(upper.state.player.elevation).toBe(2200);
+    while (upper.state.player.x < tileCentre(44)) tick(upper.state, upper.movement, hold(1, 0));
+    tick(upper.state, upper.movement, still, 5);
+    expect(upper.state.player.elevation).toBe(2200 + STAIR_RISE);
+
+    const below = world([stairs]);
+    tick(below.state, below.movement, hold(1, 0), 200);
+    expect(below.state.player.x).toBeGreaterThan(45 * TILE_SIZE);
+    expect(below.state.player.elevation).toBeUndefined();
   });
 });

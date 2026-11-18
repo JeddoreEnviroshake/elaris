@@ -62,6 +62,28 @@ export function stairFacingFromPlayer(playerX: number, playerY: number, tileX: n
   return playerY <= (tileY + STAIR_LENGTH_TILES / 2) * TILE_SIZE ? 'south' : 'north';
 }
 
+/** Height the stairs start from: the ground, or the roof they were built on. */
+export function stairBase(building: Pick<BuildingState, 'stairLevel'>): number {
+  return (building.stairLevel ?? 0) * WALL_BLOCK;
+}
+
+/**
+ * The level (in wall blocks) a staircase here would stand on: 0 on open ground,
+ * or the roof height when every one of its tiles has a ceiling at that height.
+ * Null when the tiles are part roof, part ground, or on roofs of different heights.
+ */
+export function stairPlacementLevel(buildings: readonly BuildingState[], tileX: number, tileY: number, rotated: boolean): number | null {
+  const wide = rotated ? STAIR_LENGTH_TILES : 1, high = rotated ? 1 : STAIR_LENGTH_TILES;
+  const perTile: number[][] = [];
+  for (let y = tileY; y < tileY + high; y++) for (let x = tileX; x < tileX + wide; x++) {
+    perTile.push(buildings.filter((building) => building.tileX === x && building.tileY === y
+      && buildableById(building.definitionId).layer === 'ceiling').map((building) => building.ceilingLevel ?? 1));
+  }
+  if (perTile.every((levels) => levels.length === 0)) return 0;
+  const common = perTile[0]!.filter((level) => perTile.every((levels) => levels.includes(level)));
+  return common.length > 0 ? Math.max(...common) : null;
+}
+
 /** Top of the stair tread under a point, or null when the point is off these stairs. */
 export function stairTopAt(building: BuildingState, x: number, y: number): number | null {
   const rotated = building.rotated === true;
@@ -74,7 +96,7 @@ export function stairTopAt(building: BuildingState, x: number, y: number): numbe
   const along = facing === 'south' ? y - top : facing === 'north' ? top + length - y
     : facing === 'east' ? x - left : left + length - x;
   const step = Math.min(STAIR_STEPS - 1, Math.max(0, Math.floor(along * STAIR_STEPS / length)));
-  return (step + 1) * STAIR_STEP_HEIGHT;
+  return stairBase(building) + (step + 1) * STAIR_STEP_HEIGHT;
 }
 
 interface Span { bottom: number; top: number }
@@ -171,7 +193,8 @@ export function boundaryStepBlockedAt(
 export function stairStepBlockedAt(index: VerticalIndex, fromX: number, fromY: number, toX: number, toY: number, feet: number, allowance: number): boolean {
   for (const stairs of index.stairs) {
     const to = stairTopAt(stairs, toX, toY);
-    if (to === null || to <= feet + allowance) continue;
+    // Stairs on a roof are above someone walking in the room below.
+    if (to === null || to <= feet + allowance || stairBase(stairs) >= feet + BODY_HEIGHT) continue;
     // Already embedded (a legacy position, or the stairs were built around you): never trap.
     const from = stairTopAt(stairs, fromX, fromY);
     if (from !== null && from > feet + allowance && to <= from) continue;
@@ -204,7 +227,7 @@ export function surfacesAt(index: VerticalIndex, x: number, y: number): Array<Su
   }
   for (const stairs of index.stairs) {
     const top = stairTopAt(stairs, x, y);
-    if (top !== null) hits.push({ top, bottom: 0, building: stairs });
+    if (top !== null) hits.push({ top, bottom: stairBase(stairs), building: stairs });
   }
   return hits;
 }

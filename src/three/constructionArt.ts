@@ -17,7 +17,7 @@ export function placeConstruction(root:THREE.Group,building:BuildingState):void 
     root.rotation.y=edge==='north'||edge==='south'?0:Math.PI/2;
   } else if(isStairs(building.definitionId)) {
     const dimensions=effectiveDimensions(definition,rotated),facing=stairFacing(building);
-    root.position.set(building.tileX+dimensions.tilesWide/2,0,building.tileY+dimensions.tilesHigh/2);
+    root.position.set(building.tileX+dimensions.tilesWide/2,(building.stairLevel??0)*WALL_BLOCK_HEIGHT,building.tileY+dimensions.tilesHigh/2);
     root.rotation.y=facing==='south'?0:facing==='north'?Math.PI:facing==='east'?Math.PI/2:-Math.PI/2;
   } else {
     const dimensions=effectiveDimensions(definition,rotated);
