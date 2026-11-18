@@ -117,7 +117,7 @@ export function describeGardenBed(state: GameState, bed: BuildingState): GardenB
     return { phase: 'blocked', message: `Garden Bed full — harvest ${garden.readyFiber} fiber to resume growth` };
   }
   if (garden.readyFiber > 0) {
-    return { phase: 'ready', message: `Garden Bed ready — ${garden.readyFiber} fiber · E / Space to harvest` };
+    return { phase: 'ready', message: `Garden Bed ready — ${garden.readyFiber} fiber · E to harvest` };
   }
   const secondsLeft = Math.ceil((GARDEN_BED_GROW_TICKS - garden.progressTicks) / 60);
   return { phase: 'growing', message: `Garden Bed growing — fiber in ${secondsLeft}s` };

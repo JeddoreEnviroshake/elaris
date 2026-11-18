@@ -1,5 +1,6 @@
 import { castSelectedMagic } from '../simulation/magicAbilities';
-import { selectedMagic, selectMagic } from '../simulation/magicStatus';
+import { isLevitating, selectedMagic, selectMagic } from '../simulation/magicStatus';
+import { PlayerJump } from '../presentation/playerJump';
 import { MAGIC_FADE_NOTICE, nearbyTempleInteraction, performTempleInteraction, takeTempleEvents, templeGuidance } from '../simulation/temples';
 import { TempleObjectivePanel } from '../ui/templeObjective';
 import { entityAtWorld } from '../presentation/worldHitTests';
@@ -289,7 +290,13 @@ export class WorldScene extends Phaser.Scene {
    */
   private queuedStep: { x: number; y: number; expiresAt: number } | null = null;
   private actionKey: Phaser.Input.Keyboard.Key | null = null;
-  private altActionKey: Phaser.Input.Keyboard.Key | null = null;
+  private jumpKey: Phaser.Input.Keyboard.Key | null = null;
+  private readonly playerJump = new PlayerJump();
+  /** Space jumps; while a placement ghost is up it still confirms the placement. */
+  private readonly onJumpShortcut = (): void => {
+    if (this.buildMode?.placing) { this.onActionShortcut(); return; }
+    this.requestJump();
+  };
   private readonly onActionShortcut = (): void => {
     if (!this.state.pendingRespawn && !this.interiorSession.ownsOverlayInput) this.performInteractAction();
   };
@@ -407,6 +414,7 @@ export class WorldScene extends Phaser.Scene {
       gatherAssistance: this.gatherAssistance && this.time.now - this.gatherAssistance.startedAt < 900
         ? { ...this.gatherAssistance, progress: Math.max(0, (this.time.now - this.gatherAssistance.startedAt) / 900) } : null,
       prefersReducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      jumpHeight: this.playerJump.height(this.time.now, this.canJump()),
     };
   }
 
@@ -501,6 +509,7 @@ export class WorldScene extends Phaser.Scene {
     this.hud = new GameplayHud(parent, this.state, {
       onAction: () => this.performInteractAction(),
       onMagicAttack: () => this.performMagicAttack(),
+      onJump: () => this.requestJump(),
       onCraftTool: (definitionId) => this.performCraft(definitionId),
       onCraftRowboat: () => this.performToolCommand(() => craftRowboat(this.state), true),
       onDraftBlueprint: () => this.performToolCommand(
@@ -1099,13 +1108,13 @@ export class WorldScene extends Phaser.Scene {
     if (this.state.activeSearch) return { label: 'Searching…', hint: 'Hold still · moving or a hit stops the search' };
     if (firstPersonView.active) {
       return this.crosshairTarget?.kind === 'site-container'
-        ? { label: this.crosshairTarget.label, hint: `${this.crosshairTarget.label} · E / Space` }
+        ? { label: this.crosshairTarget.label, hint: `${this.crosshairTarget.label} · E` }
         : null;
     }
     const nearest = nearestSearchableContainer(this.state);
     if (!nearest) return null;
     const label = `Search ${containerLabelFor(nearest.container)}`;
-    return { label, hint: `${label} · E / Space` };
+    return { label, hint: `${label} · E` };
   }
 
   /** An unsearched site container under an overhead tap, if any. */
@@ -1401,9 +1410,19 @@ export class WorldScene extends Phaser.Scene {
     return nearby.node;
   }
 
-  /** Action held on any input: the thumb button, E, or Space. */
+  /** Action held on any input: the thumb button or E. */
+  private canJump(): boolean {
+    return !this.state.pendingRespawn && this.state.player.hp > 0 && !this.transitioningArea
+      && !this.interiorSession.ownsOverlayInput && !this.openingPanel.isOpen
+      && (this.state.player.traversalMode ?? 'foot') === 'foot' && !isLevitating(this.state);
+  }
+
+  private requestJump(): void {
+    this.playerJump.request(this.time.now, this.canJump());
+  }
+
   private actionInputHeld(): boolean {
-    return this.hud.actionPressed || this.actionKey?.isDown === true || this.altActionKey?.isDown === true;
+    return this.hud.actionPressed || this.actionKey?.isDown === true;
   }
 
   /** Snapshot the held weapon's visual style before a hit can break it. */
@@ -1467,7 +1486,7 @@ export class WorldScene extends Phaser.Scene {
         slow: kb.addKey(K.SHIFT),
       };
       this.actionKey = kb.addKey(K.E);
-      this.altActionKey = kb.addKey(K.SPACE);
+      this.jumpKey = kb.addKey(K.SPACE);
       this.craftKey = kb.addKey(K.C);
       this.buildKey = kb.addKey(K.B);
       this.inventoryKey = kb.addKey(K.I);
@@ -1483,7 +1502,7 @@ export class WorldScene extends Phaser.Scene {
       // Shortcuts are event-driven so a quick tap cannot begin and end
       // between two render frames. Movement stays polled.
       this.actionKey.on('down', this.onActionShortcut);
-      this.altActionKey.on('down', this.onActionShortcut);
+      this.jumpKey.on('down', this.onJumpShortcut);
       this.craftKey.on('down', this.onCraftShortcut);
       this.buildKey.on('down', this.onBuildShortcut);
       this.inventoryKey.on('down', this.onInventoryShortcut);
@@ -1577,7 +1596,7 @@ export class WorldScene extends Phaser.Scene {
     this.performWorldAction(worldX, worldY, { x: clientX, y: clientY });
   }
 
-  /** E, Space, and the Gather button confirm an active placement ghost. */
+  /** E, Space, and the Gather button confirm an active placement ghost (Space otherwise jumps). */
   private performInteractAction(): void {
     if (this.openingPanel.isOpen) return;
     if (!this.interiorSession.allowsWorldInteraction) return;
@@ -2546,7 +2565,7 @@ export class WorldScene extends Phaser.Scene {
     if (!aimingAtResource && nearbyRestorationWorksite(this.state) && !this.buildMode.placing && !this.buildMode.deleteMode
       && !nearestRaiderInRange(this.state) && !nearestHuntableCreature(this.state, this.playerEngageRangePx())
       && this.stickyTarget?.kind !== 'creature' && this.stickyTarget?.kind !== 'raider' && this.stickyTarget?.kind !== 'resource') {
-      this.hud.setContextActionOverride('Rebuild Elaris', `${nearbyRestorationWorksite(this.state)!.label} · E / Space`);
+      this.hud.setContextActionOverride('Rebuild Elaris', `${nearbyRestorationWorksite(this.state)!.label} · E`);
       const worksite = nearbyRestorationWorksite(this.state)!;
       this.presentationTarget = { kind: 'restoration', id: 'resident-worksite', x: (worksite.tileX + .5) * TILE_SIZE, y: (worksite.tileY + .5) * TILE_SIZE, label: worksite.label };
       return;
@@ -2557,7 +2576,7 @@ export class WorldScene extends Phaser.Scene {
       this.hud.setContextActionOverride('Help Tuftle', done.includes('meet-tuftle')
         ? 'Hotbar: Berry first, then Snare'
         : done.includes('craft-snare')
-          ? 'A nervous Tuftle waits by the road · E / Space'
+          ? 'A nervous Tuftle waits by the road · E'
           : 'Too nervous for now · bring berries and a snare');
       this.presentationTarget = { kind: 'creature', id: opening.id, x: opening.x, y: opening.y, label: 'Help Tuftle' };
       return;
@@ -2576,7 +2595,7 @@ export class WorldScene extends Phaser.Scene {
     } else {
       this.hud.setContextActionOverride(
         townHotspot ? townHotspotLabel(townHotspot.hotspot) : siteAction?.label ?? null,
-        townHotspot ? `${townHotspot.building.displayName} · E / Space` : siteAction?.hint ?? '',
+        townHotspot ? `${townHotspot.building.displayName} · E` : siteAction?.hint ?? '',
       );
     }
     this.presentationTarget = townHotspot
@@ -2932,7 +2951,7 @@ export class WorldScene extends Phaser.Scene {
     this.areaSplash?.remove();
     this.areaSplash = null;
     this.actionKey?.off('down', this.onActionShortcut);
-    this.altActionKey?.off('down', this.onActionShortcut);
+    this.jumpKey?.off('down', this.onJumpShortcut);
     this.craftKey?.off('down', this.onCraftShortcut);
     this.buildKey?.off('down', this.onBuildShortcut);
     this.inventoryKey?.off('down', this.onInventoryShortcut);

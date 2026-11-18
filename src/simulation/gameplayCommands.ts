@@ -1180,7 +1180,7 @@ export function craftRowboat(state: GameState): CommandResult {
   }
   state.rowboatOwned = true;
   grantXp(state, 30);
-  return { ok: true, message: 'Crafted Rowboat · face the water and use E / Space to launch' };
+  return { ok: true, message: 'Crafted Rowboat · face the water and use E to launch' };
 }
 
 /**
@@ -1210,8 +1210,8 @@ export function rowboatActionLabel(state: GameState): string | null {
   const targetY = tileY + (state.player.facing === 'up' ? -1 : state.player.facing === 'down' ? 1 : 0);
   if (targetX < 0 || targetY < 0 || targetX >= WORLD_TILES || targetY >= WORLD_TILES) return null;
   const target = terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, targetX, targetY);
-  if (state.player.traversalMode === 'foot' && terrainCapabilities(target).boatable) return 'Launch Rowboat · E / Space';
-  if (state.player.traversalMode === 'boat' && terrainCapabilities(target).walkable) return 'Step ashore · E / Space';
+  if (state.player.traversalMode === 'foot' && terrainCapabilities(target).boatable) return 'Launch Rowboat · E';
+  if (state.player.traversalMode === 'boat' && terrainCapabilities(target).walkable) return 'Step ashore · E';
   return null;
 }
 

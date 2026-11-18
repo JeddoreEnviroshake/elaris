@@ -3052,7 +3052,8 @@ export class Elaris3DRenderer {
     this.templePlaceholders.update(this.state,reducedMotion,this.firstPersonFrame);
     const activeTarget = presentation?.placement ? null : presentation?.target ?? null;
     const levitationHeight = isLevitating(this.state) ? 1 : 0;
-    this.playerRoot.position.set(player.x, PLAYER_Y + levitationHeight, player.z);
+    const jumpHeight = presentation?.jumpHeight ?? 0;
+    this.playerRoot.position.set(player.x, PLAYER_Y + levitationHeight + jumpHeight, player.z);
     this.magicShield.visible = magicShieldActive(this.state);
     this.updateTravelAngle(player.x, player.z, time);
     const action=presentation?.playerAction;
@@ -3102,6 +3103,14 @@ export class Elaris3DRenderer {
       hurt?{...riderFrame,progress:(time-this.playerHurtAt)/380}:action?{...riderFrame,progress:action.progress}
         :gathering?{...riderFrame,progress:presentation?.gatherProgress??0}:riderFrame,
     );
+    // Airborne tuck, same pose as the movement courtyard; a rider stays seated.
+    if (jumpHeight > 0.04 && !riding && !hurt && !action) {
+      const joints = this.playerRig.joints;
+      if (joints.leftLeg) joints.leftLeg.rotation.x = -.35;
+      if (joints.rightLeg) joints.rightLeg.rotation.x = .4;
+      if (joints.leftArm) joints.leftArm.rotation.z = -.3;
+      if (joints.rightArm) joints.rightArm.rotation.z = .3;
+    }
 
     const firstPerson = firstPersonView.active;
     if (firstPerson !== this.firstPersonFrame) this.setFirstPersonFrame(firstPerson);
@@ -3140,7 +3149,7 @@ export class Elaris3DRenderer {
       // rotation is the look state itself, with no easing. The sun and the
       // shadow frustum follow the player through cameraTarget.
       this.cameraTarget.set(player.x, 0, player.z);
-      this.firstPersonCamera.position.set(player.x, FIRST_PERSON_EYE_HEIGHT + levitationHeight, player.z);
+      this.firstPersonCamera.position.set(player.x, FIRST_PERSON_EYE_HEIGHT + levitationHeight + jumpHeight, player.z);
       this.firstPersonCamera.rotation.set(
         THREE.MathUtils.degToRad(firstPersonView.look.pitchDegrees),
         THREE.MathUtils.degToRad(firstPersonView.look.yawDegrees),

@@ -213,6 +213,8 @@ function assignmentDescriptionLines(
 export interface GameplayHudActions {
   onAction: () => void;
   onMagicAttack?: () => void;
+  /** Hop in place or on the move; Space on a keyboard. */
+  onJump?: () => void;
   onCraftTool: (definitionId: ToolDefinitionId) => void;
   onCraftRowboat?: () => void;
   /** Spend Draft Parchment at a workbench for a random unowned blueprint. */
@@ -296,6 +298,7 @@ export class GameplayHud {
   private readonly actionButton: HTMLButtonElement;
   private readonly snareButton: HTMLButtonElement;
   private readonly sprintButton: HTMLButtonElement;
+  private readonly jumpButton: HTMLButtonElement;
   private battleMode = false;
   private tameTarget: WildCreatureState | null = null;
   private buildMode = false;
@@ -653,6 +656,24 @@ export class GameplayHud {
       fontSize: '12px',
       fontWeight: '700',
       lineHeight: '1.2',
+    });
+
+    // Jump sits above the spell button, mirroring Sprint above the action.
+    // pointerdown, not click, so the hop starts the instant the thumb lands.
+    this.jumpButton = uiButton('Jump', () => {});
+    this.jumpButton.dataset.jumpButton = '';
+    this.jumpButton.setAttribute('aria-label', 'Jump');
+    this.jumpButton.title = 'Jump · Space';
+    this.jumpButton.addEventListener('pointerdown', (event) => { event.preventDefault(); this.actions.onJump?.(); });
+    this.jumpButton.addEventListener('click', (event) => { if (event.detail === 0) this.actions.onJump?.(); });
+    Object.assign(this.jumpButton.style, {
+      position: 'absolute',
+      // Centred on the 68px spell button: 98 + (68 - 58) / 2.
+      right: 'calc(env(safe-area-inset-right) + 103px)',
+      bottom: 'calc(env(safe-area-inset-bottom) + 114px)',
+      width: '58px', height: '48px', minHeight: '48px', borderRadius: '24px',
+      padding: '4px', fontSize: '12px', fontWeight: '700', lineHeight: '1.2',
+      touchAction: 'none',
     });
 
     this.craftButton = railButton('craft', 'Craft', () => this.toggleCraft());
@@ -1049,7 +1070,7 @@ export class GameplayHud {
       this.blueprintClaim, this.xpBar, this.tameBar,
       this.healthBar, this.staminaBar, this.manaBar, this.resourceFlash,
     );
-    this.root.append(this.navigationHeader, this.statusStack, this.target, this.actionButton, this.magicButton, this.sprintButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
+    this.root.append(this.navigationHeader, this.statusStack, this.target, this.actionButton, this.magicButton, this.sprintButton, this.jumpButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
     this.feedback.dataset.buildFeedback = '';
     this.resourceFlash.dataset.buildFeedback = '';
     this.root.append(this.gatherFeedback);
@@ -1120,6 +1141,7 @@ export class GameplayHud {
   private refreshThumbControls(): void {
     const hidden = this.battleMode || this.buildMode;
     this.sprintButton.style.display = hidden ? 'none' : 'block';
+    this.jumpButton.style.display = hidden ? 'none' : 'block';
     this.magicButton.style.display = hidden ? 'none' : 'block';
     if (hidden) this.magicHeld = false;
     this.actionButton.style.display = this.buildMode ? 'none' : 'block';
@@ -1817,7 +1839,7 @@ export class GameplayHud {
       this.facilityRowboatButton.disabled = this.state.rowboatOwned || !this.canAfford(ROWBOAT_CRAFT_COST);
       this.facilityRowboatButton.replaceChildren(
         this.cardTitle('Rowboat', cost),
-        this.cardDetail(this.state.rowboatOwned ? 'Owned · face a shoreline and use E / Space' : 'Travel across rivers and lakes.'),
+        this.cardDetail(this.state.rowboatOwned ? 'Owned · face a shoreline and use E' : 'Travel across rivers and lakes.'),
       );
       this.facilityRowboatButton.setAttribute('aria-label', 'Craft Rowboat');
     }
@@ -2004,7 +2026,7 @@ export class GameplayHud {
       this.actionButton.dataset.combatTarget = '';
       this.actionButton.dataset.combatTargetInRange = '';
       this.clearResourceTargetData();
-      this.target.textContent = hint || `${label} · E / Space`;
+      this.target.textContent = hint || `${label} · E`;
       this.target.style.display = 'block';
       return;
     }
@@ -2027,11 +2049,11 @@ export class GameplayHud {
       // Above the loose-drop prompt because the collect command answers the
       // cache first: the label has to name what the button will actually take.
       this.clearResourceTargetData();
-      this.target.textContent = `Your cache · ${cache.itemCount} item${cache.itemCount === 1 ? '' : 's'} · ${cache.label} left · E / Space`;
+      this.target.textContent = `Your cache · ${cache.itemCount} item${cache.itemCount === 1 ? '' : 's'} · ${cache.label} left · E`;
       this.target.style.display = 'block';
     } else if (targetDrop) {
       this.clearResourceTargetData();
-      this.target.textContent = `${targetDrop.resource} ×${targetDrop.amount} on the ground · E / Space`;
+      this.target.textContent = `${targetDrop.resource} ×${targetDrop.amount} on the ground · E`;
       this.target.style.display = 'block';
     } else if (this.tameTarget ?? targetCreature) {
       this.clearResourceTargetData();

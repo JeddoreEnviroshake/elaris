@@ -533,9 +533,9 @@ describe('context action override', () => {
     const button = document.querySelector<HTMLButtonElement>('[data-action-button]')!;
     const hint = document.querySelector<HTMLElement>('[data-target-hint]')!;
 
-    hud.setContextActionOverride('Enter Weaponsmith', "Mara's forge · E / Space");
+    hud.setContextActionOverride('Enter Weaponsmith', "Mara's forge · E");
     expect(button.textContent).toBe('Enter Weaponsmith');
-    expect(hint.textContent).toBe("Mara's forge · E / Space");
+    expect(hint.textContent).toBe("Mara's forge · E");
 
     hud.setContextActionOverride(null);
     expect(button.textContent).toBe('Gather');

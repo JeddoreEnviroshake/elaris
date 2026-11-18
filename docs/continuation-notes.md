@@ -2,6 +2,16 @@
 
 ## Latest hosting release — November 18, 2026
 
+**Jumping in the main game (later November 18):** Space or the on-screen Jump
+button (above the spell button) hops ~0.84 blocks over ~0.6 s, same arc as the
+courtyard, with a short landing buffer. Presentation-only
+(`src/presentation/playerJump.ts`): no collision, save or state-hash change,
+so walls, water and raid defences are unaffected. Disabled in a boat, while
+levitating, during respawn/area transitions and overlays; riders hop with the
+mount. Space no longer doubles as the context action (E only; prompts now say
+"· E"), except that Space still confirms a build placement ghost. Possible next
+step: hopping onto/over one-block obstacles, which needs sim height.
+
 The production build containing **The Broken Courtyard** movement prototype is
 deployed to Firebase Hosting project `elaris-abb6d`:
 <https://elaris-abb6d.web.app/?movementLab=1>. The world menu also has

@@ -668,7 +668,7 @@ export function nearbyTempleInteraction(state: GameState): TempleInteraction | n
     const x = px(exterior.door.tileX), y = px(exterior.door.tileY);
     if (Math.hypot(state.player.x - x, state.player.y - y) > INTERACTION_RANGE_PX * 1.5) return null;
     const gate = templeGateStatus(state, exterior);
-    return { partId: `door:${exterior.id}`, label: `Enter the ${exterior.name}`, hint: gate.ok ? `${exterior.title} · E / Space` : gate.message, x, y };
+    return { partId: `door:${exterior.id}`, label: `Enter the ${exterior.name}`, hint: gate.ok ? `${exterior.title} · E` : gate.message, x, y };
   }
   const active = activeLayout(state);
   if (!active) return null;
@@ -684,8 +684,8 @@ export function nearbyTempleInteraction(state: GameState): TempleInteraction | n
   for (const def of layout.parts) {
     const part = instance.parts[def.id]!;
     switch (def.kind) {
-      case 'temple-exit': consider(def, def.label ?? 'Leave the temple', 'Return to the door outside · E / Space'); break;
-      case 'attunement-shrine': consider(def, part.kind === 'attunement-shrine' && part.attuned ? 'Rest at the shrine' : 'Attune at the shrine', 'Checkpoint · full MP · E / Space'); break;
+      case 'temple-exit': consider(def, def.label ?? 'Leave the temple', 'Return to the door outside · E'); break;
+      case 'attunement-shrine': consider(def, part.kind === 'attunement-shrine' && part.attuned ? 'Rest at the shrine' : 'Attune at the shrine', 'Checkpoint · full MP · E'); break;
       case 'cracked-wall': case 'root-barrier': case 'bramble': {
         if (barrierClear(part)) break;
         const tool = barrierTool(def)!;
@@ -693,21 +693,21 @@ export function nearbyTempleInteraction(state: GameState): TempleInteraction | n
         const verb = def.kind === 'cracked-wall' ? 'Break' : def.kind === 'root-barrier' ? 'Chop' : 'Cut';
         const name = def.label ?? (def.kind === 'cracked-wall' ? 'cracked wall' : def.kind === 'root-barrier' ? 'root barrier' : 'bramble');
         consider(def, thick ? `${name} · too thick to cut` : `${verb} the ${name.toLowerCase()}`,
-          thick ? 'Only fire will clear this' : `Needs a ${TOOL_NAMES[tool]} · ${toolKind(state) === tool ? 'E / Space' : `equip a ${TOOL_NAMES[tool]}`}`, INTERACTION_RANGE_PX * .8);
+          thick ? 'Only fire will clear this' : `Needs a ${TOOL_NAMES[tool]} · ${toolKind(state) === tool ? 'E' : `equip a ${TOOL_NAMES[tool]}`}`, INTERACTION_RANGE_PX * .8);
         break;
       }
       case 'pressure-plate': {
         const holder = holdingCompanion(state, instance);
         if (instance.companionPlateId === def.id && holder) {
-          consider(def, `Call ${holder.name} back`, `${holder.name} is holding the plate · E / Space`, INTERACTION_RANGE_PX * 1.5);
+          consider(def, `Call ${holder.name} back`, `${holder.name} is holding the plate · E`, INTERACTION_RANGE_PX * 1.5);
           break;
         }
         const companion = holder ?? templeCompanion(state);
-        if (companion) consider(def, `Send ${companion.name} to hold the plate`, `${companion.name} stays on it until you call it back · E / Space`, INTERACTION_RANGE_PX * 1.5);
+        if (companion) consider(def, `Send ${companion.name} to hold the plate`, `${companion.name} stays on it until you call it back · E`, INTERACTION_RANGE_PX * 1.5);
         break;
       }
-      case 'shortcut-door': if (part.kind === 'shortcut-door' && !part.open) consider(def, def.label ?? 'Open the shortcut', 'Opens from this side only · E / Space'); break;
-      case 'reward-altar': if (progress.bossDefeated && part.kind === 'reward-altar' && !part.claimed) consider(def, `Take ${temple.rewardLabel}`, `${def.label ?? 'The altar'} · E / Space`); break;
+      case 'shortcut-door': if (part.kind === 'shortcut-door' && !part.open) consider(def, def.label ?? 'Open the shortcut', 'Opens from this side only · E'); break;
+      case 'reward-altar': if (progress.bossDefeated && part.kind === 'reward-altar' && !part.claimed) consider(def, `Take ${temple.rewardLabel}`, `${def.label ?? 'The altar'} · E`); break;
       default: break;
     }
   }
