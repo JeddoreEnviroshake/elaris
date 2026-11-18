@@ -20,7 +20,7 @@ export const MATERIAL_VALUES: Readonly<Record<BuildingMaterialId, number>> = {
 };
 
 export type PartLayer = 'surface' | 'boundary' | 'footprint' | 'ceiling';
-export type FootprintKind = 'marker' | 'facility' | 'landscape';
+export type FootprintKind = 'marker' | 'facility' | 'landscape' | 'structure';
 export type LandscapeKind = 'bridge' | 'water';
 /** floor cells form indoor rooms; prepared ground forms work yards/paddocks. */
 export type SurfaceKind = 'floor' | 'ground';
@@ -137,6 +137,18 @@ export const BUILDABLES: readonly BuildableDefinition[] = [
     cost: {},
     tilesWide: 1,
     tilesHigh: 1,
+    efficiencyAxes: ['travel'],
+  },
+  {
+    // Climbs one storey (two wall blocks) in eight half-tile risers.
+    id: 'wood-stairs',
+    displayName: 'Wood Stairs',
+    layer: 'footprint',
+    footprintKind: 'structure',
+    material: 'wood',
+    cost: { wood: 6 },
+    tilesWide: 1,
+    tilesHigh: 4,
     efficiencyAxes: ['travel'],
   },
   {

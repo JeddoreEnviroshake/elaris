@@ -201,7 +201,7 @@ const unlockSpecs: readonly UnlockQuestSpec[] = [
   ['wood-ground', 'The Wooden Yard', 5, 8], ['wood-wall', 'Stronger Walls', 5, 8],
   ['wood-door', "Carpenter's Door", 4, 1], ['wood-fence', 'Sturdy Perimeter', 5, 8],
   ['wood-gate', 'The Main Gate', 4, 1], ['stone-axe', 'Stone Woodcutter', 6, 1],
-  ['wood-bridge', 'Bridge the Gap', 6, 1], ['water', 'Shape the Shore', 4, 4],
+  ['wood-bridge', 'Bridge the Gap', 6, 1], ['wood-stairs', 'Taking the High Road', 2, 1], ['water', 'Shape the Shore', 4, 4],
   ['stone-floor', 'Stone Foundations', 8, 8], ['stone-ground', 'Flagstone Yard', 8, 8],
   ['stone-wall', 'Masonry Walls', 9, 8], ['stone-door', 'Mason’s Door', 8, 1],
   ['stone-fence', 'Stone Perimeter', 9, 8], ['stone-gate', 'Stone Gateway', 8, 1],

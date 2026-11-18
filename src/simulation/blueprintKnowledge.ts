@@ -64,7 +64,7 @@ export const BLUEPRINT_ITEM_IDS: readonly BlueprintItemId[] = [
   'wooden-axe', 'wooden-pick', 'wooden-sickle', 'wooden-sword',
   'stone-axe', 'stone-pick', 'stone-sickle', 'stone-sword',
   'iron-axe', 'iron-pick', 'iron-sickle', 'iron-sword',
-  'wood-bridge', 'stone-bridge', 'water', 'field-cache', 'bow',
+  'wood-bridge', 'stone-bridge', 'water', 'wood-stairs', 'field-cache', 'bow',
   'workbench', 'furnace', 'farm-counter', 'small-pen', 'barn', 'stone-yard',
   'cart-dock', 'warehouse', 'logistics-hub', 'bed', 'air-purifier',
   'garden-bed', 'woodlot-planter', 'war-table', 'turret',

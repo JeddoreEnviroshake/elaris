@@ -1,3 +1,4 @@
+import { isStairs, stairFacingFromPlayer, STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
 import { RaidEmergenceArt } from './raidEmergenceArt';
 import { RAID_RISE_TICKS } from '../simulation/raids';
 import { createWaystoneMonument, animateWaystoneMonument } from './waystoneArt';
@@ -2356,7 +2357,7 @@ export class Elaris3DRenderer {
 
   private updatePlacementGhost(placement: BuildPlacementPresentation | null): void {
     const signature = placement
-      ? `${placement.definitionId}|${placement.tileX}|${placement.tileY}|${placement.wallLevel ?? 0}|${placement.ceilingLevel ?? 0}|${placement.tilesWide}|${placement.tilesHigh}|${placement.rotated ? 1 : 0}|${placement.boundaryEdge ?? ''}|${placement.valid ? 1 : 0}|${placement.message}|${placement.blockedCells.map((cell) => `${cell.tileX},${cell.tileY}:${cell.reason}`).join(';')}`
+      ? `${placement.definitionId}|${placement.tileX}|${placement.tileY}|${placement.wallLevel ?? 0}|${placement.ceilingLevel ?? 0}|${placement.tilesWide}|${placement.tilesHigh}|${placement.rotated ? 1 : 0}|${placement.boundaryEdge ?? ''}|${isStairs(placement.definitionId) ? stairFacingFromPlayer(this.state.player.x, this.state.player.y, placement.tileX, placement.tileY, placement.rotated === true) : ''}|${placement.valid ? 1 : 0}|${placement.message}|${placement.blockedCells.map((cell) => `${cell.tileX},${cell.tileY}:${cell.reason}`).join(';')}`
       : '';
     if (signature === this.placementSignature) return;
     this.placementSignature = signature;
@@ -2482,6 +2483,18 @@ export class Elaris3DRenderer {
         blocked.renderOrder = 10;
         root.add(blocked);
       }
+      if (isStairs(placement.definitionId)) {
+        // Stepped ghost so the climbing direction (away from the builder) is visible before placing.
+        const facing = stairFacingFromPlayer(this.state.player.x, this.state.player.y, placement.tileX, placement.tileY, placement.rotated === true);
+        const dx = facing === 'east' ? 1 : facing === 'west' ? -1 : 0, dz = facing === 'south' ? 1 : facing === 'north' ? -1 : 0;
+        const depth = STAIR_LENGTH_TILES / STAIR_STEPS;
+        for (let i = 0; i < STAIR_STEPS; i++) {
+          const h = (i + 1) * STAIR_STEP_HEIGHT / 1000, along = -STAIR_LENGTH_TILES / 2 + (i + 0.5) * depth;
+          const step = new THREE.Mesh(new THREE.BoxGeometry(dx ? depth : 0.86, h, dz ? depth : 0.86), material);
+          step.position.set(dx * along, h / 2, dz * along);
+          root.add(step);
+        }
+      } else {
       const height = placement.layer === 'surface' || placement.layer === 'ceiling' ? 0.1
         : placement.definitionId === 'woodlot-planter' ? 0.75
           : placement.definitionId === 'furnace' ? 1.25 : 0.7;
@@ -2491,6 +2504,7 @@ export class Elaris3DRenderer {
       );
       silhouette.position.y = height / 2;
       root.add(silhouette);
+      }
     }
     root.traverse((child) => {
       if (child instanceof THREE.Mesh) {
@@ -3051,9 +3065,10 @@ export class Elaris3DRenderer {
     this.templeExterior?.update(time / 1000, reducedMotion);
     this.templePlaceholders.update(this.state,reducedMotion,this.firstPersonFrame);
     const activeTarget = presentation?.placement ? null : presentation?.target ?? null;
-    const levitationHeight = isLevitating(this.state) ? 1 : 0;
-    const jumpHeight = presentation?.jumpHeight ?? 0;
-    this.playerRoot.position.set(player.x, PLAYER_Y + levitationHeight + jumpHeight, player.z);
+    // Height comes from the simulation (jumps, stairs, roofs and Levitation's hover).
+    const elevation = presentation?.playerElevation ?? (this.state.player.elevation ?? 0) / 1000;
+    const airborne = !isLevitating(this.state) && (this.state.player.verticalVelocity ?? 0) !== 0;
+    this.playerRoot.position.set(player.x, PLAYER_Y + elevation, player.z);
     this.magicShield.visible = magicShieldActive(this.state);
     this.updateTravelAngle(player.x, player.z, time);
     const action=presentation?.playerAction;
@@ -3104,7 +3119,7 @@ export class Elaris3DRenderer {
         :gathering?{...riderFrame,progress:presentation?.gatherProgress??0}:riderFrame,
     );
     // Airborne tuck, same pose as the movement courtyard; a rider stays seated.
-    if (jumpHeight > 0.04 && !riding && !hurt && !action) {
+    if (airborne && !riding && !hurt && !action) {
       const joints = this.playerRig.joints;
       if (joints.leftLeg) joints.leftLeg.rotation.x = -.35;
       if (joints.rightLeg) joints.rightLeg.rotation.x = .4;
@@ -3149,7 +3164,7 @@ export class Elaris3DRenderer {
       // rotation is the look state itself, with no easing. The sun and the
       // shadow frustum follow the player through cameraTarget.
       this.cameraTarget.set(player.x, 0, player.z);
-      this.firstPersonCamera.position.set(player.x, FIRST_PERSON_EYE_HEIGHT + levitationHeight + jumpHeight, player.z);
+      this.firstPersonCamera.position.set(player.x, FIRST_PERSON_EYE_HEIGHT + elevation, player.z);
       this.firstPersonCamera.rotation.set(
         THREE.MathUtils.degToRad(firstPersonView.look.pitchDegrees),
         THREE.MathUtils.degToRad(firstPersonView.look.yawDegrees),

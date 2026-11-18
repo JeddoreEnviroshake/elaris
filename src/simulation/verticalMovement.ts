@@ -1,0 +1,236 @@
+import { TILE_SIZE } from '../config/platform';
+import { buildableById } from '../content/buildingParts';
+import { boundarySegmentAnchors, boundarySpan, effectiveBoundaryEdge } from './buildingGeometry';
+import { pointInsideWallArt, wallSpriteBounds, type Bounds } from './buildingCollision';
+import { boundaryEdgeKey } from './environmentProgress';
+import type { BuildingState, GameState, StairFacing } from './state';
+
+/**
+ * Vertical movement for the main world, using the same rules as The Broken
+ * Courtyard: gravity, a buffered jump with coyote time, a one-riser step-up,
+ * landing on whatever is underneath, head bumps on ceilings and safe falls.
+ *
+ * Heights are whole thousandths of a block ("milliblocks"); a block is one
+ * tile, so 1000 = one tile tall. Everything stays an integer so the canonical
+ * state hash and replays stay exact. Courtyard values were per second at 120 Hz;
+ * these are the same arc at the main world's 60 Hz fixed step.
+ */
+export const MILLIBLOCKS = 1000;
+/** 5.5 blocks/s → peak ≈ 0.85 blocks, about 0.6 s in the air. */
+export const JUMP_VELOCITY = 92;
+/** 18 blocks/s² at 60 Hz. */
+export const GRAVITY = 5;
+export const MAX_FALL_SPEED = 160;
+/** One stair riser can be walked up without jumping. */
+export const STEP_UP = 320;
+/** Eye height is 1.5 blocks; the head sits a little above it. */
+export const BODY_HEIGHT = 1700;
+/** Levitation floats this far above the height it was cast from. */
+export const LEVITATION_LIFT = 1800;
+export const COYOTE_TICKS = 6;
+export const JUMP_BUFFER_TICKS = 8;
+/**
+ * Ground hostiles can still swing at feet below this. A 1-block wall top or a
+ * Levitation hover is within reach; a 2-block wall top or a roof is not, and
+ * raiders go after the structure underneath instead.
+ */
+export const HOSTILE_REACH = 2000;
+
+const WALL_BLOCK = 1100;
+/** Fences and gates, matching their art. */
+export const FENCE_TOP = 750;
+const CEILING_THICKNESS = 80;
+const DOOR_LINTEL = 100;
+
+/** Wood Stairs: 1 × 4 tiles, eight half-tile risers up to a two-block wall top or roof. */
+export const STAIR_LENGTH_TILES = 4;
+export const STAIR_STEPS = 8;
+export const STAIR_RISE = 2 * WALL_BLOCK;
+export const STAIR_STEP_HEIGHT = STAIR_RISE / STAIR_STEPS;
+
+export function isStairs(definitionId: string): boolean {
+  return definitionId === 'wood-stairs';
+}
+
+/** The direction you walk to climb. Saved stairs keep theirs; a fresh one climbs away from the builder. */
+export function stairFacing(building: Pick<BuildingState, 'rotated' | 'stairFacing'>): StairFacing {
+  return building.stairFacing ?? (building.rotated ? 'east' : 'south');
+}
+
+export function stairFacingFromPlayer(playerX: number, playerY: number, tileX: number, tileY: number, rotated: boolean): StairFacing {
+  if (rotated) return playerX <= (tileX + STAIR_LENGTH_TILES / 2) * TILE_SIZE ? 'east' : 'west';
+  return playerY <= (tileY + STAIR_LENGTH_TILES / 2) * TILE_SIZE ? 'south' : 'north';
+}
+
+/** Top of the stair tread under a point, or null when the point is off these stairs. */
+export function stairTopAt(building: BuildingState, x: number, y: number): number | null {
+  const rotated = building.rotated === true;
+  const wide = rotated ? STAIR_LENGTH_TILES : 1;
+  const high = rotated ? 1 : STAIR_LENGTH_TILES;
+  const left = building.tileX * TILE_SIZE, top = building.tileY * TILE_SIZE;
+  if (x < left || y < top || x >= left + wide * TILE_SIZE || y >= top + high * TILE_SIZE) return null;
+  const length = STAIR_LENGTH_TILES * TILE_SIZE;
+  const facing = stairFacing(building);
+  const along = facing === 'south' ? y - top : facing === 'north' ? top + length - y
+    : facing === 'east' ? x - left : left + length - x;
+  const step = Math.min(STAIR_STEPS - 1, Math.max(0, Math.floor(along * STAIR_STEPS / length)));
+  return (step + 1) * STAIR_STEP_HEIGHT;
+}
+
+interface Span { bottom: number; top: number }
+
+function boundarySpanHeights(building: BuildingState): Span | null {
+  const boundaryClass = buildableById(building.definitionId).boundaryClass;
+  const level = (building.wallLevel ?? 0) * WALL_BLOCK;
+  switch (boundaryClass) {
+    case 'wall': return { bottom: level, top: level + WALL_BLOCK };
+    case 'door': return { bottom: level, top: level + 2 * WALL_BLOCK };
+    case 'fence': case 'gate': return { bottom: 0, top: FENCE_TOP };
+    default: return null;
+  }
+}
+
+/** Something whose top is above what a step (or a mid-air body) can pass, and which reaches the body. */
+function blocksBody(span: Span, feet: number, allowance: number): boolean {
+  return span.top > feet + allowance && span.bottom < feet + BODY_HEIGHT;
+}
+
+/** A door or gate opening that the body is passing through. */
+function opensForBody(span: Span, feet: number): boolean {
+  return span.bottom < feet + BODY_HEIGHT && span.top > feet;
+}
+
+/** Per-tick lookup of the player-built pieces that have height. */
+export interface VerticalIndex {
+  edges: Map<string, BuildingState[]>;
+  walls: BuildingState[];
+  doors: BuildingState[];
+  ceilings: BuildingState[];
+  stairs: BuildingState[];
+}
+
+export function buildVerticalIndex(buildings: readonly BuildingState[]): VerticalIndex {
+  const index: VerticalIndex = { edges: new Map(), walls: [], doors: [], ceilings: [], stairs: [] };
+  for (const building of buildings) {
+    const definition = buildableById(building.definitionId);
+    if (definition.layer === 'boundary') {
+      const edge = effectiveBoundaryEdge(building);
+      for (const segment of boundarySegmentAnchors(building.tileX, building.tileY, edge, boundarySpan(definition))) {
+        const key = boundaryEdgeKey(segment.tileX, segment.tileY, segment.edge);
+        const list = index.edges.get(key);
+        if (list) list.push(building); else index.edges.set(key, [building]);
+      }
+      if (definition.boundaryClass === 'wall') index.walls.push(building);
+      if (definition.boundaryClass === 'door') index.doors.push(building);
+    } else if (definition.layer === 'ceiling') index.ceilings.push(building);
+    else if (isStairs(building.definitionId)) index.stairs.push(building);
+  }
+  return index;
+}
+
+/**
+ * Height-aware version of the boundary step rule in buildingCollision: a wall
+ * or fence stops the step only where it overlaps the body, so a jump clears a
+ * fence, a wall top can be walked along, and a door's opening stays open.
+ */
+export function boundaryStepBlockedAt(
+  index: VerticalIndex, fromX: number, fromY: number, toX: number, toY: number, feet: number, allowance: number,
+): boolean {
+  const horizontal = toX !== fromX;
+  if (horizontal === (toY !== fromY)) return false;
+  const fromTile = Math.floor((horizontal ? fromX : fromY) / TILE_SIZE);
+  const toTile = Math.floor((horizontal ? toX : toY) / TILE_SIZE);
+  if (fromTile !== toTile) {
+    const forward = (horizontal ? toX - fromX : toY - fromY) > 0;
+    const edge = horizontal ? (forward ? 'east' : 'west') : (forward ? 'south' : 'north');
+    const perpendicular = horizontal ? fromY : fromX;
+    const perpendicularTile = Math.floor(perpendicular / TILE_SIZE);
+    const keyFor = (tile: number) => horizontal ? boundaryEdgeKey(fromTile, tile, edge) : boundaryEdgeKey(tile, fromTile, edge);
+    const keys = [keyFor(perpendicularTile)];
+    if (perpendicular % TILE_SIZE === 0) keys.push(keyFor(perpendicularTile - 1));
+    const pieces = keys.flatMap((key) => index.edges.get(key) ?? []);
+    const opening = pieces.some((piece) => {
+      const boundaryClass = buildableById(piece.definitionId).boundaryClass;
+      const span = boundarySpanHeights(piece);
+      return (boundaryClass === 'door' || boundaryClass === 'gate') && span !== null && opensForBody(span, feet);
+    });
+    if (opening) return false;
+    if (pieces.some((piece) => {
+      const boundaryClass = buildableById(piece.definitionId).boundaryClass;
+      const span = boundarySpanHeights(piece);
+      return (boundaryClass === 'wall' || boundaryClass === 'fence') && span !== null && blocksBody(span, feet, allowance);
+    })) return true;
+  }
+  const walls: Bounds[] = index.walls
+    .filter((wall) => blocksBody(boundarySpanHeights(wall)!, feet, allowance))
+    .map(wallSpriteBounds);
+  return walls.length > 0 && pointInsideWallArt(toX, toY, walls) && !pointInsideWallArt(fromX, fromY, walls);
+}
+
+/** Stairs are solid from the ground up to each tread; climbing is one riser at a time. */
+export function stairStepBlockedAt(index: VerticalIndex, fromX: number, fromY: number, toX: number, toY: number, feet: number, allowance: number): boolean {
+  for (const stairs of index.stairs) {
+    const to = stairTopAt(stairs, toX, toY);
+    if (to === null || to <= feet + allowance) continue;
+    // Already embedded (a legacy position, or the stairs were built around you): never trap.
+    const from = stairTopAt(stairs, fromX, fromY);
+    if (from !== null && from > feet + allowance && to <= from) continue;
+    return true;
+  }
+  return false;
+}
+
+export interface SurfaceHit { top: number; building: BuildingState | null }
+
+/** Everything standable directly under a point: wall and door tops, ceilings and stair treads. */
+export function surfacesAt(index: VerticalIndex, x: number, y: number): Array<SurfaceHit & { bottom: number }> {
+  const hits: Array<SurfaceHit & { bottom: number }> = [];
+  const inside = (bounds: Bounds) => x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
+  for (const wall of index.walls) {
+    if (!inside(wallSpriteBounds(wall))) continue;
+    const span = boundarySpanHeights(wall)!;
+    hits.push({ top: span.top, bottom: span.bottom, building: wall });
+  }
+  for (const door of index.doors) {
+    if (!inside(wallSpriteBounds(door))) continue;
+    const span = boundarySpanHeights(door)!;
+    hits.push({ top: span.top, bottom: span.top - DOOR_LINTEL, building: door });
+  }
+  const tileX = Math.floor(x / TILE_SIZE), tileY = Math.floor(y / TILE_SIZE);
+  for (const ceiling of index.ceilings) {
+    if (ceiling.tileX !== tileX || ceiling.tileY !== tileY) continue;
+    const top = (ceiling.ceilingLevel ?? 1) * WALL_BLOCK;
+    hits.push({ top, bottom: top - CEILING_THICKNESS, building: ceiling });
+  }
+  for (const stairs of index.stairs) {
+    const top = stairTopAt(stairs, x, y);
+    if (top !== null) hits.push({ top, bottom: 0, building: stairs });
+  }
+  return hits;
+}
+
+/** The highest surface at or below `limit` (ground is 0, with no building). */
+export function floorAt(index: VerticalIndex, x: number, y: number, limit: number): SurfaceHit {
+  let best: SurfaceHit = { top: 0, building: null };
+  for (const hit of surfacesAt(index, x, y)) {
+    if (hit.top <= limit && hit.top > best.top) best = { top: hit.top, building: hit.building };
+  }
+  return best;
+}
+
+export function playerElevation(state: GameState): number {
+  return state.player.elevation ?? 0;
+}
+
+/** Ground hostiles cannot swing this high; raiders go for the structure underneath instead. */
+export function playerOutOfGroundReach(state: GameState): boolean {
+  return playerElevation(state) >= HOSTILE_REACH;
+}
+
+/** The structure the player is standing on, if any. */
+export function playerSupport(state: GameState): BuildingState | null {
+  const feet = playerElevation(state);
+  if (feet <= 0) return null;
+  const hit = floorAt(buildVerticalIndex(state.buildings), state.player.x, state.player.y, feet);
+  return hit.top === feet ? hit.building : null;
+}

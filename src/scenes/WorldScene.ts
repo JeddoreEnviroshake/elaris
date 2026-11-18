@@ -1,6 +1,7 @@
 import { castSelectedMagic } from '../simulation/magicAbilities';
 import { isLevitating, selectedMagic, selectMagic } from '../simulation/magicStatus';
-import { PlayerJump } from '../presentation/playerJump';
+import { LabStepSmoother } from '../three/movementLabMotion';
+import { MILLIBLOCKS } from '../simulation/verticalMovement';
 import { MAGIC_FADE_NOTICE, nearbyTempleInteraction, performTempleInteraction, takeTempleEvents, templeGuidance } from '../simulation/temples';
 import { TempleObjectivePanel } from '../ui/templeObjective';
 import { entityAtWorld } from '../presentation/worldHitTests';
@@ -13,6 +14,7 @@ import type { MoveIntent } from '../simulation/commands';
 import {
   createGridMovementState,
   NO_MOVE,
+  requestJump as requestSimulationJump,
   resetGridMovement,
   stepMovement,
 } from '../simulation/commands';
@@ -256,6 +258,11 @@ export class WorldScene extends Phaser.Scene {
   private previousPlayerY = 0;
   private previousRenderPlayerPosition = { x: 0, y: 0 };
   private renderPlayerPosition = { x: 0, y: 0 };
+  /** Feet height in blocks: last tick, and interpolated for this frame (stair risers eased). */
+  private previousElevation = 0;
+  private renderElevation = 0;
+  private readonly stairMotion = new LabStepSmoother();
+  private stairOffset = 0;
   private simulationVisualsDirty = false;
   /** Last level the presentation has already celebrated. 0 means "not yet seeded". */
   private lastCelebratedLevel = 0;
@@ -291,7 +298,6 @@ export class WorldScene extends Phaser.Scene {
   private queuedStep: { x: number; y: number; expiresAt: number } | null = null;
   private actionKey: Phaser.Input.Keyboard.Key | null = null;
   private jumpKey: Phaser.Input.Keyboard.Key | null = null;
-  private readonly playerJump = new PlayerJump();
   /** Space jumps; while a placement ghost is up it still confirms the placement. */
   private readonly onJumpShortcut = (): void => {
     if (this.buildMode?.placing) { this.onActionShortcut(); return; }
@@ -414,7 +420,7 @@ export class WorldScene extends Phaser.Scene {
       gatherAssistance: this.gatherAssistance && this.time.now - this.gatherAssistance.startedAt < 900
         ? { ...this.gatherAssistance, progress: Math.max(0, (this.time.now - this.gatherAssistance.startedAt) / 900) } : null,
       prefersReducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-      jumpHeight: this.playerJump.height(this.time.now, this.canJump()),
+      playerElevation: this.transitioningArea ? (this.state.player.elevation ?? 0) / MILLIBLOCKS : this.renderElevation,
     };
   }
 
@@ -764,6 +770,8 @@ export class WorldScene extends Phaser.Scene {
       this.previousPlayerX = this.state.player.x;
       this.previousPlayerY = this.state.player.y;
       this.previousRenderPlayerPosition = movementRenderPoint(this.state.player, this.gridMovement);
+      this.previousElevation = (this.state.player.elevation ?? 0) / MILLIBLOCKS;
+      const wasGrounded = this.gridMovement.grounded;
       const acceptingQueuedStep = this.queuedStep !== null && !this.gridMovement.moving;
       this.hudDirty = true;
       const discoveriesBefore = this.state.regionalProgress.discoveredLandmarkIds.length;
@@ -781,6 +789,8 @@ export class WorldScene extends Phaser.Scene {
         // steps and use ordinary autosaves for these ongoing simulation changes.
         this.simulationVisualsDirty = true;
       }
+      const elevation = (this.state.player.elevation ?? 0) / MILLIBLOCKS;
+      this.stairOffset = elevation - this.stairMotion.update(this.previousElevation, elevation, wasGrounded, this.gridMovement.grounded, stepMs / 1000);
       if (acceptingQueuedStep && (this.gridMovement.moving
         || this.state.player.x !== this.previousPlayerX || this.state.player.y !== this.previousPlayerY)) {
         this.queuedStep = null;
@@ -1410,7 +1420,6 @@ export class WorldScene extends Phaser.Scene {
     return nearby.node;
   }
 
-  /** Action held on any input: the thumb button or E. */
   private canJump(): boolean {
     return !this.state.pendingRespawn && this.state.player.hp > 0 && !this.transitioningArea
       && !this.interiorSession.ownsOverlayInput && !this.openingPanel.isOpen
@@ -1418,9 +1427,10 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private requestJump(): void {
-    this.playerJump.request(this.time.now, this.canJump());
+    if (this.canJump()) requestSimulationJump(this.gridMovement);
   }
 
+  /** Action held on any input: the thumb button or E. */
   private actionInputHeld(): boolean {
     return this.hud.actionPressed || this.actionKey?.isDown === true;
   }
@@ -1456,6 +1466,8 @@ export class WorldScene extends Phaser.Scene {
       movementRenderPoint(this.state.player, this.gridMovement),
       alpha,
     );
+    const elevation = (this.state.player.elevation ?? 0) / MILLIBLOCKS;
+    this.renderElevation = Math.max(0, this.previousElevation + (elevation - this.previousElevation) * alpha - this.stairOffset);
   }
 
   /** Prevent interpolation across teleports, admin edits, and door exits. */
@@ -1464,6 +1476,8 @@ export class WorldScene extends Phaser.Scene {
     this.previousPlayerX = this.state.player.x;
     this.previousPlayerY = this.state.player.y;
     this.previousRenderPlayerPosition = { x: this.state.player.x, y: this.state.player.y };
+    this.previousElevation = (this.state.player.elevation ?? 0) / MILLIBLOCKS;
+    this.stairMotion.reset(); this.stairOffset = 0;
     this.renderPlayerPose(1);
   }
 

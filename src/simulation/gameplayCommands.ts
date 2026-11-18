@@ -1,3 +1,4 @@
+import { isStairs, stairFacingFromPlayer } from './verticalMovement';
 import {
   INTERACTION_RANGE_PX,
   TAMING_RANGE_PX,
@@ -299,6 +300,7 @@ export function placeBuilding(state: GameState, placed: BuildingState[], def: Bu
     ...(def.layer === 'boundary' ? { boundaryEdge: resolvedOptions.boundaryEdge } : {}),
     ...(def.boundaryClass === 'wall' ? { wallLevel: wallPlacementLevel(state.buildings, def, tileX, tileY, resolvedOptions) } : {}),
     ...(def.layer === 'ceiling' ? { ceilingLevel: ceilingPlacementLevel(state.buildings, tileX, tileY)! } : {}),
+    ...(isStairs(def.id) ? { stairFacing: stairFacingFromPlayer(state.player.x, state.player.y, tileX, tileY, resolvedOptions.rotated === true) } : {}),
     ...(def.footprintKind === 'marker' ? {
       environmentKind: resolvedOptions.environmentKind ?? markerKindForPlacement(state, tileX, tileY),
     } : {}),

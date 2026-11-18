@@ -4,6 +4,7 @@ import type { BuildingDefinitionId } from '../simulation/state';
 import { CraftGeometry, CRAFT as C } from './craftGeometry';
 import { surface, type Point } from './characterSculpt';
 import { DOOR_HEIGHT } from '../simulation/wallStacking';
+import { STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
 
 const TIERS:Record<BuildingMaterialId,{base:number;light:number;dark:number}>={
   thatch:{base:0xa79b72,light:0xc7b88a,dark:0x716d4e},wood:{base:C.wood,light:C.light,dark:C.dark},
@@ -88,6 +89,17 @@ export function createConstructionModel(id:BuildingDefinitionId,active=false):TH
       box([0,.09,0],[1.98,.18,.91],TIERS.stone.dark);
       for(let i=0;i<6;i++)box([-.82+i*.328,.20,0],[.312,.075,.89],i%2?TIERS.stone.base:TIERS.stone.light);
       for(const z of [-.43,.43])box([0,.22,z],[1.98,.07,.06],C.stone);
+    }
+  } else if(id==='wood-stairs') {
+    // Centred on the 1 × 4 footprint and climbing toward +z; placeConstruction turns it to its saved facing.
+    const steps=STAIR_STEPS,depth=STAIR_LENGTH_TILES/steps;
+    for(let i=0;i<steps;i++) {
+      const h=(i+1)*STAIR_STEP_HEIGHT/1000,z=-STAIR_LENGTH_TILES/2+(i+.5)*depth;
+      box([0,h/2,z],[.9,h,depth],i%2?C.wood:C.light);
+      s.boards([0,h+.012,z],.92,depth*.94,3,C.wood,.024);
+    }
+    for(const x of [-.47,.47])for(let i=0;i<steps;i++) {
+      const h=(i+1)*STAIR_STEP_HEIGHT/1000;box([x,h/2,-STAIR_LENGTH_TILES/2+(i+.5)*depth],[.06,h,depth],C.dark);
     }
   } else if(id==='water') {
     const mesh=new THREE.Mesh(new THREE.PlaneGeometry(.995,.995),new THREE.MeshStandardMaterial({color:0x668f80,

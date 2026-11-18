@@ -57,6 +57,6 @@ export interface ThreePresentationState {
   readonly tameThrow?:{readonly id:number;readonly outcome:'tamed'|'missed';readonly x:number;readonly y:number}|null;
   readonly gatherAssistance?: GatherAssistancePresentation | null;
   readonly prefersReducedMotion: boolean;
-  /** Presentation-only hop height in blocks; the simulation stays flat. */
-  readonly jumpHeight?: number;
+  /** Interpolated feet height in blocks (jumps, stairs, wall tops, Levitation). */
+  readonly playerElevation?: number;
 }

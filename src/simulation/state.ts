@@ -45,6 +45,12 @@ export interface PlayerState {
   facing: Facing;
   /** Foot travel is the default; boat travel is entered explicitly at a shoreline. */
   traversalMode?: TraversalMode;
+  /** Feet above the ground in milliblocks (1000 = one block). Absent means on the ground. */
+  elevation?: number;
+  /** Milliblocks per tick; positive is rising. */
+  verticalVelocity?: number;
+  /** Levitation's target height while it is active. */
+  hoverElevation?: number;
   hp: number;
   maxHp: number;
   stamina: number;
@@ -1073,6 +1079,8 @@ export type BuildingDefinitionId =
   | 'stone-fence' | 'metal-fence' | 'stone-gate' | 'metal-gate'
   // Landscaping tiles — persisted build pieces that override local terrain.
   | 'wood-bridge' | 'stone-bridge' | 'water'
+  // Structures you can climb.
+  | 'wood-stairs'
   // The marker that anchors a named environment; its ID is the environment ID.
   | 'environment-marker'
   // Facilities.
@@ -1216,6 +1224,8 @@ export interface CarriedBlueprint {
   blueprintId: string;
 }
 
+export type StairFacing = 'north' | 'east' | 'south' | 'west';
+
 export interface BuildingState {
   /** Stable, persisted entity ID allocated from nextEntityId. */
   id: string;
@@ -1231,6 +1241,8 @@ export interface BuildingState {
   wallLevel?: number;
   /** Ceiling height in wall blocks above ground. */
   ceilingLevel?: number;
+  /** Stairs only: the direction you walk to climb them. */
+  stairFacing?: StairFacing;
   /** Present only on Environment Markers; the marker declares the region kind. */
   environmentKind?: EnvironmentKind;
   /** Present only on Storage Boxes (small). Kept on the building so contents persist. */

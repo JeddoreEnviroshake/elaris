@@ -5,6 +5,7 @@ import { TILE_SIZE } from '../config/platform';
 import { WALL_BLOCK_HEIGHT } from '../simulation/wallStacking';
 import type { BuildingDefinitionId, BuildingState } from '../simulation/state';
 import { createConstructionModel } from './constructionModels';
+import { isStairs, stairFacing } from '../simulation/verticalMovement';
 
 /** The same saved anchor and orientation as placement/collision. Rotated facilities
  * keep their canonical local model while its centre stays inside the saved footprint. */
@@ -14,6 +15,10 @@ export function placeConstruction(root:THREE.Group,building:BuildingState):void 
     const edge=effectiveBoundaryEdge(building),center=boundaryCenterPx(building.tileX,building.tileY,edge,boundarySpan(definition));
     root.position.set(center.x/TILE_SIZE,(building.wallLevel??0)*WALL_BLOCK_HEIGHT,center.y/TILE_SIZE);
     root.rotation.y=edge==='north'||edge==='south'?0:Math.PI/2;
+  } else if(isStairs(building.definitionId)) {
+    const dimensions=effectiveDimensions(definition,rotated),facing=stairFacing(building);
+    root.position.set(building.tileX+dimensions.tilesWide/2,0,building.tileY+dimensions.tilesHigh/2);
+    root.rotation.y=facing==='south'?0:facing==='north'?Math.PI:facing==='east'?Math.PI/2:-Math.PI/2;
   } else {
     const dimensions=effectiveDimensions(definition,rotated);
     const centered=definition.footprintKind==='landscape';

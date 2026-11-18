@@ -49,6 +49,13 @@ import type { BuildingState } from '../simulation/state';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Jumping and stairs: everyone knows Wood Stairs; heights are optional and default to the ground.
+  107: raw => {
+    const state = asRecord(raw['state']);
+    const unlocked = Array.isArray(state['unlockedItemIds']) ? state['unlockedItemIds'] as string[] : [];
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 108, contentVersion: 80 },
+      state: { ...state, unlockedItemIds: unlocked.includes('wood-stairs') ? unlocked : [...unlocked, 'wood-stairs'] } };
+  },
   // Bolt is taught on meeting Lyra. Preserve temple rewards and prior meetings.
   // Night Raid queues are additive; preserve live enemies and every rebuilding flag.
   106: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 107, contentVersion: 79 },
@@ -2605,6 +2612,11 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   if (player['traversalMode'] !== 'foot' && player['traversalMode'] !== 'boat') {
     throw new SaveValidationError('invalid player.traversalMode');
   }
+  if (player['elevation'] !== undefined) requireNonNegativeInteger(player, 'elevation');
+  if (player['hoverElevation'] !== undefined) requireNonNegativeInteger(player, 'hoverElevation');
+  if (player['verticalVelocity'] !== undefined && !Number.isSafeInteger(player['verticalVelocity'])) {
+    throw new SaveValidationError('invalid player.verticalVelocity');
+  }
   if (typeof state['rowboatOwned'] !== 'boolean') throw new SaveValidationError('invalid rowboatOwned');
   if (state['clothMaskActiveUntilTick'] !== null) requirePositiveInteger(state, 'clothMaskActiveUntilTick');
   if (player['traversalMode'] === 'boat' && state['rowboatOwned'] !== true) {
@@ -2808,6 +2820,10 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       requirePositiveInteger(building, 'ceilingLevel');
     } else if (building['ceilingLevel'] !== undefined) {
       throw new SaveValidationError('invalid ceiling height');
+    }
+    if (building['stairFacing'] !== undefined
+      && (building['definitionId'] !== 'wood-stairs' || !['north', 'east', 'south', 'west'].includes(building['stairFacing'] as string))) {
+      throw new SaveValidationError('invalid stair facing');
     }
     if (definition.layer === 'boundary' && !['north', 'east', 'south', 'west'].includes(building['boundaryEdge'] as string)) {
       throw new SaveValidationError('invalid building boundary edge');

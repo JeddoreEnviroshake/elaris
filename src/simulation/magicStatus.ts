@@ -2,7 +2,7 @@ import type { GameState } from './state';
 
 export const MAGIC_ABILITIES = [
   { id: 'lightning', label: 'Bolt', icon: '⚡', description: 'Bolt · hold to repeat' },
-  { id: 'levitation', label: 'Levitation', icon: '🪶', description: 'Toggle floating one block above ground and water · 5 MP/sec' },
+  { id: 'levitation', label: 'Levitation', icon: '🪶', description: 'Toggle floating about two blocks up · over water, low walls and onto roofs · 5 MP/sec' },
   { id: 'fireball', label: 'Fireball', icon: '🔥', description: 'Spend all current MP · deal that much damage on impact' },
   { id: 'shield', label: 'Shield', icon: '🛡', description: 'Invincible for 5 seconds · 10 MP' },
 ] as const;

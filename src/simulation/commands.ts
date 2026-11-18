@@ -11,7 +11,11 @@ import { canSprint, movementSpeed, recoverPlayer, sprintStaminaPerSecond } from 
 import { describeArea, enterAdjacentArea } from './areas';
 import { resolveTownMovement } from './town';
 import { advanceFurnaces } from './processing';
-import { isBuildingBoundaryStepBlocked } from './buildingCollision';
+import {
+  boundaryStepBlockedAt, buildVerticalIndex, floorAt, stairStepBlockedAt, surfacesAt,
+  BODY_HEIGHT, COYOTE_TICKS, GRAVITY, JUMP_BUFFER_TICKS, JUMP_VELOCITY, LEVITATION_LIFT, MAX_FALL_SPEED, STEP_UP,
+  type VerticalIndex,
+} from './verticalMovement';
 import { buildOccupancy, type Occupancy } from './environmentProgress';
 import { advanceSurvivalCycle, type PlayerDefeatResult } from './survivalCycle';
 import { advanceArcaneStorm } from './arcaneStorm';
@@ -85,12 +89,26 @@ export interface GridMovementState {
    * partial point the bar cannot represent.
    */
   sprintTicks: number;
+  /** Ticks a jump press stays remembered (courtyard-style buffer). */
+  jumpBuffer: number;
+  /** Ticks after walking off an edge in which a jump still counts. */
+  coyote: number;
+  /** Standing on the ground or a surface at the end of the last tick. */
+  grounded: boolean;
+  /** Last spot the player stood on safely; a jump that lands in water returns here. */
+  lastSafe: { areaKey: string; x: number; y: number; elevation: number } | null;
+}
+
+/** Ask for a jump; it fires on the next tick the player is (or was just) on solid footing. */
+export function requestJump(movement: GridMovementState): void {
+  movement.jumpBuffer = JUMP_BUFFER_TICKS;
 }
 
 export function createGridMovementState(): GridMovementState {
   return {
     moving: false, targetX: 0, targetY: 0, directionX: 0, directionY: 0, slow: false,
     subX: 0, subY: 0, tapRemaining: 0, sprintTicks: 0,
+    jumpBuffer: 0, coyote: 0, grounded: true, lastSafe: null,
   };
 }
 
@@ -276,6 +294,7 @@ export function stepMovement(
 
   if (intent.continuous) movement.slow = intent.slow;
   advanceFreeMovement(state, intent, Math.max(0, stepMs), sprinting, movement);
+  advanceVertical(state, movement);
   const exposureStartedAtTick = state.dangerExposureStartedAtTick;
   const hpBeforeExposure = state.player.hp;
   const defeat = advanceSurvivalCycle(state);
@@ -308,6 +327,10 @@ export function stepMovement(
 
 interface StepContext {
   occupancy: Occupancy;
+  vertical: VerticalIndex;
+  /** Feet height for this tick's horizontal steps, and how high a step may climb. */
+  feet: number;
+  allowance: number;
   /** Walkability by tile, memoised for the pixels stepped in one tick. */
   tiles: Map<string, boolean>;
 }
@@ -386,16 +409,22 @@ function advanceFreeMovement(
     pixelsY = Math.sign(pixelsY) * Math.min(Math.abs(pixelsY), movement.tapRemaining);
   }
 
-  const context: StepContext = { occupancy: buildOccupancy(state.buildings), tiles: new Map() };
+  const feet = player.elevation ?? 0;
+  const context: StepContext = {
+    occupancy: buildOccupancy(state.buildings), vertical: buildVerticalIndex(state.buildings), tiles: new Map(),
+    feet, allowance: movement.grounded && !isLevitating(state) ? STEP_UP : 0,
+  };
   const areaKey = state.currentArea.key;
   const movedX = stepAxis(state, true, pixelsX, context);
   if (state.currentArea.key !== areaKey) {
     resetGridMovement(movement);
+    resetVerticalForTravel(state, movement);
     return;
   }
   const movedY = stepAxis(state, false, pixelsY, context);
   if (state.currentArea.key !== areaKey) {
     resetGridMovement(movement);
+    resetVerticalForTravel(state, movement);
     return;
   }
   if (movedX !== pixelsX) movement.subX = 0;
@@ -434,7 +463,8 @@ function stepAxis(state: GameState, horizontal: boolean, pixels: number, context
 function canStepTo(state: GameState, fromX: number, fromY: number, toX: number, toY: number, context: StepContext): boolean {
   // Walking into a temple push block shoves it a tile; the step itself waits.
   if (state.templeInstance && tryTemplePush(state, fromX, fromY, toX, toY)) { context.tiles.clear(); return false; }
-  if (isBuildingBoundaryStepBlocked(state.buildings, fromX, fromY, toX, toY, context.occupancy)) return false;
+  if (boundaryStepBlockedAt(context.vertical, fromX, fromY, toX, toY, context.feet, context.allowance)) return false;
+  if (stairStepBlockedAt(context.vertical, fromX, fromY, toX, toY, context.feet, context.allowance)) return false;
   const destinationBlocked = blockedBoxCorners(state, toX, toY, context);
   // A box already overlapping bad ground (an old save, an off-centre area
   // entry, or a bridge just demolished) may move anywhere that is no worse, so
@@ -464,7 +494,9 @@ function tileAllows(state: GameState, tileX: number, tileY: number, context: Ste
   let allowed = context.tiles.get(key);
   if (allowed === undefined) {
     const terrain = terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, tileX, tileY);
-    allowed = (isLevitating(state) && (terrain === 'shallow-water' || terrain === 'deep-water'))
+    const water = terrain === 'shallow-water' || terrain === 'deep-water';
+    // Off the ground (a jump or Levitation) the player passes over water; temples keep theirs solid.
+    allowed = (water && (isLevitating(state) || (context.feet > 0 && !state.templeInstance)))
       || terrainAllows(terrain, state.player.traversalMode ?? 'foot');
     // Temple parts: closed doors, barriers and blocks are solid; a lowered bridge spans the chasm.
     if (state.templeInstance) allowed = !templeTileBlocked(state, tileX, tileY) && (allowed || templeTileBridged(state, tileX, tileY));
@@ -487,4 +519,97 @@ function tryEnterAdjacentArea(state: GameState, direction: Facing): boolean {
   if (!(isLevitating(state) && (terrain === 'shallow-water' || terrain === 'deep-water'))
     && !terrainAllows(terrain, state.player.traversalMode ?? 'foot')) return false;
   return enterAdjacentArea(state, direction);
+}
+
+/** Crossing into another area starts on that area's ground (Levitation keeps its height). */
+function resetVerticalForTravel(state: GameState, movement: GridMovementState): void {
+  movement.lastSafe = null;
+  if (isLevitating(state)) return;
+  delete state.player.elevation;
+  delete state.player.verticalVelocity;
+  movement.grounded = true;
+}
+
+function writeVertical(state: GameState, elevation: number, velocity: number): void {
+  // Zero is stored as absent so a player who never leaves the ground saves exactly as before.
+  if (elevation > 0) state.player.elevation = elevation; else delete state.player.elevation;
+  if (velocity !== 0) state.player.verticalVelocity = velocity; else delete state.player.verticalVelocity;
+}
+
+/**
+ * One tick of courtyard vertical motion: buffered jump with coyote time,
+ * gravity or Levitation's hover spring, head bumps, landing on the highest
+ * surface underneath, easing down single stair risers, and a safe return to
+ * the last footing when a jump comes down in water.
+ */
+function advanceVertical(state: GameState, movement: GridMovementState): void {
+  const player = state.player;
+  if ((player.traversalMode ?? 'foot') === 'boat') {
+    writeVertical(state, 0, 0);
+    delete player.hoverElevation;
+    movement.grounded = true; movement.jumpBuffer = 0;
+    return;
+  }
+  const levitating = isLevitating(state);
+  const feet = player.elevation ?? 0;
+  if (levitating && player.hoverElevation === undefined) player.hoverElevation = feet + LEVITATION_LIFT;
+  if (!levitating && player.hoverElevation !== undefined) delete player.hoverElevation;
+  const index = buildVerticalIndex(state.buildings);
+  let velocity = player.verticalVelocity ?? 0;
+
+  movement.coyote = movement.grounded ? COYOTE_TICKS : Math.max(0, movement.coyote - 1);
+  if (movement.jumpBuffer > 0 && movement.coyote > 0 && !levitating) {
+    velocity = JUMP_VELOCITY;
+    movement.grounded = false; movement.coyote = 0; movement.jumpBuffer = 0;
+  } else {
+    movement.jumpBuffer = Math.max(0, movement.jumpBuffer - 1);
+  }
+  if (levitating) {
+    const hover = player.hoverElevation ?? feet;
+    velocity = Math.max(-50, Math.min(50, Math.trunc((hover - feet) * 8 / 60)));
+    if (velocity === 0 && hover !== feet) velocity = Math.sign(hover - feet);
+  } else {
+    velocity = Math.max(-MAX_FALL_SPEED, velocity - GRAVITY);
+  }
+  let next = feet + velocity;
+
+  if (velocity > 0) {
+    for (const hit of surfacesAt(index, player.x, player.y)) {
+      if (hit.bottom > 0 && feet + BODY_HEIGHT <= hit.bottom && next + BODY_HEIGHT > hit.bottom) {
+        next = Math.min(next, hit.bottom - BODY_HEIGHT);
+        velocity = 0;
+        if (levitating) player.hoverElevation = next;
+      }
+    }
+  }
+
+  const wasGrounded = movement.grounded;
+  const floor = floorAt(index, player.x, player.y, wasGrounded && !levitating ? feet + STEP_UP : feet).top;
+  let grounded = next <= floor && velocity <= 0;
+  if (grounded) { next = floor; velocity = 0; }
+  else if (wasGrounded && !levitating && velocity <= 0) {
+    // Walking down stairs: settle onto the next tread instead of free-falling a riser.
+    const below = floorAt(index, player.x, player.y, feet).top;
+    if (below < feet && feet - below <= STEP_UP) { next = below; velocity = 0; grounded = true; }
+  }
+  movement.grounded = grounded;
+  writeVertical(state, Math.max(0, next), velocity);
+
+  if (!grounded) return;
+  const elevation = Math.max(0, next);
+  const tileX = Math.floor(player.x / TILE_SIZE), tileY = Math.floor(player.y / TILE_SIZE);
+  const onFoot = elevation > 0 || state.templeInstance !== null
+    || terrainAllows(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, tileX, tileY), 'foot');
+  if (onFoot) {
+    movement.lastSafe = { areaKey: state.currentArea.key, x: player.x, y: player.y, elevation };
+    return;
+  }
+  // Came down in water: back to the last footing, like a missed courtyard jump.
+  const safe = movement.lastSafe;
+  if (safe && safe.areaKey === state.currentArea.key) {
+    player.x = safe.x; player.y = safe.y;
+    writeVertical(state, safe.elevation, 0);
+    movement.subX = 0; movement.subY = 0;
+    resetGridMovement(movement);
+  }
 }

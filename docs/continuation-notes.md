@@ -2,15 +2,28 @@
 
 ## Latest hosting release — November 18, 2026
 
-**Jumping in the main game (later November 18):** Space or the on-screen Jump
-button (above the spell button) hops ~0.84 blocks over ~0.6 s, same arc as the
-courtyard, with a short landing buffer. Presentation-only
-(`src/presentation/playerJump.ts`): no collision, save or state-hash change,
-so walls, water and raid defences are unaffected. Disabled in a boat, while
-levitating, during respawn/area transitions and overlays; riders hop with the
-mount. Space no longer doubles as the context action (E only; prompts now say
-"· E"), except that Space still confirms a build placement ghost. Possible next
-step: hopping onto/over one-block obstacles, which needs sim height.
+**Courtyard-style vertical movement in the main game (save schema 108 /
+content 80):** real height in the simulation (`src/simulation/verticalMovement.ts`,
+`advanceVertical` in `commands.ts`). `player.elevation` / `verticalVelocity` /
+`hoverElevation` are optional integer milliblocks (1000 = one block = one
+tile); absent means on the ground, so grounded saves are unchanged. Same rules
+as the courtyard at 60 Hz: jump velocity 92/tick, gravity 5/tick² (peak ≈ 0.85,
+~0.6 s), 6-tick coyote, 8-tick buffer, 0.32 step-up, 1.7 body, head bumps.
+Decisions the user made: jumps clear fences/gates (0.75 tall) and 1–2 tile
+water; walls (1.1 per block) are never jumpable; wall tops, door lintels,
+ceilings and stairs are standable; a jump landing in water returns to the last
+safe footing (temple water stays solid). Levitation now hovers 1.8 above its
+cast height (over 1-block walls, onto roofs). New **Wood Stairs** (1×4, 8
+risers to 2.2, known from level 1 and migrated into every save, quest
+"Taking the High Road"); they climb away from the builder (`stairFacing` saved
+on placement, ghost shows steps). Hostiles cannot hit feet ≥ 2.0 blocks
+(`playerIsHuntable`); wave raiders then attack the structure the player stands
+on. Rocks/logs were never obstacles, so there is nothing to hop there. Space
+jumps (E is the context action; Space still confirms a placement ghost); the
+touch Jump button sits above the spell button. Verified: 1,563 unit tests,
+typecheck, and a dev-browser climb (stairs → wall top → roof, jump from the
+roof, fall off the edge). Not verified: Playwright e2e, Levitation in browser.
+Not built yet: stairs on upper floors (stairs start at ground level only).
 
 The production build containing **The Broken Courtyard** movement prototype is
 deployed to Firebase Hosting project `elaris-abb6d`:

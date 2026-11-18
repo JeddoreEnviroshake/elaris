@@ -18,7 +18,7 @@ import { createInitialState } from '../../src/simulation/state';
 describe('blueprint level gates', () => {
   it('hands out the authored table at the authored levels', () => {
     expect(blueprintsGrantedAtLevel(1)).toEqual([
-      'thatch-floor', 'thatch-wall', 'thatch-door', 'thatch-ceiling',
+      'thatch-floor', 'thatch-wall', 'thatch-door', 'thatch-ceiling', 'wood-stairs',
       'wooden-axe', 'wooden-sickle', 'wooden-pick',
     ]);
     expect(blueprintsGrantedAtLevel(2)).toEqual(['cloth-mask', 'air-purifier']);

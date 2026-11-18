@@ -172,14 +172,20 @@ describe('free movement', () => {
     expect(state.player.x).toBeGreaterThan(tileCentre(42));
   });
 
-  it('still respects built walls while levitating', () => {
+  it('still respects two-block walls while levitating, but floats over a single block', () => {
     const state = createInitialState(SEED);
     state.player.x = tileCentre(40);
     state.player.y = tileCentre(40);
-    state.levitationPaidUntilTick = state.tick + 60;
-    state.buildings = [{ id: 'wall', definitionId: 'wood-wall', tileX: 40, tileY: 40, boundaryEdge: 'east' }];
+    state.levitationPaidUntilTick = state.tick + 600;
+    state.buildings = [
+      { id: 'wall', definitionId: 'wood-wall', tileX: 40, tileY: 40, boundaryEdge: 'east' },
+      { id: 'wall-2', definitionId: 'wood-wall', tileX: 40, tileY: 40, boundaryEdge: 'east', wallLevel: 1 },
+    ];
     run(state, hold(1, 0), 60);
     expect(state.player.x).toBeLessThan(41 * TILE_SIZE);
+    state.buildings = [{ id: 'wall', definitionId: 'wood-wall', tileX: 40, tileY: 40, boundaryEdge: 'east' }];
+    run(state, hold(1, 0), 60);
+    expect(state.player.x).toBeGreaterThan(41 * TILE_SIZE);
   });
 
   it.each(['shallow-water', 'deep-water'] as const)('levitates across natural %s', (kind) => {

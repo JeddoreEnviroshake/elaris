@@ -46,7 +46,8 @@ describe('crafted furniture and saved construction',()=>{
     for(const definition of BUILDABLES)for(const rotated of [false,true])for(const edge of ['north','east','south','west'] as const) {
       const building:BuildingState={id:'preserved',definitionId:definition.id,tileX:30,tileY:40,rotated,boundaryEdge:edge};
       const before=JSON.stringify(building),root=new THREE.Group();placeConstruction(root,building);
-      const landscape=definition.footprintKind==='landscape';
+      // Landscape tiles and stairs are modelled around their own centre.
+      const landscape=definition.footprintKind==='landscape'||definition.footprintKind==='structure';
       const center=new THREE.Vector3(landscape||definition.layer==='boundary'?0:(definition.tilesWide-1)/2,0,
         landscape||definition.layer==='boundary'?0:(definition.tilesHigh-1)/2);
       root.localToWorld(center);const expected=buildingCenterPx(building);

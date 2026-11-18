@@ -67,7 +67,7 @@ export function isBuildingBoundaryStepBlocked(
  * Two squares side by side share a seam; a point on that seam is still inside
  * the solid run of wall, so it must not count as a gap.
  */
-function pointInsideWallArt(x: number, y: number, walls: readonly Bounds[]): boolean {
+export function pointInsideWallArt(x: number, y: number, walls: readonly Bounds[]): boolean {
   if (walls.some((bounds) => pointInsideOpenBounds(x, y, bounds))) return true;
   const straddles = (onSeam: (bounds: Bounds) => 'low' | 'high' | null) => {
     let low = false;
@@ -209,9 +209,9 @@ export function solidBoundaryBetween(
   return null;
 }
 
-interface Bounds { left: number; right: number; top: number; bottom: number }
+export interface Bounds { left: number; right: number; top: number; bottom: number }
 
-function wallSpriteBounds(building: BuildingState): Bounds {
+export function wallSpriteBounds(building: BuildingState): Bounds {
   const edge = effectiveBoundaryEdge(building);
   const centerX = (building.tileX + (edge === 'east' ? 1 : edge === 'west' ? 0 : 0.5)) * TILE_SIZE;
   const centerY = (building.tileY + (edge === 'south' ? 1 : edge === 'north' ? 0 : 0.5)) * TILE_SIZE;

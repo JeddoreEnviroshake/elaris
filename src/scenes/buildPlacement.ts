@@ -73,6 +73,7 @@ const BUILD_DESCRIPTIONS: Readonly<Record<BuildableId, string>> = {
   'stone-gate': 'Durable walk-through boundary for yards.',
   'metal-gate': 'Fortified walk-through boundary for yards.',
   'wood-bridge': 'Two-tile wooden crossing. Place over water and rotate to span either direction.',
+  'wood-stairs': 'Four-tile staircase up to a two-block wall top or roof. Climbs away from where you stand; rotate to turn it.',
   'stone-bridge': 'Two-tile stone crossing. Place over water and rotate to span either direction.',
   water: 'Shape the map with shallow, boatable water. Bridges can be placed over it.',
   'environment-marker': 'Legacy environment anchor retained for existing saves.',

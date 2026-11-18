@@ -1,3 +1,4 @@
+import { playerOutOfGroundReach, playerSupport } from './verticalMovement';
 import { terrainAtWithBuildings, terrainCapabilities } from './landscape';
 import { isTownPositionBlocked, townBuildingAroundPlayer, townBuildingContaining, townShellFor } from './town';
 import { shellDoorstep } from '../content/interiors';
@@ -425,7 +426,9 @@ export function playerIsHuntable(state: GameState): boolean {
   return state.pendingRespawn === null
     && state.player.hp > 0
     && !isRespawnProtected(state)
-    && !isPlayerEnclosed(state);
+    && !isPlayerEnclosed(state)
+    // Out of a ground swing's reach (a 2-block wall top or a roof): hostiles cannot hit.
+    && !playerOutOfGroundReach(state);
 }
 
 function advanceRaiders(state: GameState): RaiderAdvance {
@@ -514,6 +517,20 @@ function huntPlayer(
   const approach = raidPursuitPoint(state, raider);
   const canHit = playerIsHuntable(state);
   if (!canHit) {
+    // Up on a roof or wall top: a wave raider tears down whatever the player stands on.
+    const support = playerOutOfGroundReach(state) && !isPlayerEnclosed(state) ? playerSupport(state) : null;
+    if (support) {
+      const center = buildingCenter(support);
+      if (squaredDistance(raider.x, raider.y, center.x, center.y) <= ATTACK_REACH_SQ) {
+        raider.targetBuildingId = support.id;
+        attack(state, raider, definition, support);
+        return { changed: true };
+      }
+      const blocking = stepRaider(state, raider, definition, { x: Math.round(center.x), y: Math.round(center.y) });
+      raider.targetBuildingId = blocking?.id ?? null;
+      if (blocking) attack(state, raider, definition, blocking);
+      return { changed: true };
+    }
     const blocking = stepRaider(state, raider, definition, approach);
     raider.targetBuildingId = blocking?.id ?? null;
     if (blocking) attack(state, raider, definition, blocking);
