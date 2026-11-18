@@ -10,8 +10,9 @@ raised broken walkway, jumping, an underpass, a Levitation ledge, safe falls,
 overhead/first-person views, and touch controls. Jumping/elevation have not been
 added to normal worlds or temples, and the sandbox grants no permanent spells.
 
-**Current live build (later on November 18):** entry `/assets/index-6Krx54BN.js`,
-built 16:42 from the full working tree. Besides the courtyard it includes
+**Current live build (later on November 18):** entry `/assets/index-DORS9R2i.js`,
+rebuilt and deployed from commit `9007f93` (replacing the identical-source
+16:42 working-tree build `index-6Krx54BN.js`). Besides the courtyard it includes
 **Night Raid ground emergence** (save schema 107 / content 79: staggered
 ground warnings, rise animation, stalker flanking, raid detour pathing), Bolt
 taught by Lyra (schema 106), and the Earth temple / resident chapter work. The

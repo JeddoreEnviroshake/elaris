@@ -221,7 +221,9 @@ test('timed sigils show their countdown and open the Door of Three Eyes; a compa
   await place(page, 38, 80, s => { s.equippedToolId = null; });
   await expect(action).toHaveText('Send Pip to hold the plate');
   await action.click();
-  await expect(page.getByText(/Pip stays on the counterweight plate/)).toBeVisible();
+  // The plate's outcome replaces the "Pip stays" line in the same frame, so check what the player sees.
+  await expect(page.getByText(/Counterweight plate sinks: your companion holds it down/)).toBeVisible();
+  await expect(action).toHaveText('Call Pip back');
   await expect(goal).toContainText('Pip is holding the counterweight plate');
   for (let step = 0; step < 4; step++) await aim(page, 'ArrowLeft');
   await page.waitForTimeout(1500);
