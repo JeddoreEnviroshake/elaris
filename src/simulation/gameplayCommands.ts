@@ -58,6 +58,8 @@ import { recordOpeningBerryPick, recordOpeningGatherAssistance } from './onboard
 import { isCreatureAway } from './expeditions';
 import { liveSiteBlockingRect, SITE_HALF_TILES } from './sites';
 import { leveledMaxHp } from './facilityLevels';
+import { settleWallStack, wallPlacementLevel } from './wallStacking';
+import { ceilingPlacementLevel, unsupportedCeilings } from './ceilingSupport';
 
 export interface CommandResult {
   ok: boolean;
@@ -112,6 +114,7 @@ function footprintConflict(
     return buildings.find((other) => {
       const otherDef = buildableById(other.definitionId);
       if (otherDef.layer !== 'boundary') return false;
+      if (def.boundaryClass === 'wall' && otherDef.boundaryClass === 'wall') return false;
       const otherEdge = effectiveBoundaryEdge(other);
       return boundarySegmentAnchors(other.tileX, other.tileY, otherEdge, boundarySpan(otherDef)).some(
         (segment) => keys.has(boundaryEdgeKey(segment.tileX, segment.tileY, segment.edge)),
@@ -122,6 +125,9 @@ function footprintConflict(
   for (const other of buildings) {
     const otherDef = buildableById(other.definitionId);
     if (otherDef.layer === 'boundary') continue;
+    if (def.layer === 'ceiling' || otherDef.layer === 'ceiling') {
+      if (def.layer !== otherDef.layer || other.ceilingLevel !== ceilingPlacementLevel(buildings, tileX, tileY)) continue;
+    }
     const otherDimensions = effectiveBuildingDimensions(other);
     if (!rectsOverlap(tileX, tileY, dimensions.tilesWide, dimensions.tilesHigh, other.tileX, other.tileY, otherDimensions.tilesWide, otherDimensions.tilesHigh)) continue;
     // Compatibility-only markers are metadata, not physical furniture. Existing
@@ -163,6 +169,9 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
   const dimensions = placementDimensions(def, resolvedOptions);
   if (!Number.isInteger(tileX) || !Number.isInteger(tileY) || tileX < 0 || tileY < 0 || tileX + dimensions.tilesWide > WORLD_TILES || tileY + dimensions.tilesHigh > WORLD_TILES)
     return { ok: false, message: 'Out of bounds' };
+  if (def.layer === 'ceiling' && ceilingPlacementLevel(state.buildings, tileX, tileY) === null) {
+    return blockedPlacement('Connect the ceiling to a wall within 10 tile steps', tileX, tileY);
+  }
   if (townBuildingsInArea(state.currentArea.key).length > 0) {
     for (let y = tileY; y < tileY + dimensions.tilesHigh; y += 1) {
       for (let x = tileX; x < tileX + dimensions.tilesWide; x += 1) {
@@ -182,7 +191,7 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
       Math.min(Math.max(tileY, ruin.anchorTileY - SITE_HALF_TILES), tileY + dimensions.tilesHigh - 1),
     );
   }
-  for (let y = tileY; y < tileY + dimensions.tilesHigh; y += 1) {
+  for (let y = tileY; def.layer !== 'ceiling' && y < tileY + dimensions.tilesHigh; y += 1) {
     for (let x = tileX; x < tileX + dimensions.tilesWide; x += 1) {
       const generatedTerrain = terrainAt(state.seed, state.currentArea, x, y);
       const resolvedTerrain = terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, x, y);
@@ -210,7 +219,7 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
   // Only standing resources block a footprint. A knocked-down node is cleared
   // ground the player earned: building over it is allowed, and `placeBuilding`
   // removes it so it can never renew under the structure.
-  for (const node of def.layer === 'boundary' ? [] : state.resourceNodes) {
+  for (const node of def.layer === 'boundary' || def.layer === 'ceiling' ? [] : state.resourceNodes) {
     if (node.hp <= 0) continue;
     const x = Math.floor(node.x / TILE_SIZE); const y = Math.floor(node.y / TILE_SIZE);
     if (x >= tileX && x < tileX + dimensions.tilesWide && y >= tileY && y < tileY + dimensions.tilesHigh) {
@@ -288,6 +297,8 @@ export function placeBuilding(state: GameState, placed: BuildingState[], def: Bu
     tileY,
     rotated: resolvedOptions.rotated === true,
     ...(def.layer === 'boundary' ? { boundaryEdge: resolvedOptions.boundaryEdge } : {}),
+    ...(def.boundaryClass === 'wall' ? { wallLevel: wallPlacementLevel(state.buildings, def, tileX, tileY, resolvedOptions) } : {}),
+    ...(def.layer === 'ceiling' ? { ceilingLevel: ceilingPlacementLevel(state.buildings, tileX, tileY)! } : {}),
     ...(def.footprintKind === 'marker' ? {
       environmentKind: resolvedOptions.environmentKind ?? markerKindForPlacement(state, tileX, tileY),
     } : {}),
@@ -334,9 +345,11 @@ export function undoBuildingPlacement(state: GameState, buildingId: string): Com
   const index = state.buildings.findIndex((building) => building.id === buildingId);
   if (index < 0) return { ok: false, message: 'Nothing to undo' };
   const pending = state.buildings[index]!;
+  if (ceilingRemovalBlocked(state, pending)) return { ok: false, message: 'Remove the supported ceiling tiles first', targetId: pending.id };
   if ((pending.storedBlueprints?.length ?? 0) > 0) return { ok: false, message: `Empty the ${buildableById(pending.definitionId).displayName} first`, targetId: pending.id };
   const [building] = state.buildings.splice(index, 1);
   if (!building) return { ok: false, message: 'Nothing to undo' };
+  settleWallStack(state.buildings, building);
   const definition = buildableById(building.definitionId);
   const center = buildingCenterPx(building);
   for (const [resource, amount] of Object.entries(definition.cost) as Array<[ResourceId, number]>) {
@@ -361,7 +374,7 @@ function clearDepletedNodesUnderFootprint(
   tileY: number,
   options: PlacementOptions,
 ): void {
-  if (def.layer === 'boundary') return;
+  if (def.layer === 'boundary' || def.layer === 'ceiling') return;
   const dimensions = effectiveDimensions(def, options.rotated);
   state.resourceNodes = state.resourceNodes.filter((node) => {
     if (node.hp > 0) return true;
@@ -399,6 +412,7 @@ export function removeBuilding(state: GameState, buildingId: string): CommandRes
   if (blocked) return { ok: false, message: blocked, targetId: building.id };
 
   state.buildings.splice(index, 1);
+  settleWallStack(state.buildings, building);
   for (const creature of state.ownedCreatures) {
     if (creature.housingId !== building.id && creature.worksiteId !== building.id) continue;
     creature.role = 'rest';
@@ -503,6 +517,19 @@ export function damageStructure(state: GameState, buildingId: string, amount: nu
 
   spillStoredContents(state, building);
   state.buildings.splice(index, 1);
+  settleWallStack(state.buildings, building);
+  if (buildableById(building.definitionId).boundaryClass === 'wall') {
+    // Combat can remove a support. Return the fallen ceiling's materials as
+    // salvage instead of leaving floating tiles or silently losing property.
+    for (const ceiling of unsupportedCeilings(state.buildings)) {
+      state.buildings.splice(state.buildings.indexOf(ceiling), 1);
+      const center = buildingCenterPx(ceiling);
+      for (const [resource, amount] of Object.entries(buildableById(ceiling.definitionId).cost) as Array<[ResourceId, number]>) {
+        addGroundDrop(state, resource, amount, center.x, center.y);
+      }
+      recordBuildingRemoved(state, ceiling.definitionId);
+    }
+  }
   for (const creature of state.ownedCreatures) {
     if (creature.housingId !== building.id && creature.worksiteId !== building.id) continue;
     creature.role = 'rest';
@@ -664,7 +691,17 @@ export function attackFacedWall(state: GameState, wallId?: string): CommandResul
   };
 }
 
+function ceilingRemovalBlocked(state: GameState, building: BuildingState): boolean {
+  const def = buildableById(building.definitionId);
+  if (def.boundaryClass !== 'wall' && def.layer !== 'ceiling') return false;
+  const remaining = state.buildings.filter(candidate => candidate.id !== building.id).map(candidate => ({ ...candidate }));
+  settleWallStack(remaining, building);
+  return unsupportedCeilings(remaining).length > 0;
+}
+
 function removalBlockedReason(state: GameState, building: BuildingState, def: BuildableDefinition): string | null {
+  if (ceilingRemovalBlocked(state, building)) return 'Remove the supported ceiling tiles first';
+  if (def.boundaryClass === 'wall' && wallPlacementLevel(state.buildings, def, building.tileX, building.tileY, building) > 1) return null;
   if (def.layer === 'boundary' && boundaryRemovalMergeConflict(state.buildings, building)) {
     return 'This would merge two marked environments';
   }

@@ -11,6 +11,84 @@ type Debug = { __game: { scene: { getScene(key: string): {
 } } } };
 
 for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 }]) {
+  test(`Build Mode spans ceilings above stacked walls at ${viewport.width}px`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize(viewport);
+    await openApp(page, '', 60_000);
+    await waitForDebugHandles(page);
+    await page.evaluate(() => {
+      const scene = (globalThis as unknown as { __game: { scene: { getScene(key: string): { state: GameState } } } }).__game.scene.getScene('world');
+      scene.state.player.x = 40.5 * 16; scene.state.player.y = 41.5 * 16;
+      scene.state.resourceNodes = []; scene.state.inventory.wood = 30;
+      scene.state.unlockedItemIds.push('wood-wall', 'wood-ceiling');
+      scene.state.buildings = [0, 1].map(wallLevel => ({ id: `ceiling-support-${wallLevel}`, definitionId: 'wood-wall', tileX: 40, tileY: 40, boundaryEdge: 'west', wallLevel }));
+    });
+    await page.keyboard.press('b');
+    await page.getByRole('button', { name: 'Enter Build Mode', exact: true }).click();
+    await page.evaluate(() => {
+      const scene = (globalThis as unknown as { __game: { scene: { getScene(key: string): { buildMenu: BuildMenu; buildMode: BuildModeController } } } }).__game.scene.getScene('world');
+      scene.buildMenu.beginPlacement('wood-ceiling');
+      scene.buildMode.moveGhostToWorld(40.5 * 16, 40.5 * 16);
+    });
+    await expect(page.getByRole('button', { name: 'Place', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Place', exact: true }).click();
+    await page.evaluate(() => {
+      (globalThis as unknown as { __game: { scene: { getScene(key: string): { buildMode: BuildModeController } } } }).__game.scene.getScene('world').buildMode.moveGhostToWorld(41.5 * 16, 40.5 * 16);
+    });
+    await page.getByRole('button', { name: 'Place', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => {
+      const debug = globalThis as unknown as { __game: { scene: { getScene(key: string): { state: GameState } } }; __renderer3d: { entityVisuals: Map<string, { root: { position: { y: number }; visible: boolean; children: unknown[] } }> } };
+      const scene = debug.__game.scene.getScene('world');
+      return scene.state.buildings.filter(b => b.definitionId === 'wood-ceiling').map(b => ({ level: b.ceilingLevel,
+        height: debug.__renderer3d.entityVisuals.get(`building:${b.id}`)?.root.position.y,
+        meshes: debug.__renderer3d.entityVisuals.get(`building:${b.id}`)?.root.children.length }));
+    })).toEqual([{ level: 2, height: 2.2, meshes: 1 }, { level: 2, height: 2.2, meshes: 1 }]);
+    await page.screenshot({ path: `output/build-ceilings-${viewport.width}.png` });
+    await page.getByRole('button', { name: 'Exit Build Mode', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => {
+      const debug = globalThis as unknown as { __game: { scene: { getScene(key: string): { state: GameState } } }; __renderer3d: { entityVisuals: Map<string, { root: { visible: boolean } }> } };
+      const ceiling = debug.__game.scene.getScene('world').state.buildings.find(b => b.definitionId === 'wood-ceiling')!;
+      return debug.__renderer3d.entityVisuals.get(`building:${ceiling.id}`)?.root.visible;
+    })).toBe(false);
+    await page.evaluate(() => {
+      const scene = (globalThis as unknown as { __game: { scene: { getScene(key: string): { firstPersonHud: { view: { setRequested(mode: string): void } } } } } }).__game.scene.getScene('world');
+      scene.firstPersonHud.view.setRequested('first-person');
+    });
+    await expect(page.locator('[data-first-person-crosshair]')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => {
+      const debug = globalThis as unknown as { __game: { scene: { getScene(key: string): { state: GameState } } }; __renderer3d: { entityVisuals: Map<string, { root: { visible: boolean } }> } };
+      const ceiling = debug.__game.scene.getScene('world').state.buildings.find(b => b.definitionId === 'wood-ceiling')!;
+      return debug.__renderer3d.entityVisuals.get(`building:${ceiling.id}`)?.root.visible;
+    })).toBe(true);
+  });
+  test(`Build Mode stacks walls with raised previews at ${viewport.width}px`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize(viewport);
+    await openApp(page, '', 60_000);
+    await waitForDebugHandles(page);
+    const result = await page.evaluate(async () => {
+      const path = '/src/three/firstPersonView.ts';
+      const { firstPersonView } = await import(path);
+      firstPersonView.setRequested('overhead');
+      const debug = globalThis as unknown as { __game: { scene: { getScene(key: string): { state: GameState; buildMode: BuildModeController } } } };
+      const { state, buildMode } = debug.__game.scene.getScene('world');
+      state.player.x = 40 * 16; state.player.y = 41 * 16;
+      state.resourceNodes = []; state.buildings = []; state.inventory.wood = 20;
+      state.unlockedItemIds.push('wood-wall');
+      buildMode.startPlacing('wood-wall');
+      buildMode.moveGhostToWorld(40.5 * 16, 40 * 16);
+      const placed = [buildMode.confirm(false), buildMode.confirm(false), buildMode.confirm(false)];
+      return { placed, levels: state.buildings.map(block => block.wallLevel), preview: buildMode.getPresentationState() };
+    });
+    expect(result.placed).toEqual([true, true, true]);
+    expect(result.levels).toEqual([0, 1, 2]);
+    expect(result.preview).toMatchObject({ wallLevel: 3, valid: true });
+    await expect.poll(() => page.evaluate(() => {
+      const renderer = (globalThis as unknown as { __renderer3d: { placementRoot: { children: Array<{ position: { y: number } }> }; entityVisuals: Map<string, { root: { position: { y: number } } }> } }).__renderer3d;
+      return { ghost: renderer.placementRoot.children[0]?.position.y,
+        blocks: [...renderer.entityVisuals.entries()].filter(([key]) => key.startsWith('building:')).map(([, visual]) => visual.root.position.y).sort() };
+    })).toEqual({ ghost: 3.3000000000000003, blocks: [0, 1.1, 2.2] });
+  });
   test(`Build Mode keeps first-person aiming and walking at ${viewport.width}px`, async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     await page.setViewportSize(viewport);

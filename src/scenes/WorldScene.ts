@@ -879,9 +879,12 @@ export class WorldScene extends Phaser.Scene {
     }
 
     if (firstPersonView.active && this.buildMenu.isBuildMode && !inputBlocked && this.interiorSession.allowsWorldInteraction) {
+      const placement = this.buildMode.getPresentationState();
       const point = firstPersonBuildPoint(
         { x: this.state.player.x / TILE_SIZE, y: this.state.player.y / TILE_SIZE },
         firstPersonView.look.yawDegrees, firstPersonView.look.pitchDegrees,
+        5, placement?.definitionId.endsWith('-wall') ? this.state.buildings : [],
+        placement?.layer === 'ceiling' ? this.state.buildings : [],
       );
       if (this.buildMode.placing) this.buildMode.moveGhostToWorld(point.x * TILE_SIZE, point.y * TILE_SIZE, true);
       if (this.buildMode.deleteMode) this.buildMode.aimDeleteAtWorld(point.x * TILE_SIZE, point.y * TILE_SIZE, true);

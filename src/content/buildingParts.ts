@@ -19,7 +19,7 @@ export const MATERIAL_VALUES: Readonly<Record<BuildingMaterialId, number>> = {
   metal: 20,
 };
 
-export type PartLayer = 'surface' | 'boundary' | 'footprint';
+export type PartLayer = 'surface' | 'boundary' | 'footprint' | 'ceiling';
 export type FootprintKind = 'marker' | 'facility' | 'landscape';
 export type LandscapeKind = 'bridge' | 'water';
 /** floor cells form indoor rooms; prepared ground forms work yards/paddocks. */
@@ -75,6 +75,11 @@ const boundary = (
 });
 
 export const BUILDABLES: readonly BuildableDefinition[] = [
+  ...(['thatch', 'wood', 'stone', 'metal'] as const).map((material): BuildableDefinition => ({
+    id: `${material}-ceiling`, displayName: `${material[0]!.toUpperCase()}${material.slice(1)} Ceiling`,
+    layer: 'ceiling', material, tilesWide: 1, tilesHigh: 1, efficiencyAxes: ['safety', 'uptime'],
+    cost: material === 'thatch' ? { fiber: 1 } : material === 'wood' ? { wood: 1 } : material === 'stone' ? { stone: 2 } : { 'iron-ingot': 2 },
+  })),
   surface('thatch-floor', 'Thatch Floor', 'thatch', 'floor', { fiber: 1 }),
   surface('wood-floor', 'Wood Floor', 'wood', 'floor', { wood: 1 }),
   surface('stone-floor', 'Stone Floor', 'stone', 'floor', { stone: 2 }),

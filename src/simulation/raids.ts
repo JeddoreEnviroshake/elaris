@@ -718,7 +718,7 @@ function advanceTurrets(state: GameState): { changed: boolean; bounty: number } 
  *
  * They exist because a sword and a bow were otherwise only useful for the one
  * minute per cycle a raid was running. A roamer notices a player who comes
- * close, chases them within a leash of its spawn, and walks home when they get
+ * close, chases while they remain within its escape distance, and walks home when they get
  * away — so engaging one is always the player's choice, which is what keeps
  * crossing a map from feeling like running a gauntlet.
  *
@@ -750,7 +750,7 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
   const balance = state.gameBalance.defense;
   const safetyBps = snarlfoxDetectionMultiplierBps(state, state.player.x, state.player.y);
   const roamerLeashSq = (balance.roamerLeashTiles * TILE_SIZE) ** 2;
-  // Guards hold a shorter tether: they defend a ruin, they do not hunt a region.
+  // Guards give up at a shorter distance from the player than other roamers.
   const guardLeashSq = (state.gameBalance.outlands.guardLeashTiles * TILE_SIZE) ** 2;
   const huntable = playerIsHuntable(state);
 
@@ -761,7 +761,8 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
     const definition = leveledRaiderDefinition(state, roamer);
     const home = { x: roamer.homeX ?? roamer.x, y: roamer.homeY ?? roamer.y };
     const leashSq = roamer.siteId ? guardLeashSq : roamerLeashSq;
-    const leashed = squaredDistance(roamer.x, roamer.y, home.x, home.y) > leashSq;
+    const playerDistanceSq = squaredDistance(roamer.x, roamer.y, state.player.x, state.player.y);
+    const leashed = playerDistanceSq > leashSq;
     // Per kind, so a Drifter is something to walk past and a Poacher something
     // that comes for you. The zone stays at its base size however high the
     // roamer's level is: a levelled enemy should be a longer fight, never one
@@ -771,11 +772,18 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
     if (huntable
       && !leashed
       && definition.aggroRangePx > 0
-      && squaredDistance(roamer.x, roamer.y, state.player.x, state.player.y) <= aggroSq) {
+      && (roamer.chasingPlayer || playerDistanceSq <= aggroSq)) {
+      if (!roamer.chasingPlayer) changed = true;
+      roamer.chasingPlayer = true;
       const hunt = huntPlayer(state, roamer, definition);
       if (hunt.changed) changed = true;
       if (hunt.defeat) return { changed: true, defeat: hunt.defeat };
       continue;
+    }
+
+    if (roamer.chasingPlayer) {
+      roamer.chasingPlayer = false;
+      changed = true;
     }
 
     // Out of leash or out of interest: walk home. Standing still at the end of

@@ -519,10 +519,12 @@ export interface RaiderState {
   nextAttackTick: number;
   /**
    * Set on hostiles that live in the world rather than arriving with a raid.
-   * Roamers ignore buildings entirely, leash back to where they spawned, and
+   * Roamers ignore buildings entirely, return home after the player escapes, and
    * survive the cycle-boundary sweep that clears a finished raid wave.
    */
   roaming?: boolean;
+  /** A detected player stays a target until they escape the player-relative leash. */
+  chasingPlayer?: boolean;
   /** Spawn point a roamer returns to once it loses interest; absent on raiders. */
   homeX?: number;
   homeY?: number;
@@ -1040,6 +1042,7 @@ export interface ToolInstance {
 }
 
 export type BuildingDefinitionId =
+  | 'thatch-ceiling' | 'wood-ceiling' | 'stone-ceiling' | 'metal-ceiling'
   // Player surfaces — the cells that define environment area.
   | 'thatch-floor' | 'wood-floor' | 'stone-floor' | 'metal-floor'
   | 'thatch-ground' | 'wood-ground' | 'stone-ground' | 'metal-ground'
@@ -1204,6 +1207,10 @@ export interface BuildingState {
   rotated?: boolean;
   /** Boundary parts occupy this edge of the anchor cell, never the cell. */
   boundaryEdge?: BoundaryEdge;
+  /** Wall block's vertical index; absent means the original ground-level block. */
+  wallLevel?: number;
+  /** Ceiling height in wall blocks above ground. */
+  ceilingLevel?: number;
   /** Present only on Environment Markers; the marker declares the region kind. */
   environmentKind?: EnvironmentKind;
   /** Present only on Storage Boxes (small). Kept on the building so contents persist. */

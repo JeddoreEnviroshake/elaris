@@ -1,4 +1,6 @@
 import { buildableById } from '../content/buildingParts';
+import { wallPlacementLevel } from './wallStacking';
+import { ceilingPlacementLevel } from './ceilingSupport';
 import type { BoundaryEdge, BuildingDefinitionId, BuildingState, GameState, ResourceId } from './state';
 import { placeBuilding, validatePlacement, undoBuildingPlacement, type CommandResult, type PlacementCheck } from './gameplayCommands';
 
@@ -41,7 +43,10 @@ export function checkBuildBatch(state: GameState, requests: readonly BuildReques
   for (const [index, request] of requests.entries()) {
     const check = validatePlacement(draft, draft.buildings, buildableById(request.definitionId), request.tileX, request.tileY, request);
     if (!check.ok) return { ...check, message: `${request.tileX},${request.tileY}: ${check.message}` };
-    draft.buildings.push({ id: `batch-preview-${index}`, ...request });
+    draft.buildings.push({ id: `batch-preview-${index}`, ...request,
+      ...(buildableById(request.definitionId).layer === 'ceiling'
+        ? { ceilingLevel: ceilingPlacementLevel(draft.buildings, request.tileX, request.tileY)! } : {}),
+      wallLevel: wallPlacementLevel(draft.buildings, buildableById(request.definitionId), request.tileX, request.tileY, request) });
   }
   for (const [id, amount] of Object.entries(batchCost(requests))) {
     if (state.inventory[id as ResourceId] < amount) return { ok: false, message: `Need ${amount - state.inventory[id as ResourceId]} more ${id} for the whole group` };
@@ -74,6 +79,10 @@ export function undoBuildGroup(state: GameState, ids: readonly string[]): Comman
     const building = state.buildings.find((candidate) => candidate.id === id)!;
     return buildableById(building.definitionId).layer === 'footprint';
   })) return { ok: false, message: 'Undo facilities individually before undoing a group' };
-  for (const id of remaining.reverse()) undoBuildingPlacement(state, id);
+  const before = structuredClone(state);
+  for (const id of remaining.reverse()) {
+    const result = undoBuildingPlacement(state, id);
+    if (!result.ok) { Object.assign(state, before); return result; }
+  }
   return { ok: true, message: `Undid ${remaining.length} parts; full material cost returned` };
 }

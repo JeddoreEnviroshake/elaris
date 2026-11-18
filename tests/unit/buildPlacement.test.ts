@@ -173,7 +173,7 @@ describe('build placement (presentation adapter over the building sim)', () => {
     });
   });
 
-  it('persists a placed structure to state.buildings, deducts cost, and blocks overlap', () => {
+  it('persists wall blocks and charges for each additional block on the same edge', () => {
     const state = createInitialState(SEED);
     state.inventory.wood = 10;
     state.unlockedItemIds.push('wood-wall');
@@ -189,11 +189,10 @@ describe('build placement (presentation adapter over the building sim)', () => {
     expect(state.buildings).toHaveLength(1);
     expect(state.inventory.wood).toBe(9);
 
-    // A second wall on the same tile overlaps the persisted footprint.
-    const blocked = placeBuilding(state, state.buildings, wall, spot.tileX, spot.tileY);
-    expect(blocked).toMatchObject({ ok: false, message: 'Edge occupied by Wood Wall' });
-    expect(state.buildings).toHaveLength(1);
-    expect(state.inventory.wood).toBe(9);
+    const stacked = placeBuilding(state, state.buildings, wall, spot.tileX, spot.tileY);
+    expect(stacked).toMatchObject({ ok: true, building: { wallLevel: 1 } });
+    expect(state.buildings).toHaveLength(2);
+    expect(state.inventory.wood).toBe(8);
   });
 
   it('makes each fence occupy two consecutive boundary spaces', () => {

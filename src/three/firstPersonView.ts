@@ -14,6 +14,10 @@
  * - there is no bob, sway, roll, shake or FOV change anywhere.
  */
 
+import type { BuildingState } from '../simulation/state';
+import { wallBuildRayTarget } from '../simulation/wallStacking';
+import { ceilingBuildRayTarget } from '../simulation/ceilingSupport';
+
 export type ViewMode = 'overhead' | 'first-person';
 
 /** Vertical field of view in degrees. Fixed: sprinting never changes it. */
@@ -103,8 +107,17 @@ export function groundForward(yawDegrees: number): { x: number; y: number } {
  */
 export function firstPersonBuildPoint(
   player: { x: number; y: number }, yawDegrees: number, pitchDegrees: number, maxDistance = 5,
+  walls: readonly BuildingState[] = [],
+  ceilingBuildings: readonly BuildingState[] = [],
 ): { x: number; y: number } {
   const forward = groundForward(yawDegrees);
+  const pitch = pitchDegrees * Math.PI / 180;
+  const ceiling = ceilingBuildRayTarget(ceilingBuildings, { x: player.x, y: FIRST_PERSON_EYE_HEIGHT, z: player.y },
+    { x: forward.x * Math.cos(pitch), y: Math.sin(pitch), z: forward.y * Math.cos(pitch) }, maxDistance);
+  if (ceiling) return ceiling;
+  const wall = wallBuildRayTarget(walls, { x: player.x, y: FIRST_PERSON_EYE_HEIGHT, z: player.y },
+    { x: forward.x * Math.cos(pitch), y: Math.sin(pitch), z: forward.y * Math.cos(pitch) }, maxDistance);
+  if (wall) return wall;
   const distance = pitchDegrees < 0
     ? Math.min(maxDistance, FIRST_PERSON_EYE_HEIGHT / Math.tan(-pitchDegrees * Math.PI / 180))
     : maxDistance;

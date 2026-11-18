@@ -42,7 +42,7 @@ import { isHeldInPlace } from './tameChance';
  *     wildlife chipping at it too would turn every trip into a repair bill.
  */
 
-/** How long a provoked creature stays hostile after it last saw the player. */
+/** How long provocation remains active; refreshed while the player is within escape distance. */
 export const CREATURE_AGGRO_MEMORY_TICKS = 600;
 
 /** How long a skittish creature runs after being provoked. */
@@ -130,7 +130,7 @@ function advanceCreature(
   const player = state.player;
   const playerDistanceSq = squaredDistance(creature.x, creature.y, player.x, player.y);
   const homeDistanceSq = squaredDistance(creature.x, creature.y, creature.homeX, creature.homeY);
-  const leashed = homeDistanceSq > profile.leashPx * profile.leashPx;
+  const leashed = playerDistanceSq > profile.leashPx * profile.leashPx;
 
   if (huntable && creature.fleeUntilTick > state.tick) {
     return flee(state, creature, definition);
@@ -141,7 +141,7 @@ function advanceCreature(
   // a player who swung first.
   const noticesPlayer = profile.aggroRangePx > 0
     && playerDistanceSq <= profile.aggroRangePx * profile.aggroRangePx;
-  if (huntable && !leashed && noticesPlayer) {
+  if (huntable && !leashed && (noticesPlayer || creature.aggroUntilTick > state.tick)) {
     creature.aggroUntilTick = state.tick + CREATURE_AGGRO_MEMORY_TICKS;
   }
 
@@ -292,9 +292,9 @@ function flee(
 ): CreatureAdvanceResult {
   const profile = definition.encounter;
   const player = state.player;
-  // Flight ends at the leash rather than running the full timer, so a startled
-  // creature cannot end up on the far side of the map from where it lives.
-  const atLeash = squaredDistance(creature.x, creature.y, creature.homeX, creature.homeY)
+  // Flight ends once the creature has put enough distance between itself
+  // and the player, wherever the chase has taken them.
+  const atLeash = squaredDistance(creature.x, creature.y, player.x, player.y)
     > profile.leashPx * profile.leashPx;
   if (atLeash) {
     creature.fleeUntilTick = 0;

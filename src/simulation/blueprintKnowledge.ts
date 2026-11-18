@@ -56,6 +56,7 @@ export const VARIANT_BLUEPRINT_IDS: readonly BlueprintItemId[] = [
  * that need determinism sort.
  */
 export const BLUEPRINT_ITEM_IDS: readonly BlueprintItemId[] = [
+  'thatch-ceiling', 'wood-ceiling', 'stone-ceiling', 'metal-ceiling',
   'thatch-floor', 'thatch-ground', 'thatch-wall', 'thatch-door', 'thatch-fence', 'thatch-gate',
   'wood-floor', 'wood-ground', 'wood-wall', 'wood-door', 'wood-fence', 'wood-gate',
   'stone-floor', 'stone-ground', 'stone-wall', 'stone-door', 'stone-fence', 'stone-gate',

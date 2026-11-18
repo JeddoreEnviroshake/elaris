@@ -1,4 +1,6 @@
 import { buildingAtWorld } from '../presentation/worldHitTests';
+import { wallPlacementLevel } from '../simulation/wallStacking';
+import { ceilingPlacementLevel } from '../simulation/ceilingSupport';
 
 import type { BoundaryEdge, BuildingState, EnvironmentKind, GameState } from '../simulation/state';
 import type { CommandResult } from '../simulation/gameplayCommands';
@@ -102,6 +104,8 @@ export class BuildModeController {
     return requests.map((request) => {
       const definition = buildableById(request.definitionId);
       return { definitionId: request.definitionId, tileX: request.tileX, tileY: request.tileY,
+        wallLevel: wallPlacementLevel(this.state.buildings, definition, request.tileX, request.tileY, request),
+        ...(definition.layer === 'ceiling' ? { ceilingLevel: ceilingPlacementLevel(this.state.buildings, request.tileX, request.tileY) ?? 1 } : {}),
         ...placementDimensions(definition, request), rotated: request.rotated ?? false,
         boundaryEdge: request.boundaryEdge ?? null, environmentKind: null, layer: definition.layer,
         valid: check.ok, message: check.message, blockedCells: check.blockedCells ?? [] };
@@ -123,6 +127,8 @@ export class BuildModeController {
       : effectiveDimensions(this.def, this.ghostRotated);
     return {
       definitionId: this.def.id,
+      wallLevel: wallPlacementLevel(this.state.buildings, this.def, this.ghostTileX, this.ghostTileY, this.placementOptions()),
+      ...(this.def.layer === 'ceiling' ? { ceilingLevel: ceilingPlacementLevel(this.state.buildings, this.ghostTileX, this.ghostTileY) ?? 1 } : {}),
       tileX: this.ghostTileX,
       tileY: this.ghostTileY,
       tilesWide: dimensions.tilesWide,
@@ -157,6 +163,8 @@ export class BuildModeController {
       : effectiveBuildingDimensions(building);
     return {
       definitionId: def.id,
+      wallLevel: building.wallLevel ?? 0,
+      ...(building.ceilingLevel !== undefined ? { ceilingLevel: building.ceilingLevel } : {}),
       tileX: building.tileX,
       tileY: building.tileY,
       tilesWide: dimensions.tilesWide,
@@ -402,7 +410,7 @@ export class BuildModeController {
     if (result.ok) {
       this.syncPlaced();
       this.refreshValidity(true);
-    }
+    } else this.placementHistory.push(group);
     this.callbacks.onUndoAvailable(this.placementHistory.length > 0);
     this.callbacks.onUndo(result);
     return result.ok;

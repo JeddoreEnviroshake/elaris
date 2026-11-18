@@ -20,7 +20,7 @@ export function createConstructionModel(id:BuildingDefinitionId,active=false):TH
     mesh.position.set(...at);mesh.name=`construction.${id}.signal`;root.add(mesh);
   };
   const cx=(definition.tilesWide-1)/2,cz=(definition.tilesHigh-1)/2;
-  if(definition.surfaceKind) {
+  if(definition.surfaceKind || definition.layer==='ceiling') {
     const ground=definition.surfaceKind==='ground';
     box([0,-.035,0],[.994,.06,.994],tier.dark);
     if(definition.material==='wood') {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildableById } from '../content/buildingParts';
 import { boundaryCenterPx, boundarySpan, effectiveBoundaryEdge, effectiveDimensions } from '../simulation/buildingGeometry';
 import { TILE_SIZE } from '../config/platform';
+import { WALL_BLOCK_HEIGHT } from '../simulation/wallStacking';
 import type { BuildingDefinitionId, BuildingState } from '../simulation/state';
 import { createConstructionModel } from './constructionModels';
 
@@ -11,7 +12,7 @@ export function placeConstruction(root:THREE.Group,building:BuildingState):void 
   const definition=buildableById(building.definitionId),rotated=building.rotated===true;
   if(definition.layer==='boundary') {
     const edge=effectiveBoundaryEdge(building),center=boundaryCenterPx(building.tileX,building.tileY,edge,boundarySpan(definition));
-    root.position.set(center.x/TILE_SIZE,0,center.y/TILE_SIZE);
+    root.position.set(center.x/TILE_SIZE,(building.wallLevel??0)*WALL_BLOCK_HEIGHT,center.y/TILE_SIZE);
     root.rotation.y=edge==='north'||edge==='south'?0:Math.PI/2;
   } else {
     const dimensions=effectiveDimensions(definition,rotated);
@@ -19,6 +20,7 @@ export function placeConstruction(root:THREE.Group,building:BuildingState):void 
     const x=centered?0:(definition.tilesWide-1)/2,z=centered?0:(definition.tilesHigh-1)/2;
     root.position.set(building.tileX+dimensions.tilesWide/2-(rotated?z:x),0,
       building.tileY+dimensions.tilesHigh/2-(rotated?-x:z));
+    if(definition.layer==='ceiling')root.position.y=(building.ceilingLevel??1)*WALL_BLOCK_HEIGHT;
     root.rotation.y=rotated?Math.PI/2:0;
   }
 }

@@ -1,7 +1,7 @@
 # Elaris development checkpoint
 
-Updated November 17, 2026. The user requested committing and deploying all
-current changes, including damage progression and admin target multipliers.
+Updated November 17, 2026. The user requested deploying all pending changes,
+including stacked walls, supported ceilings, and player-relative enemy pursuit.
 
 ## Agreed direction
 
@@ -16,7 +16,19 @@ The detailed design and remaining checklist are in
 
 ## Completed checkpoint
 
-- Latest release: Magic now increases lightning damage; target damage settings
+- Current release: Walls stack vertically with saved block heights. Thatch,
+  wood, stone, and metal ceilings attach at wall-block height through continuous
+  ceiling chains, with at most 10 tile steps to a supporting wall. Placement,
+  preview, material upgrades, undo, demolition, combat salvage, and save loading
+  support ceilings. Nearby ceilings cut away in overhead view and remain solid
+  overhead in first person. Save schema is 101; content version is 74.
+- Pending pursuit changes are included: creatures, roamers, and ruin guards
+  maintain a chase while the player remains within their escape distance,
+  rather than giving up because they traveled too far from their spawn point.
+- Release validation: all 1,424 unit tests pass; desktop and phone building
+  checks cover stacked walls and supported ceilings. Production build and live
+  deployment verification are recorded with the release.
+- Previous release: Magic now increases lightning damage; target damage settings
   for lightning, tools, bow shots, and bare hands multiply damage after stat
   bonuses. Decimal multipliers are saved in fixed-point form. Save schema 99
   preserves existing base damage values and adds neutral multipliers to old saves.

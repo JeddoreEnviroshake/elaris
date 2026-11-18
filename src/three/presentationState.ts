@@ -6,12 +6,14 @@ export interface BuildPlacementPresentation {
   readonly definitionId: BuildingDefinitionId;
   readonly tileX: number;
   readonly tileY: number;
+  readonly wallLevel?: number;
+  readonly ceilingLevel?: number;
   readonly tilesWide: number;
   readonly tilesHigh: number;
   readonly rotated: boolean;
   readonly boundaryEdge: BoundaryEdge | null;
   readonly environmentKind: EnvironmentKind | null;
-  readonly layer: 'surface' | 'boundary' | 'footprint';
+  readonly layer: 'surface' | 'boundary' | 'footprint' | 'ceiling';
   readonly valid: boolean;
   readonly message: string;
   readonly blockedCells: readonly { tileX: number; tileY: number; reason: string }[];

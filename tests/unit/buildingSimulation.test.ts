@@ -55,7 +55,7 @@ describe('authoritative building simulation', () => {
     expect(state.highestAreaTierEver).toBe(8);
     expect(placeBuilding(
       state, state.buildings, buildableById('wood-wall'), 40, 40, { boundaryEdge: 'north' },
-    )).toMatchObject({ ok: false, message: 'Edge occupied by Wood Wall' });
+    )).toMatchObject({ ok: true, building: { wallLevel: 1 } });
 
     state.player.x = 0; state.player.y = 0;
     expect(removeBuilding(state, placed.building!.id)).toMatchObject({ ok: false, message: 'Too far away' });

@@ -1,6 +1,6 @@
 import { TILE_SIZE, WORLD_TILES } from '../config/platform';
 import type { BoundaryEdge, BuildingDefinitionId, BuildingState, GameState, ResourceId } from '../simulation/state';
-import { effectiveDimensions, placementDimensions } from '../simulation/buildingGeometry';
+import { boundaryCenterPx, effectiveBoundaryEdge, effectiveDimensions, placementDimensions } from '../simulation/buildingGeometry';
 import {
   BUILD_RANGE_PX,
   BUILDABLES,
@@ -44,6 +44,10 @@ export type { BuildableDefinition, PlacementCheck, PlacementOptions, PlaceResult
 
 /** Palette copy per structure. Gates here match the sim's enforced requirements. */
 const BUILD_DESCRIPTIONS: Readonly<Record<BuildableId, string>> = {
+  'thatch-ceiling': 'Overhead tile. Connect to a wall through up to 10 ceiling tiles.',
+  'wood-ceiling': 'Wooden overhead tile. Connect to a wall through up to 10 ceiling tiles.',
+  'stone-ceiling': 'Stone overhead tile. Connect to a wall through up to 10 ceiling tiles.',
+  'metal-ceiling': 'Metal overhead tile. Connect to a wall through up to 10 ceiling tiles.',
   'thatch-floor': 'Indoor surface. Floors define a room’s area.',
   'wood-floor': 'Sturdier indoor surface. Floors define a room’s area.',
   'stone-floor': 'Durable stone indoor surface worth 8 Rating.',
@@ -52,10 +56,10 @@ const BUILD_DESCRIPTIONS: Readonly<Record<BuildableId, string>> = {
   'wood-ground': 'Decked ground. Defines a work yard’s area.',
   'stone-ground': 'Durable prepared stone ground worth 8 Rating.',
   'metal-ground': 'Fortified prepared metal ground worth 20 Rating.',
-  'thatch-wall': 'Closes a floor’s perimeter.',
-  'wood-wall': 'Sturdier wall. Closes a floor’s perimeter.',
-  'stone-wall': 'Durable wall. Closes a floor’s perimeter.',
-  'metal-wall': 'Fortified wall. Closes a floor’s perimeter.',
+  'thatch-wall': 'Closes a floor’s perimeter. Place on an existing wall to stack higher.',
+  'wood-wall': 'Sturdier wall. Place on an existing wall to stack higher.',
+  'stone-wall': 'Durable wall. Place on an existing wall to stack higher.',
+  'metal-wall': 'Fortified wall. Place on an existing wall to stack higher.',
   'thatch-door': 'Walk-through boundary for rooms.',
   'wood-door': 'Sturdier walk-through boundary for rooms.',
   'stone-door': 'Durable walk-through boundary for rooms.',
@@ -165,6 +169,16 @@ export function boundaryPlacementNearSurface(
   worldY: number,
 ): { tileX: number; tileY: number; boundaryEdge: BoundaryEdge } {
   if (def.layer !== 'boundary' || !def.boundaryClass) return boundaryPlacementFromWorld(worldX, worldY);
+  if (def.boundaryClass === 'wall') {
+    for (const building of buildings) {
+      if (buildableById(building.definitionId).boundaryClass !== 'wall') continue;
+      const edge = effectiveBoundaryEdge(building);
+      const center = boundaryCenterPx(building.tileX, building.tileY, edge, 1);
+      if (Math.hypot(worldX - center.x, worldY - center.y) <= TILE_SIZE * .25) {
+        return { tileX: building.tileX, tileY: building.tileY, boundaryEdge: edge };
+      }
+    }
+  }
   const targetKind = def.boundaryClass === 'wall' || def.boundaryClass === 'door' ? 'floor' : 'ground';
   const matchingCells = new Set<string>();
   for (const building of buildings) {

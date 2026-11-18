@@ -15,6 +15,8 @@ import { buildableById } from '../content/buildingParts';
 import { TILE_SIZE, WORLD_TILES } from '../config/platform';
 import { GARDEN_BED_GROW_TICKS, WOODLOT_GROW_TICKS, gameToolDefinition } from '../config/balance';
 import { BUILD_RANGE_PX } from '../simulation/gameplayCommands';
+import { WALL_BLOCK_HEIGHT, wallBuildRayTarget } from '../simulation/wallStacking';
+import { ceilingBuildRayTarget } from '../simulation/ceilingSupport';
 import { coordinateHash } from '../simulation/biomes';
 import type {
   BuildingState,
@@ -732,6 +734,15 @@ export class Elaris3DRenderer {
     );
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(pointer, this.activeCamera());
+    const placement = this.presentationProvider?.()?.placement;
+    if (placement?.layer === 'ceiling') {
+      const ceiling = ceilingBuildRayTarget(this.state.buildings, raycaster.ray.origin, raycaster.ray.direction, this.camera.far);
+      if (ceiling) return { worldX: ceiling.x * TILE_SIZE, worldY: ceiling.y * TILE_SIZE };
+    }
+    if (placement && buildableById(placement.definitionId).boundaryClass === 'wall') {
+      const wall = wallBuildRayTarget(this.state.buildings, raycaster.ray.origin, raycaster.ray.direction, this.camera.far);
+      if (wall) return { worldX: wall.x * TILE_SIZE, worldY: wall.y * TILE_SIZE };
+    }
     const hit = new THREE.Vector3();
     if (!raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) return null;
     return { worldX: hit.x * TILE_SIZE, worldY: hit.z * TILE_SIZE };
@@ -1844,7 +1855,7 @@ export class Elaris3DRenderer {
 
   private buildingVisualSignature(building: BuildingState): string {
     return [building.id, building.definitionId, building.tileX, building.tileY, building.rotated ? 1 : 0,
-      building.boundaryEdge ?? '', building.furnace?.queue.length ?? 0,
+      building.boundaryEdge ?? '', building.wallLevel ?? 0, building.ceilingLevel ?? 0, building.furnace?.queue.length ?? 0,
       (building.housing?.bin.fiber ?? 0)>0 ? 1 : 0,
       building.garden?.readyFiber ?? 0, building.woodlot?.readyWood ?? 0,
       cropGrowthStage(building.garden?.progressTicks ?? 0, GARDEN_BED_GROW_TICKS),
@@ -2295,7 +2306,7 @@ export class Elaris3DRenderer {
 
   private updatePlacementGhost(placement: BuildPlacementPresentation | null): void {
     const signature = placement
-      ? `${placement.definitionId}|${placement.tileX}|${placement.tileY}|${placement.tilesWide}|${placement.tilesHigh}|${placement.rotated ? 1 : 0}|${placement.boundaryEdge ?? ''}|${placement.valid ? 1 : 0}|${placement.message}|${placement.blockedCells.map((cell) => `${cell.tileX},${cell.tileY}:${cell.reason}`).join(';')}`
+      ? `${placement.definitionId}|${placement.tileX}|${placement.tileY}|${placement.wallLevel ?? 0}|${placement.ceilingLevel ?? 0}|${placement.tilesWide}|${placement.tilesHigh}|${placement.rotated ? 1 : 0}|${placement.boundaryEdge ?? ''}|${placement.valid ? 1 : 0}|${placement.message}|${placement.blockedCells.map((cell) => `${cell.tileX},${cell.tileY}:${cell.reason}`).join(';')}`
       : '';
     if (signature === this.placementSignature) return;
     this.placementSignature = signature;
@@ -2326,7 +2337,7 @@ export class Elaris3DRenderer {
   /** Red silhouette over the building the delete prompt targets — same read as a blocked ghost. */
   private updateSelectionHighlight(selection: BuildPlacementPresentation | null): void {
     const signature = selection
-      ? `${selection.definitionId}|${selection.tileX}|${selection.tileY}|${selection.tilesWide}|${selection.tilesHigh}|${selection.rotated ? 1 : 0}|${selection.boundaryEdge ?? ''}`
+      ? `${selection.definitionId}|${selection.tileX}|${selection.tileY}|${selection.wallLevel ?? 0}|${selection.ceilingLevel ?? 0}|${selection.tilesWide}|${selection.tilesHigh}|${selection.rotated ? 1 : 0}|${selection.boundaryEdge ?? ''}`
       : '';
     if (signature === this.selectionSignature) return;
     this.selectionSignature = signature;
@@ -2370,7 +2381,7 @@ export class Elaris3DRenderer {
       const length = horizontal ? placement.tilesWide : placement.tilesHigh;
       const x = placement.tileX + (horizontal ? length / 2 : edge === 'east' ? 1 : 0);
       const z = placement.tileY + (horizontal ? edge === 'south' ? 1 : 0 : length / 2);
-      root.position.set(x, 0, z);
+      root.position.set(x, (placement.wallLevel ?? 0) * WALL_BLOCK_HEIGHT, z);
       const boundary = new THREE.Mesh(
         new THREE.BoxGeometry(horizontal ? length * 0.98 : 0.16, placement.definitionId.includes('fence') || placement.definitionId.includes('gate') ? 0.75 : 1.2, horizontal ? 0.16 : length * 0.98),
         material,
@@ -2380,7 +2391,7 @@ export class Elaris3DRenderer {
     } else {
       root.position.set(
         placement.tileX + placement.tilesWide / 2,
-        0,
+        placement.layer === 'ceiling' ? (placement.ceilingLevel ?? 1) * WALL_BLOCK_HEIGHT : 0,
         placement.tileY + placement.tilesHigh / 2,
       );
       const footprint = new THREE.Mesh(
@@ -2421,7 +2432,7 @@ export class Elaris3DRenderer {
         blocked.renderOrder = 10;
         root.add(blocked);
       }
-      const height = placement.layer === 'surface' ? 0.1
+      const height = placement.layer === 'surface' || placement.layer === 'ceiling' ? 0.1
         : placement.definitionId === 'woodlot-planter' ? 0.75
           : placement.definitionId === 'furnace' ? 1.25 : 0.7;
       const silhouette = new THREE.Mesh(
@@ -3087,6 +3098,14 @@ export class Elaris3DRenderer {
     this.updateBatchAndShelter(batch, presentation?.shelterGuide ?? null);
     this.updateJourneyWaypoint(presentation?.journeyWaypoint ?? null);
     this.updateSelectionHighlight(presentation?.selection ?? null);
+    // Cut away nearby ceiling panels in the overhead view so the player can
+    // still see and edit the room. First person retains the solid underside.
+    for (const building of this.state.buildings) {
+      if (buildableById(building.definitionId).layer !== 'ceiling') continue;
+      const root = this.entityVisuals.get(`building:${building.id}`)?.root;
+      if (root) root.visible = firstPerson || placementActive || presentation?.selection != null
+        || Math.hypot(root.position.x - player.x, root.position.z - player.z) > 2.5;
+    }
     this.updateTargetStatus(activeTarget);
     this.updateFocusRing(time / 1000, activeTarget);
     this.updateAmbientMotion(time, reducedMotion, activeTarget,deltaSeconds);

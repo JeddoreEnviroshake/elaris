@@ -219,6 +219,8 @@ const unlockSpecs: readonly UnlockQuestSpec[] = [
   ['war-table', 'Plans for the Worst', 9, 1], ['turret', 'Hold the Line', 14, 2],
   ['wooden-sword', 'First Blade', 4, 1], ['stone-sword', 'Tempered Edge', 7, 1],
   ['iron-sword', 'Iron Blade', 13, 1], ['bow', 'Ready the Bow', 6, 1],
+  ['thatch-ceiling', 'A Roof Overhead', 2, 4], ['wood-ceiling', 'Timber Overhead', 5, 8],
+  ['stone-ceiling', 'Stone Above', 8, 8], ['metal-ceiling', 'Iron Above', 15, 8],
 ];
 
 const toolIds = new Set<string>(TOOL_DEFINITIONS.map((definition) => definition.definitionId));

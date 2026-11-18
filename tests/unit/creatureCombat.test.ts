@@ -134,7 +134,7 @@ describe('wild creature overworld behavior', () => {
       // The change of gait is the tell that a creature has noticed the player,
       // so a wander step must never cover as much ground as a hunt step.
       const wandering = idleWorldWith('snarlfox');
-      const hunting = worldWith('snarlfox', 300);
+      const hunting = worldWith('snarlfox', 200);
       provokeCreature(hunting.state, hunting.creature);
       const huntStart = hunting.creature.x;
       const wanderStart = wandering.creature.x;
@@ -229,23 +229,34 @@ describe('wild creature overworld behavior', () => {
   });
 
   describe('leashing and recovery', () => {
-    it('gives up and walks home once dragged past its leash', () => {
+    it('keeps chasing beyond home while the player stays within escape distance', () => {
+      const { state, creature } = worldWith('tuftle', 60);
+      provokeCreature(state, creature);
+      // Walk together for longer than both the old spawn tether and aggro memory.
+      for (let tick = 0; tick < CREATURE_AGGRO_MEMORY_TICKS + 100; tick += 1) {
+        state.player.x = creature.x + 60;
+        const before = creature.x;
+        run(state, 1);
+        expect(creature.x).toBeGreaterThan(before);
+        expect(creature.aggroUntilTick).toBeGreaterThan(state.tick);
+      }
+      expect(homeDistance(creature)).toBeGreaterThan(creatureDefinition('tuftle').encounter.leashPx);
+    });
+
+    it('gives up only beyond the player escape distance, then walks home', () => {
       const { state, creature } = worldWith('craghopper', 20);
       provokeCreature(state, creature);
-      // Drag the creature well past its 192px leash, then park the player far
-      // away so nothing re-aggros it.
       creature.x = creature.homeX + 400;
-      creature.y = creature.homeY;
-      state.player.x = creature.x + 10;
+      const leash = creatureDefinition('craghopper').encounter.leashPx;
+      state.player.x = creature.x + leash;
+      run(state, 1);
+      expect(creature.aggroUntilTick).toBeGreaterThan(state.tick);
+      state.player.x = creature.x + leash + 1;
       run(state, 1);
       expect(creature.aggroUntilTick).toBe(0);
-
       state.player.x = 2_000;
       state.player.y = 2_000;
       run(state, 800);
-      // All the way back into its patch, not merely pointed at it. Home itself
-      // is no longer the resting place — a creature that gave up on a chase
-      // rejoins its wander, so the territory is what the leash restores.
       expect(homeDistance(creature)).toBeLessThanOrEqual(wanderRadius('craghopper'));
     });
 
@@ -292,13 +303,16 @@ describe('wild creature overworld behavior', () => {
       expect(state.player.hp).toBeLessThan(before);
     });
 
-    it('stops fleeing at the leash rather than crossing the map', () => {
+    it('stops fleeing once it is far enough from the player', () => {
       const { state, creature } = worldWith('glade-stag', 8);
       provokeCreature(state, creature);
-      run(state, 400);
-      const distance = Math.hypot(creature.x - creature.homeX, creature.y - creature.homeY);
-      // leashPx is 224; flight ends there, then it walks back.
-      expect(distance).toBeLessThanOrEqual(224 + 2);
+      creature.x = creature.homeX + 400;
+      state.player.x = creature.x - 8;
+      run(state, 1);
+      expect(creature.fleeUntilTick).toBeGreaterThan(state.tick);
+      state.player.x = creature.x - 225;
+      run(state, 1);
+      expect(creature.fleeUntilTick).toBe(0);
     });
   });
 

@@ -132,6 +132,7 @@ const UTILITY_FACILITY_IDS = new Set<BuildableId>([
 ]);
 
 function paletteCategory(def: (typeof BUILDABLES)[number]): PaletteCategory {
+  if (def.layer === 'ceiling') return 'indoor';
   if (def.surfaceKind) return def.surfaceKind === 'floor' ? 'indoor' : 'outdoor';
   if (def.boundaryClass) {
     return def.boundaryClass === 'wall' || def.boundaryClass === 'door' ? 'indoor' : 'outdoor';

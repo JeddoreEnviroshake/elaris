@@ -20,7 +20,7 @@ const MATERIAL_ORDER: readonly BuildingMaterialId[] = ['thatch', 'wood', 'stone'
 
 /** The same part one material up, or null at metal or for a part without a material ladder. */
 export function upgradeTarget(def: BuildableDefinition): BuildableDefinition | null {
-  if ((def.layer !== 'surface' && def.layer !== 'boundary') || !def.material) return null;
+  if ((def.layer !== 'surface' && def.layer !== 'boundary' && def.layer !== 'ceiling') || !def.material) return null;
   const next = MATERIAL_ORDER[MATERIAL_ORDER.indexOf(def.material) + 1];
   if (!next) return null;
   return BUILDABLES.find((candidate) => candidate.layer === def.layer

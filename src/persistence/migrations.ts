@@ -46,6 +46,16 @@ import type { BuildingState } from '../simulation/state';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  100: raw => {
+    const state = asRecord(raw['state']);
+    const known = Array.isArray(state['unlockedItemIds']) ? state['unlockedItemIds'] as string[] : [];
+    const ceilings = ['thatch', 'wood', 'stone', 'metal'].filter(material => material === 'thatch' || known.includes(`${material}-wall`))
+      .map(material => `${material}-ceiling`);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 101, contentVersion: 74 },
+      state: { ...state, unlockedItemIds: [...new Set([...known, ...ceilings])] } };
+  },
+  // Existing walls remain at ground level; stacked blocks carry an optional height.
+  99: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 100 } }),
   0: (raw) => {
     const meta = asRecord(raw['meta']);
     const state = asRecord(raw['state']);
@@ -2735,6 +2745,15 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       }
     }
     const definition = buildableById(building['definitionId'] as Parameters<typeof buildableById>[0]);
+    if (building['wallLevel'] !== undefined
+      && (definition.boundaryClass !== 'wall' || !Number.isSafeInteger(building['wallLevel']) || (building['wallLevel'] as number) < 0)) {
+      throw new SaveValidationError('invalid wall height');
+    }
+    if (definition.layer === 'ceiling') {
+      requirePositiveInteger(building, 'ceilingLevel');
+    } else if (building['ceilingLevel'] !== undefined) {
+      throw new SaveValidationError('invalid ceiling height');
+    }
     if (definition.layer === 'boundary' && !['north', 'east', 'south', 'west'].includes(building['boundaryEdge'] as string)) {
       throw new SaveValidationError('invalid building boundary edge');
     }
@@ -2947,6 +2966,9 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     if ((raider['hp'] as number) > (raider['maxHp'] as number)) throw new SaveValidationError('raider hp exceeds maxHp');
     if (raider['targetBuildingId'] !== null && typeof raider['targetBuildingId'] !== 'string') {
       throw new SaveValidationError('invalid raider target');
+    }
+    if (raider['chasingPlayer'] !== undefined && typeof raider['chasingPlayer'] !== 'boolean') {
+      throw new SaveValidationError('invalid raider chase');
     }
     if (raider['siteId'] !== undefined && typeof raider['siteId'] !== 'string') {
       throw new SaveValidationError('invalid raider site');

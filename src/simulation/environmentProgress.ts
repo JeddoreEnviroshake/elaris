@@ -87,6 +87,7 @@ export function buildOccupancy(buildings: readonly BuildingState[]): Occupancy {
     const definition = buildableById(building.definitionId);
     if (definition.layer === 'surface') occupancy.surfaces.set(cellKey(building.tileX, building.tileY), building);
     else if (definition.layer === 'boundary') {
+      if ((building.wallLevel ?? 0) > 0) continue;
       const edge = effectiveBoundaryEdge(building);
       for (const segment of boundarySegmentAnchors(building.tileX, building.tileY, edge, boundarySpan(definition))) {
         occupancy.boundaries.set(boundaryEdgeKey(segment.tileX, segment.tileY, segment.edge), building);
