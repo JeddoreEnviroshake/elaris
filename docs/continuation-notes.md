@@ -48,6 +48,13 @@ in `src/three`, scene presentation, `public` and UI icons at the same time.
   and the plan's migration cases), the production build passes, and browser
   checks enter the temple and use every Earth puzzle type with real controls.
 
+- **After the first playtest (Nov 18):** no caches in any temple (bring your own masks and
+  arrows; a clean full run uses 6 masks and 9 arrows, bring about 10 and 15); any following
+  creature can be sent to hold a plate and visibly stays on it until called back; every
+  chamber shows its goal and live progress in a banner, controlled doors/bridges show lamps
+  and link lines to their inputs, timed sigils show a countdown, and changes are announced.
+  Committed on `elemental-temples-earth`; not pushed or deployed.
+
 **Next:** step 5, the user's playtest of Earth (mask counts, timed-sigil windows,
 warden timings, phone controls). Then Fire as a grey version (step 6).
 

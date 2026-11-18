@@ -22,6 +22,11 @@ import { APP_VERSION, CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } 
 import { NpcDialogueController } from '../../src/presentation/npcDialogue';
 import { WARDEN } from '../../src/simulation/stoneWarden';
 import { Hotbar } from '../../src/ui/hotbar';
+import { acquireWildCreature } from '../../src/simulation/creatureAcquisition';
+import { setCreatureRole } from '../../src/simulation/gameplayCommands';
+import { newWildCreature } from '../../src/simulation/worldGeneration';
+import { followerCreaturePlacements } from '../../src/presentation/followerCreatures';
+import { takeTempleEvents, templeGuidance } from '../../src/simulation/temples';
 
 const px = (tile: number) => (tile + .5) * TILE_SIZE;
 function portable(state: GameState, version = SAVE_SCHEMA_VERSION) {
@@ -85,11 +90,40 @@ class Run {
     return false;
   }
   part<T>(id: string): T { return this.state.templeInstance!.parts[id] as T; }
+  /** Walk a 4-neighbour path with the real movement code (fog, masks and all). */
+  walk(toX: number, toY: number): this {
+    const from = { x: Math.floor(this.state.player.x / TILE_SIZE), y: Math.floor(this.state.player.y / TILE_SIZE) };
+    const open = (x: number, y: number) => {
+      const terrain = templeLayoutTerrain(EARTH_TEMPLE_LAYOUT, x, y);
+      return !templeTileBlocked(this.state, x, y) && (terrain === 'ground' || (terrain === 'deep-water' && templeTileBridged(this.state, x, y)));
+    };
+    const parent = new Map<string, string | null>([[`${from.x},${from.y}`, null]]); const queue = [[from.x, from.y]];
+    while (queue.length) {
+      const [x, y] = queue.shift()!;
+      if (x === toX && y === toY) break;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const key = `${x! + dx!},${y! + dy!}`;
+        if (!parent.has(key) && open(x! + dx!, y! + dy!)) { parent.set(key, `${x},${y}`); queue.push([x! + dx!, y! + dy!]); }
+      }
+    }
+    expect(parent.has(`${toX},${toY}`), `no path to ${toX},${toY}`).toBe(true);
+    const path: Array<[number, number]> = [];
+    for (let key: string | null = `${toX},${toY}`; key; key = parent.get(key) ?? null) path.unshift(key.split(',').map(Number) as [number, number]);
+    for (const [x, y] of path.slice(1)) {
+      for (let guard = 0; guard < 120; guard++) {
+        const dx = px(x) - this.state.player.x, dy = px(y) - this.state.player.y;
+        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) break;
+        this.tick(1, { x: dx, y: dy, slow: false, continuous: true });
+        expect(this.state.pendingRespawn, 'fell while walking').toBeNull();
+      }
+    }
+    return this;
+  }
 }
 function atEarthDoor(state: GameState): Run {
   enterWorldArea(state, 3, 3);
   state.wildCreatures = []; state.raiders = [];
-  return new Run(state).at(80, 133);
+  return new Run(state).at(80, templeDefinition('earth').door.tileY-1);
 }
 
 describe('spell locking', () => {
@@ -258,6 +292,51 @@ describe('temple interior instance', () => {
     expect(templeAimAssist(run.state, { x: 0, y: -1 }, 'lightning', 48)).toBeNull();
   });
 
+  it('a following companion (no battle pick needed) holds a plate where you can see it until called back', () => {
+    const state = adventurer();
+    const wild = newWildCreature('wild-pip', 'tuftle', state.player.x, state.player.y);
+    state.wildCreatures.push(wild);
+    const companion = acquireWildCreature(state, wild)!;
+    companion.name = 'Pip';
+    setCreatureRole(state, companion.id, 'follow');
+    state.battleCompanionId = null;
+    const run = atEarthDoor(state);
+    run.interact();
+    // Two tiles from the plate, not on it: the command is offered.
+    run.at(38, 80);
+    expect(nearbyTempleInteraction(state)?.label).toBe('Send Pip to hold the plate');
+    expect(run.interact()).toContain('Pip stays on the counterweight plate');
+    run.tick(2);
+    expect(run.part<{ pressedBy: string }>('fs-weight-plate').pressedBy).toBe('companion');
+    expect(run.part<{ open: boolean }>('fs-brazier-door').open).toBe(true);
+    expect(takeTempleEvents(state).join(' ')).toContain('your companion holds it down');
+    // The model stands on the plate, not behind the player, and stays as the player walks away.
+    run.at(35, 72).tick(120);
+    const placed = followerCreaturePlacements(state).find(entry => entry.id === companion.id)!;
+    expect([Math.floor(placed.x / TILE_SIZE), Math.floor(placed.y / TILE_SIZE)]).toEqual([40, 80]);
+    expect(run.part<{ pressedBy: string }>('fs-weight-plate').pressedBy).toBe('companion');
+    expect(templeGuidance(state)?.status).toContain('Pip is holding the counterweight plate');
+    // Called back: the plate rises and the door shuts again.
+    run.at(38, 80);
+    expect(nearbyTempleInteraction(state)?.label).toBe('Call Pip back');
+    run.interact(); run.tick(2);
+    expect(run.part<{ pressedBy: string | null }>('fs-weight-plate').pressedBy).toBeNull();
+    expect(run.part<{ open: boolean }>('fs-brazier-door').open).toBe(false);
+  });
+
+  it('shows each chamber’s goal with live progress and a countdown for timed sigils', () => {
+    const run = atEarthDoor(adventurer());
+    run.interact();
+    expect(templeGuidance(run.state)?.title).toBe('The Entry Hall');
+    run.at(35, 91);
+    run.shoot(31, 91);
+    const guidance = templeGuidance(run.state)!;
+    expect(guidance.title).toBe('Three Eyes');
+    expect(guidance.status).toMatch(/^1 \/ 3 sigils lit · first fades in \d s/);
+    run.tick(400);
+    expect(takeTempleEvents(run.state).join(' ')).toContain('A sigil fades (0 / 3 sigils lit)');
+  });
+
   it('keeps player progress apart from instance state and survives a save round trip', () => {
     const run = atEarthDoor(adventurer());
     run.interact();
@@ -348,15 +427,13 @@ describe('Earth Temple, grey version, start to finish', () => {
     const spawn = EARTH_TEMPLE_LAYOUT.spawn;
     expect(run.reachable(spawn.x, spawn.y, 80, 90)).toBe(true);
 
-    // Vestibule: attune, top up masks.
+    // No caches anywhere: the run below starts with this stack and never refills it.
+    const MASKS = 12, ARROWS = 25;
+    state.inventory['cloth-mask'] = MASKS; state.inventory.arrow = ARROWS;
     run.at(77, 142); expect(run.interact()).toContain('Attuned');
-    state.inventory['cloth-mask'] = 1;
-    run.at(83, 142); run.interact();
-    expect(state.inventory['cloth-mask']).toBe(3);
-    // Hub: arrows.
-    state.inventory.arrow = 4;
-    run.at(85, 88); run.interact();
-    expect(state.inventory.arrow).toBe(15);
+    // Entry Hall, walked for real.
+    run.at(80, 143).walk(80, 97);
+    const masksAfterHall = state.inventory['cloth-mask'];
 
     // ── Wing of Far Sight ──
     expect(run.reachable(80, 90, 55, 91)).toBe(true);
@@ -382,12 +459,14 @@ describe('Earth Temple, grey version, start to finish', () => {
     expect(run.part<{ pressedBy: string }>('hb-plate').pressedBy).toBe('block');
     expect(run.part<{ active: boolean }>('hb-fog-b').active).toBe(false);
     // Vent A's valve is only reachable from inside the fog: mask up and shoot it.
-    run.at(104, 89); run.tick(5);
+    run.at(97, 91).walk(104, 89);
     run.shoot(104, 84);
     expect(run.part<{ active: boolean }>('hb-fog-a').active).toBe(false);
-    expect(run.reachable(97, 91, 130, 92)).toBe(true);
-    run.at(129, 92); run.cast(131, 92);
+    run.walk(129, 92); run.cast(131, 92);
     expect(run.part<{ lit: boolean }>('hb-brazier').lit).toBe(true);
+    // And back out through the maze once vent A has closed again.
+    run.tick(720);
+    run.walk(95, 91);
 
     // ── Wing of Roots ── axe the root, pick the right wall (not the pale decoy), sickle the brambles.
     expect(run.reachable(80, 90, 51, 53)).toBe(true);
@@ -395,10 +474,12 @@ describe('Earth Temple, grey version, start to finish', () => {
     run.at(51, 50).equip('pick'); expect(run.interact(3)).toBe('The wall crumbles.');
     expect(run.part<{ broken: boolean }>('r-decoy').broken).toBe(false);
     expect(run.part<{ active: boolean }>('r-flood').active).toBe(false);
-    run.at(51, 45).equip('sickle');
-    run.interact(3);
+    run.at(51, 48).equip('sickle').walk(51, 45);
+    for (let swing = 0; swing < 3; swing++) { run.tick(state.actionCooldownUntilTick - state.tick + 1); expect(performTempleInteraction(state).ok).toBe(true); }
     expect(run.part<{ phase: string }>('r-bramble-1b').phase).toBe('gone');
-    run.at(51, 40); run.interact(3);
+    run.walk(51, 40);
+    for (let swing = 0; swing < 3; swing++) { run.tick(state.actionCooldownUntilTick - state.tick + 1); expect(performTempleInteraction(state).ok).toBe(true); }
+    run.walk(51, 34);
     expect(run.reachable(51, 53, 46, 27)).toBe(true);
     run.at(46, 27); run.cast(46, 25);
     expect(run.part<{ lit: boolean }>('r-brazier').lit).toBe(true);
@@ -409,16 +490,14 @@ describe('Earth Temple, grey version, start to finish', () => {
     // ── Central Shaft ── walk it for real: the seal opened, masks carry you through the fog.
     run.tick(2);
     expect(run.part<{ open: boolean }>('shaft-door').open).toBe(true);
-    state.inventory['cloth-mask'] = 3; state.player.hp = state.player.maxHp;
-    run.at(80, 85);
-    for (let index = 0; index < 900 && state.player.y > px(57); index++) run.tick(1, { x: 0, y: -1, slow: false, continuous: true });
-    expect(Math.floor(state.player.y / TILE_SIZE)).toBeLessThanOrEqual(57);
+    state.player.hp = state.player.maxHp;
+    run.at(80, 85).walk(80, 57);
     expect(state.pendingRespawn).toBeNull();
     run.at(76, 57); run.interact();
     expect(state.elementalTemples.temples.earth.lastShrine).toBe('shrine-warden');
 
     // ── The Stone Warden ── dodge each charge, shoot a seam while it is stuck in the wall.
-    state.inventory['cloth-mask'] = 6; state.inventory.arrow = 15;
+    const masksBeforeWarden = state.inventory['cloth-mask'];
     run.at(80, 48);
     const boss = () => state.templeInstance!.boss!;
     const clampX = (x: number) => Math.min(96, Math.max(64, Math.round(x)));
@@ -446,7 +525,6 @@ describe('Earth Temple, grey version, start to finish', () => {
       // Pebble-mites that come close get a Lightning bolt.
       const mite = state.wildCreatures.find(creature => creature.hp > 0 && Math.hypot(creature.x - state.player.x, creature.y - state.player.y) < TILE_SIZE * 2.8);
       if (mite && state.tick >= state.actionCooldownUntilTick && state.player.mana >= 2) castSelectedMagic(state, { x: mite.x - state.player.x, y: mite.y - state.player.y });
-      state.inventory['cloth-mask'] = 6;
       run.tick();
     }
     expect(state.pendingRespawn).toBeNull();
@@ -473,7 +551,8 @@ describe('Earth Temple, grey version, start to finish', () => {
     expect(['r-thick-1', 'r-thick-2', 'r-thick-3', 'r-thick-4', 'r-thick-5', 'r-thick-6']
       .every(id => run.part<{ phase: string }>(id).phase === 'gone')).toBe(true);
     expect(templeTileBlocked(state, 49, 21)).toBe(false);
-    expect(run.reachable(49, 19, 80, 90)).toBe(true);
+    // Walk the shortcut home through the Roots wing (past the bramble fog again).
+    run.walk(71, 85);
     // The shortcut door opens from the hub side only.
     expect(templeTileBlocked(state, 87, 100)).toBe(true);
     run.at(87, 102); expect(performTempleInteraction(state).message).toBe('It is barred from the other side.');
@@ -482,12 +561,16 @@ describe('Earth Temple, grey version, start to finish', () => {
     expect(run.reachable(87, 120, 80, 145)).toBe(true);
     expect(state.elementalTemples.temples.earth.solvedChambers).toEqual(expect.arrayContaining(
       ['far-sight-chasm', 'far-sight-timed', 'far-sight-weight', 'held-breath', 'roots', 'shaft', 'warden', 'exit']));
-    run.at(80, 145); run.interact();
+    run.walk(87, 141).walk(80, 145);
+    const masksUsed = MASKS - state.inventory['cloth-mask'], arrowsUsed = ARROWS - state.inventory.arrow;
+    console.log(`EARTH RUN: ${masksUsed} masks (${MASKS - masksAfterHall} in the Entry Hall, ${masksBeforeWarden - state.inventory['cloth-mask']} from the Warden on), ${arrowsUsed} arrows`);
+    expect(masksUsed).toBeLessThanOrEqual(10);
+    run.interact();
     expect(state.currentArea.key).toBe('3,3');
     expect(state.templeInstance).toBeNull();
 
     // Re-entering: solved chambers stay solved, the boss stays down.
-    run.at(80, 133); run.interact();
+    run.at(80, templeDefinition('earth').door.tileY-1); run.interact();
     expect(run.part<{ open: boolean }>('shaft-door').open).toBe(true);
     expect(state.templeInstance!.boss).toBeNull();
     expect(run.reachable(spawn.x, spawn.y, 80, 17)).toBe(true);

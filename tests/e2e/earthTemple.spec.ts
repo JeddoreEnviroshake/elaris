@@ -5,6 +5,10 @@ import { createInitialState, type GameState } from '../../src/simulation/state';
 import { createOpeningChapter } from '../../src/content/onboarding';
 import { enterWorldArea } from '../../src/simulation/areas';
 import { MAGIC_FADE_NOTICE } from '../../src/simulation/temples';
+import { templeDefinition } from '../../src/content/temples';
+import { acquireWildCreature } from '../../src/simulation/creatureAcquisition';
+import { setCreatureRole } from '../../src/simulation/gameplayCommands';
+import { newWildCreature } from '../../src/simulation/worldGeneration';
 
 /**
  * Elemental temples, build order step 4: the Earth Temple grey version in a
@@ -49,7 +53,8 @@ function adventurer(): GameState {
   state.tools = [tool('bow', 'bow'), tool('pick', 'iron-pick'), tool('axe', 'iron-axe'), tool('sickle', 'iron-sickle')];
   state.inventory.arrow = 20; state.inventory['cloth-mask'] = 6;
   enterWorldArea(state, 3, 3);
-  state.player.x = 80.5 * 16; state.player.y = 133.5 * 16;
+  const door=templeDefinition('earth').door;
+  state.player.x = (door.tileX+.5)*16; state.player.y = (door.tileY-.5)*16;
   state.wildCreatures = []; state.raiders = [];
   return state;
 }
@@ -176,4 +181,53 @@ test('an old save loses its extra spells once, with the fade notice shown exactl
   await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
   await page.waitForTimeout(1500);
   await expect(page.getByText(MAGIC_FADE_NOTICE)).toHaveCount(0);
+});
+
+test('timed sigils show their countdown and open the Door of Three Eyes; a companion holds a plate', async ({ page }, testInfo) => {
+  test.setTimeout(600_000);
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openApp(page, '', 45_000);
+  const state = adventurer();
+  const wild = newWildCreature('wild-pip', 'tuftle', state.player.x, state.player.y);
+  state.wildCreatures.push(wild);
+  const pip = acquireWildCreature(state, wild)!; pip.name = 'Pip';
+  setCreatureRole(state, pip.id, 'follow'); state.battleCompanionId = null;
+  state.wildCreatures = [];
+  await writeSnapshot(page, state);
+  const action = page.locator('[data-action-button]');
+  await action.click();
+  await expect.poll(async () => (await saved(page)).currentArea?.key).toBe('64,64');
+  const goal = page.locator('[data-temple-objective]');
+  await expect(goal).toContainText('The Entry Hall');
+  await expect(goal).toContainText('masks');
+
+  // Three Eyes: the goal banner explains the room; each hit counts and counts down.
+  await place(page, 36, 91, s => { s.equippedToolId = 'bow'; });
+  await expect(goal).toContainText('Three Eyes');
+  await expect(goal).toContainText('0 / 3 sigils lit');
+  await aim(page, 'ArrowLeft'); await action.click();
+  await expect(goal).toContainText(/1 \/ 3 sigils lit · first fades in \d s/);
+  await page.screenshot({ path: testInfo.outputPath('three-eyes-one-lit.png') });
+  await aim(page, 'ArrowUp'); await action.click();
+  await aim(page, 'ArrowDown'); await action.click();
+  await expect(page.getByText(/Door of Three Eyes opens/)).toBeVisible();
+  await expect(goal).toContainText('Solved');
+  await page.screenshot({ path: testInfo.outputPath('three-eyes-door-open.png') });
+
+  // The Counterweight: send Pip to the plate from beside it; the plate holds and the door stays open.
+  await place(page, 38, 80, s => { s.equippedToolId = null; });
+  await expect(action).toHaveText('Send Pip to hold the plate');
+  await action.click();
+  await expect(page.getByText(/Pip stays on the counterweight plate/)).toBeVisible();
+  await expect(goal).toContainText('Pip is holding the counterweight plate');
+  for (let step = 0; step < 4; step++) await aim(page, 'ArrowLeft');
+  await page.waitForTimeout(1500);
+  const held = await flushed(page);
+  expect(held.templeInstance!.parts['fs-weight-plate']).toMatchObject({ pressedBy: 'companion' });
+  expect(held.templeInstance!.parts['fs-brazier-door']).toMatchObject({ open: true });
+  await reloadApp(page, 45_000);
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: testInfo.outputPath('pip-holds-the-plate.png') });
+  expect(errors).toEqual([]);
 });

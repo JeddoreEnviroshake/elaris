@@ -7,6 +7,7 @@ import { isRoadTile } from '../content/roads';
 import { ELARIS_WEST_ENTRANCE } from '../content/townDefences';
 import { coordinateHash } from './biomes';
 import { templeTerrainAt } from './templeTerrain';
+import { earthExteriorSolidTile } from '../content/earthTempleExterior';
 import type { AreaDescriptor, AreaThemeId, BuildingState, Facing, TraversalMode } from './state';
 
 export type TerrainKind = 'ground' | 'shallow-water' | 'deep-water' | 'bridge' | 'rock-wall';
@@ -159,6 +160,7 @@ export function terrainAtWithBuildings(
   tileX: number,
   tileY: number,
 ): TerrainKind {
+  if(area.x===3&&area.y===3&&earthExteriorSolidTile(tileX,tileY))return 'rock-wall';
   if (buildings.some((building) => isLandscapeTile(building, tileX, tileY, 'bridge'))) return 'bridge';
   if (buildings.some((building) => isLandscapeTile(building, tileX, tileY, 'water'))) return 'shallow-water';
   return terrainAt(worldSeed, area, tileX, tileY);

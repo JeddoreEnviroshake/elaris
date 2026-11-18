@@ -3,6 +3,7 @@ import {
   type TempleLayout,
 } from '../content/temples';
 import { WORLD_TILES } from '../config/platform';
+import { EARTH_EXTERIOR, earthExteriorSolidTile } from '../content/earthTempleExterior';
 
 /**
  * Static terrain for the elemental temples, read by landscape.ts so collision,
@@ -49,6 +50,10 @@ export function templeTerrainAt(areaKey: string, tileX: number, tileY: number): 
   if (!exterior) return null;
   const inside = (rect: { x: number; y: number; w: number; h: number }) =>
     tileX >= rect.x && tileX < rect.x + rect.w && tileY >= rect.y && tileY < rect.y + rect.h;
+  if(exterior.id==='earth') {
+    if(earthExteriorSolidTile(tileX,tileY))return 'rock-wall';
+    return inside(EARTH_EXTERIOR.approach)?'ground':null;
+  }
   if (exterior.gate === 'water-lake') {
     if (inside(WATER_ISLAND) || inside(WATER_CAUSEWAY)) return 'ground';
     const dx = tileX + .5 - WATER_LAKE.centerX, dy = tileY + .5 - WATER_LAKE.centerY;

@@ -24,6 +24,8 @@ import {
   resolvePlate, strikeBarrier, templeFogDamage, barrierClear, barrierTool,
 } from './templeParts';
 import { newWildCreature } from './worldGeneration';
+import { creatureDefinition } from '../content/creatures';
+import { isCreatureAway } from './expeditions';
 import type { GameState } from './state';
 
 /**
@@ -105,11 +107,12 @@ export function createTempleInstance(state: GameState, temple: TempleDefinition)
     templeId: temple.id,
     returnAreaKey: temple.areaKey,
     returnX: px(temple.door.tileX),
-    returnY: px(temple.door.tileY + 2),
+    returnY: px(temple.door.tileY + 2*(temple.door.outsideDy??1)),
     parts,
     fogExposureTicks: 0,
     fogDamageDealt: 0,
     companionPlateId: null,
+    companionHolderId: null,
     boss: layout.boss && !progress.bossDefeated ? createStoneWarden(layout) : null,
     addsSpawned: 0,
   };
@@ -153,7 +156,7 @@ export function enterTemple(state: GameState, id: TempleId): TempleResult {
   state.player.facing = 'up'; state.player.traversalMode = 'foot';
   state.dangerExposureStartedAtTick = null;
   reconcileLyraChapter(state);
-  return { ok: true, message: `You enter the ${temple.name}: ${temple.title}. Inside, the world’s fog, raids and storms cannot reach you.` };
+  return { ok: true, message: `You enter the ${temple.name}: ${temple.title}. The world’s fog, raids and storms cannot reach you here. You carry ${state.inventory['cloth-mask']} cloth masks and ${state.inventory.arrow} arrows; nothing inside will give you more.` };
 }
 
 export function leaveTemple(state: GameState): TempleResult {
@@ -164,7 +167,11 @@ export function leaveTemple(state: GameState): TempleResult {
   // Boss adds and anything else area-local stay behind with the instance.
   if (!restoreVisitedArea(state, instance.returnAreaKey)) return { ok: false, message: 'The way out could not be restored.' };
   delete state.visitedAreas[templeKey];
-  state.player.x = instance.returnX; state.player.y = instance.returnY; state.player.facing = 'down';
+  // Old Earth instances saved the south return point before the exterior rotated.
+  // Resolve that exit from the current door so those saves do not emerge in a wall.
+  state.player.x = temple.id==='earth'?px(temple.door.tileX):instance.returnX;
+  state.player.y = temple.id==='earth'?px(temple.door.tileY+2*(temple.door.outsideDy??1)):instance.returnY;
+  state.player.facing = temple.door.outsideDy===-1?'up':'down';
   state.templeInstance = null;
   state.playerArrowFlight = null;
   return { ok: true, message: `You step out of the ${temple.name}.` };
@@ -295,6 +302,8 @@ function advanceInstance(state: GameState, temple: TempleDefinition, layout: Tem
   let changed = false;
   const parts = instance.parts;
   const tile = playerTile(state);
+  // What was on at the end of the last tick, so every change below can be said plainly.
+  const before = activeSnapshot(layout, parts, tick - 1);
 
   // Clocks.
   for (const def of layout.parts) {
@@ -313,8 +322,10 @@ function advanceInstance(state: GameState, temple: TempleDefinition, layout: Tem
   changed = advanceBrambles(defsOf(layout, 'bramble'), parts, tick) || changed;
 
   // Plates, then everything derived from conditions (twice, for short chains).
-  const companionPresent = state.battleCompanionId !== null && state.ownedCreatures.some(creature => creature.id === state.battleCompanionId);
-  if (instance.companionPlateId && !companionPresent) { instance.companionPlateId = null; changed = true; }
+  if (instance.companionPlateId && !holdingCompanion(state, instance)) {
+    instance.companionPlateId = null; instance.companionHolderId = null; changed = true;
+    pushTempleEvent(state, 'Your companion left the plate.');
+  }
   const blocks = defsOf(layout, 'push-block').map(def => stateOf(instance, def));
   for (const def of defsOf(layout, 'pressure-plate')) {
     const rect = partTiles(def);
@@ -349,10 +360,11 @@ function advanceInstance(state: GameState, temple: TempleDefinition, layout: Tem
     changed = resolveFog(stateOf(instance, def), released, cleared) || changed;
   }
   for (const chamber of layout.chambers) {
-    if (!progress.solvedChambers.includes(chamber.id) && partActive(parts[chamber.solvedBy], tick)) {
+    if (chamber.solvedBy && !progress.solvedChambers.includes(chamber.id) && partActive(parts[chamber.solvedBy], tick)) {
       progress.solvedChambers.push(chamber.id); changed = true;
     }
   }
+  reportPartChanges(state, layout, parts, before, tick);
 
   // The boss.
   const boss = instance.boss;
@@ -496,7 +508,9 @@ export function templeProjectileHit(state: GameState, arrow: TempleProjectile, b
         const entry = circle(cx, cy, TILE_SIZE * .5);
         if (entry !== null && projectile === 'arrow') candidates.push({ distance: entry, apply: () => {
           hitSigil(def, part, tick);
-          return { message: def.mode === 'timed' ? `Sigil lit · ${Math.round((def.ticks ?? 360) / 60)} s` : `${def.label ?? 'Sigil'} lit`, x: cx, y: cy };
+          const chamber = layout.chambers.find(entry => entry.progress?.parts.includes(def.id));
+          const count = chamber?.progress ? ` · ${chamber.progress.parts.filter(id => partActive(instance.parts[id], tick)).length} / ${chamber.progress.parts.length} lit` : '';
+          return { message: def.mode === 'timed' ? `Sigil lit for ${Math.round((def.ticks ?? 360) / 60)} s${count}` : `${def.label ?? 'Sigil'} lit`, x: cx, y: cy };
         } });
       } else if (def.kind === 'purifier-vent' && part.kind === 'purifier-vent') {
         const entry = circle(cx, cy, TILE_SIZE * .5);
@@ -660,7 +674,6 @@ export function nearbyTempleInteraction(state: GameState): TempleInteraction | n
   if (!active) return null;
   const { layout, instance, temple } = active;
   const progress = templeProgress(state, temple.id);
-  const tile = playerTile(state);
   let best: (TempleInteraction & { distance: number }) | null = null;
   const consider = (def: TemplePartDefinition, label: string, hint: string, reach = INTERACTION_RANGE_PX) => {
     const rect = partTiles(def);
@@ -673,12 +686,6 @@ export function nearbyTempleInteraction(state: GameState): TempleInteraction | n
     switch (def.kind) {
       case 'temple-exit': consider(def, def.label ?? 'Leave the temple', 'Return to the door outside · E / Space'); break;
       case 'attunement-shrine': consider(def, part.kind === 'attunement-shrine' && part.attuned ? 'Rest at the shrine' : 'Attune at the shrine', 'Checkpoint · full MP · E / Space'); break;
-      case 'supply-cache': {
-        const have = state.inventory[def.resource];
-        const name = def.resource === 'cloth-mask' ? 'masks' : 'arrows';
-        consider(def, have < def.topUpTo ? `Take ${name} (${have}/${def.topUpTo})` : `${def.label ?? 'Cache'} · full`, `Tops you up to ${def.topUpTo} ${name} · E / Space`);
-        break;
-      }
       case 'cracked-wall': case 'root-barrier': case 'bramble': {
         if (barrierClear(part)) break;
         const tool = barrierTool(def)!;
@@ -690,11 +697,13 @@ export function nearbyTempleInteraction(state: GameState): TempleInteraction | n
         break;
       }
       case 'pressure-plate': {
-        if (state.battleCompanionId === null) break;
-        const companion = state.ownedCreatures.find(creature => creature.id === state.battleCompanionId);
-        if (!companion) break;
-        if (instance.companionPlateId === def.id) consider(def, `Call ${companion.name} back`, `${companion.name} is holding the plate · E / Space`);
-        else if (rectContainsTile(partTiles(def), tile.x, tile.y)) consider(def, `Ask ${companion.name} to hold the plate`, 'Your companion stays on it · E / Space');
+        const holder = holdingCompanion(state, instance);
+        if (instance.companionPlateId === def.id && holder) {
+          consider(def, `Call ${holder.name} back`, `${holder.name} is holding the plate · E / Space`, INTERACTION_RANGE_PX * 1.5);
+          break;
+        }
+        const companion = holder ?? templeCompanion(state);
+        if (companion) consider(def, `Send ${companion.name} to hold the plate`, `${companion.name} stays on it until you call it back · E / Space`, INTERACTION_RANGE_PX * 1.5);
         break;
       }
       case 'shortcut-door': if (part.kind === 'shortcut-door' && !part.open) consider(def, def.label ?? 'Open the shortcut', 'Opens from this side only · E / Space'); break;
@@ -724,12 +733,6 @@ export function performTempleInteraction(state: GameState): TempleResult {
       progress.lastShrine = def.id;
       state.player.mana = state.player.maxMana;
       return { ok: true, message: `Attuned at the ${def.label ?? 'shrine'}. Your MP is full; you will wake here if you fall.` };
-    case 'supply-cache': {
-      const missing = def.topUpTo - state.inventory[def.resource];
-      if (missing <= 0) return { ok: false, message: `You already carry ${def.topUpTo} or more.` };
-      state.inventory[def.resource] += missing; reconcileResourceStacks(state, def.resource);
-      return { ok: true, message: `Took ${missing} ${def.resource === 'cloth-mask' ? 'cloth mask' : 'arrow'}${missing === 1 ? '' : 's'}.` };
-    }
     case 'cracked-wall': case 'root-barrier': case 'bramble': {
       if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
       const strike = strikeBarrier(def, part, toolKind(state));
@@ -745,10 +748,15 @@ export function performTempleInteraction(state: GameState): TempleResult {
       return { ok: true, message: def.kind === 'cracked-wall' ? 'The wall crumbles.' : def.kind === 'root-barrier' ? 'The roots fall away.' : 'The bramble is cleared.' };
     }
     case 'pressure-plate': {
-      if (instance.companionPlateId === def.id) { instance.companionPlateId = null; return { ok: true, message: 'Your companion leaves the plate and follows you.' }; }
-      if (!rectContainsTile(partTiles(def), tile.x, tile.y)) return { ok: false, message: 'Stand on the plate first.' };
-      instance.companionPlateId = def.id;
-      return { ok: true, message: 'Your companion stays on the plate.' };
+      const holder = holdingCompanion(state, instance);
+      if (instance.companionPlateId === def.id && holder) {
+        instance.companionPlateId = null; instance.companionHolderId = null;
+        return { ok: true, message: `${holder.name} leaves the plate and follows you again.` };
+      }
+      const companion = holder ?? templeCompanion(state);
+      if (!companion) return { ok: false, message: 'You need a following companion to hold a plate. A push block or another route works too.' };
+      instance.companionPlateId = def.id; instance.companionHolderId = companion.id;
+      return { ok: true, message: `${companion.name} stays on the ${(def.label ?? 'plate').toLowerCase()} and holds it down until you call it back.` };
     }
     case 'shortcut-door': {
       if (part.kind !== 'shortcut-door') break;
@@ -853,4 +861,103 @@ export function templeMapMarkers(state: GameState): TempleMapMarker[] {
 export function templeSockets(state: GameState): Record<TempleId, boolean> {
   const temples = state.elementalTemples.temples;
   return { earth: temples.earth.rewardClaimed, fire: temples.fire.rewardClaimed, water: temples.water.rewardClaimed, air: temples.air.rewardClaimed };
+}
+
+// ── Companions on plates ────────────────────────────────────────────────────
+
+/**
+ * The companion that can hold plates: the chosen battle companion if it is
+ * following, otherwise the first creature following the player (never a mount
+ * or one away on an expedition).
+ */
+export function templeCompanion(state: GameState) {
+  const following = state.ownedCreatures.filter(creature => creature.role === 'follow'
+    && creatureDefinition(creature.speciesId).followMode !== 'mount' && !isCreatureAway(state, creature.id));
+  return following.find(creature => creature.id === state.battleCompanionId) ?? following[0] ?? null;
+}
+function holdingCompanion(state: GameState, instance: TempleInstanceState) {
+  if (!instance.companionPlateId) return null;
+  const id = instance.companionHolderId ?? state.battleCompanionId;
+  const creature = state.ownedCreatures.find(candidate => candidate.id === id);
+  return creature && creature.role === 'follow' && !isCreatureAway(state, creature.id) ? creature : null;
+}
+/** Where the follower presentation should stand a companion that is holding a plate. */
+export function templeCompanionHold(state: GameState): { creatureId: string; x: number; y: number } | null {
+  const active = activeLayout(state);
+  if (!active) return null;
+  const holder = holdingCompanion(state, active.instance);
+  const plate = active.instance.companionPlateId ? partDef(active.layout, active.instance.companionPlateId) : undefined;
+  if (!holder || !plate) return null;
+  const rect = partTiles(plate);
+  return { creatureId: holder.id, x: (rect.x + rect.w / 2) * TILE_SIZE, y: (rect.y + rect.h / 2) * TILE_SIZE };
+}
+
+// ── Cause and effect: what changed this tick, said plainly ──────────────────
+
+const templeEvents = new WeakMap<GameState, string[]>();
+function pushTempleEvent(state: GameState, message: string): void {
+  const events = templeEvents.get(state) ?? [];
+  if (!events.includes(message)) events.push(message);
+  templeEvents.set(state, events);
+}
+/** Presentation events (not saved): doors opening, bridges lowering, sigils fading, vents closing. */
+export function takeTempleEvents(state: GameState): string[] {
+  const events = templeEvents.get(state) ?? [];
+  templeEvents.delete(state);
+  return events;
+}
+function activeSnapshot(layout: TempleLayout, parts: Record<string, TemplePartState>, tick: number): Map<string, boolean> {
+  return new Map(layout.parts.map(def => [def.id, partActive(parts[def.id], tick)]));
+}
+function reportPartChanges(state: GameState, layout: TempleLayout, parts: Record<string, TemplePartState>, before: Map<string, boolean>, tick: number): void {
+  for (const def of layout.parts) {
+    const now = partActive(parts[def.id], tick);
+    if (now === before.get(def.id)) continue;
+    const label = def.label ?? '';
+    const chamber = layout.chambers.find(entry => entry.progress?.parts.includes(def.id));
+    const counted = chamber?.progress ? ` (${chamber.progress.parts.filter(id => partActive(parts[id], tick)).length} / ${chamber.progress.parts.length} ${chamber.progress.label})` : '';
+    if (def.kind === 'door' || def.kind === 'shortcut-door') pushTempleEvent(state, now ? `${label || 'A door'} opens.` : `${label || 'A door'} closes again.`);
+    else if (def.kind === 'bridge' && now) pushTempleEvent(state, `${label || 'A bridge'} lowers across the chasm.`);
+    else if (def.kind === 'target-sigil' && !now) pushTempleEvent(state, `A sigil fades${counted}.`);
+    else if (def.kind === 'brazier' && now) pushTempleEvent(state, `${label || 'A brazier'} burns${counted}.`);
+    else if (def.kind === 'purifier-vent') pushTempleEvent(state, now ? 'The vent opens: the fog clears.' : 'The vent closes: the fog rolls back in.');
+    else if (def.kind === 'pressure-plate' && def.id !== '') {
+      const part = parts[def.id];
+      const by = part?.kind === 'pressure-plate' ? part.pressedBy : null;
+      if (now && by && by !== 'player') pushTempleEvent(state, `${label || 'The plate'} sinks: ${by === 'block' ? 'the block' : by === 'weight' ? 'the counterweight' : 'your companion'} holds it down.`);
+      if (!now) pushTempleEvent(state, `${label || 'The plate'} rises.`);
+    }
+  }
+}
+
+// ── Guidance: the chamber's goal and progress, for the HUD ──────────────────
+
+export interface TempleGuidance { title: string; goal: string; status: string }
+
+/** The goal of the chamber the player stands in, with live progress, countdowns and supplies. */
+export function templeGuidance(state: GameState): TempleGuidance | null {
+  const active = activeLayout(state);
+  if (!active) return null;
+  const { layout, instance, temple } = active;
+  const tile = playerTile(state);
+  const chamber = layout.chambers.find(entry => entry.rooms.some(rect => rectContainsTile(rect, tile.x, tile.y)));
+  if (!chamber) return null;
+  const tick = state.tick;
+  const progress = templeProgress(state, temple.id);
+  const status: string[] = [];
+  if (chamber.solvedBy && progress.solvedChambers.includes(chamber.id)) status.push('Solved');
+  else if (chamber.progress) {
+    const done = chamber.progress.parts.filter(id => partActive(instance.parts[id], tick)).length;
+    status.push(`${done} / ${chamber.progress.parts.length} ${chamber.progress.label}`);
+    const remaining = chamber.progress.parts.map(id => instance.parts[id])
+      .filter((part): part is Extract<TemplePartState, { kind: 'target-sigil' }> => part?.kind === 'target-sigil' && part.litUntilTick !== null && part.lit)
+      .map(part => Math.ceil((part.litUntilTick! - tick) / TICKS_PER_SECOND));
+    if (remaining.length) status.push(`first fades in ${Math.min(...remaining)} s`);
+  }
+  if (instance.boss && chamber.id === 'warden' && instance.boss.awake) status.push(`Seams ${instance.boss.seamsBroken} / ${WARDEN.seams}`);
+  const holder = holdingCompanion(state, instance);
+  const plate = instance.companionPlateId ? partDef(layout, instance.companionPlateId) : undefined;
+  if (holder && plate) status.push(`${holder.name} is holding the ${(plate.label ?? 'plate').toLowerCase()}`);
+  status.push(`${state.inventory['cloth-mask']} masks · ${state.inventory.arrow} arrows`);
+  return { title: chamber.name, goal: chamber.goal, status: status.join(' · ') };
 }

@@ -1,6 +1,7 @@
 import type { MagicAbility } from '../simulation/magicStatus';
 import type { TemplePartDefinition, TemplePartState, TileRect } from './templeParts';
 import { EARTH_TEMPLE_LAYOUT } from './earthTemple';
+import { EARTH_EXTERIOR } from './earthTempleExterior';
 
 /**
  * The four elemental temples (elemental-temples-plan.md). Earth → Fire → Water →
@@ -95,6 +96,8 @@ export interface TempleInstanceState {
   fogDamageDealt: number;
   /** The plate the player's companion was told to stay on, if any. */
   companionPlateId: string | null;
+  /** Which companion is holding that plate (absent on instances saved before v105's fix). */
+  companionHolderId?: string | null;
   boss: StoneWardenState | null;
   /** Ids of boss adds (wild creatures) spawned so far, for unique ids. */
   addsSpawned: number;
@@ -105,8 +108,14 @@ export type TempleGate = 'open' | 'fire-seal' | 'water-lake' | 'air-storm';
 export interface TempleChamber {
   readonly id: string;
   readonly name: string;
-  /** The chamber is solved once this part is active (see partActive). */
-  readonly solvedBy: string;
+  /** The chamber is solved once this part is active (see partActive); omitted for rooms with nothing to solve. */
+  readonly solvedBy?: string;
+  /** Where the chamber is: its goal shows on the HUD while the player stands here. */
+  readonly rooms: readonly TileRect[];
+  /** One plain sentence: what the player is trying to do here. */
+  readonly goal: string;
+  /** Parts counted toward the goal ("2 / 3 sigils lit"). */
+  readonly progress?: { readonly parts: readonly string[]; readonly label: string };
 }
 
 export interface TempleLayout {
@@ -134,7 +143,7 @@ export interface TempleDefinition {
   readonly title: string;
   /** The overworld corner area and the door's tile there. */
   readonly areaKey: string;
-  readonly door: { readonly tileX: number; readonly tileY: number };
+  readonly door: { readonly tileX: number; readonly tileY: number; readonly outsideDy?: -1|1 };
   /** Off-map coordinates of the interior instance area (never reachable on foot). */
   readonly instance: { readonly x: number; readonly y: number };
   readonly gate: TempleGate;
@@ -151,10 +160,10 @@ export interface TempleDefinition {
 
 /**
  * Door tiles match ChatGPT's TEMPLE_ART_ANCHORS in src/three/templeExteriors.ts
- * (portal at x 80, z 132; the Water threshold island at z 112).
+ * (Earth faces north at 80,28; Fire/Air face south at 80,132; Water at 80,112).
  */
 export const TEMPLES: readonly TempleDefinition[] = [
-  { id: 'earth', name: 'Earth Temple', title: 'The Choking Deep', areaKey: '3,3', door: { tileX: 80, tileY: 132 },
+  { id: 'earth', name: 'Earth Temple', title: 'The Choking Deep', areaKey: '3,3', door: EARTH_EXTERIOR.door,
     instance: { x: 64, y: 64 }, gate: 'open', requires: null, reward: 'fireball', rewardLabel: 'Fireball', sigil: 'Root Sigil',
     suggestedLevel: 10, layout: EARTH_TEMPLE_LAYOUT },
   { id: 'fire', name: 'Fire Temple', title: 'The Unbanked Forge', areaKey: '-3,-3', door: { tileX: 80, tileY: 132 },

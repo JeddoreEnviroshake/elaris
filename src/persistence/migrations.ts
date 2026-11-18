@@ -3770,6 +3770,7 @@ function validateElementalTemples(state: Record<string, unknown>): void {
   requireString(instance, 'returnAreaKey');
   for (const field of ['returnX', 'returnY', 'fogExposureTicks', 'fogDamageDealt', 'addsSpawned']) requireNonNegativeInteger(instance, field);
   if (instance['companionPlateId'] !== null && typeof instance['companionPlateId'] !== 'string') throw new SaveValidationError('invalid companion plate');
+  if (instance['companionHolderId'] !== undefined && instance['companionHolderId'] !== null && typeof instance['companionHolderId'] !== 'string') throw new SaveValidationError('invalid companion holder');
   const parts = instance['parts'];
   if (!isRecord(parts)) throw new SaveValidationError('invalid temple parts');
   for (const def of layout.parts) {

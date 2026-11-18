@@ -4,6 +4,7 @@ import { Sculpt, type Point } from './characterSculpt';
 import { styledWaterMaterial } from './quaterniusArt';
 import { WATER_CAUSEWAY, WATER_ISLAND } from '../content/temples';
 import { softenTempleHaze } from './templeHaze';
+import { EARTH_EXTERIOR, EARTH_EXTERIOR_CLIFFS } from '../content/earthTempleExterior';
 
 export type TempleElement = 'earth' | 'fire' | 'water' | 'air';
 export type TempleSockets = Readonly<Record<TempleElement, boolean>>;
@@ -14,7 +15,7 @@ export const TEMPLE_CORNERS: Readonly<Record<string, TempleElement>> = {
 };
 /** Art anchors only; these do not define collision, gate checks or terrain. */
 export const TEMPLE_ART_ANCHORS = {
-  earth:{ x:80, z:132 }, fire:{ x:80, z:132 }, water:{ x:80, z:112 }, air:{ x:80, z:132 },
+  earth:{ x:EARTH_EXTERIOR.door.tileX, z:EARTH_EXTERIOR.door.tileY }, fire:{ x:80, z:132 }, water:{ x:80, z:112 }, air:{ x:80, z:132 },
 } as const;
 
 /** The same carved four-socket lintel is used on all exterior/interior doors. */
@@ -56,6 +57,7 @@ export class TempleExterior {
   constructor(readonly element: TempleElement) {
     this.root.name = `temple.exterior.${element}`;
     this.root.position.set(80,0,80);
+    if(element==='earth')this.root.rotation.y=EARTH_EXTERIOR.rotation;
     const craft = new CraftGeometry();
     if (element === 'earth') this.earth(craft);
     if (element === 'fire') this.fire(craft);
@@ -84,7 +86,7 @@ export class TempleExterior {
     this.fog.position.y = Math.sin(t * .38) * .12;
   }
   private portal(c: CraftGeometry): void {
-    const z = TEMPLE_ART_ANCHORS[this.element].z - 80;
+    const z = this.element==='earth'?80-TEMPLE_ART_ANCHORS.earth.z:TEMPLE_ART_ANCHORS[this.element].z-80;
     const stone = this.element === 'fire' ? 0x424743 : this.element === 'water' ? 0x7b9690 : 0x808575;
     for (const side of [-1,1]) {
       for(let row=0;row<6;row++) c.box([side*4.6,row*1.5+.75,z],[2.8,1.44,3.5],row%2 ? stone : 0x697469);
@@ -141,10 +143,6 @@ export class TempleExterior {
     // A ground-level vestibule, no staircase/collider assumptions.
     for(const side of [-1,1]) {
       c.box([side*11,5.5,44],[12,11,17],0x6c795f);
-      for(let i=0;i<6;i++) {
-        const x=side*(16+i*8),z=35-Math.sin(i)*7;
-        c.add(new THREE.DodecahedronGeometry(1,0),0x5d6b59,[x,3+i%3,z],[5,7+i%4,6]);
-      }
       for(let i=0;i<9;i++) c.tube([[side*(10+i*4),24-i,0],[side*(13+i*3),16-i,15],
         [side*(12+i*3.5),8,31],[side*(17+i*3),.2,50]],.32+i%3*.12,0x4d5140);
       for(let i=0;i<18;i++) {
@@ -153,6 +151,8 @@ export class TempleExterior {
         c.tube([[x,y,z],[x+side*.7,y-1.5,z+.2],[x+side*.3,.3,z+1.5]],.09,0x49643f);
       }
     }
+    for(const cliff of EARTH_EXTERIOR_CLIFFS)c.add(new THREE.DodecahedronGeometry(1,0),0x5d6b59,
+      [cliff.x,cliff.y,cliff.z],[cliff.scaleX,cliff.scaleY,cliff.scaleZ]);
     // A roof sanctuary and its four chipped pillars make the skyline recognizable.
     for(const x of [-10,10])for(const z of [-20,-4]) {
       c.box([x,34,z],[2.5,10,2.5],0x747e65);

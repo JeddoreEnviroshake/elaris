@@ -99,7 +99,7 @@ temple. Each temple combines them differently.
 | Part | Solved by | Notes |
 | --- | --- | --- |
 | **Target Sigil** | Arrow hit | Wall or ceiling glyph. Can stay on (latch) or stay on for N seconds (timed) |
-| **Pressure Plate** | Player, companion, or pushed block | A companion told to "stay" can hold one. Always provide a way to hold it without a companion |
+| **Pressure Plate** | Player, companion, or pushed block | Near a plate, the action button reads "Send <name> to hold the plate"; the companion walks onto it and stays (shown standing on it, named in the chamber banner) until "Call <name> back". Always provide a way to hold it without a companion |
 | **Push Block** | Walk into it | Moves on a grid, about 1 tile per push |
 | **Cracked Wall** | Pick | |
 | **Root Barrier** | Axe | |
@@ -140,8 +140,9 @@ Layout: a descending spiral, with three trial wings around a central fog shaft.
    - A fog maze. Each Purifier Vent valve can only be seen from inside the
      fog, so shooting a valve buys the next stretch of clean air. The player
      plans a route using masks + arrows.
-   - **Mask economy:** a Mask Cache at the wing entrance holds exactly enough,
-     plus 1 spare, for the best route. Wasting masks means walking back for more.
+   - **Mask economy:** there are no caches in any temple (decided after the
+     first playtest). Players bring their own masks; Lyra's warning is the only
+     hint. Wasting masks means leaving for more.
 4. **Wing of Roots (tools).**
    - Root barriers (axe) and cracked walls (pick), placed so the order matters:
      the wrong wall floods a corridor with fog.
@@ -395,9 +396,15 @@ parts are proven before three more temples are built on them.
 
 - **Bow range.** The bow carries about 6–7 tiles, so the "30+ tiles" far sigil is 5 tiles
   across a 4-tile chasm. A longer shot needs a bow range change first.
-- **Masks.** Entry Hall fog is 38 tiles with one clean alcove (about 2 masks). Caches top up
-  to 3 at the entrance and at Held Breath, and to 2 at the warden. Temple fog has no grace
-  period and kills from full health in 3 s (quadratic ramp, `TEMPLE_FOG_TICKS_TO_DEATH`).
+- **No caches.** No temple gives masks, arrows or any other supply (decided after the
+  first playtest). Mana Wells and the Attunement Shrine MP refill stay: they are puzzle
+  mechanics. Entering a temple tells the player what they carry.
+- **Masks and arrows for Earth.** Entry Hall: a 5-tile first breath of fog, clean air, then
+  20 tiles with a side alcove, one mask at a steady walk. Bramble fog in the Roots is 8 tiles.
+  A full solo run walked tile by tile in `tests/unit/temples.test.ts` uses **6 masks and
+  9 arrows** with no wasted shots; a first-time player should bring about **10 masks and 15
+  arrows** (misses, slower brambles with a wooden sickle, more Warden slams). Temple fog has
+  no grace period and kills from full health in 3 s (`TEMPLE_FOG_TICKS_TO_DEATH`).
 - **Stone Warden.** Idle 1 s → windup 1.2 s (turns to face you, locks for the last 0.3 s) →
   charge at 15 tiles/s → stunned 4 s against a wall. One arrow per stun cracks a seam; three
   seams win. A charge that reaches you deals 34. Slam every 20 s: 2 s telegraph, then 6 s of
@@ -405,6 +412,16 @@ parts are proven before three more temples are built on them.
   Lightning stuns them for 3 s).
 - **Plates.** Far Sight's plate is held by the counterweight (shoot the rope) or a companion;
   Held Breath's vent plate by the push block or a companion, and that valve also takes an arrow.
+  Any creature following the player can hold a plate (it no longer needs to be the chosen
+  battle companion); the player does not have to stand on the plate to send it.
+- **Readability (after the first playtest).** Each chamber has a goal and progress shown in a
+  banner while you stand in it ("Three Eyes · 1 / 3 sigils lit · first fades in 4 s", masks and
+  arrows left). In the world, every controlled door, bridge, plate or vent has one lamp per
+  input above it and a line from each nearby input, gold while that input is on; a lowered
+  bridge's deck is outlined until it drops; timed sigils carry a shrinking bar. Changes are
+  said on the HUD ("The Door of Three Eyes opens", "A sigil fades (1 / 3 sigils lit)").
+  The Entry Hall's first short fog stretch is the safe introduction to temple fog; the single
+  far sigil introduces bow targets before the timed room.
 - **Roots.** The pale cracked wall is the decoy: breaking it floods the corridor beyond with
   fog. Masks still get you through, so it is never a soft lock.
 - **Exit.** After Fireball, the thick bramble on the sanctum shortcut only burns, and the fire
@@ -441,9 +458,9 @@ commented lines in `Elaris3DRenderer.ts` (import, rebuild, per-frame update).
 | Attunement Shrine | `attunementShrine.ts` | `attuned` (this is the player's checkpoint) |
 | Shortcut Door | `shortcutDoor.ts` | `open`. Def `insideDx`/`insideDy` = the side it opens from |
 | Door | `door.ts` | `open` |
-| Supply Cache | `supplyCache.ts` | none (def `resource` cloth-mask / arrow, `topUpTo`) |
 | Reward Altar | `rewardAltar.ts` | `claimed` |
 | Temple Exit | `templeExit.ts` | none |
+| (cause and effect) | `puzzleLinks.ts` | reads the conditions above: lamps per input over each controlled part, link lines, bridge ghost, timed-sigil countdown bars |
 
 Other contracts:
 

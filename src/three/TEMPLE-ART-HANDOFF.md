@@ -1,5 +1,32 @@
 # Elemental temple art handoff — November 18, 2026
 
+## North-facing Earth exterior and solid walls
+
+The user explicitly authorized the minimal content/simulation changes needed
+for this request, overriding the earlier folder split for these changes only.
+Earth's entire exterior now rotates 180 degrees around (80,80). Its door is
+at (80,28), faces north, and exits to clear ground at (80,26). Existing saved
+instances that stored the old south exit resolve to the current north door.
+
+`content/earthTempleExterior.ts` shares the art frame, cliff placements and
+structural footprint with the renderer and terrain collision. The base,
+vestibule wings, jambs, buttresses and cliffs are solid; the central doorway
+corridor remains open. Legacy player bridges/channels cannot override those
+walls, but no player buildings are deleted. Generic ridge rocks are not drawn
+over the authored ziggurat geometry. Other temple exteriors/interiors retain
+their previous orientation and rules.
+
+Validation: production build passed; all ten new exterior/movement tests passed.
+A live browser check entered through the new north door and verified that an
+old saved south exit returns to north-side walkable ground, with no browser
+errors. Full suite: 1,519 passed / one failure at the old supply-cache interaction
+in tests/unit/temples.test.ts:354, during Claude's concurrent removal of supply
+caches. That unrelated test/rules change was left untouched.
+
+The Earth entry fixtures now read the authoritative door instead of the old
+south coordinates. Screenshot: `tmp/temple-art/earth-north-entrance-current.png`.
+No commit or deployment was made.
+
 ## Earth dressing is integrated
 
 Claude's grey Earth instance, exported puzzle-part state contract and boss

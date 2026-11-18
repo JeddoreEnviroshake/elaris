@@ -21,13 +21,13 @@ import { rootBarrierPlaceholder } from './rootBarrier';
 import { sealStonePlaceholder } from './sealStone';
 import { shortcutDoorPlaceholder } from './shortcutDoor';
 import { stormRingMesh, stormRingPlaceholder } from './stormRing';
-import { supplyCachePlaceholder } from './supplyCache';
 import { targetSigilPlaceholder } from './targetSigil';
 import { templeExitPlaceholder } from './templeExit';
 import { templeFogPlaceholder } from './templeFog';
 import { waterValvePlaceholder } from './waterValve';
 import { windVentPlaceholder } from './windVent';
 import { createTempleShell, updateTempleShell } from './shell';
+import { PuzzleLinks } from './puzzleLinks';
 import { createStoneWardenPlaceholder, updateStoneWardenPlaceholder } from './stoneWarden';
 
 /** One placeholder per part kind; swap an entry's file for real art. */
@@ -52,7 +52,6 @@ const PLACEHOLDERS: { [K in TemplePartKind]: PartPlaceholder<K> } = {
   'attunement-shrine': attunementShrinePlaceholder,
   'shortcut-door': shortcutDoorPlaceholder,
   door: doorPlaceholder,
-  'supply-cache': supplyCachePlaceholder,
   'reward-altar': rewardAltarPlaceholder,
   'temple-exit': templeExitPlaceholder,
 };
@@ -67,12 +66,14 @@ export class TemplePlaceholderScene {
   private readonly parts = new Map<string, { def: TemplePartDefinition; group: THREE.Group }>();
   private boss: THREE.Group | null = null;
   private airRings: THREE.Group | null = null;
+  /** Cause-and-effect lines, lamps and countdowns (puzzleLinks.ts). */
+  private links: PuzzleLinks | null = null;
 
   constructor() { this.root.name = 'temple.placeholders'; }
 
   /** Returns true inside a temple instance: the caller then skips meadow, vegetation and settlement art. */
   rebuild(state: GameState, parent: THREE.Object3D): boolean {
-    this.parts.clear(); this.boss = null; this.airRings = null;
+    this.parts.clear(); this.boss = null; this.airRings = null; this.links = null;
     this.root.clear();
     parent.add(this.root);
     const temple = templeForInstanceKey(state.currentArea.key);
@@ -84,6 +85,7 @@ export class TemplePlaceholderScene {
         this.root.add(group);
       }
       if (temple.layout.boss) { this.boss = createStoneWardenPlaceholder(temple.layout); this.root.add(this.boss); }
+      this.links = new PuzzleLinks(temple.layout); this.root.add(this.links.root);
       this.update(state);
       return true;
     }
@@ -102,6 +104,7 @@ export class TemplePlaceholderScene {
         if (part) (PLACEHOLDERS[def.kind] as PartPlaceholder<typeof def.kind>).update(group, def as never, part as never, state.tick,reducedMotion);
       }
       if (this.boss) updateStoneWardenPlaceholder(this.boss, instance.boss, state.tick,reducedMotion);
+      this.links?.update(instance, state.tick, state.elementalTemples.temples[instance.templeId].bossDefeated);
     }
     if (this.airRings) {
       const rings = state.elementalTemples.airStormRings;

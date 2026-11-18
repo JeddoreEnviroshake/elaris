@@ -6,12 +6,13 @@ import { BOSS_DEFEATED } from './templeParts';
  *
  * Tiles in the 160 × 160 instance area. The route, south to north:
  *
- *   Vestibule (spawn, exit, entry shrine, mask cache)
- *     → Entry Hall: 38 tiles of fog with one clean-air alcove (2 masks)
- *     → Hub: shrine, arrow cache, mana well, four ways on
+ *   Vestibule (spawn, exit, entry shrine). No caches anywhere: bring masks and arrows.
+ *     → Entry Hall: a 5-tile first breath of fog, clean air, then 20 tiles with
+ *       a clean-air alcove (one mask at a steady walk)
+ *     → Hub: shrine, mana well, four ways on
  *         west  → Wing of Far Sight: chasm sigil drops a bridge; three timed
  *                 sigils; shoot the rope so the counterweight holds the plate
- *         east  → Wing of Held Breath: mask cache, fog maze, vent valves seen
+ *         east  → Wing of Held Breath: fog maze, vent valves seen
  *                 only from inside the fog; a push block or a companion can
  *                 hold the second vent open instead
  *         north-west → Wing of Roots: root (axe) + cracked wall (pick); the
@@ -71,24 +72,42 @@ export const EARTH_TEMPLE_LAYOUT: TempleLayout = {
   ],
   chasms: [{ x: 50, y: 86, w: 4, h: 11 }],
   chambers: [
-    { id: 'far-sight-chasm', name: 'The Chasm', solvedBy: 'fs-bridge' },
-    { id: 'far-sight-timed', name: 'Three Eyes', solvedBy: 'fs-timed-door' },
-    { id: 'far-sight-weight', name: 'The Counterweight', solvedBy: 'fs-brazier' },
-    { id: 'held-breath', name: 'Held Breath', solvedBy: 'hb-brazier' },
-    { id: 'roots', name: 'The Roots', solvedBy: 'r-brazier' },
-    { id: 'shaft', name: 'The Central Shaft', solvedBy: 'shaft-door' },
-    { id: 'warden', name: 'The Stone Warden', solvedBy: 'sanctum-door' },
-    { id: 'exit', name: 'The Way Out', solvedBy: 'entry-shortcut' },
+    { id: 'entry', name: 'The Entry Hall', rooms: [{ x: 76, y: 140, w: 13, h: 7 }, { x: 79, y: 100, w: 6, h: 40 }],
+      goal: 'Cross the fogged hall. Temple fog hurts at once; each cloth mask you carry is used automatically and lasts 5 s. Breathe in the side alcove.' },
+    { id: 'hub', name: 'The Hub', rooms: [{ x: 70, y: 84, w: 21, h: 16 }],
+      goal: 'Light the brazier at the end of each wing (west, east, north-west) to open the shaft seal to the north.',
+      progress: { parts: ['fs-brazier', 'hb-brazier', 'r-brazier'], label: 'braziers lit' } },
+    { id: 'far-sight-chasm', name: 'The Chasm', solvedBy: 'fs-bridge', rooms: [{ x: 44, y: 86, w: 26, h: 11 }],
+      goal: 'Shoot the sigil across the chasm with your bow to lower the stone bridge.',
+      progress: { parts: ['fs-far-sigil'], label: 'sigil lit' } },
+    { id: 'far-sight-timed', name: 'Three Eyes', solvedBy: 'fs-timed-door', rooms: [{ x: 28, y: 84, w: 15, h: 15 }],
+      goal: 'Each sigil stays lit for 6 s. Light all three together to open the Door of Three Eyes to the north.',
+      progress: { parts: ['fs-timed-west', 'fs-timed-north', 'fs-timed-south'], label: 'sigils lit' } },
+    { id: 'far-sight-weight', name: 'The Counterweight', solvedBy: 'fs-brazier', rooms: [{ x: 28, y: 64, w: 15, h: 19 }],
+      goal: 'The plate holds the north door open. Shoot the lantern rope so its counterweight drops onto the plate (a companion can hold it too), then light the brazier with Lightning.',
+      progress: { parts: ['fs-weight-plate', 'fs-brazier'], label: 'done' } },
+    { id: 'held-breath', name: 'Held Breath', solvedBy: 'hb-brazier', rooms: [{ x: 91, y: 80, w: 42, h: 25 }],
+      goal: 'Push the block onto the plate (or send a companion) to clear the far half of the maze. Shoot the near vent valve from inside the fog. Light the brazier at the far end.',
+      progress: { parts: ['hb-plate', 'hb-brazier'], label: 'done' } },
+    { id: 'roots', name: 'The Roots', solvedBy: 'r-brazier', rooms: [{ x: 46, y: 24, w: 27, h: 40 }, { x: 70, y: 64, w: 3, h: 20 }],
+      goal: 'Chop the roots with an axe, then break the cracked wall with a pick (not the pale one: it hides fog). Cut through the brambles with a sickle and light the brazier.',
+      progress: { parts: ['r-root', 'r-crack', 'r-brazier'], label: 'done' } },
+    { id: 'shaft', name: 'The Central Shaft', solvedBy: 'shaft-door', rooms: [{ x: 79, y: 60, w: 3, h: 24 }, { x: 74, y: 54, w: 13, h: 6 }],
+      goal: 'Shoot each vent valve to clear the fog ahead, or hold your breath behind a mask. Attune at the shrine before the arena.' },
+    { id: 'warden', name: 'The Stone Warden', solvedBy: 'sanctum-door', rooms: [{ x: 62, y: 26, w: 37, h: 28 }],
+      goal: 'Step aside when it charges. While it is stuck in a wall, shoot a glowing seam on its back. When it slams the floor, mask up or stand in a white ring.' },
+    { id: 'exit', name: 'The Way Out', solvedBy: 'entry-shortcut', rooms: [{ x: 74, y: 12, w: 13, h: 13 }, { x: 48, y: 17, w: 26, h: 7 }],
+      goal: 'Take Fireball from the Molten Heart. Burn the thick bramble on the shortcut west of the sanctum, then open the shortcut door from the hub.' },
   ],
   parts: [
     // Vestibule
     { kind: 'temple-exit', id: 'exit', chamber: 'entry', x: 80, y: 146, label: 'Leave the Earth Temple' },
     { kind: 'attunement-shrine', id: 'shrine-entry', chamber: 'entry', x: 77, y: 141, label: 'Entry Shrine' },
-    { kind: 'supply-cache', id: 'entry-masks', chamber: 'entry', x: 83, y: 141, resource: 'cloth-mask', topUpTo: 3, label: 'Mask Cache' },
-    { kind: 'temple-fog', id: 'entry-fog', chamber: 'entry', x: 80, y: 120, rects: [{ x: 79, y: 101, w: 3, h: 38 }], label: 'Entry Hall fog' },
+    // A short first stretch (under a second) teaches fog with no grace, then clean air, then the long hall.
+    { kind: 'temple-fog', id: 'entry-fog-first', chamber: 'entry', x: 80, y: 136, rects: [{ x: 79, y: 134, w: 3, h: 5 }], label: 'First breath of fog' },
+    { kind: 'temple-fog', id: 'entry-fog', chamber: 'entry', x: 80, y: 119, rects: [{ x: 79, y: 110, w: 3, h: 20 }], label: 'Entry Hall fog' },
     // Hub
     { kind: 'attunement-shrine', id: 'shrine-hub', chamber: 'hub', x: 75, y: 87, label: 'Hub Shrine' },
-    { kind: 'supply-cache', id: 'hub-arrows', chamber: 'hub', x: 85, y: 87, resource: 'arrow', topUpTo: 15, label: 'Arrow Cache' },
     { kind: 'mana-well', id: 'hub-well', chamber: 'hub', x: 80, y: 95, rect: { x: 78, y: 94, w: 5, h: 3 }, manaPerSecond: 10, label: 'Mana Well' },
     { kind: 'shortcut-door', id: 'entry-shortcut', chamber: 'exit', x: 86, y: 100, w: 3, insideDx: 0, insideDy: -1, label: 'Shortcut to the entrance' },
     // Wing of Far Sight
@@ -104,7 +123,6 @@ export const EARTH_TEMPLE_LAYOUT: TempleLayout = {
     { kind: 'door', id: 'fs-brazier-door', chamber: 'far-sight-weight', x: 34, y: 69, w: 3, latch: false, when: { all: ['fs-weight-plate'] } },
     { kind: 'brazier', id: 'fs-brazier', chamber: 'far-sight-weight', x: 35, y: 65, label: 'Brazier of Far Sight' },
     // Wing of Held Breath
-    { kind: 'supply-cache', id: 'hb-masks', chamber: 'held-breath', x: 95, y: 87, resource: 'cloth-mask', topUpTo: 3, label: 'Mask Cache' },
     { kind: 'pressure-plate', id: 'hb-plate', chamber: 'held-breath', x: 92, y: 95, label: 'Vent plate' },
     { kind: 'push-block', id: 'hb-block', chamber: 'held-breath', x: 95, y: 95, label: 'Push block' },
     { kind: 'temple-fog', id: 'hb-fog-a', chamber: 'held-breath', x: 105, y: 92, rects: [{ x: 99, y: 80, w: 15, h: 25 }] },
@@ -118,7 +136,7 @@ export const EARTH_TEMPLE_LAYOUT: TempleLayout = {
     { kind: 'cracked-wall', id: 'r-crack', chamber: 'roots', x: 50, y: 49, w: 3, hits: 3, label: 'Cracked wall' },
     { kind: 'cracked-wall', id: 'r-decoy', chamber: 'roots', x: 56, y: 51, w: 3, hits: 3, floodsFog: 'r-flood', label: 'Pale cracked wall' },
     { kind: 'temple-fog', id: 'r-flood', chamber: 'roots', x: 51, y: 42, rects: [{ x: 50, y: 30, w: 3, h: 19 }], activeWhen: { all: ['r-decoy'] } },
-    { kind: 'temple-fog', id: 'r-bramble-fog', chamber: 'roots', x: 51, y: 41, rects: [{ x: 50, y: 37, w: 3, h: 10 }] },
+    { kind: 'temple-fog', id: 'r-bramble-fog', chamber: 'roots', x: 51, y: 41, rects: [{ x: 50, y: 38, w: 3, h: 8 }] },
     { kind: 'bramble', id: 'r-bramble-1a', chamber: 'roots', x: 50, y: 44, hits: 3 },
     { kind: 'bramble', id: 'r-bramble-1b', chamber: 'roots', x: 51, y: 44, hits: 3 },
     { kind: 'bramble', id: 'r-bramble-1c', chamber: 'roots', x: 52, y: 44, hits: 3 },
@@ -140,8 +158,6 @@ export const EARTH_TEMPLE_LAYOUT: TempleLayout = {
     { kind: 'purifier-vent', id: 'shaft-vent-2', chamber: 'shaft', x: 80, y: 66, fog: 'shaft-fog-2', ticks: 480, label: 'Vent valve' },
     // Antechamber, arena, sanctum
     { kind: 'attunement-shrine', id: 'shrine-warden', chamber: 'warden', x: 76, y: 56, label: 'Warden Shrine' },
-    { kind: 'supply-cache', id: 'warden-arrows', chamber: 'warden', x: 84, y: 56, resource: 'arrow', topUpTo: 15, label: 'Arrow Cache' },
-    { kind: 'supply-cache', id: 'warden-masks', chamber: 'warden', x: 84, y: 58, resource: 'cloth-mask', topUpTo: 2, label: 'Mask Cache' },
     { kind: 'door', id: 'sanctum-door', chamber: 'warden', x: 79, y: 25, w: 3, latch: true, when: { all: [BOSS_DEFEATED] }, label: 'Sanctum door' },
     { kind: 'reward-altar', id: 'molten-heart', chamber: 'warden', x: 80, y: 15, label: 'The Molten Heart' },
   ],

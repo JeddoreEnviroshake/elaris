@@ -16,7 +16,7 @@ export const TEMPLE_PART_KINDS = [
   'target-sigil', 'pressure-plate', 'push-block', 'cracked-wall', 'root-barrier', 'bramble',
   'temple-fog', 'purifier-vent', 'brazier', 'conduit-crystal', 'seal-stone', 'mana-well',
   'bridge', 'water-valve', 'current', 'wind-vent', 'storm-ring', 'attunement-shrine',
-  'shortcut-door', 'door', 'supply-cache', 'reward-altar', 'temple-exit',
+  'shortcut-door', 'door', 'reward-altar', 'temple-exit',
 ] as const;
 export type TemplePartKind = typeof TEMPLE_PART_KINDS[number];
 
@@ -86,8 +86,6 @@ export type TemplePartDefinition =
   | PartBase & { readonly kind: 'shortcut-door'; readonly insideDx: -1 | 0 | 1; readonly insideDy: -1 | 0 | 1 }
   /** Opens when `when` holds. `latch` keeps it open afterwards. */
   | PartBase & { readonly kind: 'door'; readonly when: PartCondition; readonly latch: boolean }
-  /** Tops a bag item up to `topUpTo` on touch. */
-  | PartBase & { readonly kind: 'supply-cache'; readonly resource: 'cloth-mask' | 'arrow'; readonly topUpTo: number }
   /** The sanctum altar that grants the temple's reward once the boss is down. */
   | PartBase & { readonly kind: 'reward-altar' }
   /** Leave the instance and return to the temple door outside. */
@@ -121,7 +119,6 @@ export const WATER_LEVELS: readonly WaterLevel[] = ['high', 'mid', 'low'];
  * | attunement-shrine | attuned (this is the player's last shrine)                          |
  * | shortcut-door     | open                                                                |
  * | door              | open                                                                |
- * | supply-cache      | — (definition only)                                                 |
  * | reward-altar      | claimed                                                             |
  * | temple-exit       | — (definition only)                                                 |
  */
@@ -146,7 +143,6 @@ export type TemplePartState =
   | { kind: 'attunement-shrine'; attuned: boolean }
   | { kind: 'shortcut-door'; open: boolean }
   | { kind: 'door'; open: boolean }
-  | { kind: 'supply-cache' }
   | { kind: 'reward-altar'; claimed: boolean }
   | { kind: 'temple-exit' };
 

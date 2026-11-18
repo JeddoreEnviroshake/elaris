@@ -1,6 +1,7 @@
 import { castSelectedMagic } from '../simulation/magicAbilities';
 import { selectedMagic, selectMagic } from '../simulation/magicStatus';
-import { MAGIC_FADE_NOTICE, nearbyTempleInteraction, performTempleInteraction } from '../simulation/temples';
+import { MAGIC_FADE_NOTICE, nearbyTempleInteraction, performTempleInteraction, takeTempleEvents, templeGuidance } from '../simulation/temples';
+import { TempleObjectivePanel } from '../ui/templeObjective';
 import { entityAtWorld } from '../presentation/worldHitTests';
 import Phaser from 'phaser';
 
@@ -247,6 +248,8 @@ export class WorldScene extends Phaser.Scene {
   private transitionFinishTimer: ReturnType<typeof setTimeout> | null = null;
   private transitionSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private loop!: FixedStepLoop;
+  /** Elemental temples: the chamber goal banner. */
+  private templeObjective: TempleObjectivePanel | null = null;
 
   private previousPlayerX = 0;
   private previousPlayerY = 0;
@@ -740,6 +743,7 @@ export class WorldScene extends Phaser.Scene {
       this.refreshHudNow();
     });
     this.showAreaSplash(parent);
+    this.templeObjective = new TempleObjectivePanel(parent);
     // Elemental temples: the one-time notice for saves whose extra spells were reset.
     if (this.state.elementalTemples.fadeNoticePending) {
       this.state.elementalTemples.fadeNoticePending = false;
@@ -873,13 +877,20 @@ export class WorldScene extends Phaser.Scene {
     const alpha = this.loop.advance(deltaMs);
     for (const hit of takePlayerArrowHits(this.state)) {
       // Elemental temples report their own outcome (sigil lit, seal holds, seam cracked…).
-      if (hit.kind === 'temple') { if (hit.message) this.hud.showFeedback(hit.message, true); this.onCriticalChanged(); this.refreshHudNow(); continue; }
+      if (hit.kind === 'temple') {
+        if (hit.message) this.hud.showFeedback(hit.message, true);
+        this.onCriticalChanged(); this.refreshHudNow(); continue;
+      }
       this.spawnFloatingText(hit.x, hit.y, `−${hit.damage}${hit.killed ? ' · Down!' : ''}`);
       this.hud.showFeedback(hit.killed ? hit.kind === 'resource' ? 'Resource depleted' : hit.kind === 'structure' ? 'Structure destroyed' : 'Target down' : hit.projectileKind === 'fireball' ? 'Fireball hit' : hit.projectileKind === 'lightning' ? 'Lightning hit' : 'Arrow hit', true);
       this.syncGroundDrops();
       if (hit.kind === 'resource' || hit.kind === 'structure') { this.simulationVisualsDirty = true; this.onCriticalChanged(); }
       this.refreshHudNow();
     }
+    // Elemental temples: say what changed (a door opens, a sigil fades) after any hit message, so the outcome wins and keep the chamber goal on screen.
+    const templeEvents = takeTempleEvents(this.state);
+    if (templeEvents.length) { this.hud.showFeedback(templeEvents.join(' · '), true); this.onCriticalChanged(); }
+    this.templeObjective?.update(templeGuidance(this.state));
     if (this.state.currentArea.key !== areaKeyBeforeMovement) {
       this.beginAreaTransition();
       return;
@@ -2887,6 +2898,8 @@ export class WorldScene extends Phaser.Scene {
   };
 
   private teardown(): void {
+    this.templeObjective?.destroy();
+    this.templeObjective = null;
     this.firstPersonHud?.destroy();
     this.firstPersonHud = null;
     this.compassStrip?.destroy();

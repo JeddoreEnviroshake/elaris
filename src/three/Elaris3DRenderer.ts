@@ -122,6 +122,7 @@ import { ConstructionArt, placeConstruction } from './constructionArt';
 import { createConstructionLeaf } from './constructionModels';
 import { CraftGeometry, CRAFT } from './craftGeometry';
 import { TempleExterior, TEMPLE_CORNERS } from './templeExteriors';
+import { earthExteriorSolidTile } from '../content/earthTempleExterior';
 // Elemental temples, grey placeholders (Claude): interior parts, boss, storm rings. See templePlaceholders/shared.ts.
 import { TemplePlaceholderScene } from './templePlaceholders';
 
@@ -1043,6 +1044,8 @@ export class Elaris3DRenderer {
     for (let tileZ = 0; tileZ < WORLD_TILES; tileZ += 1) {
       for (let tileX = 0; tileX < WORLD_TILES; tileX += 1) {
         const kind = terrainAt(this.state.seed, this.state.currentArea, tileX, tileZ);
+        // The authored ziggurat already renders these solid tiles; do not add ridge rocks over it.
+        if(kind==='rock-wall'&&this.state.currentArea.key==='3,3'&&earthExteriorSolidTile(tileX,tileZ))continue;
         depthMask[tileZ*WORLD_TILES+tileX]=kind==='deep-water'?255:kind==='shallow-water'?128:kind==='bridge'?190:0;
         if (kind !== 'ground') tiles[kind].push({ x: tileX + 0.5, z: tileZ + 0.5 });
       }

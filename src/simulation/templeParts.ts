@@ -42,7 +42,7 @@ export function initialPartState(def: TemplePartDefinition, solved: boolean, tic
     case 'shortcut-door': return { kind: def.kind, open: solved };
     case 'door': return { kind: def.kind, open: solved };
     case 'reward-altar': return { kind: def.kind, claimed: false };
-    case 'mana-well': case 'current': case 'wind-vent': case 'supply-cache': case 'temple-exit':
+    case 'mana-well': case 'current': case 'wind-vent': case 'temple-exit':
       return { kind: def.kind };
   }
 }
