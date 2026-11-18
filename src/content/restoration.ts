@@ -1,3 +1,4 @@
+import { createResidentChapters, type ResidentId, type ResidentProgress } from './residentRestoration';
 /** Ordered, durable events in Mara's first restoration chapter. */
 export const MARA_STAGES = ['unmet', 'tools', 'fittings', 'rebuild', 'hearth', 'returned'] as const;
 export type MaraStage = typeof MARA_STAGES[number];
@@ -5,10 +6,11 @@ export type MaraStage = typeof MARA_STAGES[number];
 export interface RestorationState {
   fallenAtTick: number | null;
   maraStage: MaraStage;
+  residents: Record<ResidentId, ResidentProgress>;
 }
 
 export function createRestorationState(): RestorationState {
-  return { fallenAtTick: null, maraStage: 'unmet' };
+  return { fallenAtTick: null, maraStage: 'unmet', residents: createResidentChapters() };
 }
 
 export const MARA_REFUGE = { areaKey: '-3,0', tileX: 79, tileY: 73, label: 'Mara at Cinderpost Forge' } as const;

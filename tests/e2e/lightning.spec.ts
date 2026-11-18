@@ -124,9 +124,21 @@ for (const width of [1280, 390]) {
       s.player.maxMana = 30; s.player.mana = 30; s.actionCooldownUntilTick = 0;
       s.gameBalance.characterDefaults.manaRegenBaseHundredths = 0;
       s.player.attributes.manaRegen = 0; s.wildCreatures = []; s.raiders = [];
+      // Every rune is earned at an elemental temple now; this spec exercises all four.
+      s.unlockedMagic = ['lightning', 'levitation', 'fireball', 'shield'];
       scene.refreshHudNow();
     });
     const runes = page.getByRole('toolbar', { name: 'Magic runes', exact: true });
+    const tools = page.getByRole('toolbar', { name: 'Hotbar', exact: true });
+    await expect(tools).toBeVisible();
+    await expect(runes).toBeHidden();
+    const toolBox = (await tools.boundingBox())!;
+    await page.mouse.move(toolBox.x + toolBox.width - 20, toolBox.y + toolBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(toolBox.x + 20, toolBox.y + toolBox.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await expect(runes).toBeVisible();
+    await expect(tools).toBeHidden();
     await runes.getByRole('button', { name: /^Select Shield:/ }).click();
     const cast = page.locator('[data-magic-attack]');
     await expect(cast).toContainText('10 MP');
@@ -142,7 +154,7 @@ for (const width of [1280, 390]) {
     await page.screenshot({ path: `output/magic-runes-${width}.png` });
     const runeBox = (await runes.boundingBox())!;
     expect(runeBox.y + runeBox.height).toBeLessThanOrEqual(844);
-    // Portrait controls sit above the rune strip, with separate touch targets.
+    // Portrait controls sit above the hotbar, with separate touch targets.
     if (width === 390) expect(box.y + box.height).toBeLessThanOrEqual(runeBox.y);
     await cast.click(); await expect(cast).toContainText('Levitation');
     if (width === 1280) await page.keyboard.press('8');

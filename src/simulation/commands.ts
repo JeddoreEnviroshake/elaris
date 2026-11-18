@@ -1,4 +1,4 @@
-import { advanceMagic } from './magicStatus';
+import { advanceMagic, isLevitating } from './magicStatus';
 import { reconcileCodexDiscoveries } from './codex';
 import { SLOW_WALK_FACTOR, TILE_SIZE, WORLD_PX } from '../config/platform';
 import type { Facing, GameState } from './state';
@@ -27,6 +27,7 @@ import { advanceExpeditions } from './expeditions';
 import { advanceCreatureWorkPassives } from './creatureWorkPassives';
 import { advanceOpeningFog } from './openingFog';
 import { advanceSiteSearch, discoverNearbySites, type SiteSearchResult } from './sites';
+import { advanceTemples, templeTileBlocked, templeTileBridged, tryTemplePush } from './temples';
 
 /**
  * Transient per-tick movement intention derived from input. Not part of saved
@@ -279,6 +280,14 @@ export function stepMovement(
   const hpBeforeExposure = state.player.hp;
   const defeat = advanceSurvivalCycle(state);
   if (state.player.hp < hpBeforeExposure) onPlayerDamaged?.(hpBeforeExposure - state.player.hp);
+  // Elemental temples: interior puzzles, temple fog, the boss and the outer gates.
+  const hpBeforeTemple = state.player.hp;
+  const temple = defeat ? { changed: false, defeat: null } : advanceTemples(state);
+  if (state.player.hp < hpBeforeTemple) onPlayerDamaged?.(hpBeforeTemple - state.player.hp);
+  if (temple.defeat) {
+    resetGridMovement(movement);
+    onPlayerDefeated?.(temple.defeat);
+  }
   const landmarkDiscovered = discoverNearbyRegionalLandmark(state) !== null;
   const sitesDiscovered = discoverNearbySites(state);
   // Judged after this tick's hostiles, movement and exposure, so a step or a
@@ -294,7 +303,7 @@ export function stepMovement(
   const codexChanged = reconcileCodexDiscoveries(state);
   const exposureChanged = exposureStartedAtTick !== state.dangerExposureStartedAtTick;
   const healthChanged = hpBeforeExposure !== state.player.hp;
-  return codexChanged || protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || landmarkDiscovered || sitesDiscovered || searchChanged;
+  return temple.changed || temple.defeat !== null || codexChanged || protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || landmarkDiscovered || sitesDiscovered || searchChanged;
 }
 
 interface StepContext {
@@ -423,6 +432,8 @@ function stepAxis(state: GameState, horizontal: boolean, pixels: number, context
 }
 
 function canStepTo(state: GameState, fromX: number, fromY: number, toX: number, toY: number, context: StepContext): boolean {
+  // Walking into a temple push block shoves it a tile; the step itself waits.
+  if (state.templeInstance && tryTemplePush(state, fromX, fromY, toX, toY)) { context.tiles.clear(); return false; }
   if (isBuildingBoundaryStepBlocked(state.buildings, fromX, fromY, toX, toY, context.occupancy)) return false;
   const destinationBlocked = blockedBoxCorners(state, toX, toY, context);
   // A box already overlapping bad ground (an old save, an off-centre area
@@ -453,7 +464,10 @@ function tileAllows(state: GameState, tileX: number, tileY: number, context: Ste
   let allowed = context.tiles.get(key);
   if (allowed === undefined) {
     const terrain = terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, tileX, tileY);
-    allowed = terrainAllows(terrain, state.player.traversalMode ?? 'foot');
+    allowed = (isLevitating(state) && (terrain === 'shallow-water' || terrain === 'deep-water'))
+      || terrainAllows(terrain, state.player.traversalMode ?? 'foot');
+    // Temple parts: closed doors, barriers and blocks are solid; a lowered bridge spans the chasm.
+    if (state.templeInstance) allowed = !templeTileBlocked(state, tileX, tileY) && (allowed || templeTileBridged(state, tileX, tileY));
     context.tiles.set(key, allowed);
   }
   return allowed;
@@ -469,6 +483,8 @@ function tryEnterAdjacentArea(state: GameState, direction: Facing): boolean {
   const tileX = direction === 'left' ? WORLD_PX / TILE_SIZE - 1 : direction === 'right' ? 0 : Math.floor(state.player.x / TILE_SIZE);
   const tileY = direction === 'up' ? WORLD_PX / TILE_SIZE - 1 : direction === 'down' ? 0 : Math.floor(state.player.y / TILE_SIZE);
   const destinationBuildings = state.visitedAreas[destination.key]?.buildings ?? [];
-  if (!terrainAllows(terrainAtWithBuildings(state.seed, destination, destinationBuildings, tileX, tileY), state.player.traversalMode ?? 'foot')) return false;
+  const terrain = terrainAtWithBuildings(state.seed, destination, destinationBuildings, tileX, tileY);
+  if (!(isLevitating(state) && (terrain === 'shallow-water' || terrain === 'deep-water'))
+    && !terrainAllows(terrain, state.player.traversalMode ?? 'foot')) return false;
   return enterAdjacentArea(state, direction);
 }

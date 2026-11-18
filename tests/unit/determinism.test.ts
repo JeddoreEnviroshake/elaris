@@ -6,6 +6,9 @@ function reorderedCopy(state: GameState): GameState {
   return {
     codex: structuredClone(state.codex),
     playerArrowFlight: structuredClone(state.playerArrowFlight),
+    templeInstance: structuredClone(state.templeInstance),
+    elementalTemples: structuredClone(state.elementalTemples),
+    unlockedMagic: [...state.unlockedMagic],
     onboarding: structuredClone(state.onboarding),
     restoration: structuredClone(state.restoration),
     tools: state.tools.map((tool) => ({

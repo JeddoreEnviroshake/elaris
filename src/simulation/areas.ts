@@ -10,6 +10,7 @@ import { townBuildingsInArea } from '../content/townBuildings';
 import { regionalIdentityForArea } from '../content/regions';
 import { isElarisWaterSceneryReservedTile } from '../content/elarisWaters';
 import { releaseOpeningProtection } from './openingFog';
+import { templeForInstanceArea } from '../content/temples';
 
 export interface AreaPalette {
   base: number;
@@ -114,6 +115,10 @@ export function areaKey(x: number, y: number): string {
 }
 
 export function describeArea(worldSeed: number, x: number, y: number): AreaDescriptor {
+  // Elemental temple interiors live off the map and are only reached through their doors.
+  const temple = templeForInstanceArea(x, y);
+  if (temple) return { key: areaKey(x, y), x, y, name: `${temple.name} · ${temple.title}`, theme: 'mountain',
+    seed: (worldSeed ^ 0x7e3c_9a11 ^ x) >>> 0 };
   const authored = authoredWorldAreaAt(x, y);
   if (authored) {
     const seed = (worldSeed ^ Math.imul(x, 0x45d9f3b) ^ Math.imul(y, 0x119de1f3)) >>> 0;
@@ -151,6 +156,14 @@ export function enterVisitedArea(state: GameState, key: string): boolean {
   const area = state.visitedAreas[key];
   if (!area) return false;
   saveCurrentArea(state);
+  activateArea(state, area);
+  return true;
+}
+
+/** Return to an already-saved area without saving the current one (leaving a temple instance). */
+export function restoreVisitedArea(state: GameState, key: string): boolean {
+  const area = state.visitedAreas[key];
+  if (!area) return false;
   activateArea(state, area);
   return true;
 }

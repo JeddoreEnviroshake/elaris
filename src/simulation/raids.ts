@@ -1,3 +1,4 @@
+import { inTempleSanctuary } from './temples';
 import { magicShieldActive } from './magicStatus';
 import { prepareCompanionAttack, finishCompanionAttack } from './companionCombat';
 import { INTERACTION_RANGE_PX, TICKS_PER_SECOND, gameRaiderDefinition, gameToolDefinition, leveledRaiderDefinition } from '../config/balance';
@@ -359,6 +360,8 @@ export function advanceRaid(state: GameState): RaidAdvanceResult {
   // before the wave lands.
   const elapsed = survivalSchedule(state).dangerElapsedTicks ?? 0;
   if (elapsed >= raid.spawnDelaySeconds * TICKS_PER_SECOND
+    // A temple interior is a Sanctuary: no wave ever lands inside one.
+    && !inTempleSanctuary(state)
     && !state.raidSettledAreaKeys.includes(state.currentArea.key)) {
     // Recorded whether or not a wave actually spawns: a base with no purified
     // room owes nothing this raid, and a base defended in person must never be
@@ -732,7 +735,7 @@ export const ROAMER_KIND_IDS: readonly RaiderKindId[] = RAIDER_KIND_IDS
 
 /** Roamers stay out of town, and out of the way while a raid is running. */
 function areaAcceptsRoamers(state: GameState): boolean {
-  if (isElarisSanctuary(state)) return false;
+  if (isElarisSanctuary(state) || inTempleSanctuary(state)) return false;
   const timer = survivalSchedule(state);
   return !(timer.phase === 'danger' && timer.threat === 'raid');
 }

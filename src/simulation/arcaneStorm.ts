@@ -1,3 +1,4 @@
+import { inTempleSanctuary } from './temples';
 import { magicShieldActive } from './magicStatus';
 import { TICKS_PER_SECOND } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
@@ -142,7 +143,8 @@ export function advanceArcaneStorm(state: GameState): ArcaneStormAdvanceResult {
   const raid = state.gameBalance.raid;
   const timer = survivalSchedule(state);
   const cycleIndex = survivalSchedule(state).cycleIndex;
-  const running = timer.phase === 'danger' && timer.threat === 'storm';
+  // A temple interior is a Sanctuary: the storm neither strikes nor scatters caches there.
+  const running = timer.phase === 'danger' && timer.threat === 'storm' && !inTempleSanctuary(state);
   let changed = false;
   let defeat: PlayerDefeatResult | null = null;
 

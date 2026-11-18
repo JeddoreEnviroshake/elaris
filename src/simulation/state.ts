@@ -1,3 +1,4 @@
+import { createElementalTempleState } from '../content/temples';
 import type { PlayerArrowFlightState } from './playerArrows';
 import { createDefaultGameBalance, GARDEN_BED_GROWTH_STEP_TICKS, WOODLOT_GROWTH_STEP_TICKS, type StrikeTarget } from '../config/balance';
 import type { AreaTier } from '../config/areaGates';
@@ -1392,6 +1393,18 @@ export interface GameState {
   /** Arrows in flight, in fixed-point thousandths; null before the first shot. */
   /** Optional for saves created before selectable magic. */
   selectedMagic?: import('./magicStatus').MagicAbility;
+  /**
+   * Spells this player has earned, in rune-bar order. Lightning is innate;
+   * Fireball, Levitation and Shield are earned at the elemental temples.
+   */
+  unlockedMagic: import('./magicStatus').MagicAbility[];
+  /** Per-player temple progress and Lyra's temple chapter (durable). */
+  elementalTemples: import('../content/temples').ElementalTempleState;
+  /**
+   * The temple interior the player is inside, or null. Instance state only:
+   * puzzle parts, the boss and their clocks. Player progress lives above.
+   */
+  templeInstance: import('../content/temples').TempleInstanceState | null;
   levitationPaidUntilTick?: number;
   magicShieldUntilTick?: number;
   playerArrowFlight: PlayerArrowFlightState | null;
@@ -1489,6 +1502,9 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     wildCreatures: [...generateWildCreatures(seed, '', true, undefined, seed, '0,0', gameBalance.world), generateOpeningTuftle(seed)],
     raiders: [],
     playerArrowFlight: null,
+    unlockedMagic: ['lightning'],
+    elementalTemples: createElementalTempleState(),
+    templeInstance: null,
     arcaneStorm: createArcaneStormState(),
     raidCycleIndex: null,
     raidSettledAreaKeys: [],

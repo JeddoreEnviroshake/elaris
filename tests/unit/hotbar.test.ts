@@ -65,6 +65,49 @@ describe('hotbar hold-and-drag editing', () => {
     hotbar.destroy();
   });
 
+  it('swipes between one visible bar at a time without using items or selecting spells', () => {
+    const state = createInitialState(7);
+    const actions = { onEquipTool: vi.fn(), onEquipBareHands: vi.fn(), onUseItem: vi.fn(), onSelectMagic: vi.fn() };
+    const hotbar = new Hotbar(document.body, state, actions);
+    hotbar.assignItem('berry');
+    const tools = document.querySelector<HTMLElement>('[aria-label="Hotbar"]')!;
+    const magic = document.querySelector<HTMLElement>('[aria-label="Magic runes"]')!;
+    expect(tools.style.display).toBe('flex');
+    expect(magic.style.display).toBe('none');
+    pointer(slots()[0]!, 'pointerdown', 120, 120);
+    pointer(window, 'pointermove', 60, 120);
+    release(slots()[0]!, 60, 120);
+    expect(tools.style.display).toBe('none');
+    expect(magic.style.display).toBe('flex');
+    expect(actions.onUseItem).not.toHaveBeenCalled();
+    const rune = magic.querySelector('button')!;
+    pointer(rune, 'pointerdown', 60, 120);
+    pointer(window, 'pointerup', 120, 120);
+    rune.click();
+    expect(tools.style.display).toBe('flex');
+    expect(magic.style.display).toBe('none');
+    expect(actions.onSelectMagic).not.toHaveBeenCalled();
+    hotbar.destroy();
+  });
+
+  it('supports swiping empty slots and an accessible toggle while ignoring vertical or cancelled swipes', () => {
+    const hotbar = new Hotbar(document.body, createInitialState(7), { onEquipTool: vi.fn(), onEquipBareHands: vi.fn() });
+    const magic = document.querySelector<HTMLElement>('[aria-label="Magic runes"]')!;
+    press(slots()[0]!);
+    pointer(window, 'pointerup', 24, 180);
+    expect(magic.style.display).toBe('none');
+    press(slots()[0]!);
+    pointer(window, 'pointercancel', 100, 120);
+    pointer(window, 'pointerup', 100, 120);
+    expect(magic.style.display).toBe('none');
+    press(slots()[0]!);
+    pointer(window, 'pointerup', 100, 120);
+    expect(magic.style.display).toBe('flex');
+    document.querySelector<HTMLButtonElement>('[aria-label="Show tools hotbar"]')!.click();
+    expect(magic.style.display).toBe('none');
+    hotbar.destroy();
+  });
+
   it('drops the held tool off the bar and slides the rest up, without equipping it', () => {
     const state = createInitialState(7);
     addTool(state, 'axe-1', 'stone-axe');

@@ -1,7 +1,8 @@
 # Elaris Fall and Rebuilding Plan
 
-Status: Mara's first restoration chapter is implemented. Other resident
-questlines and the authored fall sequence remain planned.
+Status: Mara and the five original returning residents now have playable
+restoration chapters. The authored fall, regional ally chapters, Lyra’s newer
+magic-shop branch, and final reunion remain planned.
 
 Elaris becomes the Ruins of Elaris, scattering its residents across the world.
 The player rebuilds the town over time by finding those residents and completing
@@ -61,35 +62,35 @@ an explicit content decision; preserve their regional roles in the meantime.
 
 ## Mechanics to build
 
-- [ ] Persist the town's fall and restoration history. Record the fall once;
+- [x] Persist the town's fall and restoration history. Record the fall once;
       reaching another level or reloading must not destroy restored buildings.
-- [ ] Track each resident's discovery, active quest stage, reconstruction
+- [x] Track each resident's discovery, active quest stage, reconstruction
       progress, and return status independently.
-- [ ] Add quest prerequisites, authored objectives, dialogue consequences, and
+- [x] Add quest prerequisites, authored objectives, dialogue consequences, and
       permanent completion flags. Entering a region alone must not finish a
       resident's personal questline.
-- [ ] Support staged reconstruction for individual town buildings, including
+- [x] Support staged reconstruction for individual town buildings, including
       ruins, work in progress, and a functioning restored building.
-- [ ] Make the final return objective restore the building, relocate its NPC,
+- [x] Make the final return objective restore the building, relocate its NPC,
       reopen services, and grant rewards as one durable completion. Prevent
       duplicate rewards or charges after repeated interactions or reloads.
-- [ ] Resolve each named resident's location from their story state. After
+- [x] Resolve each named resident's location from their story state. After
       displacement they occupy their refuge; after returning they occupy their
       restored Elaris building. Do not show the same person at both counters.
-- [ ] Decide how regional services continue after their named resident leaves:
+- [x] Decide how regional services continue after their named resident leaves:
       replacement staff or a clearly communicated service relocation. Ensure
       every quest's required tools and services remain obtainable.
-- [ ] Show resident search regions, discovered refuges, active objectives, and
+- [x] Show resident search regions, discovered refuges, active objectives, and
       restored services in the journal and world map.
-- [ ] Show town progress through repaired structures, lights, signs, residents,
+- [x] Show town progress through repaired structures, lights, signs, residents,
       and changing dialogue. Keep unrepaired districts visibly ruined.
-- [ ] Define protection and respawn behavior for ruined, partially rebuilt, and
+- [x] Define protection and respawn behavior for ruined, partially rebuilt, and
       restored Elaris. Returning one shop must not silently restore all town
       immunity; provide a usable recovery path at every stage.
-- [ ] Preserve player construction, stored items, creatures, and housing during
+- [x] Preserve player construction, stored items, creatures, and housing during
       the fall and reconstruction. Detect footprint conflicts without deleting
       player property or permanently blocking a return quest.
-- [ ] Migrate existing saves: preserve already-fallen Elaris, provide a quest
+- [x] Migrate existing saves: preserve already-fallen Elaris, provide a quest
       entry point, and never replay destruction over an existing homestead.
 - [ ] Before online play, define who owns town restoration and NPC locations
       in a shared world. Current player-level-based ruins do not settle this.
@@ -107,8 +108,13 @@ Mara's availability, collision, interiors, rendering, NPC placement, and map
 labels now resolve her restoration state. Cinderpost Forge becomes unattended
 after her return, and both her Elaris forge and the public workbench reopen.
 
-Mara's dialogue and quest objectives now use durable chapter stages. The
-remaining residents still need their own stages, objectives, and return logic.
+All six returning residents now use durable chapter progress. The Rebuild Elaris
+journal selects each chapter independently. Tavi, Elowen, Garrick, Bram, and
+Kael share a data-driven foundation with stage-checked actions, migration,
+permanent return/service relocation, quest markers, and staged scaffolding.
+Kael requires a new companion battle victory after retrieving the trainee replies.
+Message-board objectives remain accessible outside regional sites after their
+keepers return, and Orin and Selene stay in their own settlements.
 
 ## First playable restoration chapter
 
@@ -119,7 +125,7 @@ remaining residents still need their own stages, objectives, and return logic.
 - [x] Verify completion and partial progress survive reloads, revisits, defeat,
       and travel without duplicate NPCs, lost property, or repeated costs.
 - [x] Verify other districts remain ruined and other residents remain displaced.
-- [ ] Use this chapter as the foundation for the remaining resident questlines.
+- [x] Use this chapter as the foundation for the remaining resident questlines.
 
 The playable sequence is: meet Mara at Cinderpost Forge in region -3, 0;
 recover her tool roll at the old forge doorway in Elaris (X 76, Y 80); bring
@@ -132,8 +138,9 @@ Quest keepsakes are stored in chapter progress and survive defeat and full bags.
 
 - [ ] Author foreshadowing, evacuation, and the fall sequence around the blight
       and broken ward network.
-- [ ] Add the remaining resident questlines and regional ally objectives.
+- [x] Add the five remaining original resident return questlines.
+- [ ] Add regional ally objectives and a chapter for Lyra’s newer Elaris branch.
 - [ ] Build townwide restoration milestones and the final reunion.
 - [ ] Keep useful regional activities and travel rewards after residents return.
-- [ ] Validate restoration dependencies so no NPC requires a service that only
+- [x] Validate restoration dependencies so no NPC requires a service that only
       becomes available after their own return.

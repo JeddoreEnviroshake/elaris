@@ -15,6 +15,8 @@ function world() {
   const state = createInitialState(77);
   state.player.x = 600; state.player.y = 600; state.player.mana = 20; state.player.maxMana = 20;
   state.wildCreatures = []; state.raiders = []; state.resourceNodes = []; state.buildings = [];
+  // These mechanics tests assume every rune has been earned at the temples.
+  state.unlockedMagic = ['lightning', 'levitation', 'fireball', 'shield'];
   return state;
 }
 function portable(state: ReturnType<typeof world>, version = SAVE_SCHEMA_VERSION) {

@@ -14,6 +14,7 @@ import { DANGER_ONBOARDING_THREATS, DANGER_ROTATION_THREATS } from '../content/d
 import { effectiveBuildingDimensions } from './buildingGeometry';
 import { cellKey, environments, type EnvironmentInfo } from './environmentProgress';
 import { enterVisitedArea, enterWorldArea, isElaris } from './areas';
+import { inTempleSanctuary, resetTempleAfterDefeat, templeRespawnPoint } from './temples';
 import { creaturePurifiedCells } from './creatureRoles';
 import { hasElarisFallen } from './elarisFall';
 import { isElarisTownSafeZone, isPlayerInsideTownBuilding } from './town';
@@ -219,7 +220,7 @@ interface AreaBuildings {
 
 export interface RespawnDestination {
   id: string;
-  kind: 'elaris' | 'bed';
+  kind: 'elaris' | 'bed' | 'shrine';
   label: string;
   areaKey: string;
   areaName: string;
@@ -398,7 +399,8 @@ export function exposureDamagePerSecond(raid: EditableRaidBalance, exposedSecond
  */
 export function isPlayerSheltered(state: GameState): boolean {
   const cell = worldCellKey(state.player.x, state.player.y);
-  return isElarisTownSafeZone(state)
+  return inTempleSanctuary(state)
+    || isElarisTownSafeZone(state)
     || isPermanentPurifierShelter(state)
     || airPurifierProtectedCells(state.buildings).has(cell)
     || creaturePurifiedCells(state).has(cell);
@@ -603,7 +605,8 @@ export function beginPlayerDefeat(
   // beaconed on the map. `lostItemCount` is what left the bag, which is still
   // exactly what the respawn screen reports — it is now a countdown rather
   // than an obituary.
-  const lostItemCount = applySafeguardCharms(state);
+  // Inside an elemental temple nothing in the bag is lost: you wake at the last shrine.
+  const lostItemCount = templeRespawnPoint(state) ? 0 : applySafeguardCharms(state);
   state.clothMaskActiveUntilTick = null;
   state.levitationPaidUntilTick = 0;
   state.magicShieldUntilTick = 0;
@@ -720,6 +723,11 @@ function areaBuildingSets(state: GameState): AreaBuildings[] {
 
 /** Elaris is permanent; every surviving player-built Bed is also offered. */
 export function respawnDestinations(state: GameState): RespawnDestination[] {
+  // Defeated inside a temple: the last Attunement Shrine is the only way back.
+  const shrine = templeRespawnPoint(state);
+  if (shrine) return [{ id: 'temple-shrine', kind: 'shrine', label: shrine.label, areaKey: state.currentArea.key,
+    areaName: state.currentArea.name, areaX: state.currentArea.x, areaY: state.currentArea.y, bedId: null,
+    x: shrine.x, y: shrine.y, sheltered: true, safe: true }];
   const candidates: Array<Omit<RespawnDestination, 'label'>> = [];
   for (const area of areaBuildingSets(state)) {
     const rooms = environments(area.buildings).filter((environment) => environment.valid && environment.kind === 'indoor');
@@ -787,7 +795,7 @@ export function chooseRespawn(state: GameState, destinationId: string): RespawnC
 
   const entered = destination.kind === 'elaris'
     ? enterWorldArea(state, 0, 0)
-    : enterVisitedArea(state, destination.areaKey);
+    : destination.kind === 'shrine' ? true : enterVisitedArea(state, destination.areaKey);
   if (!entered) return { ok: false, message: 'That respawn area could not be restored' };
 
   state.player.x = destination.x;
@@ -799,6 +807,7 @@ export function chooseRespawn(state: GameState, destinationId: string): RespawnC
   state.clothMaskActiveUntilTick = null;
   state.pendingRespawn = null;
   state.respawnProtectionUntilTick = state.tick + RESPAWN_PROTECTION_SECONDS * TICKS_PER_SECOND;
+  if (destination.kind === 'shrine') resetTempleAfterDefeat(state);
   return {
     ok: true,
     message: destination.kind === 'elaris'

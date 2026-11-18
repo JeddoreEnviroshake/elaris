@@ -1,5 +1,6 @@
 import { castSelectedMagic } from '../simulation/magicAbilities';
-import { selectedMagic } from '../simulation/magicStatus';
+import { selectedMagic, selectMagic } from '../simulation/magicStatus';
+import { MAGIC_FADE_NOTICE, nearbyTempleInteraction, performTempleInteraction } from '../simulation/temples';
 import { entityAtWorld } from '../presentation/worldHitTests';
 import Phaser from 'phaser';
 
@@ -57,7 +58,7 @@ import { PaddockGuide } from '../ui/paddockGuide';
 import { SupplyRunGuide } from '../ui/supplyRunGuide';
 import { GardenGuide } from '../ui/gardenGuide';
 import { RestorationGuide } from '../ui/restorationGuide';
-import { maraChapterWaypoint, nearbyMaraWorksite, performMaraAction } from '../simulation/restoration';
+import { restorationWaypoint, nearbyRestorationWorksite, performRestorationAction } from '../simulation/restoration';
 import { acknowledgeOpeningJourney, harvestOpeningGarden, moveOpeningGardenPlan, openingGardenAvailable, registerOpeningDiscovery } from '../simulation/openingGarden';
 import { claimOpeningDiscovery, openOpeningSideCache, recoverOpeningSupplies } from '../simulation/openingSupplyRun';
 import { claimPaddockSupplies, collectOpeningOutput, followOpeningCompanion, movePaddockPlan, startOpeningWork } from '../simulation/openingPaddock';
@@ -294,7 +295,7 @@ export class WorldScene extends Phaser.Scene {
   private inventoryKey: Phaser.Input.Keyboard.Key | null = null;
   private runeKeys: Phaser.Input.Keyboard.Key[] = [];
   private readonly runeShortcutHandlers = Array.from({ length: 4 }, (_, index) =>
-    () => { if (!this.state.pendingRespawn && !this.interiorSession.ownsOverlayInput && this.interiorSession.allowsWorldInteraction) this.hotbar.selectRune(index); });
+    () => { if (!this.state.pendingRespawn && !this.interiorSession.ownsOverlayInput && this.interiorSession.allowsWorldInteraction) this.hotbar.selectRuneKey(index); });
   private hotbarKeys: Phaser.Input.Keyboard.Key[] = [];
   private readonly hotbarShortcutHandlers = Array.from({ length: HOTBAR_SLOTS }, (_, slot) =>
     () => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.hotbar.select(slot); },
@@ -392,7 +393,7 @@ export class WorldScene extends Phaser.Scene {
       selection: this.buildMode?.getSelectionPresentationState() ?? null,
       batchPlacements: this.buildMode?.getBatchPresentationStates() ?? [],
       shelterGuide: this.paddockGuide?.visibleSite ?? this.shelterGuide?.visibleSite ?? null,
-      journeyWaypoint: maraChapterWaypoint(this.state) ?? (openingGardenAvailable(this.state) ? this.gardenGuide?.visibleWaypoint ?? null : this.supplyRunGuide?.visibleWaypoint ?? null),
+      journeyWaypoint: restorationWaypoint(this.state) ?? (openingGardenAvailable(this.state) ? this.gardenGuide?.visibleWaypoint ?? null : this.supplyRunGuide?.visibleWaypoint ?? null),
       target: this.presentationTarget,
       gathering: this.time.now < this.gatheringUntil,
       gatherKind: this.time.now < this.gatheringUntil ? this.gatheringKind : null,
@@ -610,7 +611,9 @@ export class WorldScene extends Phaser.Scene {
     this.hotbar = new Hotbar(parent, this.state, {
       onSelectMagic: (ability) => {
         if (this.state.pendingRespawn || !this.interiorSession.allowsWorldInteraction) return;
-        this.state.selectedMagic = ability;
+        // Elemental temples: locked runes explain where they are earned instead of selecting.
+        const selection = selectMagic(this.state, ability);
+        if (!selection.ok) { this.hud.showFeedback(selection.message, false); return; }
         this.onCriticalChanged();
         this.refreshHudNow();
       },
@@ -707,7 +710,7 @@ export class WorldScene extends Phaser.Scene {
     });
     this.gardenGuide.attachToMenu(this.inventoryPanel);
     this.restorationGuide = new RestorationGuide(this.state, (action) => {
-      const result = performMaraAction(this.state, action);
+      const result = performRestorationAction(this.state, action);
       if (result.ok) this.onCriticalChanged();
       this.refreshHudNow();
       return result;
@@ -737,6 +740,12 @@ export class WorldScene extends Phaser.Scene {
       this.refreshHudNow();
     });
     this.showAreaSplash(parent);
+    // Elemental temples: the one-time notice for saves whose extra spells were reset.
+    if (this.state.elementalTemples.fadeNoticePending) {
+      this.state.elementalTemples.fadeNoticePending = false;
+      this.hud.showFeedback(MAGIC_FADE_NOTICE, false);
+      this.onCriticalChanged();
+    }
 
     this.loop = new FixedStepLoop(FIXED_STEP_MS, (stepMs) => {
       if (this.openingPanel.isOpen) return;
@@ -863,6 +872,8 @@ export class WorldScene extends Phaser.Scene {
     const poseBefore = this.queuedStepPose();
     const alpha = this.loop.advance(deltaMs);
     for (const hit of takePlayerArrowHits(this.state)) {
+      // Elemental temples report their own outcome (sigil lit, seal holds, seam cracked…).
+      if (hit.kind === 'temple') { if (hit.message) this.hud.showFeedback(hit.message, true); this.onCriticalChanged(); this.refreshHudNow(); continue; }
       this.spawnFloatingText(hit.x, hit.y, `−${hit.damage}${hit.killed ? ' · Down!' : ''}`);
       this.hud.showFeedback(hit.killed ? hit.kind === 'resource' ? 'Resource depleted' : hit.kind === 'structure' ? 'Structure destroyed' : 'Target down' : hit.projectileKind === 'fireball' ? 'Fireball hit' : hit.projectileKind === 'lightning' ? 'Lightning hit' : 'Arrow hit', true);
       this.syncGroundDrops();
@@ -1000,8 +1011,9 @@ export class WorldScene extends Phaser.Scene {
 
   /** Everything a tap could have meant, as ground points with a reach. */
   private *crosshairCandidates(): Generator<CrosshairCandidate> {
-    if (nearbyMaraWorksite(this.state)) yield {
-      kind: 'restoration', id: 'mara-worksite', x: 76.5 * TILE_SIZE, y: 80.5 * TILE_SIZE,
+    const worksite = nearbyRestorationWorksite(this.state);
+    if (worksite) yield {
+      kind: 'restoration', id: 'resident-worksite', x: (worksite.tileX + .5) * TILE_SIZE, y: (worksite.tileY + .5) * TILE_SIZE,
       label: 'Rebuild Elaris', reachPx: INTERACTION_RANGE_PX,
     };
     const strikeReach = strikeReachPx(this.state);
@@ -1142,7 +1154,7 @@ export class WorldScene extends Phaser.Scene {
   private performCrosshairAction(target: CrosshairCandidate): void {
     switch (target.kind) {
       case 'restoration':
-        if (nearbyMaraWorksite(this.state)) this.inventoryPanel.openTab('restoration');
+        if (nearbyRestorationWorksite(this.state)) this.inventoryPanel.openTab('restoration');
         return;
       case 'raider':
         this.stickyTarget = { kind: 'raider', id: target.id };
@@ -1365,7 +1377,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.stickyTarget?.kind === 'creature'
       && this.state.wildCreatures.some((creature) => creature.id === this.stickyTarget!.id)) return null;
     if (nearestHuntableCreature(this.state, this.playerEngageRangePx())) return null;
-    if (nearbyMaraWorksite(this.state) && this.stickyTarget?.kind !== 'resource') return null;
+    if (nearbyRestorationWorksite(this.state) && this.stickyTarget?.kind !== 'resource') return null;
     if (this.nearbyTownHotspot()) return null;
     if (nearestUnopenedContainer(this.state)) return null;
     if (this.state.activeSearch || nearestSearchableContainer(this.state)) return null;
@@ -1562,6 +1574,8 @@ export class WorldScene extends Phaser.Scene {
     // Delete is deliberately not on the context button: demolishing is only
     // ever the Delete control, never the same press that gathers.
     if (this.buildMenu.isBuildMode) return;
+    // Elemental temples: walk-up temple actions come before the bow and the crosshair.
+    if (nearbyTempleInteraction(this.state)) { this.performTempleAction(); return; }
     if (equippedBow(this.state)) { this.performBowShot(); return; }
     if (firstPersonView.active && this.crosshairTarget) {
       this.performCrosshairAction(this.crosshairTarget);
@@ -1680,6 +1694,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private performContextAction(targetResourceId?: string): void {
     if (this.openingPanel.isOpen) return;
+    if (!targetResourceId && this.interiorSession.allowsWorldInteraction && nearbyTempleInteraction(this.state)) { this.performTempleAction(); return; }
     if (equippedBow(this.state) && this.interiorSession.allowsWorldInteraction) { this.performBowShot(); return; }
     const resourceId = targetResourceId ?? (this.stickyTarget?.kind === 'resource' ? this.stickyTarget.id : undefined);
     if (!resourceId && nearbyOpeningTuftle(this.state)) { this.performOpeningTrust(); return; }
@@ -1716,7 +1731,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const townHotspot = resourceId ? null : this.nearbyTownHotspot();
-    if (!resourceId && nearbyMaraWorksite(this.state)) {
+    if (!resourceId && nearbyRestorationWorksite(this.state)) {
       this.inventoryPanel.openTab('restoration');
       return;
     }
@@ -2499,6 +2514,13 @@ export class WorldScene extends Phaser.Scene {
       this.hud.setContextActionOverride(null);
       return;
     }
+    // Elemental temples: a door, shrine, cache, barrier, plate or altar in reach owns the button.
+    const templeAction = !this.buildMode.placing && !this.buildMode.deleteMode ? nearbyTempleInteraction(this.state) : null;
+    if (templeAction) {
+      this.hud.setContextActionOverride(templeAction.label, templeAction.hint);
+      this.presentationTarget = { kind: 'restoration', id: templeAction.partId, x: templeAction.x, y: templeAction.y, label: templeAction.label };
+      return;
+    }
     if (equippedBow(this.state) && !this.buildMode.placing && !this.buildMode.deleteMode) {
       this.hud.setContextActionOverride(null);
       this.presentationTarget = null;
@@ -2507,11 +2529,12 @@ export class WorldScene extends Phaser.Scene {
     // A resource under the first-person crosshair owns the action button, so
     // no walk-up prompt (Tuftle, a hotspot, a site) talks over it.
     const aimingAtResource = firstPersonView.active && this.crosshairTarget?.kind === 'resource';
-    if (!aimingAtResource && nearbyMaraWorksite(this.state) && !this.buildMode.placing && !this.buildMode.deleteMode
+    if (!aimingAtResource && nearbyRestorationWorksite(this.state) && !this.buildMode.placing && !this.buildMode.deleteMode
       && !nearestRaiderInRange(this.state) && !nearestHuntableCreature(this.state, this.playerEngageRangePx())
       && this.stickyTarget?.kind !== 'creature' && this.stickyTarget?.kind !== 'raider' && this.stickyTarget?.kind !== 'resource') {
-      this.hud.setContextActionOverride('Rebuild Elaris', 'Mara’s forge worksite · E / Space');
-      this.presentationTarget = { kind: 'restoration', id: 'mara-worksite', x: 76.5 * TILE_SIZE, y: 80.5 * TILE_SIZE, label: 'Rebuild Mara’s forge' };
+      this.hud.setContextActionOverride('Rebuild Elaris', `${nearbyRestorationWorksite(this.state)!.label} · E / Space`);
+      const worksite = nearbyRestorationWorksite(this.state)!;
+      this.presentationTarget = { kind: 'restoration', id: 'resident-worksite', x: (worksite.tileX + .5) * TILE_SIZE, y: (worksite.tileY + .5) * TILE_SIZE, label: worksite.label };
       return;
     }
     const opening = aimingAtResource ? null : nearbyOpeningTuftle(this.state);
@@ -2698,6 +2721,17 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** Paint travel feedback before reconciling the destination area. */
+  /** Elemental temples: one walk-up action (simulation/temples.ts owns the rules). */
+  private performTempleAction(): void {
+    if (this.state.pendingRespawn) return;
+    const areaBefore = this.state.currentArea.key;
+    const result = performTempleInteraction(this.state);
+    this.hud.showFeedback(result.message, result.ok);
+    if (result.ok) { this.simulationVisualsDirty = true; this.onCriticalChanged(); }
+    this.refreshHudNow();
+    if (this.state.currentArea.key !== areaBefore) this.beginAreaTransition();
+  }
+
   private beginAreaTransition(): void {
     if (this.transitioningArea) return;
     this.transitioningArea = true;

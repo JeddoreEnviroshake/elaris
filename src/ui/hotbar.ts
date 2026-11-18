@@ -1,4 +1,5 @@
-import { MAGIC_ABILITIES, selectedMagic, type MagicAbility } from '../simulation/magicStatus';
+import { setTempleRuneIcon } from './templeIcons';
+import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, magicForRuneKey, runeKeyForMagic, selectedMagic, type MagicAbility } from '../simulation/magicStatus';
 import { toolDefinition } from '../config/balance';
 import type { GameState, ResourceId } from '../simulation/state';
 import { isHotbarItem } from '../simulation/hotbarItems';
@@ -54,6 +55,10 @@ interface SlotElements {
 export class Hotbar {
   private readonly column: HTMLDivElement;
   private readonly root: HTMLDivElement;
+  private readonly runeBar: HTMLDivElement;
+  private readonly pageToggle: HTMLButtonElement;
+  private magicPage = false;
+  private swipe: { pointerId: number; x: number; y: number } | null = null;
   /** Arrow readout above the strip; only on screen while a Bow is equipped. */
   private readonly quiver: HTMLDivElement;
   private readonly quiverCount: HTMLSpanElement;
@@ -198,30 +203,98 @@ export class Hotbar {
     runeBar.className = 'elaris-panel';
     runeBar.setAttribute('role', 'toolbar');
     runeBar.setAttribute('aria-label', 'Magic runes');
-    Object.assign(runeBar.style, { display: 'flex', gap: '4px', padding: '4px', pointerEvents: 'auto', borderRadius: '9px' });
+    this.runeBar = runeBar;
+    Object.assign(runeBar.style, { display: 'none', gap: '6px', padding: '4px', pointerEvents: 'auto', borderRadius: '9px' });
     for (const [index, ability] of MAGIC_ABILITIES.entries()) {
       const rune = document.createElement('button');
       rune.className = 'elaris-button';
       rune.dataset.magicRune = ability.id;
-      rune.textContent = ability.icon;
+      // ChatGPT's rune icon (src/ui/templeIcons.ts) lives in its own span so the key hint survives.
+      const icon = document.createElement('span');
+      icon.dataset.runeIcon = '';
+      Object.assign(icon.style, { display: 'inline-flex', pointerEvents: 'none' });
+      rune.appendChild(icon);
       rune.title = `${index + 6}: ${ability.label} · ${ability.description}`;
       rune.setAttribute('aria-label', `Select ${ability.label}: ${ability.description}`);
-      Object.assign(rune.style, { position: 'relative', width: '44px', height: '44px', padding: '2px', fontSize: '18px', touchAction: 'manipulation' });
+      Object.assign(rune.style, { position: 'relative', flex: '1', minWidth: '0', padding: '2px', fontSize: '18px', touchAction: 'none' });
       const keyHint = document.createElement('small');
+      keyHint.dataset.runeKey = '';
       keyHint.textContent = String(index + 6);
       Object.assign(keyHint.style, { position: 'absolute', top: '1px', left: '3px', fontSize: '9px', opacity: '.65' });
       rune.appendChild(keyHint);
       rune.addEventListener('pointerdown', event => event.stopPropagation());
       rune.addEventListener('click', event => {
         event.stopPropagation();
+        if (this.suppressClick) { this.suppressClick = false; return; }
         this.selectRune(index);
       });
       this.runes.push(rune);
       runeBar.appendChild(rune);
     }
-    this.column.append(runeBar, this.root);
+    const pages = document.createElement('div');
+    pages.dataset.hotbarPages = '';
+    Object.assign(pages.style, { width: '300px', height: '68px', pointerEvents: 'auto', touchAction: 'none' });
+    this.root.style.height = runeBar.style.height = '100%';
+    this.root.style.boxSizing = runeBar.style.boxSizing = 'border-box';
+    pages.append(this.root, runeBar);
+    pages.addEventListener('pointerdown', this.beginSwipe, true);
+    pages.addEventListener('pointerdown', event => event.stopPropagation());
+    this.pageToggle = document.createElement('button');
+    this.pageToggle.className = 'elaris-button';
+    Object.assign(this.pageToggle.style, { pointerEvents: 'auto', padding: '2px 10px', fontSize: '10px', touchAction: 'none' });
+    this.pageToggle.addEventListener('pointerdown', event => event.stopPropagation());
+    this.pageToggle.addEventListener('click', event => { event.stopPropagation(); this.showPage(!this.magicPage); });
+    this.showPage(false);
+    this.column.append(pages, this.pageToggle);
     parent.appendChild(this.column);
     this.refresh();
+  }
+
+  private showPage(magic: boolean): void {
+    this.magicPage = magic;
+    this.root.style.display = magic ? 'none' : 'flex';
+    this.runeBar.style.display = magic ? 'flex' : 'none';
+    this.pageToggle.textContent = magic ? '‹ Magic · 2/2 ›' : '‹ Tools · 1/2 ›';
+    this.pageToggle.setAttribute('aria-label', `Show ${magic ? 'tools' : 'magic'} hotbar`);
+    this.pageToggle.title = 'Swipe left or right on the hotbar to switch';
+  }
+
+  private beginSwipe = (event: PointerEvent): void => {
+    if (event.button !== 0 || event.isPrimary === false || this.swipe) return;
+    this.suppressClick = false;
+    this.swipe = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    (event.target as HTMLElement).setPointerCapture?.(event.pointerId);
+    window.addEventListener('pointerup', this.finishSwipe, true);
+    window.addEventListener('pointercancel', this.cancelSwipe);
+    window.addEventListener('blur', this.cancelSwipe);
+  };
+
+  private finishSwipe = (event: PointerEvent): void => {
+    if (!this.swipe || event.pointerId !== this.swipe.pointerId) return;
+    const dx = event.clientX - this.swipe.x;
+    const dy = event.clientY - this.swipe.y;
+    if (!this.gesture?.dragging && Math.abs(dx) >= 32 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cancelHold();
+      this.suppressClick = true;
+      this.showPage(!this.magicPage);
+    }
+    this.cancelSwipe();
+  };
+
+  private cancelSwipe = (): void => {
+    this.swipe = null;
+    window.removeEventListener('pointerup', this.finishSwipe, true);
+    window.removeEventListener('pointercancel', this.cancelSwipe);
+    window.removeEventListener('blur', this.cancelSwipe);
+  };
+
+  /** Keys 6–9: the Nth *unlocked* rune, so locked runes are skipped (simulation/magicStatus). */
+  selectRuneKey(keyIndex: number): void {
+    const ability = magicForRuneKey(this.state, keyIndex);
+    if (!ability) return;
+    this.selectRune(MAGIC_ABILITIES.findIndex(entry => entry.id === ability));
   }
 
   /** Select one of the four persistent spell runes. */
@@ -431,7 +504,21 @@ export class Hotbar {
 
   refresh(): void {
     this.runes.forEach((rune, index) => {
-      const active = MAGIC_ABILITIES[index]!.id === selectedMagic(this.state);
+      // Elemental temples: a locked rune keeps its place as a dimmed silhouette that
+      // says where it is earned. ChatGPT's rune art replaces this look; keep data-locked.
+      const ability = MAGIC_ABILITIES[index]!;
+      const locked = !isMagicUnlocked(this.state, ability.id);
+      const key = runeKeyForMagic(this.state, ability.id);
+      if (rune.dataset.locked !== String(locked) || rune.dataset.key !== String(key)) {
+        rune.dataset.locked = String(locked); rune.dataset.key = String(key);
+        const hint = rune.querySelector<HTMLElement>('[data-rune-key]');
+        if (hint) hint.textContent = key === null ? '🔒' : String(key + 6);
+        rune.title = locked ? `${ability.label} · ${MAGIC_UNLOCK_SOURCE[ability.id]}` : `${key! + 6}: ${ability.label} · ${ability.description}`;
+        rune.setAttribute('aria-label', locked ? `${ability.label} locked: ${MAGIC_UNLOCK_SOURCE[ability.id]}` : `Select ${ability.label}: ${ability.description}`);
+        const icon = rune.querySelector<HTMLElement>('[data-rune-icon]');
+        if (icon) setTempleRuneIcon(icon, ability.id, locked, 22);
+      }
+      const active = ability.id === selectedMagic(this.state);
       rune.setAttribute('aria-pressed', String(active));
       rune.style.border = active ? '2px solid #b9d9ff' : '1px solid rgba(255,255,255,.2)';
       rune.style.background = active ? '#344b78' : 'rgba(9,20,14,.9)';
@@ -521,7 +608,7 @@ export class Hotbar {
   setSuppressed(suppressed: boolean): void {
     if (suppressed === this.suppressed) return;
     this.suppressed = suppressed;
-    if (suppressed) this.cancelDrag();
+    if (suppressed) { this.cancelDrag(); this.cancelSwipe(); }
     this.column.style.display = suppressed ? 'none' : 'flex';
   }
 
@@ -582,6 +669,7 @@ export class Hotbar {
   }
 
   destroy(): void {
+    this.cancelSwipe();
     this.cancelHold();
     this.column.remove();
   }

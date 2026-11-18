@@ -6,6 +6,7 @@ import { elarisAuthoredWaterAt, elarisUnderlyingWaterAt, isElarisWaterTempleRese
 import { isRoadTile } from '../content/roads';
 import { ELARIS_WEST_ENTRANCE } from '../content/townDefences';
 import { coordinateHash } from './biomes';
+import { templeTerrainAt } from './templeTerrain';
 import type { AreaDescriptor, AreaThemeId, BuildingState, Facing, TraversalMode } from './state';
 
 export type TerrainKind = 'ground' | 'shallow-water' | 'deep-water' | 'bridge' | 'rock-wall';
@@ -58,8 +59,12 @@ export function terrainAt(
   tileX: number,
   tileY: number,
 ): TerrainKind {
-  const base = terrainWithoutBridgesAt(worldSeed, area, tileX, tileY);
   const areaKey = `${area.x},${area.y}`;
+  // Elemental temples own their interiors and door approaches outright, so no
+  // road bridge or river crossing can cut across the Water temple's lake.
+  const temple = templeTerrainAt(areaKey, tileX, tileY);
+  if (temple) return temple;
+  const base = terrainWithoutBridgesAt(worldSeed, area, tileX, tileY);
   const water = base === 'shallow-water' || base === 'deep-water';
   if (isRoadTile(areaKey, tileX, tileY)) return water ? 'bridge' : 'ground';
   if (water && areaKey === '0,0' && elarisAuthoredWaterAt(tileX, tileY) === 'bridge') return 'bridge';
@@ -105,6 +110,8 @@ function naturalTerrainAt(worldSeed: number, area: LandscapeContext, tileX: numb
   const gy = globalTile(area.y, tileY);
   const areaKey = `${area.x},${area.y}`;
 
+  const temple = templeTerrainAt(areaKey, tileX, tileY);
+  if (temple) return temple;
   if (area.landClearingTiles && clearingSet(area.landClearingTiles).has(`${tileX},${tileY}`)) return 'ground';
   if (isRegionalLandmarkTileClear(areaKey, tileX, tileY)) return 'ground';
 

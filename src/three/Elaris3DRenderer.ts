@@ -1,3 +1,4 @@
+import { RESIDENT_CHAPTERS, RESTORATION_MESSAGE_BOARDS } from '../content/residentRestoration';
 import { isLevitating, magicShieldActive } from '../simulation/magicStatus';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
@@ -120,6 +121,9 @@ import { Sculpt } from './characterSculpt';
 import { ConstructionArt, placeConstruction } from './constructionArt';
 import { createConstructionLeaf } from './constructionModels';
 import { CraftGeometry, CRAFT } from './craftGeometry';
+import { TempleExterior, TEMPLE_CORNERS } from './templeExteriors';
+// Elemental temples, grey placeholders (Claude): interior parts, boss, storm rings. See templePlaceholders/shared.ts.
+import { TemplePlaceholderScene } from './templePlaceholders';
 
 const WORLD_UNIT_PX = TILE_SIZE;
 
@@ -425,6 +429,8 @@ export class Elaris3DRenderer {
   private readonly occluders: SceneOccluder[] = [];
   private ambientMotes: AmbientMotes | null = null;
   private landmarkBeacon: LandmarkBeacon | null = null;
+  private templeExterior: TempleExterior | null = null;
+  private readonly templePlaceholders = new TemplePlaceholderScene();
   /** Each field-site container's closed and searched meshes, keyed `${siteId}#${index}`. */
   private readonly siteCrates = new Map<string, { closed: THREE.Object3D; searched: THREE.Object3D }>();
   private siteCrateSignature = '';
@@ -895,12 +901,13 @@ export class Elaris3DRenderer {
     this.worldRevision += 1;
     this.areaRevealStartedAt = performance.now();
     this.areaKey = this.state.currentArea.key;
-    this.restorationSignature = `${hasElarisFallen(this.state)}:${this.state.restoration.maraStage}`;
+    this.restorationSignature = `${hasElarisFallen(this.state)}:${JSON.stringify(this.state.restoration)}`;
     this.entitySignature = '';
     this.entrance?.retire();
     this.worldArt?.retire();
     this.vegetation?.retire();
     this.entrance = null;
+    this.vegetation = null;
     this.constructionArt.clear();
     this.entityVisuals.clear();
     this.creatureRigs.clear();
@@ -937,6 +944,7 @@ export class Elaris3DRenderer {
     this.townGateOpenness.clear();
     this.ambientMotes = null;
     this.landmarkBeacon = null;
+    this.templeExterior = null;
     this.siteCrates.clear();
     this.siteCrateSignature = '';
     this.lastCreatureTraceAt.clear();
@@ -948,6 +956,8 @@ export class Elaris3DRenderer {
     this.scene.fog = new THREE.Fog(palette.sky, BASE_FOG_NEAR, BASE_FOG_FAR);
     this.hemisphere.color.set(palette.sky).lerp(new THREE.Color(0xe8f4dc), 0.42);
     this.hemisphere.groundColor.set(palette.ground).multiplyScalar(0.62);
+    // The dressed instance owns its visible floor/wall mask, with no hidden meadow or ridge draw.
+    if (this.templePlaceholders.rebuild(this.state, this.worldRoot)) { this.syncEntities(true); return; }
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(WORLD_TILES, WORLD_TILES),
       meadowMaterial(palette.ground, this.woodlandSurface = woodlandSurfaceTexture(this.state.currentArea.key),this.state.currentArea.theme),
@@ -966,10 +976,28 @@ export class Elaris3DRenderer {
     }));
     this.vegetation = new VegetationStream(this.models, this.state, [
       ...settlementBuildings.map((building) => building.footprint), ...siteFootprints,
+      ...(TEMPLE_CORNERS[this.state.currentArea.key] ? [{ tileX:12,tileY:12,tilesWide:136,tilesHigh:136 }] : []),
     ]);
     this.worldRoot.add(this.vegetation.root);
     this.vegetation.update(this.state.player.x / TILE_SIZE, this.state.player.y / TILE_SIZE, this.performanceMode ? 0 : 1);
     const fallen = hasElarisFallen(this.state);
+    if (fallen) for (const board of RESTORATION_MESSAGE_BOARDS.filter(board => board.areaKey === this.state.currentArea.key)) {
+      const root = new THREE.Group(); root.name = 'restoration.message-board';
+      root.position.set(board.tileX + .5, 0, board.tileY + .95);
+      const timber = new THREE.MeshStandardMaterial({ color: 0x785435, roughness: .95 });
+      for (const x of [-.48, .48]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(.12, 1.7, .12), timber);
+        post.position.set(x, .85, 0); post.castShadow = true; root.add(post);
+      }
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.25, .85, .12), timber); back.position.y = 1.35; root.add(back);
+      const paper = new THREE.MeshStandardMaterial({ color: 0xefdfb4, side: THREE.DoubleSide, roughness: 1 });
+      for (const x of [-.32, .04, .34]) {
+        const note = new THREE.Mesh(new THREE.PlaneGeometry(.25, .42), paper);
+        note.position.set(x, 1.38, -.07); note.rotation.z = x * .2; root.add(note);
+      }
+      const label = this.createWorldLabel(board.label); label.position.set(0, 2.25, 0); root.add(label);
+      this.worldRoot.add(root);
+    }
     const buildSettlement = (buildings: readonly TownBuildingDefinition[]): void => {
       for (const building of buildings) this.buildTownBuilding(building, !isTownBuildingServing(this.state, building));
     };
@@ -994,6 +1022,11 @@ export class Elaris3DRenderer {
     this.buildRegionalLandmark();
     this.buildFieldSites();
     this.buildLandscapeTerrain();
+    const templeElement = TEMPLE_CORNERS[this.state.currentArea.key];
+    if (templeElement) {
+      this.templeExterior = new TempleExterior(templeElement);
+      this.worldRoot.add(this.templeExterior.root);
+    }
     this.syncEntities(true);
   }
 
@@ -1583,7 +1616,14 @@ export class Elaris3DRenderer {
     label.position.set(0, building.id === 'church' ? 8 : building.id === 'magic-shop' ? 8.7 : 5.5, 0);
     group.add(label);
     this.addTownRoom(building, ruined, group, cut, label);
-    if (building.id === 'weaponsmith' && building.areaKey === '0,0' && this.state.restoration.maraStage === 'hearth') {
+    this.addRestorationScaffolding(group, building);
+    addElarisEntranceArt(group, building, ruined, this.worldArt!);
+  }
+
+  private addRestorationScaffolding(group: THREE.Group, building: TownBuildingDefinition): void {
+    const resident = RESIDENT_CHAPTERS.find(chapter => chapter.buildingId === building.id);
+    if (building.areaKey === '0,0' && (building.id === 'weaponsmith' && this.state.restoration.maraStage === 'hearth'
+      || resident && this.state.restoration.residents[resident.id].step === resident.steps.length - 1)) {
       const timber = new THREE.MeshStandardMaterial({ color: 0xb18a54, roughness: .94 });
       for (const x of [-2.9, 2.9]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(.18, 3.6, .18), timber);
@@ -1593,7 +1633,6 @@ export class Elaris3DRenderer {
       brace.position.set(0, 3.5, 2.25); brace.castShadow = true; group.add(brace);
       group.userData.restorationStage = 'hearth';
     }
-    addElarisEntranceArt(group, building, ruined, this.worldArt!);
   }
 
   /** Furnish a walk-in building's room in the world, inside its own walls. */
@@ -1702,10 +1741,11 @@ export class Elaris3DRenderer {
     group.add(fence);
     buildSettlementCraft(group,building,ruined);
     if (ruined) applyRuinAppearance(group);
+    this.addRestorationScaffolding(group, building);
     group.name = 'town.arena';
     group.userData.visualStyle = 'quaternius';
     this.worldRoot.add(group);
-    const label = this.createWorldLabel(ruined ? `${building.displayName} (ruined)` : building.displayName);
+    const label = this.createWorldLabel(townBuildingStatusLabel(this.state, building));
     label.position.set(0, 3.2, -radiusZ);
     group.add(label);
     this.addTownRoom(building, ruined, group, new THREE.Plane(new THREE.Vector3(0, -1, 0), TOWN_CUT_OPEN), label);
@@ -3001,7 +3041,7 @@ export class Elaris3DRenderer {
     const deltaSeconds = Math.min(0.05, Math.max(0, (time - this.lastFrameAt) / 1000));
     this.lastFrameAt = time;
     if (this.state.currentArea.key !== this.areaKey
-      || this.restorationSignature !== `${hasElarisFallen(this.state)}:${this.state.restoration.maraStage}`) this.rebuildWorld();
+      || this.restorationSignature !== `${hasElarisFallen(this.state)}:${JSON.stringify(this.state.restoration)}`) this.rebuildWorld();
     if (time - this.lastSyncAt > 240) {
       this.lastSyncAt = time;
       this.syncEntities();
@@ -3010,6 +3050,8 @@ export class Elaris3DRenderer {
     const pose = presentation?.playerPosition ?? this.state.player;
     const player = worldToThree(pose.x, pose.y);
     const reducedMotion = presentation?.prefersReducedMotion ?? false;
+    this.templeExterior?.update(time / 1000, reducedMotion);
+    this.templePlaceholders.update(this.state,reducedMotion,this.firstPersonFrame);
     const activeTarget = presentation?.placement ? null : presentation?.target ?? null;
     const levitationHeight = isLevitating(this.state) ? 1 : 0;
     this.playerRoot.position.set(player.x, PLAYER_Y + levitationHeight, player.z);
@@ -3320,6 +3362,7 @@ export class Elaris3DRenderer {
     // haze that fades into it) wears the event's own colour.
     const tintWeight = 0.16 + cue.twilight * 0.42 + cue.night * 0.72;
     const sky = new THREE.Color(palette.sky).lerp(new THREE.Color(cue.skyTint), tintWeight);
+    this.woodlandSky.mesh.visible=!this.state.templeInstance;
     this.scene.background = sky;
     this.woodlandSky.update(
       this.firstPersonCamera,
@@ -3352,6 +3395,16 @@ export class Elaris3DRenderer {
       this.cameraTarget.z - 18,
     );
     this.sun.target.updateMatrixWorld();
+    if(this.state.templeInstance) {
+      const chamberSky=new THREE.Color(0x263a30);
+      this.scene.background=chamberSky;
+      if(this.scene.fog instanceof THREE.Fog) {
+        this.scene.fog.color.copy(chamberSky);this.scene.fog.near=18;this.scene.fog.far=78;
+      }
+      this.hemisphere.color.setHex(0xc9d8b5);this.hemisphere.groundColor.setHex(0x384b3d);
+      this.hemisphere.intensity=1.25;this.sun.intensity=.65;this.fill.intensity=.45;
+      this.sun.color.setHex(0xf0d6a3);this.renderer.toneMappingExposure=1.15;
+    }
     this.updateLandmarkBeacon(time, reducedMotion, cue.night + cue.twilight * 0.3);
     this.syncFieldSiteCrates();
   }

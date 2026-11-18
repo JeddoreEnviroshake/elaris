@@ -1,3 +1,4 @@
+import { RESIDENT_CHAPTERS, residentChapter, type ResidentId, type RestorationTarget } from '../content/residentRestoration';
 import { INTERACTION_RANGE_PX } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
 import { MARA_CHAPTER_STEPS, MARA_FITTINGS_ORE, MARA_OLD_FORGE, MARA_REBUILD_STONE, MARA_REBUILD_WOOD, MARA_REFUGE, MARA_STAGES } from '../content/restoration';
@@ -30,7 +31,7 @@ export function maraChapterWaypoint(state: GameState) {
   return target?.areaKey === state.currentArea.key ? target : null;
 }
 
-export function withinRestorationTarget(state: GameState, target: typeof MARA_REFUGE | typeof MARA_OLD_FORGE): boolean {
+export function withinRestorationTarget(state: GameState, target: RestorationTarget): boolean {
   return state.currentArea.key === target.areaKey
     && Math.hypot(state.player.x - (target.tileX + .5) * TILE_SIZE, state.player.y - (target.tileY + .5) * TILE_SIZE) <= INTERACTION_RANGE_PX;
 }
@@ -77,4 +78,62 @@ export function performMaraAction(state: GameState, action: MaraAction): Restora
     'repair-forge': 'The frame is braced and the hearth repaired. Install the saved fittings to welcome Mara home.',
     'light-forge': 'The forge glows again. Mara has returned to Elaris; her smithing services and the public workbench are open. The other districts still need you.',
   }[action] };
+}
+
+export interface ResidentAction { resident: ResidentId; step: number }
+export type RestorationAction = MaraAction | ResidentAction;
+export function companionVictoryCount(state: GameState): number {
+  return Object.values(state.questProgress.companionWins).reduce((sum, wins) => sum + wins, 0);
+}
+export function residentChapterStep(state: GameState, id: ResidentId) {
+  return hasElarisFallen(state) ? residentChapter(id).steps[state.restoration.residents[id].step] ?? null : null;
+}
+export function residentChapterReturned(state: GameState, id: ResidentId): boolean {
+  return state.restoration.residents[id].step === residentChapter(id).steps.length;
+}
+export function restorationWaypoints(state: GameState): RestorationTarget[] {
+  return [maraChapterTarget(state), ...RESIDENT_CHAPTERS.map(chapter => residentChapterStep(state, chapter.id)?.target)]
+    .filter((target): target is RestorationTarget => !!target && target.areaKey === state.currentArea.key);
+}
+export function restorationWaypoint(state: GameState): RestorationTarget | null {
+  return restorationWaypoints(state).sort((a, b) =>
+    Math.hypot((a.tileX + .5) * TILE_SIZE - state.player.x, (a.tileY + .5) * TILE_SIZE - state.player.y)
+    - Math.hypot((b.tileX + .5) * TILE_SIZE - state.player.x, (b.tileY + .5) * TILE_SIZE - state.player.y))[0] ?? null;
+}
+export function nearbyRestorationWorksite(state: GameState): RestorationTarget | null {
+  if (nearbyMaraWorksite(state)) return MARA_OLD_FORGE;
+  for (const chapter of RESIDENT_CHAPTERS) {
+    const step = residentChapterStep(state, chapter.id);
+    if (step && !step.conversation && withinRestorationTarget(state, step.target)) return step.target;
+  }
+  return null;
+}
+export function performRestorationAction(state: GameState, action: RestorationAction): RestorationResult {
+  return typeof action === 'string' ? performMaraAction(state, action) : performResidentAction(state, action);
+}
+/** Expected step makes replayed clicks, stale dialogue, and repeated requests harmless. */
+export function performResidentAction(state: GameState, action: ResidentAction): RestorationResult {
+  const chapter = RESIDENT_CHAPTERS.find(candidate => candidate.id === action.resident);
+  if (!chapter || state.pendingRespawn || !hasElarisFallen(state)) return { ok: false, message: 'Resident rebuilding chapters begin after the fall of Elaris.' };
+  const progress = state.restoration.residents[chapter.id];
+  const step = chapter.steps[progress.step];
+  if (!step || action.step !== progress.step) return { ok: false, message: 'That part of the chapter is already finished or is not ready yet.' };
+  if (!withinRestorationTarget(state, step.target)) return { ok: false, message: `Move closer to ${step.target.label} (region ${step.target.areaKey}, X ${step.target.tileX}, Y ${step.target.tileY}).` };
+  if (step.challenge && (progress.challengeWinsAtStart === null || companionVictoryCount(state) <= progress.challengeWinsAtStart))
+    return { ok: false, message: 'Earn one new companion battle victory after collecting the trainees’ replies, then return to Kael.' };
+  const cost = Object.entries(step.cost ?? {}) as ['wood' | 'stone' | 'fiber' | 'iron-ore', number][];
+  if (cost.some(([resource, amount]) => state.inventory[resource] < amount)) return { ok: false, message: `Bring ${cost.map(([resource, amount]) => `${amount} ${resource}`).join(' and ')} in your bag.` };
+  if (progress.step === chapter.steps.length - 1) {
+    const f = townBuildingsInArea('0,0').find(building => building.id === chapter.buildingId)!.footprint;
+    if (state.buildings.some(building => {
+      const d = effectiveBuildingDimensions(building);
+      return building.tileX < f.tileX + f.tilesWide && building.tileX + d.tilesWide > f.tileX
+        && building.tileY < f.tileY + f.tilesHigh && building.tileY + d.tilesHigh > f.tileY;
+    })) return { ok: false, message: `Your construction overlaps the old ${chapter.buildingId}. Move it clear before ${chapter.name} returns; your property has been preserved.` };
+  }
+  reconcileRestoration(state);
+  for (const [resource, amount] of cost) { state.inventory[resource] -= amount; reconcileResourceStacks(state, resource); }
+  progress.step++;
+  if (chapter.steps[progress.step]?.challenge) progress.challengeWinsAtStart = companionVictoryCount(state);
+  return { ok: true, message: step.result };
 }

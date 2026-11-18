@@ -1,3 +1,4 @@
+import { RESIDENT_CHAPTERS } from '../content/residentRestoration';
 import {
   townBuildingsInArea,
   type TownBuildingDefinition,
@@ -50,6 +51,11 @@ export function isTownBuildingServing(state: GameState, building: TownBuildingDe
     const returned = state.restoration.maraStage === 'returned';
     return building.areaKey === '0,0' ? !hasElarisFallen(state) || returned : hasElarisFallen(state) && !returned;
   }
+  const chapter = RESIDENT_CHAPTERS.find(chapter => chapter.buildingId === building.id);
+  if (chapter) {
+    const returned = state.restoration.residents[chapter.id].step === chapter.steps.length;
+    return building.areaKey === '0,0' ? !hasElarisFallen(state) || returned : hasElarisFallen(state) && !returned;
+  }
   return !building.requiresElarisStanding || !hasElarisFallen(state);
 }
 
@@ -58,6 +64,13 @@ export function townBuildingStatusLabel(state: GameState, building: TownBuilding
     if (building.areaKey !== '0,0' && !isTownBuildingServing(state, building)) return `${building.displayName} · Mara is in Elaris`;
     if (building.areaKey === '0,0' && state.restoration.maraStage === 'hearth') return 'Forge repairs complete · Install the fittings';
     if (building.areaKey === '0,0' && state.restoration.maraStage === 'returned') return 'Mara’s Forge · Restored';
+  }
+  const chapter = RESIDENT_CHAPTERS.find(chapter => chapter.buildingId === building.id);
+  if (chapter) {
+    const progress = state.restoration.residents[chapter.id].step;
+    if (building.areaKey !== '0,0' && !isTownBuildingServing(state, building)) return `${building.displayName} · ${chapter.name} is in Elaris`;
+    if (building.areaKey === '0,0' && progress === chapter.steps.length) return `${chapter.name}’s ${building.displayName} · Restored`;
+    if (building.areaKey === '0,0' && progress === chapter.steps.length - 1) return `${building.displayName} repaired · Welcome ${chapter.name} home`;
   }
   return isTownBuildingServing(state, building) ? building.displayName : `${building.displayName} (ruined)`;
 }

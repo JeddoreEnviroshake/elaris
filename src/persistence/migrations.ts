@@ -1,3 +1,6 @@
+import { createResidentChapters, RESIDENT_CHAPTERS } from '../content/residentRestoration';
+import { createElementalTempleState, TEMPLE_IDS, templeDefinition } from '../content/temples';
+import { LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
 import { createArcaneStormState, createCartDockState, createInitialState, createLogisticsHubState, createNpcMemoryState, createQuestProgressState, createRegionalProgressState, createWorkerHousingState, createWorkerProducerState, createWoodlotPlanterState, type Facing } from '../simulation/state';
 import { AREA_TIERS } from '../config/areaGates';
 import { BUILDING_DEFINITION_IDS, buildableById } from '../content/buildingParts';
@@ -46,6 +49,26 @@ import type { BuildingState } from '../simulation/state';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Elemental temples: Fireball, Levitation and Shield move behind the temples.
+  // Every existing save resets to Lightning only, with nothing timed still
+  // running (no levitation, no shield, no fireball in flight) and a one-time
+  // notice that points the player to Lyra.
+  104: raw => {
+    const state = asRecord(raw['state']);
+    const flight = state['playerArrowFlight'];
+    const arrows = isRecord(flight) && Array.isArray(flight['arrows']) ? flight['arrows'] : null;
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 105, contentVersion: 77 },
+      state: { ...state, selectedMagic: 'lightning', unlockedMagic: ['lightning'],
+        levitationPaidUntilTick: 0, magicShieldUntilTick: 0,
+        playerArrowFlight: arrows ? { ...flight as Record<string, unknown>, arrows: arrows.filter(arrow => !isRecord(arrow) || arrow['kind'] !== 'fireball') } : flight ?? null,
+        elementalTemples: { ...createElementalTempleState(), fadeNoticePending: true },
+        templeInstance: null } };
+  },
+  103: raw => {
+    const state = asRecord(raw['state']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 104, contentVersion: 76 },
+      state: { ...state, restoration: { ...asRecord(state['restoration']), residents: createResidentChapters() } } };
+  },
   // Absent magic fields resolve to Lightning with no active effects.
   102: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 103 } }),
   // Existing ability IDs remain valid; absent overworld cooldowns mean ready.
@@ -2693,6 +2716,19 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   validateNpcMemory(state['npcMemory']);
   const restoration = state['restoration'];
   if (!isRecord(restoration) || !MARA_STAGES.includes(restoration['maraStage'] as typeof MARA_STAGES[number])) throw new SaveValidationError('invalid restoration stage');
+  const residents = restoration['residents'];
+  if (!isRecord(residents)) throw new SaveValidationError('invalid resident restoration records');
+  for (const chapter of RESIDENT_CHAPTERS) {
+    const progress = residents[chapter.id];
+    if (!isRecord(progress)) throw new SaveValidationError('missing resident restoration chapter');
+    requireNonNegativeInteger(progress, 'step');
+    if (Number(progress['step']) > chapter.steps.length) throw new SaveValidationError('invalid resident restoration step');
+    if (progress['challengeWinsAtStart'] !== null) requireNonNegativeInteger(progress, 'challengeWinsAtStart');
+    const challengeIndex = chapter.steps.findIndex(step => step.challenge);
+    if (challengeIndex >= 0 && Number(progress['step']) >= challengeIndex && progress['challengeWinsAtStart'] === null)
+      throw new SaveValidationError('missing restoration challenge baseline');
+    if (restoration['fallenAtTick'] === null && progress['step'] !== 0) throw new SaveValidationError('restoration requires the fall of Elaris');
+  }
   if (restoration['fallenAtTick'] !== null) {
     requireNonNegativeInteger(restoration, 'fallenAtTick');
     if (Number(restoration['fallenAtTick']) > Number(state['tick'])) throw new SaveValidationError('invalid restoration fall tick');
@@ -2939,6 +2975,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   for (const field of ['levitationPaidUntilTick', 'magicShieldUntilTick']) {
     if (state[field] !== undefined) requireNonNegativeInteger(state, field);
   }
+  validateElementalTemples(state);
   const flight = state['playerArrowFlight'];
   if (flight !== null) {
     if (!isRecord(flight) || typeof flight['area'] !== 'string' || !Array.isArray(flight['arrows']) || flight['arrows'].length > 256) {
@@ -3691,5 +3728,62 @@ function validateResourceCounter(value: unknown, label: string): void {
   for (const resource of ['wood', 'stone', 'fiber', 'iron-ore', 'iron-ingot']) requireNonNegativeInteger(record, resource);
   if (Object.keys(record).some((key) => !['wood', 'stone', 'fiber', 'iron-ore', 'iron-ingot'].includes(key))) {
     throw new SaveValidationError(`invalid ${label}`);
+  }
+}
+
+const MAGIC_IDS: ReadonlySet<string> = new Set(['lightning', 'levitation', 'fireball', 'shield']);
+const TEMPLE_ID_SET: ReadonlySet<string> = new Set(TEMPLE_IDS);
+
+/** Spell unlocks, per-player temple progress, and the temple instance (if any). */
+function validateElementalTemples(state: Record<string, unknown>): void {
+  const unlocked = state['unlockedMagic'];
+  if (!Array.isArray(unlocked) || !unlocked.includes('lightning') || unlocked.some(id => typeof id !== 'string' || !MAGIC_IDS.has(id))
+    || new Set(unlocked).size !== unlocked.length) throw new SaveValidationError('invalid unlocked magic');
+  const temples = state['elementalTemples'];
+  if (!isRecord(temples) || typeof temples['fadeNoticePending'] !== 'boolean') throw new SaveValidationError('invalid elemental temples');
+  requireNonNegativeInteger(temples, 'lyraStep');
+  if (Number(temples['lyraStep']) > LYRA_TEMPLE_STEPS.length) throw new SaveValidationError('invalid Lyra temple step');
+  const progress = temples['temples'];
+  if (!isRecord(progress)) throw new SaveValidationError('invalid temple progress');
+  for (const id of TEMPLE_IDS) {
+    const entry = progress[id];
+    if (!isRecord(entry)) throw new SaveValidationError('missing temple progress');
+    for (const flag of ['discovered', 'entered', 'gateOpen', 'bossDefeated', 'rewardClaimed', 'secretClaimed']) {
+      if (typeof entry[flag] !== 'boolean') throw new SaveValidationError(`invalid temple ${flag}`);
+    }
+    const chambers = entry['solvedChambers'];
+    if (!Array.isArray(chambers) || chambers.some(chamber => typeof chamber !== 'string') || new Set(chambers).size !== chambers.length)
+      throw new SaveValidationError('invalid solved chambers');
+    if (entry['lastShrine'] !== null && typeof entry['lastShrine'] !== 'string') throw new SaveValidationError('invalid temple shrine');
+  }
+  const rings = temples['airStormRings'];
+  if (!Array.isArray(rings) || rings.length > 64) throw new SaveValidationError('invalid storm rings');
+  for (const ring of rings) {
+    if (!isRecord(ring)) throw new SaveValidationError('invalid storm ring');
+    for (const field of ['x', 'y', 'impactAtTick']) requireNonNegativeInteger(ring, field);
+  }
+  const instance = state['templeInstance'];
+  if (instance === null) return;
+  if (!isRecord(instance) || !TEMPLE_ID_SET.has(String(instance['templeId']))) throw new SaveValidationError('invalid temple instance');
+  const layout = templeDefinition(instance['templeId'] as typeof TEMPLE_IDS[number]).layout;
+  if (!layout) throw new SaveValidationError('temple instance has no layout');
+  requireString(instance, 'returnAreaKey');
+  for (const field of ['returnX', 'returnY', 'fogExposureTicks', 'fogDamageDealt', 'addsSpawned']) requireNonNegativeInteger(instance, field);
+  if (instance['companionPlateId'] !== null && typeof instance['companionPlateId'] !== 'string') throw new SaveValidationError('invalid companion plate');
+  const parts = instance['parts'];
+  if (!isRecord(parts)) throw new SaveValidationError('invalid temple parts');
+  for (const def of layout.parts) {
+    const part = parts[def.id];
+    if (!isRecord(part) || part['kind'] !== def.kind) throw new SaveValidationError('invalid temple part');
+    for (const [key, value] of Object.entries(part)) {
+      if (typeof value === 'number' && !Number.isSafeInteger(value)) throw new SaveValidationError(`invalid temple part ${key}`);
+    }
+  }
+  const boss = instance['boss'];
+  if (boss !== null) {
+    if (!isRecord(boss) || !['idle', 'windup', 'charge', 'stunned', 'recover', 'defeated'].includes(String(boss['phase'])))
+      throw new SaveValidationError('invalid temple boss');
+    for (const field of ['x', 'y', 'phaseUntilTick', 'seamsBroken', 'nextSlamTick']) requireNonNegativeInteger(boss, field);
+    for (const field of ['dirX', 'dirY']) if (!Number.isSafeInteger(boss[field])) throw new SaveValidationError('invalid temple boss direction');
   }
 }

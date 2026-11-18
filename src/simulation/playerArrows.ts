@@ -13,6 +13,8 @@ import { damageWildCreature } from './tameChance';
 import { provokeCreature } from './creatureCombat';
 import { awardCreatureDefeat } from './creatureDefeat';
 import type { GameState } from './state';
+import { stunTempleAdd, templeAimAssist, templeProjectileHit } from './temples';
+import { selectedMagic } from './magicStatus';
 
 export interface PlayerArrow {
   id: number;
@@ -33,7 +35,10 @@ export interface PlayerArrow {
 }
 
 export interface PlayerArrowHit {
-  kind: 'raider' | 'creature' | 'resource' | 'structure';
+  /** 'temple': a temple part, a temple wall or the temple boss (see simulation/temples.ts). */
+  kind: 'raider' | 'creature' | 'resource' | 'structure' | 'temple';
+  /** Temple hits carry a short HUD message. */
+  message?: string;
   projectileKind?: 'lightning' | 'fireball';
   id: string;
   x: number;
@@ -91,6 +96,7 @@ export function autoTargetArrowAim(
   pitchDegrees = 0,
   preferred?: { kind: 'raider' | 'creature'; id: string } | null,
   range = playerShotRangePx(state),
+  projectile: 'arrow' | 'lightning' | 'fireball' = 'arrow',
 ): { direction: { x: number; y: number }; pitchDegrees: number } {
   const selected = preferred?.kind === 'raider'
     ? state.raiders.find((enemy) => enemy.id === preferred.id)
@@ -99,6 +105,10 @@ export function autoTargetArrowAim(
       : null;
   const inRange = selected && selected.hp > 0
     && Math.hypot(selected.x - state.player.x, selected.y - state.player.y) <= range;
+  // Elemental temples: a sigil, valve, brazier, seal or bramble near the aim takes the shot
+  // (after a deliberately selected enemy), so camera-relative and phone aim can hit them.
+  const templeAim = inRange ? null : templeAimAssist(state, fallback, projectile, range);
+  if (templeAim) return { direction: templeAim, pitchDegrees: 0 };
   const target = (inRange ? selected : null)
     ?? nearestRaiderInRange(state, range)
     ?? nearestHuntableCreature(state, range);
@@ -149,7 +159,7 @@ export function autoTargetLightningAim(state: GameState, fallback: { x: number; 
   }
   const enemy: { kind: 'raider' | 'creature'; id: string } | null = preferred?.kind === 'raider' || preferred?.kind === 'creature'
     ? { kind: preferred.kind, id: preferred.id } : null;
-  return autoTargetArrowAim(state, fallback, pitchDegrees, enemy, range);
+  return autoTargetArrowAim(state, fallback, pitchDegrees, enemy, range, selectedMagic(state) === 'fireball' ? 'fireball' : 'lightning');
 }
 
 /** Base spell damage plus Magic and a usable staff, scaled for the target. */
@@ -260,6 +270,17 @@ export function advancePlayerArrows(state: GameState): boolean {
         if (!hit || entry < hit.distance) hit = { kind, id: entity.id, distance: entry };
       }
     }
+    // Elemental temples: sigils, valves, braziers, seals, brambles, the boss, and walls that stop everything.
+    const temple = templeProjectileHit(state, arrow, before, after);
+    if (temple && (!hit || temple.distance <= hit.distance)) {
+      const outcome = temple.apply();
+      const hits = hitEvents.get(state) ?? [];
+      hitEvents.set(state, hits);
+      hits.push({ kind: 'temple', ...(arrow.kind ? { projectileKind: arrow.kind } : {}), id: 'temple', x: outcome.x, y: outcome.y,
+        damage: 0, killed: false, ...(outcome.message ? { message: outcome.message } : {}) });
+      changed = true;
+      return false;
+    }
     if (hit && (hit.kind === 'resource' || hit.kind === 'structure')) {
       const node = hit.kind === 'resource' ? state.resourceNodes.find(n => n.id === hit.id)! : null;
       const building = hit.kind === 'structure' ? state.buildings.find(b => b.id === hit.id)! : null;
@@ -291,6 +312,8 @@ export function advancePlayerArrows(state: GameState): boolean {
         const creature = state.wildCreatures.find((wild) => wild.id === hit.id)!;
         damageWildCreature(state, creature, damage + assist.damage);
         provokeCreature(state, creature);
+        // Elemental temples: Lightning stuns the Stone Warden's Pebble-mites.
+        if (arrow.kind === 'lightning') stunTempleAdd(state, creature);
         if (creature.hp === 0) awardCreatureDefeat(state, creature);
       }
       finishCompanionAttack(state, assist, entity.hp === 0);

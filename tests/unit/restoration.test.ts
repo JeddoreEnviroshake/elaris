@@ -1,3 +1,4 @@
+import { createResidentChapters } from '../../src/content/residentRestoration';
 import { describe, expect, it } from 'vitest';
 import { CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
 import { createOpeningChapter } from '../../src/content/onboarding';
@@ -153,7 +154,7 @@ describe('restoration save migration', () => {
     const old = portable(state, 93);
     delete (old.state as Partial<GameState>).restoration;
     const migrated = migrateToCurrent(old).save.state;
-    expect(migrated.restoration).toEqual({ fallenAtTick: level > 7 ? 0 : null, maraStage: 'unmet' });
+    expect(migrated.restoration).toEqual({ fallenAtTick: level > 7 ? 0 : null, maraStage: 'unmet', residents: createResidentChapters() });
     expect(migrated.buildings).toEqual(state.buildings);
     expect(hasElarisFallen(migrated)).toBe(level > 7);
   });

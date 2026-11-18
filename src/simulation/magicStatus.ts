@@ -2,12 +2,48 @@ import type { GameState } from './state';
 
 export const MAGIC_ABILITIES = [
   { id: 'lightning', label: 'Lightning', icon: '⚡', description: 'Lightning bolt · hold to repeat' },
-  { id: 'levitation', label: 'Levitation', icon: '🪶', description: 'Toggle floating one block above ground · 5 MP/sec' },
+  { id: 'levitation', label: 'Levitation', icon: '🪶', description: 'Toggle floating one block above ground and water · 5 MP/sec' },
   { id: 'fireball', label: 'Fireball', icon: '🔥', description: 'Spend all current MP · deal that much damage on impact' },
   { id: 'shield', label: 'Shield', icon: '🛡', description: 'Invincible for 5 seconds · 10 MP' },
 ] as const;
 export type MagicAbility = typeof MAGIC_ABILITIES[number]['id'];
-export function selectedMagic(state: GameState): MagicAbility { return state.selectedMagic ?? 'lightning'; }
+/** Lightning is the starter spell; every other rune is earned at an elemental temple. */
+export const STARTER_MAGIC: readonly MagicAbility[] = ['lightning'];
+/** Shown on a locked rune; the temple order is Earth → Fire → Water → Air. */
+export const MAGIC_UNLOCK_SOURCE: Readonly<Record<MagicAbility, string | null>> = {
+  lightning: null, fireball: 'Earned at the Earth Temple', levitation: 'Earned at the Fire Temple', shield: 'Earned at the Water Temple',
+};
+export function isMagicUnlocked(state: GameState, ability: MagicAbility): boolean {
+  return (state.unlockedMagic ?? STARTER_MAGIC).includes(ability);
+}
+/** A locked selection (an old save, an admin edit) always falls back to Lightning. */
+export function selectedMagic(state: GameState): MagicAbility {
+  const selected = state.selectedMagic ?? 'lightning';
+  return isMagicUnlocked(state, selected) ? selected : 'lightning';
+}
+/** The rune a 6–9 key press means: keys count unlocked runes only, in bar order. */
+export function magicForRuneKey(state: GameState, keyIndex: number): MagicAbility | null {
+  return MAGIC_ABILITIES.map(ability => ability.id).filter(id => isMagicUnlocked(state, id))[keyIndex] ?? null;
+}
+export function runeKeyForMagic(state: GameState, ability: MagicAbility): number | null {
+  const index = MAGIC_ABILITIES.map(entry => entry.id).filter(id => isMagicUnlocked(state, id)).indexOf(ability);
+  return index < 0 ? null : index;
+}
+export function selectMagic(state: GameState, ability: MagicAbility): { ok: boolean; message: string } {
+  if (!isMagicUnlocked(state, ability)) {
+    const label = MAGIC_ABILITIES.find(entry => entry.id === ability)!.label;
+    return { ok: false, message: `${label} is locked · ${MAGIC_UNLOCK_SOURCE[ability] ?? 'not yet earned'}` };
+  }
+  state.selectedMagic = ability;
+  return { ok: true, message: `${MAGIC_ABILITIES.find(entry => entry.id === ability)!.label} selected` };
+}
+/** Idempotent: a replayed temple reward never duplicates the rune. */
+export function unlockMagic(state: GameState, ability: MagicAbility): boolean {
+  if (isMagicUnlocked(state, ability)) return false;
+  const order = MAGIC_ABILITIES.map(entry => entry.id);
+  state.unlockedMagic = [...state.unlockedMagic, ability].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  return true;
+}
 export function isLevitating(state: GameState): boolean {
   return !state.pendingRespawn && (state.levitationPaidUntilTick ?? 0) > state.tick;
 }

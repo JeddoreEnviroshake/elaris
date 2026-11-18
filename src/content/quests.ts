@@ -1,3 +1,5 @@
+import { RESIDENT_CHAPTERS } from './residentRestoration';
+import { LYRA_ELARIS, LYRA_TEMPLE_STEPS, lyraTempleChapterOpen } from './lyraTempleChapter';
 import { CRAFTABLE_TOOL_DEFINITIONS, TOOL_DEFINITIONS } from '../config/balance';
 import { MARA_CHAPTER_STEPS, MARA_STAGES } from './restoration';
 import { hasElarisFallen } from '../simulation/elarisFall';
@@ -519,6 +521,24 @@ const maraQuests: QuestDefinition[] = MARA_CHAPTER_STEPS.map((step, index) => ({
 
 export const QUEST_DEFINITIONS: readonly QuestDefinition[] = [
   ...maraQuests,
+  ...RESIDENT_CHAPTERS.flatMap(chapter => chapter.steps.map((step, index): QuestDefinition => ({
+    id: `${chapter.id}-restoration-${step.id}`, title: step.title, category: 'main', tier: 3,
+    mapAreaKey: step.target.areaKey, locationLabel: step.target.label,
+    objective: () => step.objective,
+    available: state => hasElarisFallen(state) && state.restoration.residents[chapter.id].step >= index,
+    complete: state => state.restoration.residents[chapter.id].step > index,
+  }))),
+  // Lyra's temple chapter (elemental temples); the fade notice points here.
+  ...LYRA_TEMPLE_STEPS.map((step, index): QuestDefinition => {
+    const target = step.target === 'lyra' ? LYRA_ELARIS : step.target;
+    return {
+      id: `lyra-temple-${step.id}`, title: step.title, category: 'main', tier: 3,
+      mapAreaKey: target.areaKey, locationLabel: step.target === 'lyra' ? 'Lyra (Elaris magic shop, or the Sylvaren Arcanum after the fall)' : target.label,
+      objective: () => step.objective,
+      available: state => state.elementalTemples.lyraStep >= index && lyraTempleChapterOpen(state.elementalTemples.lyraStep, state.player.level),
+      complete: state => state.elementalTemples.lyraStep > index,
+    };
+  }),
   ...mainQuests, ...unlockQuests, ...craftingQuests, ...creatureQuests,
   ...buildingQuests, ...facilityQuests, ...economyQuests, ...explorationQuests,
 ];

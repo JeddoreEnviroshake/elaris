@@ -1,7 +1,12 @@
+import { RESIDENT_CHAPTERS, type ResidentId } from './residentRestoration';
+import { LYRA_TEMPLE_STEPS, LYRA_TEMPLE_WAITING } from './lyraTempleChapter';
 import type { NpcDialogueId, NpcId, NpcService } from './npcs';
 import type { MaraStage } from './restoration';
 
 export type DialogueCondition =
+  | { readonly kind: 'resident-step'; readonly resident: ResidentId; readonly step: number }
+  /** Lyra's temple chapter: matches her current step where she is (Elaris before the fall, Sylvaren after). */
+  | { readonly kind: 'lyra-temple-step'; readonly step: number; readonly where: 'elaris' | 'sylvaren' }
   | { readonly kind: 'mara-stage'; readonly stage: MaraStage }
   | { readonly kind: 'first-visit' }
   | { readonly kind: 'repeat-visit' }
@@ -11,6 +16,8 @@ export type DialogueCondition =
   | { readonly kind: 'seen-moment'; readonly momentId: string };
 
 export type DialogueAction =
+  | { readonly kind: 'resident-restoration'; readonly resident: ResidentId; readonly step: number }
+  | { readonly kind: 'lyra-temple'; readonly step: number }
   | { readonly kind: 'mara-restoration'; readonly action: 'accept' | 'forge-fittings' }
   | { readonly kind: 'open-service'; readonly service: NpcService }
   | { readonly kind: 'close-dialogue' };
@@ -142,14 +149,48 @@ function simpleDialogue(
   welcome: string,
   returning: string,
 ): DialogueDefinition {
+  const chapter = RESIDENT_CHAPTERS.find(chapter => chapter.npcId === npcId);
+  // Lyra keeps the Elaris shop; after the fall she studies beside Selene at Sylvaren.
+  const lyraWhere = npcId === 'lyra-apprentice' ? 'elaris' as const : npcId === 'selene-arcanist' ? 'sylvaren' as const : null;
   return {
     id,
     npcId,
     startRules: [
+      ...(lyraWhere ? LYRA_TEMPLE_STEPS.map((_step, index) => ({
+        nodeId: `lyra-temple-${index}`, conditions: [{ kind: 'lyra-temple-step' as const, step: index, where: lyraWhere }],
+      })) : []),
+      ...(chapter ? Array.from({ length: chapter.steps.length + 1 }, (_, index) => ({
+        nodeId: `restoration-${index}`, conditions: [{ kind: 'resident-step' as const, resident: chapter.id, step: index }],
+      })) : []),
       { nodeId: 'returning', conditions: [{ kind: 'repeat-visit' }] },
       { nodeId: 'welcome', conditions: [{ kind: 'first-visit' }] },
     ],
     nodes: [
+      ...(lyraWhere ? Array.from({ length: LYRA_TEMPLE_STEPS.length + 1 }, (_, index): DialogueNodeDefinition => {
+        const step = LYRA_TEMPLE_STEPS[index];
+        const intro = lyraWhere === 'sylvaren' ? 'Lyra looks up from Selene’s star charts. ' : '';
+        const text = !step ? LYRA_TEMPLE_WAITING : step.conversation ? step.conversation.text
+          : `“You know the way. ${step.objective}”`;
+        return { id: `lyra-temple-${index}`, text: `${intro}${text}${step ? `
+
+${step.objective}` : ''}`,
+          choices: [
+            ...(step?.conversation ? [{ id: 'lyra-temple-progress', label: step.conversation.action,
+              action: { kind: 'lyra-temple' as const, step: index } }] : []),
+            { id: 'service', label: 'Show me your services', action: { kind: 'open-service', service } },
+            { id: 'goodbye', label: 'Goodbye', action: { kind: 'close-dialogue' } },
+          ] };
+      }) : []),
+      ...(chapter ? Array.from({ length: chapter.steps.length + 1 }, (_, index): DialogueNodeDefinition => {
+        const step = chapter.steps[index];
+        return { id: `restoration-${index}`, text: step ? `${step.text}\n\n${step.objective}` : chapter.returnedText,
+          choices: [
+            ...(step?.conversation ? [{ id: 'resident-progress', label: step.action,
+              action: { kind: 'resident-restoration' as const, resident: chapter.id, step: index } }] : []),
+            { id: 'service', label: 'Show me your services', action: { kind: 'open-service', service } },
+            { id: 'goodbye', label: 'Goodbye', action: { kind: 'close-dialogue' } },
+          ] };
+      }) : []),
       { id: 'welcome', text: welcome, choices: [
         { id: 'service', label: 'Let us get to work', action: { kind: 'open-service', service } },
         { id: 'goodbye', label: 'Goodbye', action: { kind: 'close-dialogue' } },

@@ -1,3 +1,4 @@
+import { RESIDENT_CHAPTERS } from '../content/residentRestoration';
 import { WORLD_PX, WORLD_TILES } from '../config/platform';
 import {
   AUTHORED_WORLD_AREAS,
@@ -308,8 +309,13 @@ export class WorldMapPanel {
     }
     for (const region of REGIONAL_IDENTITIES) this.drawRegionalLandmark(region.areaKey, discovered.has(region.areaKey));
     for (const [areaKey, views] of discoveredSitesByArea(this.state)) this.drawSites(areaKey, views);
-    const journey = questViews(this.state).find((quest) => !quest.complete && quest.mapAreaKey);
-    if (journey?.mapAreaKey) this.drawQuestDestination(journey.mapAreaKey);
+    const journeys = questViews(this.state).filter(quest => !quest.complete && quest.mapAreaKey);
+    const journey = journeys[0];
+    const rebuilding = journeys.filter(quest => quest.id.startsWith('mara-')
+      || RESIDENT_CHAPTERS.some(chapter => quest.id.startsWith(`${chapter.id}-restoration-`)));
+    for (const areaKey of new Set((rebuilding.length ? rebuilding : journeys.slice(0, 1)).map(quest => quest.mapAreaKey!))) {
+      this.drawQuestDestination(areaKey);
+    }
     const beds = this.bedMarkers();
     for (const bed of beds) this.drawBed(bed);
     // The beacon is drawn after the beds and before the player: it must never
@@ -351,6 +357,8 @@ export class WorldMapPanel {
       : '')
       + `${areaDisplayName(this.state)} · ${knownCount}/${WORLD_AREA_COUNT} regions discovered · ${beds.length} bed${beds.length === 1 ? '' : 's'}`
       + (journey?.locationLabel ? ` · Next journey: ${journey.locationLabel}` : '');
+    const restoredResidents = RESIDENT_CHAPTERS.filter(chapter => this.state.restoration.residents[chapter.id].step === chapter.steps.length);
+    if (restoredResidents.length) this.summary.textContent += ` · Home: ${restoredResidents.map(chapter => chapter.name).join(', ')}`;
     if (this.state.restoration.maraStage === 'returned') this.summary.textContent += ' · Elaris: Mara’s forge restored; smith and public workbench open';
     this.summary.style.color = cache ? '#8fd9ff' : '#b9c7ba';
     this.refreshRegionCards(discovered);
@@ -522,7 +530,8 @@ export class WorldMapPanel {
     const x = this.areaLeft(0) + CELL_WIDTH / 2;
     const y = this.areaTop(0) + CELL_HEIGHT / 2;
     const forgeRestored = this.state.restoration.maraStage === 'returned';
-    ctx.fillStyle = forgeRestored ? '#ca9157' : fallen ? '#7d7266' : '#ffe08a';
+    const restoredCount = Number(forgeRestored) + RESIDENT_CHAPTERS.filter(chapter => this.state.restoration.residents[chapter.id].step === chapter.steps.length).length;
+    ctx.fillStyle = restoredCount > 0 ? '#ca9157' : fallen ? '#7d7266' : '#ffe08a';
     ctx.strokeStyle = '#4b3214';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -537,7 +546,7 @@ export class WorldMapPanel {
     ctx.font = '700 10px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillText(forgeRestored ? 'ELARIS (FORGE OPEN)' : fallen ? 'ELARIS (RUINS)' : 'ELARIS', x, y - 11);
+    ctx.fillText(restoredCount > 0 ? `ELARIS (${restoredCount}/6 RESTORED)` : fallen ? 'ELARIS (RUINS)' : 'ELARIS', x, y - 11);
   }
 
   private drawSettlement(area: AuthoredWorldArea, discovered: boolean): void {

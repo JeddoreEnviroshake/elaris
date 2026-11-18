@@ -1,7 +1,9 @@
 # Elaris development checkpoint
 
-Updated November 18, 2026. The user requested deploying all pending changes,
-including selectable magic, the rune bar, companion combat, and town visuals.
+Updated November 18, 2026. The five other original resident rebuilding chapters
+are implemented locally, and Claude Code's share of the elemental temples (build
+order steps 1–4) is in the working tree. Nothing here is committed or deployed.
+Previous deployed release details remain below.
 
 ## Agreed direction
 
@@ -13,6 +15,80 @@ creatures, storage, and other property throughout.
 
 The detailed design and remaining checklist are in
 [Elaris Fall and Rebuilding Plan](../elaris-rebuilding-plan.md).
+
+## Current development: elemental temples (steps 1–4 of 9)
+
+Design and checklist: [Elemental Temples Plan](../elemental-temples-plan.md). Its
+"Build checklist", "How it is built" and "State contract" sections describe the
+code. Split of work: Claude Code builds rules, saves and tests in `src/simulation`,
+`src/content`, `src/persistence`, `src/config` and `tests`; ChatGPT builds the art
+in `src/three`, scene presentation, `public` and UI icons at the same time.
+
+- **Spell locking (save schema 105 / content 77):** only Lightning is innate.
+  Every older save migrates to Lightning only, with levitation, shield and any
+  fireball in flight cleared, and shows "The elemental magic has faded. Lyra
+  believes the old temples can restore it." once. Locked runes stay on the rune
+  bar dimmed with where they are earned; keys 6–9 count unlocked runes only.
+- **Temples:** Earth (3, 3), Fire (-3, -3), Water (-3, 3), Air (3, -3), doors at
+  the art anchors. Each interior is an off-map instance area (Earth `64,64`)
+  entered through the door; inside is a Sanctuary from fog, raids and storms.
+  Death inside loses nothing and wakes you at the last Attunement Shrine.
+- **Gates:** Fire seal needs one Fireball of 30+; Water's door is on an island 8
+  tiles of deep water past a causeway (Levitation); Air's approach is under
+  constant storm rings (Shield). Fire/Water/Air interiors are still sealed.
+- **Earth grey version** is playable start to finish: three wings (bow sigils,
+  fog maze with vents and a push block, roots/cracked walls/brambles), the
+  Central Shaft, the Stone Warden, Fireball (+10 max MP) at the Molten Heart, and
+  the way out by burning the thick bramble. Grey placeholder renderers live in
+  `src/three/templePlaceholders/`, one file per part type, for ChatGPT to replace.
+- **Lyra's chapter** opens at level 4: talk to Lyra (Elaris shop before the fall,
+  beside Selene at the Sylvaren Arcanum after), enter Earth, take Fireball, show
+  her. Her shop reopening waits for the Air temple.
+- **Validation:** all 1,510 unit tests pass (including a scripted full Earth solve
+  and the plan's migration cases), the production build passes, and browser
+  checks enter the temple and use every Earth puzzle type with real controls.
+
+**Next:** step 5, the user's playtest of Earth (mask counts, timed-sigil windows,
+warden timings, phone controls). Then Fire as a grey version (step 6).
+
+## Current development: remaining resident chapters
+
+The user approved Mara’s story and asked to continue with the other characters.
+Five independent return chapters are now implemented locally (not yet deployed):
+
+- Tavi, **The Road Home**: recover the market dispatch book, confirm the relief
+  convoy at Verdant Reach, return its records, repair the awning, hang the scale.
+- Elowen, **A Light for Every Name**: reconnect families through Verdant Reach
+  and Fallowmere shelter records, return their replies, repair the chapel, light
+  the lamp beside the book of names.
+- Garrick, **Something Worth Guarding**: recover the retreat shield, survey the
+  evacuation approach, make rack braces at Ironwatch with 3 iron ore, repair the
+  armoury, hang the shield.
+- Bram, **A Seat Kept Warm**: post invitations at Kestrel and Stillwater, recover
+  the old guestbook, bring it to Bram, repair the tavern, reopen the book.
+- Kael, **The Courage to Return**: recover trainee replies at Kestrel, earn one
+  new companion victory after that recovery, report to Kael, repair the arena,
+  raise the trainees’ banner. Earlier victories cannot finish this lesson.
+
+Each chapter starts through its resident’s refuge dialogue. Rebuild Elaris now
+has six resident selectors; nearby field objectives and home worksites expose
+the same context action as Mara. Journal objectives, quest/map/compass markers,
+scaffolding, restored rooms, and services follow independent saved progress.
+Residents leave their field counters unattended when they return; message-board
+objectives remain available outside those sites. Orin and Selene stay regional
+allies. Lyra’s newer magic-shop branch has no return chapter yet. No final town
+reunion or townwide immunity has been added.
+
+Save schema 104 / content 76 initialize the five chapters while preserving
+Mara’s state, the recorded fall, and player property. Records and keepsakes are
+chapter state, safe through defeat/full bags. Stage guards prevent repeat costs,
+and overlap checks preserve legacy player construction before a resident returns.
+Validation: all 1,476 unit tests, all 14 desktop/phone rebuilding browser
+checks, and the production build pass. Browser checks cover Mara’s existing
+chapter, first-person worksites, Tavi’s full chapter, and all five residents’
+saved returns and reopened services. Journal layouts were visually checked on
+desktop and phone. Other active changes to the hotbar/movement may be present in
+the shared workspace and are separate from the rebuilding chapters.
 
 ## Completed checkpoint
 
@@ -84,9 +160,9 @@ The detailed design and remaining checklist are in
 
 ## Continue later
 
-Mara is the foundation for the remaining resident chapters. The next resident
-has not been chosen with the user; do not treat the examples below as an agreed
-implementation order.
+Mara remains the foundation. The five chapters below are now playable in any
+order; remaining campaign work includes regional ally chapters and the final
+town restoration milestone.
 
 - Tavi: recover shipments and restore the market and trade route.
 - Elowen: help survivors and rebuild the chapel.

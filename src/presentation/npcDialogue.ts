@@ -2,7 +2,9 @@ import { dialogueDefinition, type DialogueAction, type DialogueCondition, type D
 import { npcDefinition, type NpcId, type NpcService } from '../content/npcs';
 import type { GameState } from '../simulation/state';
 import { hasElarisFallen } from '../simulation/elarisFall';
-import { performMaraAction } from '../simulation/restoration';
+import { performResidentAction, performMaraAction } from '../simulation/restoration';
+import { lyraLocation, performLyraTempleAction } from '../simulation/temples';
+import { lyraTempleChapterOpen } from '../content/lyraTempleChapter';
 
 export interface DialogueChoiceView {
   readonly id: string;
@@ -54,6 +56,21 @@ export class NpcDialogueController {
     const choice = active.node.choices.find((candidate) => candidate.id === choiceId
       && (candidate.conditions ?? []).every((condition) => conditionMatches(condition, active)));
     if (!choice) throw new Error(`choice ${choiceId} is unavailable`);
+    if (choice.action?.kind === 'resident-restoration') {
+      const result = performResidentAction(active.state, { resident: choice.action.resident, step: choice.action.step });
+      active.node = requireNode(definition.nodes, `restoration-${active.state.restoration.residents[choice.action.resident].step}`);
+      const view = this.view();
+      return { kind: 'view', view: { ...view, text: `${result.message}\n\n${view.text}` } };
+    }
+    // Elemental temples: Lyra's chapter (simulation/temples.ts).
+    if (choice.action?.kind === 'lyra-temple') {
+      const result = performLyraTempleAction(active.state, choice.action.step);
+      active.node = requireNode(definition.nodes, `lyra-temple-${active.state.elementalTemples.lyraStep}`);
+      const view = this.view();
+      return { kind: 'view', view: { ...view, text: `${result.message}
+
+${view.text}` } };
+    }
     if (choice.action?.kind === 'mara-restoration' && active.npcId === 'mara-smith') {
       const result = performMaraAction(active.state, choice.action.action);
       active.node = requireNode(definition.nodes, `mara-${active.state.restoration.maraStage}`);
@@ -111,6 +128,9 @@ interface ConditionContext {
 
 export function conditionMatches(condition: DialogueCondition, context: ConditionContext): boolean {
   switch (condition.kind) {
+    case 'resident-step': return hasElarisFallen(context.state) && context.state.restoration.residents[condition.resident].step === condition.step;
+    case 'lyra-temple-step': return context.state.elementalTemples.lyraStep === condition.step && lyraLocation(context.state) === condition.where
+      && lyraTempleChapterOpen(context.state.elementalTemples.lyraStep, context.state.player.level);
     case 'mara-stage': return hasElarisFallen(context.state) && context.state.restoration.maraStage === condition.stage;
     case 'first-visit': return context.visitsBefore === 0;
     case 'repeat-visit': return context.visitsBefore > 0;
