@@ -15,7 +15,7 @@ import { buildableById } from '../content/buildingParts';
 import { TILE_SIZE, WORLD_TILES } from '../config/platform';
 import { GARDEN_BED_GROW_TICKS, WOODLOT_GROW_TICKS, gameToolDefinition } from '../config/balance';
 import { BUILD_RANGE_PX } from '../simulation/gameplayCommands';
-import { WALL_BLOCK_HEIGHT, wallBuildRayTarget } from '../simulation/wallStacking';
+import { DOOR_HEIGHT, WALL_BLOCK_HEIGHT, wallBuildRayTarget } from '../simulation/wallStacking';
 import { ceilingBuildRayTarget } from '../simulation/ceilingSupport';
 import { coordinateHash } from '../simulation/biomes';
 import type {
@@ -2062,7 +2062,7 @@ export class Elaris3DRenderer {
    * updateDoorSwings can rotate it open/closed as the player passes through.
    */
   private addPlacedDoor(root: THREE.Group, building: BuildingState): void {
-    const frame=new CraftGeometry(),W=.95,H=1.5,jamb=.12;
+    const frame=new CraftGeometry(),W=.95,H=DOOR_HEIGHT,jamb=.12;
     for(const side of [-1,1])frame.box([side*(W/2-jamb/2),H/2,0],[jamb,H,.16],CRAFT.dark);
     frame.box([0,H-.08,0],[W,.16,.16],CRAFT.wood);
     frame.finish(root,'door.frame');
@@ -2383,7 +2383,7 @@ export class Elaris3DRenderer {
       const z = placement.tileY + (horizontal ? edge === 'south' ? 1 : 0 : length / 2);
       root.position.set(x, (placement.wallLevel ?? 0) * WALL_BLOCK_HEIGHT, z);
       const boundary = new THREE.Mesh(
-        new THREE.BoxGeometry(horizontal ? length * 0.98 : 0.16, placement.definitionId.includes('fence') || placement.definitionId.includes('gate') ? 0.75 : 1.2, horizontal ? 0.16 : length * 0.98),
+        new THREE.BoxGeometry(horizontal ? length * 0.98 : 0.16, placement.definitionId.includes('fence') || placement.definitionId.includes('gate') ? 0.75 : placement.definitionId.includes('door') ? DOOR_HEIGHT : WALL_BLOCK_HEIGHT, horizontal ? 0.16 : length * 0.98),
         material,
       );
       boundary.position.y = boundary.geometry.parameters.height / 2;

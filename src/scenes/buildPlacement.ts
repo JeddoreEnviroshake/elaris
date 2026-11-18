@@ -60,10 +60,10 @@ const BUILD_DESCRIPTIONS: Readonly<Record<BuildableId, string>> = {
   'wood-wall': 'Sturdier wall. Place on an existing wall to stack higher.',
   'stone-wall': 'Durable wall. Place on an existing wall to stack higher.',
   'metal-wall': 'Fortified wall. Place on an existing wall to stack higher.',
-  'thatch-door': 'Walk-through boundary for rooms.',
-  'wood-door': 'Sturdier walk-through boundary for rooms.',
-  'stone-door': 'Durable walk-through boundary for rooms.',
-  'metal-door': 'Fortified walk-through boundary for rooms.',
+  'thatch-door': 'Two-block-tall doorway. Supports walls and ceilings above it.',
+  'wood-door': 'Two-block-tall wooden doorway. Supports walls and ceilings above it.',
+  'stone-door': 'Two-block-tall stone doorway. Supports walls and ceilings above it.',
+  'metal-door': 'Two-block-tall metal doorway. Supports walls and ceilings above it.',
   'thatch-fence': 'Closes a work yard’s perimeter.',
   'wood-fence': 'Sturdier fence. Closes a work yard’s perimeter.',
   'stone-fence': 'Durable fence. Closes a work yard’s perimeter.',
@@ -171,7 +171,8 @@ export function boundaryPlacementNearSurface(
   if (def.layer !== 'boundary' || !def.boundaryClass) return boundaryPlacementFromWorld(worldX, worldY);
   if (def.boundaryClass === 'wall') {
     for (const building of buildings) {
-      if (buildableById(building.definitionId).boundaryClass !== 'wall') continue;
+      const kind = buildableById(building.definitionId).boundaryClass;
+      if (kind !== 'wall' && kind !== 'door') continue;
       const edge = effectiveBoundaryEdge(building);
       const center = boundaryCenterPx(building.tileX, building.tileY, edge, 1);
       if (Math.hypot(worldX - center.x, worldY - center.y) <= TILE_SIZE * .25) {

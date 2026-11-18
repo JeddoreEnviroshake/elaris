@@ -79,7 +79,7 @@ export function removeCarriedBlueprint(state: GameState, instanceId: string): Ca
 export function registerBlockedReason(state: GameState, instanceId: string): string | null {
   const carried = state.carriedBlueprints.find((candidate) => candidate.instanceId === instanceId);
   if (!carried) return 'You are not carrying that blueprint';
-  if (!canRegisterHere(state)) return 'Register at a workbench';
+  if (!canRegisterHere(state)) return 'Blueprints must be registered while standing in front of a Workbench';
   return null;
 }
 
@@ -110,7 +110,9 @@ export function registerAllCarriedBlueprints(state: GameState): CommandResult {
   if (state.carriedBlueprints.length === 0) {
     return { ok: false, message: 'No blueprints to register' };
   }
-  if (!canRegisterHere(state)) return { ok: false, message: 'Register at a workbench' };
+  if (!canRegisterHere(state)) return {
+    ok: false, message: 'Blueprints must be registered while standing in front of a Workbench',
+  };
 
   const learned: string[] = [];
   let duplicates = 0;

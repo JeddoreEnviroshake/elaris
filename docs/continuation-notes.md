@@ -1,7 +1,7 @@
 # Elaris development checkpoint
 
-Updated November 17, 2026. The user requested deploying all pending changes,
-including stacked walls, supported ceilings, and player-relative enemy pursuit.
+Updated November 18, 2026. The user requested deploying all pending changes,
+including two-block doors and the Workbench blueprint registration message.
 
 ## Agreed direction
 
@@ -16,7 +16,16 @@ The detailed design and remaining checklist are in
 
 ## Completed checkpoint
 
-- Current release: Walls stack vertically with saved block heights. Thatch,
+- Current release: All four player-built door materials are two blocks tall.
+  Walls stack above doors, and ceilings attach at their top edge. A doorway
+  remains passable beneath raised walls. Placement previews and aiming follow
+  door height; demolition and Undo protect supported ceilings and settle walls.
+- Blueprint registration away from a Workbench now says: "Blueprints must be
+  registered while standing in front of a Workbench" for single and bulk actions.
+- Release validation: all 1,427 unit tests pass, desktop and phone door-building
+  checks pass, and the production build succeeds. Save schema remains 101 and
+  content version remains 74; no migration is needed.
+- Previous release: Walls stack vertically with saved block heights. Thatch,
   wood, stone, and metal ceilings attach at wall-block height through continuous
   ceiling chains, with at most 10 tile steps to a supporting wall. Placement,
   preview, material upgrades, undo, demolition, combat salvage, and save loading

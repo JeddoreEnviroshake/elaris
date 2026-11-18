@@ -3,6 +3,7 @@ import { buildableById, type BuildingMaterialId } from '../content/buildingParts
 import type { BuildingDefinitionId } from '../simulation/state';
 import { CraftGeometry, CRAFT as C } from './craftGeometry';
 import { surface, type Point } from './characterSculpt';
+import { DOOR_HEIGHT } from '../simulation/wallStacking';
 
 const TIERS:Record<BuildingMaterialId,{base:number;light:number;dark:number}>={
   thatch:{base:0xa79b72,light:0xc7b88a,dark:0x716d4e},wood:{base:C.wood,light:C.light,dark:C.dark},
@@ -230,14 +231,16 @@ function roof(s:CraftGeometry,center:Point,width:number,depth:number,base:number
 /** Original leaves retain the old hinge and clearance, including two-tile gates. */
 export function createConstructionLeaf(material:BuildingMaterialId,gate:boolean):THREE.Group {
   const root=new THREE.Group(),s=new CraftGeometry(),tier=TIERS[material];
-  const width=gate?1:.71,height=gate?.86:1.32;
+  const width=gate?1:.71,height=gate?.86:DOOR_HEIGHT-.18;
   if(gate)for(const x of [.006,width-.006])s.box([x,height/2+.02,0],[.012,height,.075],tier.dark);
   for(let i=0;i<(gate?6:5);i++) {
     const count=gate?6:5,x=(i+.5)*width/count;
     s.box([x,height/2+.02,0],[width/count-.012,height,.075],i%3?tier.base:tier.light);
   }
   for(const y of [height*.24,height*.78])s.box([width/2,y+.02,0],[width-.035,.07,.11],tier.dark);
-  s.box([width/2,height/2,0],[.06,height*1.10,.095],tier.dark,[0,0,-Math.atan2(width*.75,height)]);
+  const braceHeight=gate?height:height*.8;
+  const braceLength=gate?height*1.10:Math.hypot(width*.75,braceHeight);
+  s.box([width/2,height/2,0],[.06,braceLength,.095],tier.dark,[0,0,-Math.atan2(width*.75,braceHeight)]);
   for(const side of [-1,1])for(const y of [height*.24,height*.78])for(const x of [.07,width-.07])
     s.sphere([x,y+.02,side*.067],[.018,.018,.008],C.brass);
   if(!gate)s.ring([width-.09,height/2+.02,.065],.043,.012,C.brass,[0,0,0]);

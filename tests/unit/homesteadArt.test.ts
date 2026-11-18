@@ -8,8 +8,19 @@ import { buildCraftedFurniture } from '../../src/three/craftedFurniture';
 import { ConstructionArt, placeConstruction } from '../../src/three/constructionArt';
 import { createConstructionLeaf, createConstructionModel } from '../../src/three/constructionModels';
 import { releaseArt } from '../../src/three/quaterniusArt';
+import { DOOR_HEIGHT } from '../../src/simulation/wallStacking';
 
 describe('crafted furniture and saved construction',()=>{
+  it('fits every door leaf beneath its two-block frame',()=>{
+    for(const material of ['thatch','wood','stone','metal'] as const) {
+      const leaf=createConstructionLeaf(material,false);
+      const bounds=new THREE.Box3().setFromObject(leaf);
+      expect(bounds.min.y).toBeGreaterThanOrEqual(0);
+      expect(bounds.max.y).toBeGreaterThan(DOOR_HEIGHT-.25);
+      expect(bounds.max.y).toBeLessThanOrEqual(DOOR_HEIGHT-.16);
+      releaseArt(leaf);
+    }
+  });
   it('keeps every furniture silhouette inside its original floor collider and bounded surface budget',()=>{
     for(const prefab of Object.keys(INTERIOR_PROP_FOOTPRINTS) as InteriorPropPrefab[]) {
       const root=new THREE.Group();buildCraftedFurniture(root,prefab,{accent:0x557d70,glow:0xa5c9b3});

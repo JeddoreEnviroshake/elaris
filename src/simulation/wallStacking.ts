@@ -6,6 +6,14 @@ import { boundaryEdgeKey } from './environmentProgress';
 
 /** Vertical spacing in world tiles, matching the solid wall panels. */
 export const WALL_BLOCK_HEIGHT = 1.1;
+export const DOOR_BLOCKS = 2;
+export const DOOR_HEIGHT = DOOR_BLOCKS * WALL_BLOCK_HEIGHT;
+
+/** Doors reserve two blocks; walls reserve one at their saved level. */
+export function boundaryBlockCount(building: BuildingState): number {
+  const kind = buildableById(building.definitionId).boundaryClass;
+  return kind === 'door' ? DOOR_BLOCKS : kind === 'wall' ? 1 : 0;
+}
 
 /** Pick visible wall panels, including their tops, rather than ground behind them.
  * The ray uses world tiles with y as height; the result is the saved shared edge. */
@@ -16,14 +24,15 @@ export function wallBuildRayTarget(
   let nearest = maxDistance;
   let target: { x: number; y: number } | null = null;
   for (const building of buildings) {
-    if (buildableById(building.definitionId).boundaryClass !== 'wall') continue;
+    const blocks = boundaryBlockCount(building);
+    if (!blocks) continue;
     const edge = effectiveBoundaryEdge(building);
     const center = boundaryCenterPx(building.tileX, building.tileY, edge, 1);
     const horizontal = edge === 'north' || edge === 'south';
     const x = center.x / TILE_SIZE, z = center.y / TILE_SIZE;
     const bottom = (building.wallLevel ?? 0) * WALL_BLOCK_HEIGHT;
     const min = { x: x - (horizontal ? .5 : .1), y: bottom, z: z - (horizontal ? .1 : .5) };
-    const max = { x: x + (horizontal ? .5 : .1), y: bottom + WALL_BLOCK_HEIGHT, z: z + (horizontal ? .1 : .5) };
+    const max = { x: x + (horizontal ? .5 : .1), y: bottom + blocks * WALL_BLOCK_HEIGHT, z: z + (horizontal ? .1 : .5) };
     let enter = 0, leave = nearest;
     for (const axis of ['x', 'y', 'z'] as const) {
       if (Math.abs(direction[axis]) < 1e-9) {
@@ -52,8 +61,9 @@ export function wallPlacementLevel(
   const key = wallStackKey({ tileX, tileY, ...options });
   let level = 0;
   for (const building of buildings) {
-    if (buildableById(building.definitionId).boundaryClass === 'wall' && wallStackKey(building) === key) {
-      level = Math.max(level, (building.wallLevel ?? 0) + 1);
+    const blocks = boundaryBlockCount(building);
+    if (blocks && wallStackKey(building) === key) {
+      level = Math.max(level, (building.wallLevel ?? 0) + blocks);
     }
   }
   return level;
@@ -61,12 +71,13 @@ export function wallPlacementLevel(
 
 /** Remaining blocks settle after demolition, Undo, or combat removes support. */
 export function settleWallStack(buildings: readonly BuildingState[], removed: BuildingState): void {
-  if (buildableById(removed.definitionId).boundaryClass !== 'wall') return;
+  const blocks = boundaryBlockCount(removed);
+  if (!blocks) return;
   const key = wallStackKey(removed);
   for (const building of buildings) {
     if (buildableById(building.definitionId).boundaryClass === 'wall'
       && (building.wallLevel ?? 0) > (removed.wallLevel ?? 0) && wallStackKey(building) === key) {
-      building.wallLevel = (building.wallLevel ?? 0) - 1;
+      building.wallLevel = (building.wallLevel ?? 0) - blocks;
     }
   }
 }

@@ -114,7 +114,7 @@ function footprintConflict(
     return buildings.find((other) => {
       const otherDef = buildableById(other.definitionId);
       if (otherDef.layer !== 'boundary') return false;
-      if (def.boundaryClass === 'wall' && otherDef.boundaryClass === 'wall') return false;
+      if (def.boundaryClass === 'wall' && (otherDef.boundaryClass === 'wall' || otherDef.boundaryClass === 'door')) return false;
       const otherEdge = effectiveBoundaryEdge(other);
       return boundarySegmentAnchors(other.tileX, other.tileY, otherEdge, boundarySpan(otherDef)).some(
         (segment) => keys.has(boundaryEdgeKey(segment.tileX, segment.tileY, segment.edge)),
@@ -693,7 +693,7 @@ export function attackFacedWall(state: GameState, wallId?: string): CommandResul
 
 function ceilingRemovalBlocked(state: GameState, building: BuildingState): boolean {
   const def = buildableById(building.definitionId);
-  if (def.boundaryClass !== 'wall' && def.layer !== 'ceiling') return false;
+  if (def.boundaryClass !== 'wall' && def.boundaryClass !== 'door' && def.layer !== 'ceiling') return false;
   const remaining = state.buildings.filter(candidate => candidate.id !== building.id).map(candidate => ({ ...candidate }));
   settleWallStack(remaining, building);
   return unsupportedCeilings(remaining).length > 0;

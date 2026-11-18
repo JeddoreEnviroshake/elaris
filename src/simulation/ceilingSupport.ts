@@ -2,7 +2,7 @@ import { buildableById } from '../content/buildingParts';
 import type { BuildingState } from './state';
 import { effectiveBoundaryEdge } from './buildingGeometry';
 import { cellKey } from './environmentProgress';
-import { WALL_BLOCK_HEIGHT } from './wallStacking';
+import { boundaryBlockCount, WALL_BLOCK_HEIGHT } from './wallStacking';
 
 export const MAX_CEILING_SPAN = 10;
 const STEPS = [[0, -1], [-1, 0], [1, 0], [0, 1]] as const;
@@ -11,8 +11,9 @@ const STEPS = [[0, -1], [-1, 0], [1, 0], [0, 1]] as const;
 function wallSupports(buildings: readonly BuildingState[]): Map<number, Set<string>> {
   const supports = new Map<number, Set<string>>();
   for (const building of buildings) {
-    if (buildableById(building.definitionId).boundaryClass !== 'wall') continue;
-    const level = (building.wallLevel ?? 0) + 1;
+    const blocks = boundaryBlockCount(building);
+    if (!blocks) continue;
+    const level = (building.wallLevel ?? 0) + blocks;
     const cells = supports.get(level) ?? new Set<string>();
     const edge = effectiveBoundaryEdge(building);
     cells.add(cellKey(building.tileX, building.tileY));

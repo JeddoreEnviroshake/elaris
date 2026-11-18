@@ -29,6 +29,24 @@ function ceiling(state: ReturnType<typeof setup>, x = 40, y = 40) {
 }
 
 describe('ceilings supported by walls', () => {
+  it('supports ceilings at the top of every two-block door and protects their support', () => {
+    for (const material of ['thatch', 'wood', 'stone', 'metal'] as const) {
+      const state = setup();
+      const doorId = `${material}-door` as const;
+      state.unlockedItemIds.push(doorId);
+      state.inventory.fiber = 20; state.inventory['iron-ingot'] = 20;
+      const door = placeBuilding(state, state.buildings, buildableById(doorId), 40, 40, { boundaryEdge: 'west' }).building!;
+      expect(ceilingPlacementLevel(state.buildings, 39, 40)).toBe(2);
+      const roof = ceiling(state).building!;
+      expect(roof.ceilingLevel).toBe(2);
+      expect(unsupportedCeilings(state.buildings)).toEqual([]);
+      expect(ceiling(state).ok).toBe(false);
+      expect(removeBuilding(state, door.id).ok).toBe(false);
+      expect(undoBuildingPlacement(state, door.id).ok).toBe(false);
+      expect(removeBuilding(state, roof.id).ok).toBe(true);
+      expect(undoBuildingPlacement(state, door.id).ok).toBe(true);
+    }
+  });
   it('aims at the ceiling plane from above or below instead of placing on the ground behind it', () => {
     const state = setup(); wall(state); wall(state);
     expect(ceilingBuildRayTarget(state.buildings, { x: 40.5, y: 8, z: 40.5 }, { x: 0, y: -1, z: 0 }, 10)).toEqual({ x: 40.5, y: 40.5 });

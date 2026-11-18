@@ -10,6 +10,7 @@ import { WALL_BLOCK_HEIGHT, wallBuildRayTarget } from '../../src/simulation/wall
 import { firstPersonBuildPoint } from '../../src/three/firstPersonView';
 import { migrateToCurrent } from '../../src/persistence/migrations';
 import { SAVE_VERSION } from '../../src/persistence/types';
+import { isBuildingBoundaryStepBlocked, isBuildingBoundaryCrossingBlocked, solidBoundaryBetween } from '../../src/simulation/buildingCollision';
 
 function setup() {
   const state = createInitialState(1234);
@@ -42,8 +43,36 @@ describe('stacked wall blocks', () => {
     expect(placeBuilding(state, state.buildings, buildableById('wood-door'), 40, 40, { boundaryEdge: 'north' }).ok).toBe(false);
   });
 
-  it('never stacks onto doors or fences and never charges for failed or unaffordable placements', () => {
-    for (const id of ['wood-door', 'wood-fence'] as const) {
+  it('stacks walls above two-block doors while keeping the doorway passable', () => {
+    for (const material of ['thatch', 'wood', 'stone', 'metal'] as const) {
+      const state = setup();
+      state.inventory.fiber = 20; state.inventory['iron-ingot'] = 20;
+      const doorId = `${material}-door` as const;
+      state.unlockedItemIds.push(doorId);
+      const door = placeBuilding(state, state.buildings, buildableById(doorId), 40, 40, { boundaryEdge: 'west' }).building!;
+      expect(door).toBeDefined();
+      const controller = new BuildModeController(state, { onValidity: vi.fn(), onPlaced: vi.fn(), onUndo: vi.fn(), onUndoAvailable: vi.fn(), onBuildingLongPress: vi.fn(), onDeleteTarget: vi.fn() });
+      controller.startPlacing('wood-wall');
+      controller.moveGhostToWorld(40 * 16, 40.5 * 16);
+      expect(controller.getPresentationState()).toMatchObject({ wallLevel: 2, valid: true });
+      expect(controller.confirm(false)).toBe(true);
+      const top = state.buildings[1]!;
+      expect(top.wallLevel).toBe(2);
+      expect(buildOccupancy(state.buildings).boundaries.get(boundaryEdgeKey(40, 40, 'west'))).toBe(door);
+      expect(isBuildingBoundaryStepBlocked(state.buildings, 39 * 16 + 15, 40.5 * 16, 40 * 16, 40.5 * 16)).toBe(false);
+      // The approach must also stay clear of the elevated wall's footprint.
+      expect(isBuildingBoundaryStepBlocked(state.buildings, 39 * 16 + 8, 40.5 * 16, 39 * 16 + 9, 40.5 * 16)).toBe(false);
+      expect(isBuildingBoundaryCrossingBlocked(state.buildings, 39.5 * 16, 40.5 * 16, 1, 0)).toBe(false);
+      expect(solidBoundaryBetween(state.buildings, 39.5 * 16, 40.5 * 16, 40.5 * 16, 40.5 * 16)).toBeNull();
+      expect(wallBuildRayTarget([door], { x: 40, y: 8, z: 40.5 }, { x: 0, y: -1, z: 0 }, 10)).toEqual({ x: 40, y: 40.5 });
+      expect(placeBuilding(state, state.buildings, buildableById(doorId), 40, 40, { boundaryEdge: 'west' }).ok).toBe(false);
+      expect(removeBuilding(state, door.id).ok).toBe(true);
+      expect(top.wallLevel).toBe(0);
+    }
+  });
+
+  it('never stacks onto fences and never charges for failed or unaffordable placements', () => {
+    for (const id of ['wood-fence'] as const) {
       const state = setup();
       placeBuilding(state, state.buildings, buildableById(id), 40, 40, { boundaryEdge: 'north' });
       const wood = state.inventory.wood;

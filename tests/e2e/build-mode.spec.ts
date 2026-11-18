@@ -11,6 +11,42 @@ type Debug = { __game: { scene: { getScene(key: string): {
 } } } };
 
 for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 }]) {
+  test(`Build Mode places walls and ceilings on two-block doors at ${viewport.width}px`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize(viewport);
+    await openApp(page, '', 60_000);
+    await waitForDebugHandles(page);
+    const result = await page.evaluate(() => {
+      const scene = (globalThis as unknown as { __game: { scene: { getScene(key: string): { state: GameState; buildMode: BuildModeController } } } }).__game.scene.getScene('world');
+      const { state, buildMode } = scene;
+      state.player.x = 40.5 * 16; state.player.y = 41.5 * 16;
+      state.resourceNodes = []; state.buildings = []; state.inventory.wood = 30;
+      state.unlockedItemIds.push('wood-door', 'wood-wall', 'wood-ceiling');
+      buildMode.startPlacing('wood-door');
+      buildMode.moveGhostToWorld(40 * 16, 40.5 * 16);
+      const door = buildMode.confirm(false);
+      buildMode.startPlacing('wood-ceiling');
+      buildMode.moveGhostToWorld(40.5 * 16, 40.5 * 16);
+      const ceiling = buildMode.confirm(false);
+      buildMode.startPlacing('wood-wall');
+      buildMode.moveGhostToWorld(40 * 16, 40.5 * 16);
+      const preview = buildMode.getPresentationState();
+      const wall = buildMode.confirm(false);
+      return { door, ceiling, wall, preview };
+    });
+    expect(result).toMatchObject({ door: true, ceiling: true, wall: true, preview: { wallLevel: 2, valid: true } });
+    await expect.poll(() => page.evaluate(async () => {
+      const path = '/node_modules/three/build/three.module.js';
+      const THREE = await import(path);
+      const debug = globalThis as unknown as { __game: { scene: { getScene(key: string): { state: GameState } } }; __renderer3d: { entityVisuals: Map<string, { root: unknown }> } };
+      const buildings = debug.__game.scene.getScene('world').state.buildings;
+      const door = buildings.find(b => b.definitionId === 'wood-door')!;
+      const root = debug.__renderer3d.entityVisuals.get(`building:${door.id}`)?.root;
+      return { height: root ? Math.round(new THREE.Box3().setFromObject(root).max.y * 1e5) / 1e5 : 0,
+        wall: buildings.find(b => b.definitionId === 'wood-wall')?.wallLevel,
+        ceiling: buildings.find(b => b.definitionId === 'wood-ceiling')?.ceilingLevel };
+    })).toEqual({ height: 2.2, wall: 2, ceiling: 2 });
+  });
   test(`Build Mode spans ceilings above stacked walls at ${viewport.width}px`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize(viewport);

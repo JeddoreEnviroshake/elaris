@@ -57,7 +57,7 @@ export function isBuildingBoundaryStepBlocked(
   // and the centre may not step into its open interior. A centre already inside
   // one (a legacy save) may always step, so nobody is ever trapped.
   const walls = buildings
-    .filter((building) => buildableById(building.definitionId).boundaryClass === 'wall')
+    .filter((building) => buildableById(building.definitionId).boundaryClass === 'wall' && (building.wallLevel ?? 0) === 0)
     .map(wallSpriteBounds);
   return pointInsideWallArt(toX, toY, walls) && !pointInsideWallArt(fromX, fromY, walls);
 }
@@ -130,7 +130,7 @@ export function isBuildingBoundaryCrossingBlocked(
   // walks through the wall. Treat every wall sprite as the same axis-aligned
   // square so its collision is universal and does not depend on orientation.
   return buildings.some((building) => {
-    if (buildableById(building.definitionId).boundaryClass !== 'wall') return false;
+    if (buildableById(building.definitionId).boundaryClass !== 'wall' || (building.wallLevel ?? 0) > 0) return false;
     const bounds = wallSpriteBounds(building);
     return directionX !== 0
       ? horizontalMoveIntersectsOpenBounds(currentX, currentX + directionX * TILE_SIZE, currentY, bounds)

@@ -83,7 +83,7 @@ describe('registering at a workbench', () => {
     state.player.y = 10;
     const carried = tryCarryBlueprint(state, 'furnace')!;
     expect(canRegisterHere(state)).toBe(false);
-    expect(registerBlockedReason(state, carried.instanceId)).toBe('Register at a workbench');
+    expect(registerBlockedReason(state, carried.instanceId)).toBe('Blueprints must be registered while standing in front of a Workbench');
     expect(registerCarriedBlueprint(state, carried.instanceId)).toMatchObject({ ok: false });
     // Still in the bag, still unlearned: a refused registration costs nothing.
     expect(state.carriedBlueprints).toHaveLength(1);
