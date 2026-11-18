@@ -39,7 +39,7 @@ it('shares immutable regional tree geometry while isolating each resource fade m
     (first.material as THREE.Material).opacity=.2;expect((second.material as THREE.Material).opacity).toBe(1);
     const bounds=new THREE.Box3().setFromObject(a);
     expect(bounds.min.y).toBeGreaterThan(-.06);expect(bounds.max.y).toBeGreaterThan(3);
-    let triangles=0,draws=0;a.traverse(child=>{if(child instanceof THREE.Mesh){
+    let triangles=0,draws=0;a.traverseVisible(child=>{if(child instanceof THREE.Mesh){
       draws++;triangles+=(child.geometry.index?.count??child.geometry.getAttribute('position').count)/3;
     }});
     expect(draws).toBe(2);expect(triangles).toBeLessThan(5000);

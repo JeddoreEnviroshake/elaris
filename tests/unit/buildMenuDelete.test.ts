@@ -90,7 +90,7 @@ describe('build palette delete mode', () => {
     menu.setDeleteTarget(null);
 
     expect(deleteButton().disabled).toBe(true);
-    expect(document.body.textContent).toContain('Nothing placed nearby');
+    expect(document.body.textContent).toContain('Aim at a structure');
     menu.destroy();
   });
 

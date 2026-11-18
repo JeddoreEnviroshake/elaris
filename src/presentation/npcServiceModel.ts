@@ -191,7 +191,7 @@ function arcaneStudyOffer(state: GameState): NpcServiceOfferModel {
   const cost = nextArcaneStudyCost(state);
   const [next] = unknownBlueprintIds(state);
   const unavailable = !next
-    ? 'Selene has nothing left to teach you'
+    ? 'No further Arcane Study is available'
     : state.coins < cost ? `Need ${cost - state.coins} more coins` : null;
   const lesson = next ? next.replace(/-/g, ' ') : 'nothing';
   return offer(

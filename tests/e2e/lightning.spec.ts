@@ -1,0 +1,116 @@
+import { expect, test } from '@playwright/test';
+import { openApp, waitForDebugHandles } from './app';
+import type { GameState } from '../../src/simulation/state';
+
+type Debug = { __game: { scene: { getScene(key: string): { state: GameState; globalBalance: { publish(values: GameState['gameBalance']): Promise<number> }; lastAim: { x: number; y: number }; stickyTarget: unknown; refreshHudNow(): void } } } };
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  test(`lightning button fires independently at ${viewport.width}px`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.setViewportSize(viewport);
+    await openApp(page, 'render=3d', 60_000);
+    await waitForDebugHandles(page);
+    await page.evaluate(() => {
+      const scene = (globalThis as unknown as Debug).__game.scene.getScene('world');
+      const s = scene.state;
+      s.player.mana = 10; s.player.maxMana = 10;
+      s.gameBalance.characterDefaults.manaRegenBaseHundredths = 0;
+      s.player.attributes.manaRegen = 0;
+      s.actionCooldownUntilTick = 0; s.equippedToolId = null;
+      s.wildCreatures = []; s.raiders = [];
+      scene.stickyTarget = null; scene.lastAim = { x: 1, y: 0 };
+      scene.refreshHudNow();
+    });
+    const magic = page.getByRole('button', { name: 'Cast lightning bolt' });
+    await expect(magic).toBeVisible();
+    await expect(magic).toContainText('2 MP');
+    const box = (await magic.boundingBox())!;
+    const action = (await page.locator('[data-action-button]').boundingBox())!;
+    expect(box.x + box.width).toBeLessThan(action.x);
+    const hotbar = (await page.locator('[data-hotbar-dock]').boundingBox())!;
+    const overlaps = box.x < hotbar.x + hotbar.width && box.x + box.width > hotbar.x
+      && box.y < hotbar.y + hotbar.height && box.y + box.height > hotbar.y;
+    expect(overlaps).toBe(false);
+    await magic.click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.player.mana)).toBe(8);
+    await page.waitForTimeout(300);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.player.mana)).toBeLessThanOrEqual(4);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    const mana = await page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.player.mana);
+    await page.waitForTimeout(350);
+    expect(await page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.player.mana)).toBe(mana);
+    await page.evaluate(async () => {
+      const path = '/src/three/firstPersonView.ts';
+      (await import(path)).firstPersonView.setRequested('first-person');
+    });
+    await page.waitForTimeout(100);
+    await page.evaluate(() => {
+      const state = (globalThis as unknown as Debug).__game.scene.getScene('world').state;
+      state.player.mana = 2; state.actionCooldownUntilTick = 0;
+    });
+    await magic.click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.player.mana)).toBe(0);
+    await page.waitForTimeout(300);
+    await magic.click();
+    await expect(page.getByText('Not enough MP', { exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+    await page.evaluate(async () => {
+      const path = '/src/three/firstPersonView.ts';
+      (await import(path)).firstPersonView.setRequested('overhead');
+    });
+    await page.screenshot({ path: `output/lightning-${viewport.width}.png` });
+  });
+}
+
+
+for (const width of [1280, 390]) {
+  test(`Global lightning edits change object hits and HUD at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openApp(page, 'render=3d', 60_000); await waitForDebugHandles(page);
+    // Replace only the publishing boundary: this test never writes to the real global document.
+    await page.evaluate(async () => {
+      const scene = (globalThis as unknown as Debug).__game.scene.getScene('world'), s = scene.state;
+      scene.globalBalance.publish = async () => 123;
+      s.player.mana = 20; s.player.maxMana = 20; s.player.attributes.magic = 1;
+      s.gameBalance.characterDefaults.manaRegenBaseHundredths = 0; s.player.attributes.manaRegen = 0;
+      s.wildCreatures = []; s.raiders = []; s.buildings = [];
+      s.resourceNodes = [{ id: 'lightning-ui-tree', kind: 'tree', x: s.player.x + 28, y: s.player.y,
+        hp: 10, maxHp: 10, respawnAtTick: null }];
+      scene.stickyTarget = { kind: 'resource', id: 'lightning-ui-tree' };
+      scene.refreshHudNow();
+    });
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByRole('button', { name: 'Admin', exact: true }).click();
+    const admin = page.getByRole('dialog', { name: 'Admin stat editor' });
+    await admin.getByRole('tab', { name: 'Global Values' }).click();
+    const spell = admin.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Lightning Bolt/ }) });
+    await spell.locator('summary').click();
+    await expect(spell.getByLabel('MP per shot', { exact: true })).toHaveValue('2');
+    await spell.getByLabel('MP per shot', { exact: true }).fill('4');
+    await spell.getByLabel('Range (pixels)', { exact: true }).fill('80');
+    await spell.getByLabel('Shot cooldown (ticks, lower is faster)', { exact: true }).fill('20');
+    await spell.getByLabel('Bolt speed (pixels per second)', { exact: true }).fill('360');
+    await expect(spell.getByRole('checkbox')).toHaveCount(8);
+    await spell.getByRole('checkbox', { name: 'Tree → wood', exact: true }).locator('..').locator('..').getByLabel('Damage multiplier (base 1)', { exact: true }).fill('1.5');
+    await page.screenshot({ path: `output/lightning-admin-${width}.png` });
+    await admin.getByRole('button', { name: 'Publish Global Values', exact: true }).click();
+    await expect(admin.getByText('Firebase revision 123 published and applied', { exact: true })).toBeVisible();
+    await admin.getByRole('button', { name: 'Close', exact: true }).click();
+    const menu = page.getByRole('dialog', { name: 'Game menu', exact: true });
+    if (await menu.isVisible()) await page.keyboard.press('Escape');
+    const magic = page.getByRole('button', { name: 'Cast lightning bolt' });
+    await expect(magic).toContainText('4 MP');
+    // Admin reconciliation adjusts the fixture to the resource definition; set only its current HP back.
+    await page.evaluate(() => {
+      const s = (globalThis as unknown as Debug).__game.scene.getScene('world').state;
+      s.resourceNodes[0]!.hp = 10; s.actionCooldownUntilTick = 0;
+    });
+    await magic.click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.resourceNodes[0]!.hp)).toBe(5);
+    expect(await page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.player.mana)).toBe(16);
+  });
+}

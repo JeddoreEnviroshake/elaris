@@ -633,14 +633,30 @@ export class AdminPanel {
     }
     this.content.appendChild(tiers);
 
+    const damageHelp = div({ margin: '12px 0', fontSize: '12px', lineHeight: '1.5' });
+    damageHelp.textContent = 'Damage = (target base + stat and equipment bonuses) × damage multiplier. '
+      + 'Use 1 for normal damage, 1.5 for 50% more, 2 for double, or 0.25 for a quarter. '
+      + 'Zero disables that target. Damage rounds to whole HP, with a minimum of 1 for an enabled hit. '
+      + 'Bow shots use Your shot damage as their base.';
+    this.content.append(damageHelp, this.heading('Lightning Bolt'));
+    const lightning = this.draft.gameBalance.lightning;
+    const spell = this.details('Lightning Bolt', `${lightning.manaCost} MP per shot`);
+    const spellBody = spell.querySelector('[data-body]')!;
+    spellBody.append(
+      this.numberField('MP per shot', lightning.manaCost, v => { lightning.manaCost = v; }, 0),
+      this.numberField('Shot cooldown (ticks, lower is faster)', lightning.cooldownTicks, v => { lightning.cooldownTicks = v; }, 1),
+      this.numberField('Range (pixels)', lightning.rangePx, v => { lightning.rangePx = v; }, 1),
+      this.numberField('Bolt speed (pixels per second)', lightning.speedPxPerSecond, v => { lightning.speedPxPerSecond = v; }, 1),
+    );
+    for (const target of STRIKE_TARGETS) spellBody.appendChild(this.damageTargetEditor(target, lightning));
+    this.content.appendChild(spell);
+
     this.content.append(this.heading('Bare Hands'));
     const hands = this.details('Bare Hands', `Speed ${this.draft.gameBalance.hands.actionTicks} ticks`);
     const handBody = hands.querySelector('[data-body]')!;
     handBody.appendChild(this.numberField('Action ticks (lower is faster)', this.draft.gameBalance.hands.actionTicks, (v) => { this.draft.gameBalance.hands.actionTicks = v; }, 1));
     handBody.appendChild(this.numberField('Range (pixels)', this.draft.gameBalance.hands.rangePx, (v) => { this.draft.gameBalance.hands.rangePx = v; }, 1));
-    for (const kind of STRIKE_TARGETS) handBody.appendChild(this.targetEditor(kind, this.draft.gameBalance.hands.damageByTarget[kind], 0, (damage) => {
-      this.draft.gameBalance.hands.damageByTarget[kind] = damage;
-    }, false));
+    for (const kind of STRIKE_TARGETS) handBody.appendChild(this.damageTargetEditor(kind, this.draft.gameBalance.hands));
     this.content.appendChild(hands);
 
     // Base tiers first, then one heading per variant grade. Variants all carry
@@ -685,11 +701,8 @@ export class AdminPanel {
         const costs = this.grid();
         for (const resource of GATHERABLE_RESOURCE_IDS) costs.appendChild(this.numberField(this.pretty(resource), editable.craftCost[resource], (v) => { editable.craftCost[resource] = v; }, 0));
         body.appendChild(costs);
-        body.appendChild(this.subheading('Valid objects, damage & target wear'));
-        for (const kind of STRIKE_TARGETS) body.appendChild(this.targetEditor(
-          kind, editable.damageByTarget[kind], editable.wearMultiplierByTarget[kind],
-          (damage, wear) => { editable.damageByTarget[kind] = damage; editable.wearMultiplierByTarget[kind] = wear; },
-        ));
+        body.appendChild(this.subheading('Valid objects, damage multipliers & target wear'));
+        for (const kind of STRIKE_TARGETS) body.appendChild(this.damageTargetEditor(kind, editable, definition.kind === 'bow' ? this.draft.gameBalance.defense.playerShotDamage : undefined));
         this.content.appendChild(details);
       }
     }
@@ -1144,23 +1157,40 @@ export class AdminPanel {
     }
   }
 
+  private damageTargetEditor(
+    kind: StrikeTarget,
+    loadout: { damageByTarget: Record<StrikeTarget, number>; damageMultiplierBpsByTarget: Record<StrikeTarget, number>; wearMultiplierByTarget?: Record<StrikeTarget, number> },
+    shotBase?: number,
+  ): HTMLElement {
+    const base = loadout.damageByTarget[kind];
+    return this.targetEditor(kind, base > 0 ? loadout.damageMultiplierBpsByTarget[kind] : 0,
+      loadout.wearMultiplierByTarget?.[kind] ?? 0, (multiplier, wear) => {
+        loadout.damageMultiplierBpsByTarget[kind] = multiplier;
+        if (multiplier > 0 && loadout.damageByTarget[kind] === 0) {
+          loadout.damageByTarget[kind] = Math.max(1, ...Object.values(loadout.damageByTarget));
+        }
+        if (loadout.wearMultiplierByTarget) loadout.wearMultiplierByTarget[kind] = wear;
+      }, !!loadout.wearMultiplierByTarget, shotBase ?? (base || Math.max(1, ...Object.values(loadout.damageByTarget))));
+  }
+
   private targetEditor(
     kind: StrikeTarget,
     initialDamage: number,
     initialWear: number,
     set: (damage: number, wear: number) => void,
     showWear = true,
+    baseDamage = 1,
   ): HTMLElement {
     const row = div({ display: 'grid', gridTemplateColumns: 'minmax(145px, 1.2fr) 1fr 1fr', gap: '8px', alignItems: 'end', marginTop: '8px', padding: '9px', borderRadius: '9px', background: 'rgba(255,255,255,0.045)' });
     let damage = initialDamage; let wear = initialWear;
     const enabled = this.checkboxField(TARGET_LABELS[kind], damage > 0, (checked) => {
-      damage = checked ? Math.max(1, damage) : 0;
+      damage = checked ? Math.max(10_000, damage) : 0;
       if (checked) wear = Math.max(1, wear);
-      damageInput.value = String(damage); wearInput.value = String(wear);
+      damageInput.value = String(damage / 10_000); wearInput.value = String(wear);
       damageInput.disabled = !checked; wearInput.disabled = !checked || !showWear;
       set(damage, wear);
     });
-    const damageField = this.numberField('Damage', damage, (v) => { damage = v; set(damage, wear); }, 0);
+    const damageField = this.scaledField(`Damage multiplier (base ${baseDamage})`, damage, 10_000, (v) => { damage = v; set(damage, wear); });
     const damageInput = damageField.querySelector('input')!;
     const wearField = this.numberField('Wear multiplier', wear, (v) => { wear = v; set(damage, wear); }, 0);
     const wearInput = wearField.querySelector('input')!;

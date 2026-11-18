@@ -4,9 +4,13 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { GameState, ResourceNodeState } from '../simulation/state';
 import { TILE_SIZE } from '../config/platform';
+import { PerformanceScene } from './performanceScene';
 
 /** A restrained photographic finish; DOM text and controls remain sharp. */
 export class SceneFinish {
+  performanceMode = false;
+  readonly performanceScene = new PerformanceScene();
+  readonly focus = { x: 0, z: 0 };
   readonly stats = {drawCalls:0,triangles:0};
   private readonly composer: EffectComposer;
   private readonly output = new OutputPass();
@@ -15,7 +19,12 @@ export class SceneFinish {
 
   constructor(private readonly renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera,
     foreground: { scene: THREE.Scene; camera: THREE.Camera }) {
-    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2 });
+    const target = new THREE.WebGLRenderTarget(1, 1, {
+      type: THREE.HalfFloatType, samples: 2,
+      // Depth is used only while drawing the scene/hands. OutputPass samples
+      // colour alone; resolving MSAA depth is wasted bandwidth (costly on ANGLE).
+      resolveDepthBuffer: false, resolveStencilBuffer: false,
+    });
     this.composer = new EffectComposer(renderer, target);
     this.renderPass = new RenderPass(scene, camera);
     this.composer.addPass(this.renderPass);
@@ -60,8 +69,25 @@ export class SceneFinish {
   setCamera(camera: THREE.Camera): void { this.renderPass.camera = camera; }
   setForegroundEnabled(enabled: boolean): void { this.foregroundPass.enabled = enabled; }
 
-  render(): void { this.renderer.info.reset(); this.composer.render(); }
-  dispose(): void { this.output.dispose(); this.composer.dispose(); }
+  render(): void {
+    this.renderer.info.reset();
+    if (!this.performanceMode) { this.composer.render(); return; }
+    // Software rendering goes straight to the canvas: no half-float buffers,
+    // MSAA resolves or full-screen grading pass. Built-in tone mapping remains.
+    this.renderer.setRenderTarget(null);
+    this.performanceScene.render(this.renderer, this.renderPass.scene, this.renderPass.camera, this.focus);
+    this.stats.drawCalls = this.renderer.info.render.calls;
+    this.stats.triangles = this.renderer.info.render.triangles;
+    if (this.foregroundPass.enabled) {
+      const autoClear = this.renderer.autoClear;
+      this.renderer.autoClear = false;
+      try {
+        this.renderer.clearDepth();
+        this.performanceScene.render(this.renderer, this.foregroundPass.scene, this.foregroundPass.camera, { x: 0, z: 0 });
+      } finally { this.renderer.autoClear = autoClear; }
+    }
+  }
+  dispose(): void { this.performanceScene.clear(); this.output.dispose(); this.composer.dispose(); }
 }
 
 /** Soft, inexpensive grounding for the whole roster in one instanced draw. */

@@ -7,8 +7,8 @@ import { BAG_ITEM_LABELS } from '../config/balance';
 
 export const HOTBAR_SLOTS = 5;
 
-/** Hold duration before a slot drops its tool, matching the world long-press. */
-const REMOVE_HOLD_MS = 550;
+/** Hold duration before a slot can be dragged, matching the world long-press. */
+const DRAG_HOLD_MS = 550;
 /** Preference-sized, so localStorage rather than the save repository. */
 const LAYOUT_STORAGE_KEY = 'elaris.hotbar-layout';
 
@@ -34,8 +34,8 @@ export interface HotbarActions {
 /**
  * Bottom-center 1–5 hotbar mirroring the first HOTBAR_SLOTS tool slots of the
  * inventory. Selecting an equipped tool switches to bare hands; selecting
- * another equips it. Pressing and holding removes that tool from the bar, letting
- * the tools behind it slide up. Removal only hides the tool here — it stays in
+ * another equips it. Hold to drag a slot into a new position, or drop it above
+ * the bar to remove it. Removal only hides the tool here — it stays in
  * the inventory, and equipping it there puts it back on the bar. Slots shrink
  * via CSS clamp on narrow phones so the strip clears the joystick and the
  * Gather button; it hides while a build ghost is out because the placement
@@ -58,14 +58,17 @@ export class Hotbar {
   private readonly slotSignatures:string[]=Array(HOTBAR_SLOTS).fill('');
   private quiverSignature='';
   private suppressed = false;
-  /** Tool instance ids the player long-pressed off the bar. */
+  /** Tool instance ids the player dragged off the bar. */
   private readonly hidden: Set<string>;
   /** Tool instance ids assigned from the Bag, in slot order. */
   private assigned: string[];
   private holdTimer = 0;
-  private holdSlot: HTMLButtonElement | null = null;
-  /** Set when a hold fired, so the trailing click does not also equip. */
-  private removedByHold = false;
+  private gesture: { index: number; id: string; pointerId: number; x: number; y: number;
+    startX: number; startY: number; dragging: boolean } | null = null;
+  private dragPreview: HTMLButtonElement | null = null;
+  private dragHint: HTMLDivElement | null = null;
+  /** Consume the click generated after a drag or cancelled gesture. */
+  private suppressClick = false;
 
   constructor(
     parent: HTMLElement,
@@ -173,16 +176,16 @@ export class Hotbar {
       slot.append(key, icon, bar);
       slot.addEventListener('click', (event) => {
         event.stopPropagation();
-        if (this.removedByHold) return;
+        if (this.suppressClick) { this.suppressClick = false; return; }
         this.select(index);
       });
       slot.addEventListener('pointerdown', (event) => {
         event.stopPropagation();
-        this.beginHold(index);
+        if (event.button !== 0 || event.isPrimary === false) return;
+        this.beginHold(index, event);
       });
-      for (const done of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
-        slot.addEventListener(done, () => this.cancelHold());
-      }
+      slot.addEventListener('contextmenu', (event) => event.preventDefault());
+      slot.addEventListener('lostpointercapture', this.cancelDrag);
       this.slots.push({ slot, icon, bar, fill });
       this.root.appendChild(slot);
     }
@@ -259,31 +262,134 @@ export class Hotbar {
     return this.entries().some((entry) => entry.kind === 'tool' && entry.entry.tool.instanceId === instanceId);
   }
 
-  private beginHold(index: number): void {
+  private entryId(entry: HotbarEntry): string {
+    return entry.kind === 'item' ? ITEM_PREFIX + entry.resource : entry.entry.tool.instanceId;
+  }
+
+  private beginHold(index: number, event: PointerEvent): void {
     this.cancelHold();
-    this.removedByHold = false;
-    if (!this.entries()[index]) return;
-    this.holdSlot = this.slots[index]!.slot;
-    // Shrinks over the hold so the wait reads as a deliberate gesture.
-    this.holdSlot.style.transition = `transform ${REMOVE_HOLD_MS}ms linear`;
-    this.holdSlot.style.transform = 'scale(0.82)';
+    this.suppressClick = false;
+    const entry = this.entries()[index];
+    if (!entry) return;
+    this.gesture = { index, id: this.entryId(entry), pointerId: event.pointerId,
+      x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, dragging: false };
+    const slot = this.slots[index]!.slot;
+    slot.setPointerCapture?.(event.pointerId);
+    slot.style.transition = `transform ${DRAG_HOLD_MS}ms linear`;
+    slot.style.transform = 'scale(0.9)';
+    window.addEventListener('pointermove', this.moveDrag);
+    window.addEventListener('pointerup', this.finishDrag);
+    window.addEventListener('pointercancel', this.cancelDrag);
+    window.addEventListener('blur', this.cancelDrag);
     this.holdTimer = window.setTimeout(() => {
       this.holdTimer = 0;
-      this.removedByHold = true;
-      this.cancelHold();
-      this.removeSlot(index);
-    }, REMOVE_HOLD_MS);
+      if (!this.gesture) return;
+      this.gesture.dragging = true;
+      this.suppressClick = true;
+      this.dragPreview = slot.cloneNode(true) as HTMLButtonElement;
+      Object.assign(this.dragPreview.style, { position: 'fixed', width: `${slot.getBoundingClientRect().width}px`,
+        pointerEvents: 'none', zIndex: '1000', margin: '0', transition: 'none', transform: 'translate(-50%, -50%) scale(1.1)' });
+      this.dragPreview.setAttribute('aria-hidden', 'true');
+      this.dragPreview.tabIndex = -1;
+      document.body.appendChild(this.dragPreview);
+      this.dragHint = document.createElement('div');
+      this.dragHint.textContent = 'Drag to rearrange · Drag up to remove';
+      Object.assign(this.dragHint.style, { position: 'absolute', bottom: '100%', marginBottom: '12px',
+        whiteSpace: 'nowrap', padding: '6px 10px', borderRadius: '8px', background: '#09140e',
+        color: '#ffe08a', font: '600 12px system-ui', pointerEvents: 'none' });
+      this.column.appendChild(this.dragHint);
+      slot.style.visibility = 'hidden';
+      this.updateDrag();
+    }, DRAG_HOLD_MS);
   }
+
+  private moveDrag = (event: PointerEvent): void => {
+    const gesture = this.gesture;
+    if (!gesture || event.pointerId !== gesture.pointerId) return;
+    gesture.x = event.clientX;
+    gesture.y = event.clientY;
+    if (!gesture.dragging) {
+      if (Math.hypot(gesture.x - gesture.startX, gesture.y - gesture.startY) > 10) this.cancelDrag();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    this.updateDrag();
+  };
+
+  private dropTarget(x: number, y: number): number {
+    return this.slots.findIndex(({ slot }) => {
+      const rect = slot.getBoundingClientRect();
+      return x >= rect.left - 3 && x <= rect.right + 3 && y >= rect.top && y <= rect.bottom;
+    });
+  }
+
+  private updateDrag(): void {
+    const gesture = this.gesture;
+    if (!gesture || !this.dragPreview) return;
+    this.dragPreview.style.left = `${gesture.x}px`;
+    this.dragPreview.style.top = `${gesture.y}px`;
+    const remove = gesture.y < this.root.getBoundingClientRect().top - 16;
+    this.dragPreview.style.outline = remove ? '2px solid #ff9d8a' : '2px solid #ffe08a';
+    if (this.dragHint) this.dragHint.textContent = remove ? 'Release to remove from hotbar' : 'Drag to rearrange · Drag up to remove';
+    const target = remove ? -1 : this.dropTarget(gesture.x, gesture.y);
+    this.slots.forEach(({ slot }, index) => { slot.style.outline = index === target ? '2px solid #ffe08a' : ''; });
+  }
+
+  private finishDrag = (event: PointerEvent): void => {
+    const gesture = this.gesture;
+    if (!gesture || event.pointerId !== gesture.pointerId) return;
+    if (gesture.dragging) {
+      event.stopPropagation();
+      const entries = this.entries();
+      const source = entries.findIndex((entry) => this.entryId(entry) === gesture.id);
+      if (source !== -1) {
+        if (event.clientY < this.root.getBoundingClientRect().top - 16) this.removeSlot(source);
+        else {
+          const target = this.dropTarget(event.clientX, event.clientY);
+          if (target !== -1 && target !== source) {
+            const ids = entries.map((entry) => this.entryId(entry));
+            ids.splice(source, 1);
+            ids.splice(Math.min(target, ids.length), 0, gesture.id);
+            this.assigned = ids;
+            this.persist();
+            this.refresh();
+          }
+        }
+      }
+    }
+    this.cancelHold();
+  };
+
+  private cancelDrag = (event?: Event): void => {
+    if (!this.gesture || (event && 'pointerId' in event && event.pointerId !== this.gesture.pointerId)) return;
+    this.suppressClick = true;
+    this.cancelHold();
+  };
 
   private cancelHold(): void {
     if (this.holdTimer) {
       window.clearTimeout(this.holdTimer);
       this.holdTimer = 0;
     }
-    if (!this.holdSlot) return;
-    this.holdSlot.style.transition = 'transform 120ms ease-out';
-    this.holdSlot.style.transform = '';
-    this.holdSlot = null;
+    window.removeEventListener('pointermove', this.moveDrag);
+    window.removeEventListener('pointerup', this.finishDrag);
+    window.removeEventListener('pointercancel', this.cancelDrag);
+    window.removeEventListener('blur', this.cancelDrag);
+    const gesture = this.gesture;
+    this.gesture = null;
+    if (gesture) {
+      const slot = this.slots[gesture.index]!.slot;
+      if (slot.hasPointerCapture?.(gesture.pointerId)) slot.releasePointerCapture(gesture.pointerId);
+      slot.style.transition = 'transform 120ms ease-out';
+      slot.style.transform = '';
+      slot.style.visibility = '';
+    }
+    this.slots.forEach(({ slot }) => { slot.style.outline = ''; });
+    this.dragPreview?.remove();
+    this.dragPreview = null;
+    this.dragHint?.remove();
+    this.dragHint = null;
   }
 
   refresh(): void {
@@ -304,7 +410,7 @@ export class Hotbar {
         slot.style.opacity = current.count > 0 ? '1' : '0.45';
         slot.style.borderColor = 'rgba(255,224,138,0.45)';
         slot.setAttribute('aria-pressed', 'false');
-        slot.setAttribute('aria-label', `Hotbar slot ${index + 1}: ${label} ×${current.count}. Tap to use. Hold to remove from the bar.`);
+        slot.setAttribute('aria-label', `Hotbar slot ${index + 1}: ${label} ×${current.count}. Tap to use. Hold and drag to rearrange; drag up to remove from the bar.`);
         setUiIcon(icon, ITEM_ICONS[current.resource] ?? 'bag', 19);
         bar.style.display = 'none';
         let count = slot.querySelector<HTMLSpanElement>('[data-item-count]');
@@ -338,7 +444,7 @@ export class Hotbar {
       slot.setAttribute('aria-pressed', equipped ? 'true' : 'false');
       slot.setAttribute(
         'aria-label',
-        `Hotbar slot ${index + 1}: ${toolDefinition(tool.definitionId).displayName} ${tool.durability}/${tool.maxDurability}. Tap to ${equipped ? 'switch to bare hands' : 'equip'}. Hold to remove from the bar.`,
+        `Hotbar slot ${index + 1}: ${toolDefinition(tool.definitionId).displayName} ${tool.durability}/${tool.maxDurability}. Tap to ${equipped ? 'switch to bare hands' : 'equip'}. Hold and drag to rearrange; drag up to remove from the bar.`,
       );
       setUiIcon(icon, toolDefinition(tool.definitionId).kind, 19);
       bar.style.display = 'block';
@@ -372,6 +478,7 @@ export class Hotbar {
   setSuppressed(suppressed: boolean): void {
     if (suppressed === this.suppressed) return;
     this.suppressed = suppressed;
+    if (suppressed) this.cancelDrag();
     this.column.style.display = suppressed ? 'none' : 'flex';
   }
 
@@ -438,7 +545,7 @@ export class Hotbar {
 }
 
 interface HotbarLayout {
-  /** Tools long-pressed off the bar. */
+  /** Tools dragged off the bar. */
   hidden: string[];
   /** Tools assigned from the Bag, in slot order. */
   assigned: string[];

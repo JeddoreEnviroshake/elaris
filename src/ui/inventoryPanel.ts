@@ -8,6 +8,7 @@ import { RAIL_BOTTOMS, div, railButton, uiButton, wireDisclosure } from './contr
 import { durabilityColor, inventorySlotEntries } from './inventorySlots';
 import { createUiIcon, setUiIcon, type UiIconName } from './icons';
 import { characterPortrait } from './portraits';
+import { createGraphicsControl } from './graphicsControl';
 
 export interface InventoryPanelActions {
   /** A tool cell was tapped; equipping stays explicit. */
@@ -40,7 +41,7 @@ export interface InventoryPanelActions {
   onQuitToMenu?: () => void | Promise<void>;
 }
 
-export type MenuTabId = 'codex' | 'bag' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration';
+export type MenuTabId = 'settings' | 'codex' | 'bag' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration';
 
 interface MenuTab {
   label:string;
@@ -49,8 +50,9 @@ interface MenuTab {
   onActivate: (() => void) | undefined;
 }
 
-const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'build', 'blueprints', 'quests', 'restoration', 'creatures', 'codex', 'character', 'shelter', 'paddock', 'supply-run', 'garden'];
+const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'build', 'blueprints', 'quests', 'restoration', 'creatures', 'codex', 'character', 'shelter', 'paddock', 'supply-run', 'garden', 'settings'];
 const TAB_ART:Record<MenuTabId,{icon:UiIconName;description:string}>={
+  settings:{icon:'gear',description:'Graphics & device preferences'},
   codex:{icon:'quest',description:'Discoveries, uses & creature foods'},
   restoration:{icon:'shelter',description:'Bring the people of Elaris home'},
   bag:{icon:'bag',description:'Equipment & supplies'},craft:{icon:'craft',description:'Tools, equipment & supplies'},build:{icon:'build',description:'Structures, furniture & workstations'},
@@ -206,6 +208,13 @@ export class InventoryPanel {
     this.root.append(this.menuButton,this.backdrop,this.panel);
     parent.appendChild(this.root);
     this.registerTab('bag', 'Bag', this.bagContent, () => this.refresh());
+    const settings = div({});
+    const graphicsHeading = document.createElement('h2'); graphicsHeading.textContent = 'Graphics';
+    const graphicsHint = document.createElement('p');
+    graphicsHint.textContent = 'Automatic chooses Performance when software rendering is detected. Choose Performance on slower computers for a softer world image, simpler effects and up to 30 FPS. Interface text, controls and gameplay stay the same.';
+    Object.assign(graphicsHint.style, { lineHeight: '1.6', maxWidth: '520px' });
+    settings.append(graphicsHeading, createGraphicsControl(), graphicsHint);
+    this.registerTab('settings', 'Settings', settings);
   }
 
   get open(): boolean {

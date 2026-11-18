@@ -1,8 +1,11 @@
 import { TILE_SIZE } from '../config/platform';
-import { gameToolDefinition, PLAYER_ARROW_DROP_AT_RANGE_TILES } from '../config/balance';
+import { gameToolDefinition, PLAYER_ARROW_DROP_AT_RANGE_TILES, type StrikeTarget } from '../config/balance';
 import { isOpeningTuftle } from '../content/onboarding';
-import { equippedBow } from './gameplayCommands';
-import { payUseCost, useCostShortfall } from './strike';
+import { equippedBow, damageResourceNode, damageStructure, structureHp, structureMaxHp } from './gameplayCommands';
+import { buildingCenterPx, effectiveBoundaryEdge, effectiveBuildingDimensions } from './buildingGeometry';
+import { buildableById } from '../content/buildingParts';
+import { multipliedDamage, payUseCost, useCostShortfall } from './strike';
+import { magicDamageBonus, magicStaffPowerBonus } from './characterProgression';
 import { damageRaider, nearestRaiderInRange, playerShotDamage, playerShotRangePx } from './raids';
 import { nearestHuntableCreature } from './creatureStrike';
 import { damageWildCreature } from './tameChance';
@@ -12,6 +15,8 @@ import type { GameState } from './state';
 
 export interface PlayerArrow {
   id: number;
+  /** Absent on existing saves and bow arrows. */
+  kind?: 'lightning';
   originX: number;
   originY: number;
   x: number;
@@ -27,7 +32,8 @@ export interface PlayerArrow {
 }
 
 export interface PlayerArrowHit {
-  kind: 'raider' | 'creature';
+  kind: 'raider' | 'creature' | 'resource' | 'structure';
+  projectileKind?: 'lightning';
   id: string;
   x: number;
   y: number;
@@ -83,8 +89,8 @@ export function autoTargetArrowAim(
   fallback: { x: number; y: number },
   pitchDegrees = 0,
   preferred?: { kind: 'raider' | 'creature'; id: string } | null,
+  range = playerShotRangePx(state),
 ): { direction: { x: number; y: number }; pitchDegrees: number } {
-  const range = playerShotRangePx(state);
   const selected = preferred?.kind === 'raider'
     ? state.raiders.find((enemy) => enemy.id === preferred.id)
     : preferred?.kind === 'creature'
@@ -118,7 +124,7 @@ export function fireDirectionalArrow(state: GameState, aim: { x: number; y: numb
     x: state.player.x * 1000, y: state.player.y * 1000, height: 1050,
     dx: Math.round(aim.x / length * 1000), dy: Math.round(aim.y / length * 1000),
     slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
-    distance: 0, range: playerShotRangePx(state), damage: playerShotDamage(state),
+    distance: 0, range: playerShotRangePx(state), damage: playerShotDamage(state, null),
   });
   payUseCost(state, definition.useCost);
   state.actionCooldownUntilTick = state.tick + state.gameBalance.defense.playerShotCooldownTicks;
@@ -127,7 +133,54 @@ export function fireDirectionalArrow(state: GameState, aim: { x: number; y: numb
   return { ok: true, message: bow.durability === 0 ? 'Arrow fired · Bow broke' : 'Arrow fired' };
 }
 
+/** A deliberate resource/building lock takes precedence over automatic hostile aim. */
+export function autoTargetLightningAim(state: GameState, fallback: { x: number; y: number }, pitchDegrees = 0,
+  preferred?: { kind: string; id: string } | null): { direction: { x: number; y: number }; pitchDegrees: number } {
+  const range = state.gameBalance.lightning.rangePx;
+  const node = preferred?.kind === 'resource' ? state.resourceNodes.find(n => n.id === preferred.id && n.hp > 0) : null;
+  const building = preferred && ['building', 'facility', 'garden', 'woodlot', 'structure'].includes(preferred.kind)
+    ? state.buildings.find(b => b.id === preferred.id && structureMaxHp(b, state.gameBalance) !== null) : null;
+  const point = node ?? (building ? buildingCenterPx(building) : null);
+  if (point) {
+    const x = point.x - state.player.x, y = point.y - state.player.y;
+    const distance = Math.hypot(x, y);
+    if (distance > 0 && distance <= range) return { direction: { x: x / distance, y: y / distance }, pitchDegrees: 0 };
+  }
+  const enemy: { kind: 'raider' | 'creature'; id: string } | null = preferred?.kind === 'raider' || preferred?.kind === 'creature'
+    ? { kind: preferred.kind, id: preferred.id } : null;
+  return autoTargetArrowAim(state, fallback, pitchDegrees, enemy, range);
+}
+
+/** Base spell damage plus Magic and a usable staff, scaled for the target. */
+export function lightningDamage(state: GameState, target: StrikeTarget): number {
+  const spell = state.gameBalance.lightning;
+  const base = spell.damageByTarget[target];
+  return multipliedDamage(base > 0 ? base + magicDamageBonus(state) + magicStaffPowerBonus(state) : 0,
+    spell.damageMultiplierBpsByTarget[target]);
+}
+
+export function fireLightningBolt(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0): { ok: boolean; message: string } {
+  if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
+  if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
+  const spell = state.gameBalance.lightning;
+  if (state.player.mana < spell.manaCost) return { ok: false, message: 'Not enough MP' };
+  const length = Math.hypot(aim.x, aim.y);
+  if (!Number.isFinite(length) || length === 0 || !Number.isFinite(pitchDegrees)) return { ok: false, message: 'Choose a direction to cast' };
+  const flight = runtime(state);
+  flight.arrows.push({
+    id: ++flight.nextId, kind: 'lightning', originX: state.player.x, originY: state.player.y,
+    x: state.player.x * 1000, y: state.player.y * 1000, height: 1050,
+    dx: Math.round(aim.x / length * 1000), dy: Math.round(aim.y / length * 1000),
+    slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
+    distance: 0, range: spell.rangePx, damage: lightningDamage(state, 'creature'),
+  });
+  state.player.mana -= spell.manaCost;
+  state.actionCooldownUntilTick = state.tick + spell.cooldownTicks;
+  return { ok: true, message: 'Lightning bolt fired' };
+}
+
 function heightAt(arrow: PlayerArrow, distance: number): number {
+  if (arrow.kind === 'lightning') return 1.05 + arrow.slope / 1000 * distance / TILE_SIZE;
   // Gravity acts throughout flight. Longer-range bows have a flatter curve,
   // while a level shot remains within the body hitbox at its effective range.
   const progress = distance / Math.max(1, arrow.range);
@@ -147,12 +200,33 @@ export function advancePlayerArrows(state: GameState): boolean {
   let changed = false;
   flight.arrows = flight.arrows.filter((arrow) => {
     const before = arrow.distance / 1000;
-    const after = before + TILE_SIZE * 18 / 60;
-    let hit: { kind: 'raider' | 'creature'; id: string; distance: number } | null = null;
+    const lightning = arrow.kind === 'lightning';
+    const after = lightning ? Math.min(arrow.range, before + state.gameBalance.lightning.speedPxPerSecond / 60) : before + TILE_SIZE * 18 / 60;
+    let hit: { kind: PlayerArrowHit['kind']; id: string; distance: number } | null = null;
+    if (lightning) {
+      for (const node of state.resourceNodes) {
+        if (node.hp <= 0 || lightningDamage(state, node.kind) === 0) continue;
+        const entry = circleEntry(arrow, node.x, node.y, TILE_SIZE * .4, before, after);
+        if (entry !== null && (!hit || entry < hit.distance)) hit = { kind: 'resource', id: node.id, distance: entry };
+      }
+      for (const building of state.buildings) {
+        if ((structureHp(building, state.gameBalance) ?? 0) <= 0 || lightningDamage(state, 'structure') === 0) continue;
+        const center = buildingCenterPx(building), size = effectiveBuildingDimensions(building);
+        let width = size.tilesWide * TILE_SIZE, depth = size.tilesHigh * TILE_SIZE;
+        if (buildableById(building.definitionId).layer === 'boundary') {
+          const edge = effectiveBoundaryEdge(building);
+          if (edge === 'north' || edge === 'south') depth = TILE_SIZE * .15;
+          else width = TILE_SIZE * .15;
+        }
+        const entry = boxEntry(arrow, center.x, center.y, width, depth, before, after);
+        if (entry !== null && (!hit || entry < hit.distance)) hit = { kind: 'structure', id: building.id, distance: entry };
+      }
+    }
     for (const kind of ['raider', 'creature'] as const) {
       const entities = kind === 'raider' ? state.raiders : state.wildCreatures;
       for (const entity of entities) {
-        if (entity.hp <= 0) continue;
+        if (entity.hp <= 0 || (lightning ? lightningDamage(state, kind) === 0
+          : state.gameBalance.tools.bow.damageMultiplierBpsByTarget[kind] === 0)) continue;
         const x = entity.x - arrow.originX; const y = entity.y - arrow.originY;
         const along = (x * arrow.dx + y * arrow.dy) / 1000;
         const side = (x * arrow.dy - y * arrow.dx) / 1000;
@@ -166,22 +240,41 @@ export function advancePlayerArrows(state: GameState): boolean {
         if (!hit || entry < hit.distance) hit = { kind, id: entity.id, distance: entry };
       }
     }
+    if (hit && (hit.kind === 'resource' || hit.kind === 'structure')) {
+      const node = hit.kind === 'resource' ? state.resourceNodes.find(n => n.id === hit.id)! : null;
+      const building = hit.kind === 'structure' ? state.buildings.find(b => b.id === hit.id)! : null;
+      const target: StrikeTarget = node ? node.kind : 'structure';
+      const damage = lightningDamage(state, target);
+      const hp = node ? node.hp : structureHp(building!, state.gameBalance)!;
+      const point = node ?? buildingCenterPx(building!);
+      if (node) damageResourceNode(state, node, damage);
+      else damageStructure(state, building!.id, damage);
+      const remaining = node ? node.hp : building!.hp ?? hp;
+      const hits = hitEvents.get(state) ?? [];
+      hitEvents.set(state, hits);
+      hits.push({ kind: hit.kind, projectileKind: 'lightning', id: hit.id, x: point.x, y: point.y,
+        damage: hp - remaining, killed: remaining === 0 });
+      changed = true;
+      return false;
+    }
     if (hit) {
       const entity = hit.kind === 'raider'
         ? state.raiders.find((raider) => raider.id === hit.id)!
         : state.wildCreatures.find((creature) => creature.id === hit.id)!;
       if (hit.kind === 'creature' && isOpeningTuftle(state, hit.id)) return false;
       const hp = entity.hp;
-      if (hit.kind === 'raider') damageRaider(state, state.raiders.find((raider) => raider.id === hit.id)!, arrow.damage);
+      const damage = lightning ? lightningDamage(state, hit.kind as 'raider' | 'creature')
+        : multipliedDamage(arrow.damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget[hit.kind as 'raider' | 'creature']);
+      if (hit.kind === 'raider') damageRaider(state, state.raiders.find((raider) => raider.id === hit.id)!, damage);
       else {
         const creature = state.wildCreatures.find((wild) => wild.id === hit.id)!;
-        damageWildCreature(state, creature, arrow.damage);
+        damageWildCreature(state, creature, damage);
         provokeCreature(state, creature);
         if (creature.hp === 0) awardCreatureDefeat(state, creature);
       }
       const hits = hitEvents.get(state) ?? [];
       hitEvents.set(state, hits);
-      hits.push({ kind: hit.kind, id: hit.id, x: entity.x, y: entity.y, damage: hp - entity.hp, killed: entity.hp === 0 });
+      hits.push({ ...(lightning ? { projectileKind: 'lightning' as const } : {}), kind: hit.kind, id: hit.id, x: entity.x, y: entity.y, damage: hp - entity.hp, killed: entity.hp === 0 });
       changed = true;
       return false;
     }
@@ -189,7 +282,38 @@ export function advancePlayerArrows(state: GameState): boolean {
     arrow.x = Math.round(arrow.originX * 1000 + arrow.dx * after);
     arrow.y = Math.round(arrow.originY * 1000 + arrow.dy * after);
     arrow.height = Math.round(heightAt(arrow, after) * 1000);
-    return arrow.height > 0 && after <= arrow.range + TILE_SIZE * 5;
+    return arrow.height > 0 && (lightning ? after < arrow.range : after <= arrow.range + TILE_SIZE * 5);
   });
   return changed;
+}
+
+/** Swept circle and slab intersections share the same flight-height check. */
+function circleEntry(arrow: PlayerArrow, x: number, y: number, radius: number, before: number, after: number): number | null {
+  const dx = x - arrow.originX, dy = y - arrow.originY;
+  const along = (dx * arrow.dx + dy * arrow.dy) / 1000;
+  const side = (dx * arrow.dy - dy * arrow.dx) / 1000;
+  if (Math.abs(side) > radius) return null;
+  const reach = Math.sqrt(radius * radius - side * side);
+  const entry = Math.max(before, along - reach);
+  if (along + reach < before || entry > after || entry < 0) return null;
+  return validObjectHeight(arrow, entry) ? entry : null;
+}
+
+function validObjectHeight(arrow: PlayerArrow, distance: number): boolean {
+  const height = heightAt(arrow, distance);
+  return height >= .15 && height <= 1.6;
+}
+
+function boxEntry(arrow: PlayerArrow, x: number, y: number, width: number, depth: number, before: number, after: number): number | null {
+  // A cast starts outside its caster's current footprint, so standing in a facility never traps it.
+  if (Math.abs(arrow.originX - x) < width / 2 && Math.abs(arrow.originY - y) < depth / 2) return null;
+  let entry = before, exit = after;
+  for (const [origin, direction, center, size] of [[arrow.originX, arrow.dx / 1000, x, width], [arrow.originY, arrow.dy / 1000, y, depth]] as const) {
+    const low = center - size / 2, high = center + size / 2;
+    if (direction === 0) { if (origin < low || origin > high) return null; continue; }
+    const a = (low - origin) / direction, b = (high - origin) / direction;
+    entry = Math.max(entry, Math.min(a, b)); exit = Math.min(exit, Math.max(a, b));
+    if (entry > exit) return null;
+  }
+  return validObjectHeight(arrow, entry) ? entry : null;
 }

@@ -33,6 +33,21 @@ afterEach(() => {
 });
 
 describe('worldCoordinates', () => {
+  it('shows the nearby destination even with the map collapsed and clears after leaving the edge', () => {
+    const state = createInitialState(42);
+    state.player.x = 153 * TILE_SIZE; state.player.y = 40 * TILE_SIZE;
+    const navigator = new WorldNavigator(document.body, state);
+    const cue = document.querySelector<HTMLElement>('[data-area-approach]')!;
+    expect(cue.textContent).toBe('East: Verdant Reach ahead');
+    document.querySelector<HTMLButtonElement>('[data-map-toggle]')!.click();
+    expect(cue.style.display).toBe('block');
+    state.player.x = 80 * TILE_SIZE;
+    navigator.refresh(true);
+    expect(cue.style.display).toBe('none');
+    navigator.destroy();
+    expect(document.querySelector('[data-area-approach]')).toBeNull();
+  });
+
   it('maps source-pixel positions to the 160-tile navigation grid', () => {
     expect(worldCoordinates(0, 0)).toEqual({ x: 0, y: 0 });
     expect(worldCoordinates(1280, 1280)).toEqual({ x: 80, y: 80 });

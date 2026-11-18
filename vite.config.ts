@@ -42,11 +42,12 @@ export default defineConfig({
         description: 'A top-down creature-taming survival-builder.',
         start_url: '/',
         scope: '/',
-        display: 'standalone',
+        // Supported phones hide system bars; others fall back to standalone.
+        display: 'fullscreen',
         // Rotation is never forced; both orientations are supported.
         orientation: 'any',
         background_color: '#0f1512',
-        theme_color: '#1f6f43',
+        theme_color: '#0f1512',
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

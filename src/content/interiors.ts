@@ -24,6 +24,7 @@ export type InteriorId =
   | 'elaris-market'
   | 'elaris-church'
   | 'elaris-armoury'
+  | 'elaris-magic-shop'
   | 'sylvaren-arcanum'
   | 'elaris-tavern'
   | 'elaris-arena';
@@ -243,6 +244,23 @@ export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     npcSpawns: [{ npcId: 'garrick-armourer', activity: 'armour-drill', x: 4.3, y: 1.55, facing: 'down' }],
     patrons: [],
     ambience: { soundscape: 'interior-armoury', ambientColor: 0x778486, ambientIntensity: 0.65, keyLightColor: 0xdde6e3, keyLightIntensity: 1, effects: ['dust-motes', 'metal-glints'] },
+  },
+  {
+    id: 'elaris-magic-shop', buildingId: 'magic-shop', displayName: 'Elaris Magic Shop',
+    props: [
+      { id: 'west-books', prefab: 'bookcase', x: 0.84, y: 2.4, rotationDegrees: 90 },
+      { id: 'east-books', prefab: 'bookcase', x: 6.16, y: 2.4, rotationDegrees: 270 },
+      { id: 'rune', prefab: 'rune-circle', x: 3.5, y: 2.75, rotationDegrees: 0, scale: 0.7 },
+      { id: 'books', prefab: 'floating-books', x: 5.0, y: 1.4, rotationDegrees: 0, scale: 0.7 },
+      { id: 'staff-case', prefab: 'staff-display', x: 5.0, y: 4.3, rotationDegrees: 0, scale: 0.8 },
+    ],
+    hotspots: [
+      { id: 'lyra-service', kind: 'service', label: 'Browse magic wares and training', npcId: 'lyra-apprentice', service: 'magic-shop', x: 3.5, y: 2.75 },
+      { id: 'inspect-staff', kind: 'examine', label: 'Inspect Magic Staff', text: 'A glimpse of your future: the Magic Staff costs 3,000 coins. Magic training and Arcane Study develop your power as you adventure.', x: 5.0, y: 4.3 },
+    ],
+    npcSpawns: [{ npcId: 'lyra-apprentice', activity: 'arcane-study', x: 3.5, y: 1.45, facing: 'down' }],
+    patrons: [],
+    ambience: { soundscape: 'interior-arcanum', ambientColor: 0x5f4b87, ambientIntensity: 0.55, keyLightColor: 0x77e5f0, keyLightIntensity: 1.3, effects: ['rune-drift', 'floating-pages'] },
   },
   {
     id: 'sylvaren-arcanum', buildingId: 'magic-shop', displayName: 'Sylvaren Arcanum',

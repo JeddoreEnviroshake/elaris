@@ -237,12 +237,17 @@ export class BuildModeController {
   }
 
   /** A world press in Delete mode aims the cursor, the way it aims the ghost. */
-  aimDeleteAtWorld(worldX: number, worldY: number): boolean {
+  aimDeleteAtWorld(worldX: number, worldY: number, clearOnMiss = false): boolean {
     if (!this.deleting) return false;
-    const building = this.buildingAt(worldX, worldY);
+    const hit = this.buildingAt(worldX, worldY);
+    const building = hit && (this.cursorPurpose === 'delete' || upgradeTarget(buildableById(hit.definitionId)) !== null) ? hit : null;
     if (building && building.id !== this.selectedBuildingId) {
       this.setSelectedBuilding(building.id);
       this.callbacks.onDeleteTarget(building);
+    }
+    if (!building && clearOnMiss && this.selectedBuildingId !== null) {
+      this.setSelectedBuilding(null);
+      this.callbacks.onDeleteTarget(null);
     }
     // The tap is consumed either way: Delete mode never gathers or swings.
     return true;
@@ -292,7 +297,7 @@ export class BuildModeController {
   }
 
   /** Snap the ghost to the tile under a world position (pointer move/tap). */
-  moveGhostToWorld(worldX: number, worldY: number): void {
+  moveGhostToWorld(worldX: number, worldY: number, preserveRotation = false): void {
     if (!this.def) return;
     const placement = placementTargetFromWorld(
       this.state,
@@ -306,12 +311,12 @@ export class BuildModeController {
         placement.tileX === this.ghostTileX &&
         placement.tileY === this.ghostTileY &&
         placement.boundaryEdge === this.ghostBoundaryEdge &&
-        !this.ghostRotated
+        (!this.ghostRotated || preserveRotation)
       ) return;
       this.ghostTileX = placement.tileX;
       this.ghostTileY = placement.tileY;
       this.ghostBoundaryEdge = placement.boundaryEdge;
-      this.ghostRotated = false;
+      if (!preserveRotation) this.ghostRotated = false;
 
       this.refreshValidity();
       return;
@@ -403,7 +408,7 @@ export class BuildModeController {
     return result.ok;
   }
 
-  confirm(): boolean {
+  confirm(advance = true): boolean {
     if (!this.def) return false;
     if (this.shape !== 'single' && !this.fixedBatch && !this.batchAnchor) {
       this.batchAnchor = { tileX: this.ghostTileX, tileY: this.ghostTileY, edge: this.ghostBoundaryEdge ?? 'north' };
@@ -431,7 +436,7 @@ export class BuildModeController {
     );
     if (result.ok && result.building) {
       this.placementHistory.push([result.building.id]);
-      this.advanceAfterPlacement();
+      if (advance) this.advanceAfterPlacement();
       this.refreshValidity(true);
       this.callbacks.onUndoAvailable(true);
     }

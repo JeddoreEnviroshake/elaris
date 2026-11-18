@@ -1,7 +1,7 @@
 # Elaris development checkpoint
 
-Updated November 16, 2026. The user requested committing and deploying this
-checkpoint, then continuing with the next steps in a later session.
+Updated November 17, 2026. The user requested committing and deploying all
+current changes, including damage progression and admin target multipliers.
 
 ## Agreed direction
 
@@ -15,6 +15,17 @@ The detailed design and remaining checklist are in
 [Elaris Fall and Rebuilding Plan](../elaris-rebuilding-plan.md).
 
 ## Completed checkpoint
+
+- Latest release: Magic now increases lightning damage; target damage settings
+  for lightning, tools, bow shots, and bare hands multiply damage after stat
+  bonuses. Decimal multipliers are saved in fixed-point form. Save schema 99
+  preserves existing base damage values and adds neutral multipliers to old saves.
+- Includes the pending graphics settings and rendering improvements, area-edge
+  continuation, hotbar and building-control updates, refreshed app icons, and
+  Elaris magic-shop content. Content version is 73.
+- Latest validation: all 1,406 unit tests pass, production build succeeds, and
+  all four desktop/phone lightning browser checks pass, including fractional
+  admin multipliers applied to object damage.
 
 - Mara's first chapter, A Fire for Elaris, is playable after the fall at level 8.
 - Find Mara at Cinderpost Forge in region -3, 0, recover her tool roll from

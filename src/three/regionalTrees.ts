@@ -7,6 +7,7 @@ import { REGIONAL_ART } from './regionalPalette';
  * materials while regional variants reuse the expensive sculpted surfaces. */
 export class RegionalTrees {
   private readonly templates=new Map<string,THREE.Group>();
+  private readonly distantTemplates=new Map<AreaThemeId,THREE.Group>();
 
   create(theme:AreaThemeId,variation:number):THREE.Group {
     const bucket=Math.min(2,Math.floor(variation*3)),key=`${theme}:${bucket}`;
@@ -21,7 +22,35 @@ export class RegionalTrees {
       child.material=(child.material as THREE.Material).clone();
       child.userData.sharedModelGeometry=true;
     });
+    this.addDistantVersion(root, theme);
     return root;
+  }
+
+  /** A regional silhouette keeps resource trees visible beyond interaction
+   * range without sending every twig and sculpted leaf to the CPU rasterizer. */
+  addDistantVersion(root: THREE.Group, theme: AreaThemeId): void {
+    let template = this.distantTemplates.get(theme);
+    if (!template) {
+      const profile = REGIONAL_ART[theme], distant = new THREE.Group();
+      const trunk = new Sculpt('compact'), crown = new Sculpt('compact');
+      trunk.add(new THREE.CylinderGeometry(.10, .28, 3.9, 5), profile.bark[1], [0, 1.95, 0]);
+      if (profile.tree === 'fir') {
+        for (const [y, radius] of [[2.8, 1.5], [4.0, 1.0], [4.9, .55]])
+          crown.add(new THREE.ConeGeometry(radius!, 2.1, 7), profile.foliage[1], [0, y!, 0]);
+      } else {
+        for (const [x, y, z, radius] of [[-.85, 3.5, 0, 1.2], [.75, 3.9, .25, 1.2], [0, 4.65, -.3, 1.15]])
+          crown.add(new THREE.IcosahedronGeometry(radius!, 0), profile.foliage[1], [x!, y!, z!]);
+      }
+      trunk.finish(distant, 'tree.distant-bark', 1); crown.finish(distant, 'tree.distant-crown', 1);
+      template = distant; this.distantTemplates.set(theme, distant);
+    }
+    const near = new THREE.Group(); near.name = 'tree.detail.near';
+    near.add(...root.children); root.add(near);
+    const far = template.clone(true); far.name = 'tree.detail.far'; far.visible = false;
+    far.traverse(child => { if (child instanceof THREE.Mesh) {
+      child.material = (child.material as THREE.Material).clone(); child.userData.sharedModelGeometry = true;
+    } });
+    root.add(far); root.userData.performanceTree = true;
   }
 
   dispose():void {
@@ -29,6 +58,10 @@ export class RegionalTrees {
       if(child instanceof THREE.Mesh){child.geometry.dispose();(child.material as THREE.Material).dispose();}
     });
     this.templates.clear();
+    for (const root of this.distantTemplates.values()) root.traverse(child => {
+      if (child instanceof THREE.Mesh) { child.geometry.dispose(); (child.material as THREE.Material).dispose(); }
+    });
+    this.distantTemplates.clear();
   }
 }
 

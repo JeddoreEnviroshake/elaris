@@ -25,7 +25,7 @@ export default defineConfig({
     { name: 'phone-viewport', use: { ...devices['Pixel 7'], launchOptions: { args: GPU_ARGS } } },
   ],
   webServer: {
-    command: `node ./node_modules/vite/bin/vite.js dev --port ${PORT} --strictPort`,
+    command: `node ./node_modules/vite/bin/vite.js dev --port ${PORT} --strictPort --config tests/perf/vite.perf.config.mjs --configLoader native`,
     // Run from the repo root, like the GPU e2e config.
     cwd: process.cwd(),
     url: `http://127.0.0.1:${PORT}`,

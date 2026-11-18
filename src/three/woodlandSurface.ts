@@ -31,8 +31,7 @@ export function woodlandSurfaceData(areaKey: string, resolution = WORLD_TILES * 
   return data;
 }
 
-export function woodlandSurfaceTexture(areaKey: string): THREE.DataTexture {
-  const size = WORLD_TILES * 2;
+export function woodlandSurfaceTexture(areaKey: string, size = WORLD_TILES * 2): THREE.DataTexture {
   const texture = new THREE.DataTexture(woodlandSurfaceData(areaKey, size), size, size);
   texture.minFilter = texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;

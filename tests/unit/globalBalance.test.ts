@@ -102,3 +102,28 @@ describe('fillMissingBalanceFields', () => {
     expect(validateGameBalance(fillMissingBalanceFields('nonsense'))).toBeNull();
   });
 });
+
+
+it('adds lightning defaults to published documents and retains per-target edits on reload', () => {
+  const old = storedDefaults(); delete old['lightning'];
+  const merged = fillMissingBalanceFields(old);
+  expect(validateGameBalance(merged)).toBeNull();
+  expect(merged.lightning.damageByTarget.structure).toBe(1);
+  merged.lightning.manaCost = 5; merged.lightning.damageByTarget.metal = 8;
+  expect(fillMissingBalanceFields(merged).lightning).toEqual(merged.lightning);
+});
+
+
+it('fills target multipliers in old published values and retains fractional edits', () => {
+  const stored = storedDefaults();
+  for (const loadout of [at(stored, 'hands'), at(stored, 'lightning'), ...Object.values(at(stored, 'tools'))]) {
+    delete (loadout as StoredDocument)['damageMultiplierBpsByTarget'];
+  }
+  const merged = fillMissingBalanceFields(stored);
+  expect(merged.lightning.damageMultiplierBpsByTarget.tree).toBe(10_000);
+  merged.lightning.damageMultiplierBpsByTarget.tree = 2_500;
+  expect(validateGameBalance(merged)).toBeNull();
+  expect(fillMissingBalanceFields(merged).lightning.damageMultiplierBpsByTarget.tree).toBe(2_500);
+  merged.lightning.damageMultiplierBpsByTarget.tree = -1;
+  expect(validateGameBalance(merged)).toContain('multiplier');
+});

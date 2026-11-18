@@ -98,6 +98,19 @@ export function groundForward(yawDegrees: number): { x: number; y: number } {
   return { x: -Math.sin(yaw), y: -Math.cos(yaw) };
 }
 
+/** Ground under the crosshair, capped near the player when looking at the horizon or sky.
+ * Coordinates and maxDistance use tiles; pitch never changes the camera on its own.
+ */
+export function firstPersonBuildPoint(
+  player: { x: number; y: number }, yawDegrees: number, pitchDegrees: number, maxDistance = 5,
+): { x: number; y: number } {
+  const forward = groundForward(yawDegrees);
+  const distance = pitchDegrees < 0
+    ? Math.min(maxDistance, FIRST_PERSON_EYE_HEIGHT / Math.tan(-pitchDegrees * Math.PI / 180))
+    : maxDistance;
+  return { x: player.x + forward.x * distance, y: player.y + forward.y * distance };
+}
+
 function wrapDegrees(degrees: number): number {
   const wrapped = ((degrees + 180) % 360 + 360) % 360 - 180;
   return wrapped === -180 ? 180 : wrapped;
@@ -109,7 +122,7 @@ function wrapDegrees(degrees: number): number {
  */
 export class FirstPersonView {
   readonly look = new FirstPersonLook();
-  /** What the player picked. `active` may still be overhead (build mode, interiors, taming). */
+  /** What the player picked. Transitions and respawning can temporarily suspend it. */
   requested: ViewMode;
   sensitivity: number;
   /** Set by WorldScene each frame: requested first person and nothing forcing overhead. */

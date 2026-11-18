@@ -22,7 +22,7 @@
   [aria-label=Hotbar] button {width:clamp(34px,calc((100vw - 100px)/5),46px)!important}
   [data-menu-gold] {font-size:14px}
   [data-dpad-base] {bottom:calc(var(--ui-safe-bottom) + 82px)!important}
-  [data-action-button] {bottom:calc(var(--ui-safe-bottom) + 82px)!important}
+  [data-action-button], [data-magic-attack] {bottom:calc(var(--ui-safe-bottom) + 82px)!important}
   [data-sprint-toggle] {bottom:calc(var(--ui-safe-bottom) + 162px)!important}
   [data-first-person-secondary] {bottom:calc(var(--ui-safe-bottom) + 228px)!important}
 }

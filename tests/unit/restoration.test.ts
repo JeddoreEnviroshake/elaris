@@ -92,7 +92,7 @@ describe('Mara’s restoration chapter', () => {
     expect(elarisPublicWorkbenchFacility(state)).toBeNull();
     expect(performMaraAction(state, 'light-forge').ok).toBe(true);
     expect(servingTownBuildings(state).map((building) => building.id)).toEqual(['weaponsmith']);
-    expect(ruinedTownBuildings(state)).toHaveLength(5);
+    expect(ruinedTownBuildings(state)).toHaveLength(6);
     expect(elarisPublicWorkbenchFacility(state)?.definitionId).toBe('workbench');
     const forge = townBuildingsInArea('0,0').find((building) => building.id === 'weaponsmith')!;
     const threshold = shellThreshold(townBuildingShell(forge));

@@ -223,7 +223,7 @@ export class BuildMenu {
     // rather than from a hold on the exact structure the player wants gone.
     this.deleteModeButton = uiButton('Delete Mode', () => this.enterDeleteMode());
     this.deleteModeButton.dataset['deleteMode'] = '';
-    this.deleteModeButton.title = 'Pick a placed structure with the d-pad and remove it';
+    this.deleteModeButton.title = 'Aim at a placed structure and remove it';
     Object.assign(this.deleteModeButton.style, {
       display: 'block', width: '100%', marginTop: '10px', background: '#8b3434',
       color: '#fff1f1', fontWeight: '700',
@@ -231,7 +231,7 @@ export class BuildMenu {
     // Upgrading in place is the third half of building: same cursor, same grammar.
     this.upgradeModeButton = uiButton('Upgrade Mode', () => this.enterUpgradeMode());
     this.upgradeModeButton.dataset['upgradeMode'] = '';
-    this.upgradeModeButton.title = 'Pick a placed floor, wall or door with the d-pad and raise it one material';
+    this.upgradeModeButton.title = 'Aim at a placed floor, wall or door and raise it one material';
     Object.assign(this.upgradeModeButton.style, {
       display: 'block', width: '100%', marginTop: '6px', background: '#2f6b5a',
       color: '#effff8', fontWeight: '700',
@@ -575,7 +575,7 @@ export class BuildMenu {
       ? `Upgrade ${room.length} walls and doors · ${stockedCostText(this.state, roomCost)}`
       : 'Light a wall or door of a closed room to upgrade the whole room';
     this.hint.textContent = blocked
-      ?? (roomCost ? `Upgrade this part · Room: ${room.length} parts · ${stockedCostText(this.state, roomCost)}` : 'D-pad picks the next part · Upgrade raises it one material');
+      ?? (roomCost ? `Upgrade this part · Room: ${room.length} parts · ${stockedCostText(this.state, roomCost)}` : 'Aim at a part · Upgrade raises it one material');
     this.hint.style.color = blocked ? '#ffd18a' : '#e8f0ea';
   }
 
@@ -588,8 +588,8 @@ export class BuildMenu {
     if (this.currentMode !== 'deleting') return;
     this.deleteButton.disabled = building === null;
     if (!building) {
-      this.placingTitle.textContent = 'Nothing placed nearby';
-      this.hint.textContent = 'Build something first — there is nothing to remove';
+      this.placingTitle.textContent = 'Aim at a structure';
+      this.hint.textContent = 'Aim at a placed part to select it for removal';
       this.hint.style.color = '#ffd18a';
       return;
     }
@@ -598,7 +598,7 @@ export class BuildMenu {
       .map(([resource, amount]) => `+${amount} ${resource}`)
       .join(' · ');
     this.placingTitle.textContent = refund ? `${def.displayName} · ${refund}` : def.displayName;
-    this.hint.textContent = 'D-pad picks the next part · Delete removes it';
+    this.hint.textContent = 'Aim at a part · Delete removes it';
     this.hint.style.color = '#e8f0ea';
   }
 
@@ -608,7 +608,7 @@ export class BuildMenu {
     if (check.ok) {
       this.hint.textContent = this.batchPreview
         ? this.batchPreview.anchored ? 'Aim the group · total cost shown above · Build commits the whole group' : 'Aim first corner · Set start · aim opposite corner · Build commits'
-        : 'D-pad nudges · drag it to walk · Place builds';
+        : 'Aim to position · move to walk · Place builds';
       this.hint.style.color = '#e8f0ea';
     } else {
       this.hint.textContent = check.message;

@@ -128,7 +128,7 @@ const PLAYER_HALF = TILE_SIZE / 2;
 const PLAYER_BOX_HALF = 5;
 
 /** Fixed-point sub-pixel units per pixel carried between ticks. */
-const SUBPIXELS_PER_PIXEL = 1000;
+export const SUBPIXELS_PER_PIXEL = 1000;
 
 /** Length of a quantised direction vector; diagonals come out slightly under. */
 export const DIRECTION_SCALE = 1024;

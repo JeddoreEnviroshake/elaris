@@ -1035,7 +1035,7 @@ function gatherNode(state: GameState, node: ResourceNodeState | null): CommandRe
   const baseDamage = definition
     ? definition.baseDamageByTarget[node.kind] ?? 0
     : state.gameBalance.hands.damageByTarget[node.kind];
-  if (baseDamage <= 0) {
+  if (baseDamage <= 0 || (tool ? state.gameBalance.tools[tool.definitionId] : state.gameBalance.hands).damageMultiplierBpsByTarget[node.kind] <= 0) {
     return { ok: false, message: `${label(node.kind)} needs ${REQUIRED_TOOL_LABEL[node.kind]}`, targetId: node.id };
   }
   const toolTier = definition ? TOOL_TIER_RANK[definition.tier] : 0;
@@ -1052,8 +1052,14 @@ function gatherNode(state: GameState, node: ResourceNodeState | null): CommandRe
     hardness: balance.hardness,
     bonusDamage: gatheringPowerBonus(state),
   });
-  node.hp = Math.max(0, node.hp - profile.damage);
   const toolBroke = payStrikeCost(state, profile);
+  return damageResourceNode(state, node, profile.damage, toolBroke);
+}
+
+/** Damage from a paid action; depletion uses the normal harvest rewards and renewal. */
+export function damageResourceNode(state: GameState, node: ResourceNodeState, damage: number, toolBroke = false): CommandResult {
+  if (node.hp <= 0) return { ok: false, message: 'Resource depleted' };
+  node.hp = Math.max(0, node.hp - Math.max(0, Math.floor(damage)));
 
   if (node.hp > 0) {
     return {

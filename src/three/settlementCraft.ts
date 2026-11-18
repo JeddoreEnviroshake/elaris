@@ -38,10 +38,12 @@ function rosette(s:Sculpt,x:number,y:number,z:number,radius:number,color:number)
  * into at most six surfaces per service, including remote settlement copies. */
 export function buildSettlementCraft(parent:THREE.Group,building:TownBuildingDefinition,ruined:boolean):THREE.Material[] {
   const root=new THREE.Group();root.name=`settlement-craft.${building.id}`;
+  root.userData.performanceDetail = true; root.userData.performanceBatch = true;
   parent.add(root);
   if(ruined){root.userData.ruined=true;return [];}
   const shell=townBuildingShell(building),width=shell.right-shell.left,depth=shell.bottom-shell.top;
   const frame=elarisEntranceFrame(building),front=new THREE.Group();
+  front.userData.performanceBatch = true;
   front.position.set(frame.x,0,frame.z);front.rotation.y=frame.rotation;root.add(front);
   const masonry=new Sculpt('compact'),timber=new Sculpt('compact'),detail=new Sculpt('compact');
   const roofStone=new Sculpt('compact'),roofWood=new Sculpt('compact'),roofDetail=new Sculpt('compact');
@@ -124,9 +126,9 @@ export function buildSettlementCraft(parent:THREE.Group,building:TownBuildingDef
     }
     case 'magic-shop': {
       for(const side of [-1,1]) {
-        box(timber,[side*1.55,1.88,.13],[.40,.75,.20],DARK);
-        detail.add(new THREE.OctahedronGeometry(.23),0xa7d4c4,[side*1.55,1.98,.30],[.7,1.3,.5]);
-        detail.add(new THREE.TorusGeometry(.27,.025,4,20),BRASS,[side*1.55,1.98,.33]);
+        box(timber,[side*1.55,1.18,.13],[.40,.75,.20],DARK);
+        detail.add(new THREE.OctahedronGeometry(.23),0xa7d4c4,[side*1.55,1.28,.30],[.7,1.3,.5]);
+        detail.add(new THREE.TorusGeometry(.27,.025,4,20),BRASS,[side*1.55,1.28,.33]);
       }
       for(const [radius,y] of [[.73,6.64],[.52,7.22]] as const) {
         roofDetail.add(new THREE.TorusGeometry(radius,.035,5,32),BRASS,[0,y,0],[1,1,1],[Math.PI/2,.18,0]);

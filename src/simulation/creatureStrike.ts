@@ -114,6 +114,8 @@ export function fireCreatureShot(state: GameState, creatureId?: string): Creatur
     return { ok: false, message: 'Too far away', creatureId: target.id };
   }
 
+  if (playerShotDamage(state, 'creature') === 0) return { ok: false, message: 'This bow cannot damage creatures', creatureId: target.id };
+
   payUseCost(state, shotCost);
   state.actionCooldownUntilTick = state.tick + state.gameBalance.defense.playerShotCooldownTicks;
   // Fired, not swung: the bow wears and costs no stamina, so this deliberately
@@ -125,7 +127,7 @@ export function fireCreatureShot(state: GameState, creatureId?: string): Creatur
 
   const definition = leveledCreatureDefinition(state, target);
   const name = `Level ${target.level} ${definition.displayName}`;
-  const { staggered } = damageWildCreature(state, target, playerShotDamage(state));
+  const { staggered } = damageWildCreature(state, target, playerShotDamage(state, 'creature'));
   // An arrow is a provocation like any other. Shooting something from six tiles
   // away and having it keep grazing would read as the shot having missed.
   provokeCreature(state, target);

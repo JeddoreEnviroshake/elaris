@@ -2312,6 +2312,29 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
     return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 96 },
       state: { ...state, codex: { resources: resources.sort(), creatures: creatures.sort() } } };
   },
+  // Elaris gains a magic-shop branch and a distinct apprentice NPC reference.
+  // Buildings are authored content; preserve every saved entity and property.
+  96: (raw) => ({
+    ...raw,
+    meta: { ...asRecord(raw['meta']), saveVersion: 97, contentVersion: 73 },
+  }),
+  98: raw => {
+    const state = asRecord(raw['state']);
+    const balance = asRecord(state['gameBalance']);
+    const addMultipliers = (value: unknown): Record<string, unknown> => ({
+      ...asRecord(value),
+      damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])),
+    });
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 99 }, state: { ...state,
+      gameBalance: { ...balance, hands: addMultipliers(balance['hands']), lightning: addMultipliers(balance['lightning']),
+        tools: Object.fromEntries(Object.entries(asRecord(balance['tools'])).map(([id, tool]) => [id, addMultipliers(tool)])) },
+    } };
+  },
+  97: raw => {
+    const state = asRecord(raw['state']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 98 },
+      state: { ...state, gameBalance: { ...asRecord(state['gameBalance']), lightning: createDefaultGameBalance().lightning } } };
+  },
 };
 
 /**
@@ -2897,6 +2920,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     const arrowIds = new Set<number>();
     for (const arrow of flight['arrows']) {
       if (!isRecord(arrow)) throw new SaveValidationError('invalid player arrow');
+      if (arrow['kind'] !== undefined && arrow['kind'] !== 'lightning') throw new SaveValidationError('invalid projectile kind');
       for (const field of ['id', 'originX', 'originY', 'x', 'y', 'height', 'dx', 'dy', 'slope', 'distance', 'range', 'damage']) {
         if (!Number.isSafeInteger(arrow[field])) throw new SaveValidationError('invalid player arrow ' + field);
       }
@@ -3086,6 +3110,9 @@ function validateGameBalance(raw: unknown): void {
   const levelUp = asRecord(balance['levelUp']);
   const hands = asRecord(balance['hands']);
   const handDamage = asRecord(hands['damageByTarget']);
+  for (const loadout of [hands, asRecord(balance['lightning']), ...Object.values(asRecord(balance['tools'])).map(asRecord)]) {
+    for (const target of STRIKE_TARGETS) requireNonNegativeInteger(asRecord(loadout['damageMultiplierBpsByTarget']), target);
+  }
   const objects = asRecord(balance['objects']);
   const tools = asRecord(balance['tools']);
   const bagWeight = asRecord(balance['bagWeight']);
@@ -3113,6 +3140,10 @@ function validateGameBalance(raw: unknown): void {
   for (const key of OUTLANDS_POSITIVE_FIELDS) requirePositiveInteger(outlands, key);
   for (const key of OUTLANDS_NON_NEGATIVE_FIELDS) requireNonNegativeInteger(outlands, key);
   if ((outlands['strongboxBlueprintBps'] as number) > 10_000) throw new SaveValidationError('invalid strongbox blueprint chance');
+  const lightning = asRecord(balance['lightning']);
+  requireNonNegativeInteger(lightning, 'manaCost');
+  for (const key of ['cooldownTicks', 'rangePx', 'speedPxPerSecond']) requirePositiveInteger(lightning, key);
+  for (const target of STRIKE_TARGETS) requireNonNegativeInteger(asRecord(lightning['damageByTarget']), target);
   requirePositiveInteger(hands, 'actionTicks');
   requirePositiveInteger(hands, 'rangePx');
   // Hand damage spans every strike target; only resource nodes carry an

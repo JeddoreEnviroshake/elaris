@@ -4,6 +4,7 @@ import {
   FirstPersonLook,
   FirstPersonView,
   groundForward,
+  firstPersonBuildPoint,
   headingFromYaw,
   yawForFacing,
 } from '../../src/three/firstPersonView';
@@ -39,6 +40,14 @@ describe('view preference', () => {
 });
 
 describe('first-person look', () => {
+  it('aims building at the ground under the crosshair and caps horizon/sky reach', () => {
+    const player = { x: 20, y: 20 };
+    expect(firstPersonBuildPoint(player, 0, -45)).toEqual({ x: 20, y: 18.5 });
+    expect(firstPersonBuildPoint(player, -90, -45).x).toBeCloseTo(21.5);
+    for (const pitch of [-0.01, 0, 60]) {
+      expect(firstPersonBuildPoint(player, 0, pitch)).toEqual({ x: 20, y: 15 });
+    }
+  });
   it('turns right when the finger drags right, and looks up when it drags up', () => {
     const look = new FirstPersonLook();
     look.turn(100, 0, 0.3);

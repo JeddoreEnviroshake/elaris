@@ -26,7 +26,7 @@ describe('field journal navigation',()=>{
     const panel=journal();panel.openTab('bag');
     const key=(value:string):void=>{document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:value,bubbles:true,cancelable:true}));};
     key('ArrowDown');expect(document.activeElement?.getAttribute('data-menu-tab')).toBe('craft');
-    key('End');expect(document.activeElement?.getAttribute('data-menu-tab')).toBe('quests');
+    key('End');expect(document.activeElement?.getAttribute('data-menu-tab')).toBe('settings');
     key('Home');expect(document.activeElement?.getAttribute('data-menu-tab')).toBe('bag');
     expect(document.querySelectorAll('[role=tab][aria-selected=true]')).toHaveLength(1);
   });

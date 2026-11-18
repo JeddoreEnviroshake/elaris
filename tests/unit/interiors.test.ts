@@ -43,14 +43,13 @@ function worldPoint(building: typeof weaponsmith, local: { x: number; y: number 
 
 describe('walk-in town interiors', () => {
   it('defines one valid, linked room for every town building', () => {
-    // One room per blueprint, not per placement: a field copy of a service is
-    // furnished exactly like its Elaris original, and validated at its own site.
-    expect(INTERIOR_DEFINITIONS).toHaveLength(TOWN_BUILDING_BLUEPRINTS.length);
+    // The Elaris magic branch has its own keeper; other field copies share rooms.
+    expect(INTERIOR_DEFINITIONS).toHaveLength(TOWN_BUILDING_BLUEPRINTS.length + 1);
     expect(interiorContentValidationErrors()).toEqual([]);
     for (const building of TOWN_BUILDINGS) {
       const interior = interiorDefinitionById(building.interiorId);
       expect(interior.buildingId).toBe(building.id);
-      expect(interiorDefinitionForBuilding(building.id)).toBe(interior);
+      expect(interiorDefinitionForBuilding(building.id).buildingId).toBe(building.id);
       expect(interior.npcSpawns.some((spawn) => spawn.npcId === building.npcId)).toBe(true);
     }
   });

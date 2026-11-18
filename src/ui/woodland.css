@@ -248,3 +248,6 @@
 .elaris-build-mode [data-resource-total-flash] {
   top: calc(env(safe-area-inset-top) + 72px) !important;
 }
+
+/* Lightning keeps a distinct cool-blue spell treatment. */
+[data-magic-attack] {background:linear-gradient(145deg,#405d83,#293955)!important;border-color:#9bd8f099!important;color:#e0f5ff!important}

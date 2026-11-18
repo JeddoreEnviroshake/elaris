@@ -403,17 +403,24 @@ describe('top-right status stack', () => {
       .find((attribute) => attribute.name.startsWith('data-'))?.name)).toEqual([
       // The blueprint claim strip rides under the XP bar that announced the
       // level, ahead of the vitals that come and go.
-      'data-testid', 'data-player-xp', 'data-creature-tame', 'data-player-health', 'data-player-stamina', 'data-player-mana',
+      'data-testid', 'data-player-xp', 'data-creature-tame', 'data-player-health', 'data-player-stamina', 'data-player-mana', 'data-resource-total-flash',
     ]);
     expect(stack.style.flexDirection).toBe('column');
     expect(stack.querySelector<HTMLElement>('[data-player-health]')!.style.minHeight).toBe('');
     expect(stack.querySelector<HTMLElement>('[data-player-health]')!.style.height).toBe('34px');
-    hud.showResourceTotals(['34 wood']);
+    hud.showResourceCollection([{ resource: 'wood', amount: 3, total: 34 }]);
     const resourceFlash = document.querySelector<HTMLElement>('[data-resource-total-flash]')!;
-    expect(resourceFlash.textContent).toBe('34 wood');
+    expect(resourceFlash.textContent).toBe('+3 wood · 34 in bag');
     expect(resourceFlash.style.display).toBe('flex');
-    expect(resourceFlash.style.top).toContain('safe-area-inset-top');
-    expect(resourceFlash.style.right).toContain('safe-area-inset-right');
+    expect(stack.lastElementChild).toBe(resourceFlash);
+    expect(resourceFlash.style.position).toBe('relative');
+    hud.showResourceCollection([
+      { resource: 'wood', amount: 2, total: 36 },
+      { resource: 'iron-ore', amount: 1, total: 8 },
+    ]);
+    expect(Array.from(resourceFlash.children, (row) => row.textContent)).toEqual([
+      '+2 wood · 36 in bag', '+1 iron ore · 8 in bag',
+    ]);
 
     hud.destroy();
   });

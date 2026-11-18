@@ -224,6 +224,10 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
         Viewport: `${Math.round(game.scale.gameSize.width)}×${Math.round(game.scale.gameSize.height)}`,
         Presentation: '3D',
         Renderer: 'Three.js WebGL',
+        'Graphics device': threePerformance.graphicsDevice,
+        'Graphics mode': threePerformance.graphicsMode === 'performance' ? 'Performance · up to 30 FPS' : 'Quality',
+        'World FPS': threePerformance.renderIntervals.meanMs ? (1000 / threePerformance.renderIntervals.meanMs).toFixed(1) : '—',
+        'World render resolution': `${threePerformance.renderWidth}×${threePerformance.renderHeight} · ${threePerformance.renderPixelRatio.toFixed(2)}× scale`,
         '3D scene': `${threePerformance.visibleModels} models · ${threePerformance.drawCalls} draws · ${threePerformance.triangles} tris`,
         FPS: frames?.meanMs ? `${(1000 / frames.meanMs).toFixed(1)} avg` : '—',
         'Frame time': frames?.p50Ms != null

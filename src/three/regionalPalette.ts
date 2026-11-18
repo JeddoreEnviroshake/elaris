@@ -1,5 +1,14 @@
 import type { AreaThemeId } from '../simulation/state';
 
+export const REGIONAL_SCENE_PALETTE = {
+  forest: { sky: 0x8db39a, ground: 0x31533d, patch: 0x234631, accent: 0x648d52 },
+  mountain: { sky: 0xbac8c3, ground: 0x526154, patch: 0x465048, accent: 0x7d8b7e },
+  meadow: { sky: 0xb7d9c3, ground: 0x66834c, patch: 0x547642, accent: 0x9aaa5c },
+  thicket: { sky: 0x91b59e, ground: 0x3b6045, patch: 0x2c4f38, accent: 0x71955b },
+  marsh: { sky: 0x9aada2, ground: 0x4c6253, patch: 0x3e554a, accent: 0x778865 },
+  elaris: { sky: 0xa8d2bc, ground: 0x507345, patch: 0x33583e, accent: 0x78965a },
+} satisfies Record<AreaThemeId, { sky: number; ground: number; patch: number; accent: number }>;
+
 export interface RegionalArtPalette {
   readonly tree: 'oak' | 'silverwood' | 'fir' | 'thorn' | 'willow';
   readonly bark: readonly [number, number];

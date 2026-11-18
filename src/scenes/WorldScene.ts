@@ -16,7 +16,7 @@ import { buildableById, FACILITY_INTERACTION_RANGE_PX, attackFacedWall, collectN
 import { craftArrows, craftClothMask, craftReinforcedSnare, craftTamingSnare } from '../simulation/supplyCrafting';
 import { isEating, tameChance } from '../simulation/tameChance';
 import { useHotbarItem } from '../simulation/hotbarItems';
-import { autoTargetArrowAim, fireDirectionalArrow, takePlayerArrowHits } from '../simulation/playerArrows';
+import { autoTargetArrowAim, fireDirectionalArrow, fireLightningBolt, autoTargetLightningAim, takePlayerArrowHits } from '../simulation/playerArrows';
 import { describeGardenBed, harvestGardenBed, nearestGardenBed } from '../simulation/gardenBeds';
 import { describeWoodlotPlanter, harvestWoodlotPlanter, nearestWoodlotPlanter } from '../simulation/woodlotPlanters';
 import type { BuildingState, GameState, GroundDropState, RaiderState, ResourceNodeState, WildCreatureState } from '../simulation/state';
@@ -84,7 +84,7 @@ import { clearLogisticsRoute, setLogisticsRoute } from '../simulation/logistics'
 import { AdminPanel, type AdminSystemControls } from '../ui/adminPanel';
 import { globalBalanceService, type GlobalBalanceService } from '../platform/globalBalance';
 import { DurationWindow, type DurationStats } from '../platform/durationWindow';
-import { interpolateRenderPoint } from './renderMotion';
+import { interpolateRenderPoint, movementRenderPoint } from './renderMotion';
 
 import {
   loadoutStrikeStyle,
@@ -111,7 +111,7 @@ import type {
 } from '../three/presentationState';
 import { cameraOrientationFromTenths, screenToCameraWorldIntent } from '../three/cameraControls';
 import {
-  FIRST_PERSON_VIEW_RADIUS_TILES, KEYBOARD_TURN_DEGREES_PER_SECOND, firstPersonView, groundForward,
+  FIRST_PERSON_VIEW_RADIUS_TILES, KEYBOARD_TURN_DEGREES_PER_SECOND, firstPersonView, groundForward, firstPersonBuildPoint,
 } from '../three/firstPersonView';
 import { FirstPersonHud } from '../ui/firstPersonHud';
 import { CompassStrip, SearchProgressRing } from '../ui/compassStrip';
@@ -129,7 +129,7 @@ import { creatureDefinition } from '../content/creatures';
 
 import { InteriorSessionController, type GameplayMode } from '../presentation/interiorSession';
 import {
-  INTERIOR_INTERACTION_RANGE_TILES, interiorDefinitionById, interiorDefinitionForBuilding, nearestInteriorHotspot,
+  INTERIOR_INTERACTION_RANGE_TILES, interiorDefinitionById, nearestInteriorHotspot,
   shellThreshold, townBuildingShell, type InteriorHotspot,
 } from '../content/interiors';
 
@@ -247,6 +247,7 @@ export class WorldScene extends Phaser.Scene {
 
   private previousPlayerX = 0;
   private previousPlayerY = 0;
+  private previousRenderPlayerPosition = { x: 0, y: 0 };
   private renderPlayerPosition = { x: 0, y: 0 };
   private simulationVisualsDirty = false;
   /** Last level the presentation has already celebrated. 0 means "not yet seeded". */
@@ -472,6 +473,7 @@ export class WorldScene extends Phaser.Scene {
 
     this.previousPlayerX = this.state.player.x;
     this.previousPlayerY = this.state.player.y;
+    this.previousRenderPlayerPosition = { x: this.state.player.x, y: this.state.player.y };
 
     // Above the atmospheric wash and every structure, below the HUD: a marker
     // the player has three seconds to read must never sit under a roof.
@@ -489,6 +491,7 @@ export class WorldScene extends Phaser.Scene {
     });
     this.hud = new GameplayHud(parent, this.state, {
       onAction: () => this.performInteractAction(),
+      onMagicAttack: () => this.performMagicAttack(),
       onCraftTool: (definitionId) => this.performCraft(definitionId),
       onCraftRowboat: () => this.performToolCommand(() => craftRowboat(this.state), true),
       onDraftBlueprint: () => this.performToolCommand(
@@ -576,7 +579,7 @@ export class WorldScene extends Phaser.Scene {
         this.inventoryPanel.close();
         this.buildMode.startPlacing(id);
       },
-      onConfirm: () => this.buildMode.confirm(),
+      onConfirm: () => this.buildMode.confirm(!firstPersonView.active),
       onRotate: () => this.buildMode.toggleRotation(),
       onUndo: () => this.buildMode.undoLastPlacement(),
       onMarkerKindChanged: (kind) => this.buildMode.setMarkerKind(kind),
@@ -728,6 +731,7 @@ export class WorldScene extends Phaser.Scene {
       if (this.openingPanel.isOpen) return;
       this.previousPlayerX = this.state.player.x;
       this.previousPlayerY = this.state.player.y;
+      this.previousRenderPlayerPosition = movementRenderPoint(this.state.player, this.gridMovement);
       const acceptingQueuedStep = this.queuedStep !== null && !this.gridMovement.moving;
       this.hudDirty = true;
       const discoveriesBefore = this.state.regionalProgress.discoveredLandmarkIds.length;
@@ -849,8 +853,9 @@ export class WorldScene extends Phaser.Scene {
     const alpha = this.loop.advance(deltaMs);
     for (const hit of takePlayerArrowHits(this.state)) {
       this.spawnFloatingText(hit.x, hit.y, `−${hit.damage}${hit.killed ? ' · Down!' : ''}`);
-      this.hud.showFeedback(hit.killed ? 'Target down' : 'Arrow hit', true);
+      this.hud.showFeedback(hit.killed ? hit.kind === 'resource' ? 'Resource depleted' : hit.kind === 'structure' ? 'Structure destroyed' : 'Target down' : hit.projectileKind === 'lightning' ? 'Lightning hit' : 'Arrow hit', true);
       this.syncGroundDrops();
+      if (hit.kind === 'resource' || hit.kind === 'structure') { this.simulationVisualsDirty = true; this.onCriticalChanged(); }
       this.refreshHudNow();
     }
     if (this.state.currentArea.key !== areaKeyBeforeMovement) {
@@ -868,16 +873,28 @@ export class WorldScene extends Phaser.Scene {
     this.retireQueuedStep(movingBefore, poseBefore);
     if (this.interiorSession.allowsWorldInteraction
       && (this.state.player.x !== poseBefore.x || this.state.player.y !== poseBefore.y)) this.onMoved();
-    if (!inputBlocked) this.updateSustainedFire();
+    if (!inputBlocked) {
+      if (this.hud.magicPressed && this.state.player.mana >= this.state.gameBalance.lightning.manaCost) this.performMagicAttack();
+      this.updateSustainedFire();
+    }
 
+    if (firstPersonView.active && this.buildMenu.isBuildMode && !inputBlocked && this.interiorSession.allowsWorldInteraction) {
+      const point = firstPersonBuildPoint(
+        { x: this.state.player.x / TILE_SIZE, y: this.state.player.y / TILE_SIZE },
+        firstPersonView.look.yawDegrees, firstPersonView.look.pitchDegrees,
+      );
+      if (this.buildMode.placing) this.buildMode.moveGhostToWorld(point.x * TILE_SIZE, point.y * TILE_SIZE, true);
+      if (this.buildMode.deleteMode) this.buildMode.aimDeleteAtWorld(point.x * TILE_SIZE, point.y * TILE_SIZE, true);
+    }
     // Walking changes range/overlap validity while a ghost is out.
     if (this.buildMode.placing) this.buildMode.refreshValidity();
     // The placement action bar owns the bottom-center while a ghost (or a
-    // delete cursor) is out, and the d-pad's arrows aim it instead of walking.
+    // delete cursor) is out. In overhead view the d-pad aims it; first person
+    // keeps ordinary walking and uses the look direction to aim.
     const aiming = this.buildMode.placing || this.buildMode.deleteMode;
     this.hotbar.setSuppressed(this.buildMenu.isBuildMode);
     this.hud.setBuildMode(this.buildMenu.isBuildMode);
-    this.joystick.setPlacementMode(aiming);
+    this.joystick.setPlacementMode(aiming && !firstPersonView.active);
 
     this.watchForLevelUp();
     this.renderPlayerPose(alpha);
@@ -892,14 +909,12 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /**
-   * First person is what the player asked for, unless something that needs
-   * the overhead view is open: build mode, an interior, or the taming stage.
-   * The request survives those, so the view comes back when they close.
+   * Keep the requested view during building as well as exploration.
+   * Transitions and respawning temporarily suspend first person.
    */
   private updateFirstPersonMode(deltaMs: number, inputBlocked: boolean): void {
     const active = firstPersonView.requested === 'first-person'
       && !this.transitioningArea
-      && !this.buildMenu.isBuildMode
       && !this.state.pendingRespawn;
     if (active && !this.firstPersonLookPrimed) {
       // Look down the overhead view's "up", so the first step forward goes the
@@ -925,6 +940,12 @@ export class WorldScene extends Phaser.Scene {
     if (!firstPersonView.active) {
       this.crosshairTarget = null;
       this.firstPersonHud?.update(false, null, null);
+      return;
+    }
+    if (this.buildMode.placing || this.buildMode.deleteMode) {
+      this.crosshairTarget = null;
+      this.presentationTarget = null;
+      this.firstPersonHud?.update(true, null, null);
       return;
     }
     const target = pickCrosshairTarget(
@@ -1022,7 +1043,7 @@ export class WorldScene extends Phaser.Scene {
     // Keepers and things to examine, in the building the player stands in.
     const building = townBuildingAroundPlayer(this.state);
     if (building) {
-      for (const hotspot of interiorDefinitionForBuilding(building.id).hotspots) {
+      for (const hotspot of interiorDefinitionById(building.interiorId).hotspots) {
         yield {
           kind: 'town-hotspot', id: `${building.id}:${hotspot.id}`,
           x: Math.round((building.footprint.tileX + hotspot.x) * TILE_SIZE),
@@ -1079,10 +1100,9 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     this.hud.showFeedback(result.message, true);
-    result.gains.forEach(([resource, amount], index) => {
-      this.spawnFloatingText(this.state.player.x, this.state.player.y - index * 9, `+${amount} ${resource.replaceAll('-', ' ')}`);
-    });
-    this.hud.showResourceTotals(result.gains.map(([resource]) => `${this.state.inventory[resource]} ${resource.replaceAll('-', ' ')}`));
+    this.hud.showResourceCollection(result.gains.map(([resource, amount]) => ({
+      resource, amount, total: this.state.inventory[resource],
+    })));
     if (result.spilled.length > 0) this.syncGroundDrops();
     this.simulationVisualsDirty = true;
     this.onCriticalChanged();
@@ -1376,7 +1396,11 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private renderPlayerPose(alpha: number): void {
-    this.renderPlayerPosition=interpolateRenderPoint({x:this.previousPlayerX,y:this.previousPlayerY},this.state.player,alpha);
+    this.renderPlayerPosition = interpolateRenderPoint(
+      this.previousRenderPlayerPosition,
+      movementRenderPoint(this.state.player, this.gridMovement),
+      alpha,
+    );
   }
 
   /** Prevent interpolation across teleports, admin edits, and door exits. */
@@ -1384,6 +1408,7 @@ export class WorldScene extends Phaser.Scene {
     resetGridMovement(this.gridMovement);
     this.previousPlayerX = this.state.player.x;
     this.previousPlayerY = this.state.player.y;
+    this.previousRenderPlayerPosition = { x: this.state.player.x, y: this.state.player.y };
     this.renderPlayerPose(1);
   }
 
@@ -1443,7 +1468,8 @@ export class WorldScene extends Phaser.Scene {
       // building, the character otherwise. Dragging off it still walks.
       onStep: (dx, dy) => {
         if (this.state.pendingRespawn) return;
-        if (this.buildMode.placing) this.buildMode.stepGhost(dx, dy);
+        if (firstPersonView.active) this.queueStep(dx, dy);
+        else if (this.buildMode.placing) this.buildMode.stepGhost(dx, dy);
         // Delete mode aims the same way: the arrows hop the red cursor between
         // placed parts, and Delete is the only thing that takes one down.
         else if (this.buildMode.deleteMode) this.buildMode.stepDeleteSelection(dx, dy);
@@ -1514,7 +1540,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.openingPanel.isOpen) return;
     if (!this.interiorSession.allowsWorldInteraction) return;
     if (this.buildMode.placing) {
-      this.buildMode.confirm();
+      this.buildMode.confirm(!firstPersonView.active);
       return;
     }
     // Delete is deliberately not on the context button: demolishing is only
@@ -1770,7 +1796,8 @@ export class WorldScene extends Phaser.Scene {
     // Keep the central feedback toast for other interactions, but do not cover
     // play with hit/cooldown messages such as "Not ready yet" while striking.
     const blockedGather = !result.ok && result.message !== 'Not ready yet';
-    if (blockedGather || (!wallStruck && !(node && !bedReady && !planterReady))) this.hud.showFeedback(result.message, result.ok);
+    const collected = result.ok && this.reportResourceCollection(inventoryBefore);
+    if (!collected && (blockedGather || (!wallStruck && !(node && !bedReady && !planterReady)))) this.hud.showFeedback(result.message, result.ok);
     if (result.ok) {
       if (result.critical) this.onCriticalChanged();
       else this.onMoved();
@@ -1780,7 +1807,6 @@ export class WorldScene extends Phaser.Scene {
       }
       this.syncGroundDrops();
     }
-    if (result.ok) this.reportResourceCollection(inventoryBefore);
     if (result.gatherAssistance && node) {
       const assistance = result.gatherAssistance;
       this.gatherAssistance = { creatureId: assistance.creatureId, x: node.x, y: node.y, startedAt: this.time.now };
@@ -1815,7 +1841,7 @@ export class WorldScene extends Phaser.Scene {
   private nearbyTownHotspot(): TownHotspotTarget | null {
     const building = townBuildingAroundPlayer(this.state);
     if (!building) return null;
-    const interior = interiorDefinitionForBuilding(building.id);
+    const interior = interiorDefinitionById(building.interiorId);
     const hotspot = nearestInteriorHotspot(interior,
       this.state.player.x / TILE_SIZE - building.footprint.tileX,
       this.state.player.y / TILE_SIZE - building.footprint.tileY);
@@ -1835,7 +1861,7 @@ export class WorldScene extends Phaser.Scene {
     const building = townBuildingAroundPlayer(this.state);
     if (!building || !id.startsWith(`${building.id}:`)) return null;
     const hotspotId = id.slice(building.id.length + 1);
-    const hotspot = interiorDefinitionForBuilding(building.id).hotspots.find((candidate) => candidate.id === hotspotId);
+    const hotspot = interiorDefinitionById(building.interiorId).hotspots.find((candidate) => candidate.id === hotspotId);
     return hotspot ? this.townHotspotTarget(building, hotspot) : null;
   }
 
@@ -1843,7 +1869,7 @@ export class WorldScene extends Phaser.Scene {
   private townHotspotAtWorld(worldX: number, worldY: number): TownHotspotTarget | null {
     const building = townBuildingAroundPlayer(this.state);
     if (!building) return null;
-    const interior = interiorDefinitionForBuilding(building.id);
+    const interior = interiorDefinitionById(building.interiorId);
     const tapped = nearestInteriorHotspot(interior,
       worldX / TILE_SIZE - building.footprint.tileX,
       worldY / TILE_SIZE - building.footprint.tileY, 0.85);
@@ -1905,7 +1931,7 @@ export class WorldScene extends Phaser.Scene {
     this.npcDialogue.close();
     this.npcDialogueController.close();
     this.interiorSession.openService(result.npcId);
-    const interior = interiorDefinitionForBuilding(building.id);
+    const interior = interiorDefinitionById(building.interiorId);
     this.npcBark.hide();
     this.npcServiceOverlay.open(building, {
       closeLabel: `Back to ${interior.displayName}`,
@@ -2036,6 +2062,26 @@ export class WorldScene extends Phaser.Scene {
     this.reportCreatureAttack(result, before, style);
   }
 
+  private performMagicAttack(): void {
+    if (this.openingPanel.isOpen || this.adminPanel.open || this.navigator.largeMapOpen
+      || this.buildMenu.isBuildMode || this.interiorSession.ownsOverlayInput
+      || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
+    const forward = firstPersonView.active ? groundForward(firstPersonView.look.yawDegrees) : this.lastAim;
+    const selected = (firstPersonView.active ? this.crosshairTarget : null) ?? this.stickyTarget;
+    const aim = autoTargetLightningAim(this.state, forward, firstPersonView.active ? firstPersonView.look.pitchDegrees : 0, selected);
+    const range = this.state.gameBalance.lightning.rangePx;
+    const result = fireLightningBolt(this.state, aim.direction, aim.pitchDegrees);
+    if (!result.ok) {
+      if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, false);
+      return;
+    }
+    this.playerActionVisual = { kind: 'magic', startedAt: this.time.now,
+      x: this.state.player.x + aim.direction.x * range,
+      y: this.state.player.y + aim.direction.y * range, arrowTracked: true };
+    this.onCriticalChanged();
+    this.refreshHudNow();
+  }
+
   private performBowShot(target?: CombatTarget): void {
     if (this.openingPanel.isOpen || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
     const forward = firstPersonView.active ? groundForward(firstPersonView.look.yawDegrees) : this.lastAim;
@@ -2149,7 +2195,7 @@ export class WorldScene extends Phaser.Scene {
   private spawnFloatingText(_x: number, _y: number, text: string): void { this.hud.showFeedback(text,true); }
 
   /** Report only positive Bag deltas from one player-triggered action. */
-  private reportResourceCollection(before: Readonly<GameState['inventory']>): void {
+  private reportResourceCollection(before: Readonly<GameState['inventory']>): boolean {
     const gains = (Object.keys(this.state.inventory) as ResourceId[])
       .map((resource) => ({
         resource,
@@ -2157,19 +2203,10 @@ export class WorldScene extends Phaser.Scene {
         total: this.state.inventory[resource],
       }))
       .filter(({ amount }) => amount > 0);
-    if (gains.length === 0) return;
+    if (gains.length === 0) return false;
 
-    gains.forEach(({ resource, amount }, index) => {
-      const label = resource.replaceAll('-', ' ');
-      this.spawnFloatingText(
-        this.state.player.x,
-        this.state.player.y - index * 9,
-        `+${amount} ${label}`,
-      );
-    });
-    this.hud.showResourceTotals(gains.map(({ resource, total }) =>
-      `${total} ${resource.replaceAll('-', ' ')}`,
-    ));
+    this.hud.showResourceCollection(gains);
+    return true;
   }
 
   /**
@@ -2195,13 +2232,13 @@ export class WorldScene extends Phaser.Scene {
   private performToolCommand(command: () => CommandResult, critical: boolean): void {
     const inventoryBefore = { ...this.state.inventory };
     const result = command();
-    this.hud.showFeedback(result.message, result.ok);
+    const collected = result.ok && this.reportResourceCollection(inventoryBefore);
+    if (!collected) this.hud.showFeedback(result.message, result.ok);
     if (result.ok) {
       this.buildMode.syncPlaced();
       this.syncGroundDrops();
       if (critical) this.onCriticalChanged();
       else this.onMoved();
-      this.reportResourceCollection(inventoryBefore);
     }
     this.refreshHudNow();
   }
@@ -2707,7 +2744,7 @@ export class WorldScene extends Phaser.Scene {
     this.stickyTarget=null; this.lastTargetKey=null; this.activeChunkSignature=null;
     this.entityActivationDirty=true; this.hudDirty=true;
     this.buildResourceNodes(); this.syncWildCreatures(); this.syncGroundDrops(); this.syncBuildingQueryIndex();
-    this.previousPlayerX=this.state.player.x; this.previousPlayerY=this.state.player.y; this.renderPlayerPose(1);
+    this.snapRenderPoseToState();
     this.navigator.refresh(true); this.hotbar.setSuppressed(false); this.refreshHudNow();
   }
 
@@ -2772,7 +2809,7 @@ export class WorldScene extends Phaser.Scene {
   private onBuildShortcut = (): void => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggleTab('build'); };
   private onInventoryShortcut = (): void => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggle(); };
   private onConfirmShortcut = (): void => {
-    if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction && this.buildMode.placing) this.buildMode.confirm();
+    if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction && this.buildMode.placing) this.buildMode.confirm(!firstPersonView.active);
   };
   private onRotateShortcut = (): void => {
     if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction && this.buildMode.placing) {

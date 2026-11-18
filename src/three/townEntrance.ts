@@ -62,15 +62,16 @@ export function entrancePlanting(seed: number, footprints: readonly EnvironmentF
 }
 
 /** Smooth color variation across the ground, without tile or polygon outlines. */
-export function meadowMaterial(color: number, surface?: THREE.Texture,theme:AreaThemeId='elaris'): THREE.MeshStandardMaterial {
+export function meadowMaterial(color: number, surface?: THREE.Texture,theme:AreaThemeId='elaris', origin = new THREE.Vector2()): THREE.MeshStandardMaterial {
   const profile=REGIONAL_ART[theme];
   const pigment=(hex:number):string=>`vec3(${new THREE.Color(hex).toArray().map(n=>n.toFixed(6)).join(',')})`;
   const regional=theme!=='elaris';
   const material = new THREE.MeshStandardMaterial({ color:new THREE.Color(color).lerp(new THREE.Color(0xffffff),.72), map:theme==='mountain'?null:groundTexture(), roughness:1 });
   material.onBeforeCompile = (shader) => {
     if (surface) shader.uniforms.uWoodlandSurface = { value: surface };
-    shader.vertexShader = `varying vec2 vMeadow;\n${shader.vertexShader}`.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\nvMeadow = (modelMatrix * vec4(position, 1.0)).xz;',
+    shader.uniforms.uGroundOrigin = { value: origin };
+    shader.vertexShader = `uniform vec2 uGroundOrigin; varying vec2 vMeadow;\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nvMeadow = (modelMatrix * vec4(position, 1.0)).xz - uGroundOrigin;',
     );
     shader.fragmentShader = `${surface ? 'uniform sampler2D uWoodlandSurface;' : ''} varying vec2 vMeadow;
       float meadowHash(vec2 p) { return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
@@ -111,7 +112,7 @@ export function meadowMaterial(color: number, surface?: THREE.Texture,theme:Area
 }
 
 /** Small repeating dirt/aggregate map; all road tiles share one material. */
-export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture): THREE.MeshStandardMaterial {
+export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture, origin = new THREE.Vector2()): THREE.MeshStandardMaterial {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
   const context = canvas.getContext('2d')!;
   context.fillStyle = '#9a805b'; context.fillRect(0, 0, 128, 128);
@@ -130,13 +131,14 @@ export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture)
   if(roadMask){roadMask.minFilter=roadMask.magFilter=THREE.LinearFilter;roadMask.needsUpdate=true;
     material.transparent=true;material.userData.ownedTextures=[roadMask];}
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = `varying vec2 vRoadWorld;\n${shader.vertexShader}`.replace('#include <begin_vertex>',
+    shader.uniforms.uRoadOrigin = { value: origin };
+    shader.vertexShader = `uniform vec2 uRoadOrigin; varying vec2 vRoadWorld;\n${shader.vertexShader}`.replace('#include <begin_vertex>',
       `#include <begin_vertex>
        vec4 roadPosition = vec4(position,1.);
        #ifdef USE_INSTANCING
          roadPosition = instanceMatrix * roadPosition;
        #endif
-       vRoadWorld = (modelMatrix * roadPosition).xz;`);
+       vRoadWorld = (modelMatrix * roadPosition).xz - uRoadOrigin;`);
     shader.fragmentShader = `varying vec2 vRoadWorld;\n${shader.fragmentShader}`.replace('#include <map_fragment>',
       THREE.ShaderChunk.map_fragment.replaceAll('vMapUv', 'vRoadWorld * .7'));
     if (surface) {

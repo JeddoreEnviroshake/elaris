@@ -351,3 +351,20 @@ describe('swords', () => {
     expect(swordWear).toBeGreaterThan(strikeProfile(state, 'tree').wear);
   });
 });
+
+
+it('multiplies the complete melee and gathering power while preserving zero eligibility', () => {
+  const state = createInitialState(SEED); equip(state, 'iron-axe');
+  state.player.attributes.strength = 3;
+  const baseline = strikeProfile(state, 'raider').damage;
+  state.gameBalance.tools['iron-axe'].damageMultiplierBpsByTarget.raider = 15_000;
+  expect(strikeProfile(state, 'raider').damage).toBe(Math.round(baseline * 1.5));
+  state.gameBalance.tools['iron-axe'].damageMultiplierBpsByTarget.tree = 2_500;
+  expect(strikeProfile(state, 'tree', { bonusDamage: 4 }).damage).toBe(7);
+  state.gameBalance.tools['iron-axe'].damageMultiplierBpsByTarget.raider = 0;
+  expect(strikeProfile(state, 'raider').damage).toBe(0);
+  state.equippedToolId = null;
+  const bare = strikeProfile(state, 'raider').damage;
+  state.gameBalance.hands.damageMultiplierBpsByTarget.raider = 20_000;
+  expect(strikeProfile(state, 'raider').damage).toBe(bare * 2);
+});

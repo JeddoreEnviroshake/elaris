@@ -1,3 +1,4 @@
+import { lightningDamage } from '../simulation/playerArrows';
 import { CodexPanel } from './codexPanel';
 import { hasStartedTaming } from '../simulation/codex';
 import { ARROWS_CRAFT_COST, ARROWS_PER_CRAFT, CRAFTABLE_TOOL_DEFINITIONS, IRON_SMELT_INPUTS, CLOTH_MASK_CRAFT_COST, CLOTH_MASK_PROTECTION_SECONDS, REINFORCED_SNARE_CRAFT_COST, REINFORCED_SNARES_PER_CRAFT, TAMING_SNARE_CRAFT_COST, gameToolDefinition, isHandcraftTool, leveledRaiderDefinition, INVENTORY_SLOTS, toolDefinition } from '../config/balance';
@@ -210,6 +211,7 @@ function assignmentDescriptionLines(
 
 export interface GameplayHudActions {
   onAction: () => void;
+  onMagicAttack?: () => void;
   onCraftTool: (definitionId: ToolDefinitionId) => void;
   onCraftRowboat?: () => void;
   /** Spend Draft Parchment at a workbench for a random unowned blueprint. */
@@ -287,6 +289,9 @@ export class GameplayHud {
   private readonly reinforcedSnareButton: HTMLButtonElement;
   private readonly arrowsButton: HTMLButtonElement;
   private readonly clothMaskButton: HTMLButtonElement;
+  private readonly magicCost: HTMLSpanElement;
+  private readonly magicButton: HTMLButtonElement;
+  private magicHeld = false;
   private readonly actionButton: HTMLButtonElement;
   private readonly snareButton: HTMLButtonElement;
   private readonly sprintButton: HTMLButtonElement;
@@ -394,9 +399,7 @@ export class GameplayHud {
     this.statusStack.dataset.hudStatusStack = '';
 
     this.resourceFlash = div({
-      position: 'absolute',
-      top: 'calc(env(safe-area-inset-top) + 8px)',
-      right: 'calc(env(safe-area-inset-right) + 8px)',
+      position: 'relative',
       display: 'none',
       flexDirection: 'column',
       alignItems: 'flex-end',
@@ -410,7 +413,9 @@ export class GameplayHud {
       boxShadow: '0 3px 14px rgba(0,0,0,0.45)',
       font: '900 13px system-ui, sans-serif',
       fontVariantNumeric: 'tabular-nums',
-      whiteSpace: 'nowrap',
+      whiteSpace: 'normal',
+      overflowWrap: 'anywhere',
+      textAlign: 'right',
       pointerEvents: 'none',
       transition: 'opacity 150ms ease-out, transform 150ms ease-out',
       zIndex: '2',
@@ -608,6 +613,24 @@ export class GameplayHud {
       background: 'rgba(47,107,67,0.92)',
       fontWeight: '700',
     });
+
+    this.magicButton = uiButton('⚡ Lightning', () => this.actions.onMagicAttack?.());
+    this.magicButton.dataset.magicAttack = '';
+    this.magicButton.setAttribute('aria-label', 'Cast lightning bolt');
+    this.magicButton.title = 'Lightning bolt · 2 MP · 1 damage · short range · hold to repeat';
+    this.magicButton.addEventListener('pointerdown', () => { this.magicHeld = true; });
+    for (const event of ['pointerup', 'pointercancel', 'pointerleave', 'blur'] as const) {
+      this.magicButton.addEventListener(event, () => { this.magicHeld = false; });
+    }
+    Object.assign(this.magicButton.style, {
+      position: 'absolute', right: 'calc(env(safe-area-inset-right) + 98px)',
+      bottom: 'calc(env(safe-area-inset-bottom) + 34px)', width: '68px', height: '68px',
+      borderRadius: '50%', padding: '4px', fontSize: '12px', fontWeight: '700',
+      background: 'rgba(55,73,121,0.95)', lineHeight: '1.3',
+    });
+    this.magicCost = document.createElement('small');
+    this.magicCost.style.display = 'block';
+    this.magicButton.append(this.magicCost);
 
     // Sprint sits directly above the thumb action rather than on the menu rail:
     // it is held on during travel, so it has to be reachable without opening
@@ -1018,12 +1041,12 @@ export class GameplayHud {
     this.eventDisplay.append(this.survivalTimer, this.dangerGraceTimer);
     this.navigationHeader.append(this.eventDisplay);
     this.codexPanel = new CodexPanel(this.state);
-    // Transient XP, active taming and vitals share the right-side stack.
+    // Collection feedback flows below whichever status bars are visible.
     this.statusStack.append(
       this.blueprintClaim, this.xpBar, this.tameBar,
-      this.healthBar, this.staminaBar, this.manaBar,
+      this.healthBar, this.staminaBar, this.manaBar, this.resourceFlash,
     );
-    this.root.append(this.navigationHeader, this.statusStack, this.resourceFlash, this.target, this.actionButton, this.sprintButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
+    this.root.append(this.navigationHeader, this.statusStack, this.target, this.actionButton, this.magicButton, this.sprintButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
     this.feedback.dataset.buildFeedback = '';
     this.resourceFlash.dataset.buildFeedback = '';
     this.root.append(this.gatherFeedback);
@@ -1094,6 +1117,8 @@ export class GameplayHud {
   private refreshThumbControls(): void {
     const hidden = this.battleMode || this.buildMode;
     this.sprintButton.style.display = hidden ? 'none' : 'block';
+    this.magicButton.style.display = hidden ? 'none' : 'block';
+    if (hidden) this.magicHeld = false;
     this.actionButton.style.display = this.buildMode ? 'none' : 'block';
   }
 
@@ -1106,6 +1131,8 @@ export class GameplayHud {
   get sprinting(): boolean {
     return this.sprintEnabled;
   }
+
+  get magicPressed(): boolean { return this.magicHeld; }
 
   /**
    * Whether the thumb action is being held down. The scene repeats the shot
@@ -1930,6 +1957,10 @@ export class GameplayHud {
       this.target.style.display = 'none';
       return;
     }
+    const spell = this.state.gameBalance.lightning;
+    this.magicCost.textContent = `${spell.manaCost} MP`;
+    this.magicButton.title = `Lightning bolt · ${lightningDamage(this.state, 'creature')} damage vs creatures · ${spell.manaCost} MP · ${(spell.rangePx / 16).toFixed(1)} tiles · ${(60 / spell.cooldownTicks).toFixed(1)} shots/s · hold to repeat`;
+    this.magicButton.style.opacity = this.state.player.mana >= spell.manaCost ? '1' : '0.55';
     this.actionButton.disabled = false;
     this.actionButton.style.opacity = '1';
 
@@ -2406,13 +2437,13 @@ export class GameplayHud {
     }, 1300);
   }
 
-  /** Brief Bag totals for the resources the player just collected. */
-  showResourceTotals(lines: readonly string[]): void {
-    if (lines.length === 0) return;
+  /** Amount collected and the resulting Bag total, beneath the active bars. */
+  showResourceCollection(gains: readonly { resource: ResourceId; amount: number; total: number }[]): void {
+    if (gains.length === 0) return;
     if (this.resourceFlashTimer) clearTimeout(this.resourceFlashTimer);
-    this.resourceFlash.replaceChildren(...lines.map((line) => {
+    this.resourceFlash.replaceChildren(...gains.map(({ resource, amount, total }) => {
       const row = document.createElement('span');
-      row.textContent = line;
+      row.textContent = `+${amount} ${resource.replaceAll('-', ' ')} · ${total} in bag`;
       return row;
     }));
     this.resourceFlash.style.display = 'flex';
@@ -2540,6 +2571,7 @@ export class GameplayHud {
 
   destroy(): void {
     this.actionHeld = false;
+    this.magicHeld = false;
     if (this.feedbackTimer) clearTimeout(this.feedbackTimer);
     if (this.gatherFeedbackTimer) clearTimeout(this.gatherFeedbackTimer);
     if (this.resourceFlashTimer) clearTimeout(this.resourceFlashTimer);

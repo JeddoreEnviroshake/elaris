@@ -22,6 +22,7 @@ import {
   payUseCost,
   strikeBlockedReason,
   strikeProfile,
+  multipliedDamage,
   strikeReachPx,
   useCostShortfall,
 } from './strike';
@@ -1030,8 +1031,9 @@ export function playerShotRangePx(state: GameState): number {
  * `playerShotRangePx` so a raider shot and a hunting shot can never disagree
  * about what an arrow is worth.
  */
-export function playerShotDamage(state: GameState): number {
-  return state.gameBalance.defense.playerShotDamage + rangedDamageBonus(state);
+export function playerShotDamage(state: GameState, target: 'raider' | 'creature' | null = 'raider'): number {
+  const damage = state.gameBalance.defense.playerShotDamage + rangedDamageBonus(state);
+  return target === null ? damage : multipliedDamage(damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget[target]);
 }
 
 /**
@@ -1075,6 +1077,8 @@ export function firePlayerShot(state: GameState, raiderId?: string): PlayerShotR
   if (squaredDistance(state.player.x, state.player.y, target.x, target.y) > rangePx * rangePx) {
     return { ok: false, message: 'Too far away', targetId: target.id };
   }
+
+  if (playerShotDamage(state) === 0) return { ok: false, message: 'This bow cannot damage raiders', targetId: target.id };
 
   payUseCost(state, shotCost);
   state.actionCooldownUntilTick = state.tick + defense.playerShotCooldownTicks;

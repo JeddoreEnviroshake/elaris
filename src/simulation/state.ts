@@ -618,6 +618,8 @@ export interface EditableToolBalance {
   /** Reach in world pixels; for the Bow this is how far it can shoot. */
   rangePx: number;
   damageByTarget: Record<StrikeTarget, number>;
+  /** Target scaling in basis points: 10,000 = 1×. Applied after stat bonuses. */
+  damageMultiplierBpsByTarget: Record<StrikeTarget, number>;
   wearMultiplierByTarget: Record<StrikeTarget, number>;
 }
 
@@ -909,6 +911,17 @@ export interface GameBalanceState {
     /** Bare-hand reach; also the reach of a bow used as a club. */
     rangePx: number;
     damageByTarget: Record<StrikeTarget, number>;
+    /** Target scaling in basis points: 10,000 = 1×. Applied after stat bonuses. */
+    damageMultiplierBpsByTarget: Record<StrikeTarget, number>;
+  };
+  lightning: {
+    manaCost: number;
+    cooldownTicks: number;
+    rangePx: number;
+    speedPxPerSecond: number;
+    damageByTarget: Record<StrikeTarget, number>;
+    /** Target scaling in basis points: 10,000 = 1×. Applied after stat bonuses. */
+    damageMultiplierBpsByTarget: Record<StrikeTarget, number>;
   };
   objects: Record<ResourceNodeKind, EditableResourceBalance>;
   tools: Record<ToolDefinitionId, EditableToolBalance>;

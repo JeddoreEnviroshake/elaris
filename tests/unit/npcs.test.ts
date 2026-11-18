@@ -11,7 +11,7 @@ import { NpcServiceOverlay } from '../../src/ui/npcServiceOverlay';
 describe('town services', () => {
   it('keeps NPC identity content without overworld positions', () => {
     expect(NPC_DEFINITIONS.map((npc) => npc.service)).toEqual([
-      'weaponsmith', 'farm', 'market', 'church', 'armoury', 'magic-shop', 'tavern', 'arena',
+      'weaponsmith', 'farm', 'market', 'church', 'armoury', 'magic-shop', 'magic-shop', 'tavern', 'arena',
     ]);
     expect(new Set(NPC_DEFINITIONS.map((npc) => npc.id)).size).toBe(NPC_DEFINITIONS.length);
     expect(NPC_DEFINITIONS.every((npc) => !('x' in npc) && !('y' in npc))).toBe(true);

@@ -4,6 +4,7 @@ export type NpcId =
   | 'tavi-trader'
   | 'elowen-caretaker'
   | 'garrick-armourer'
+  | 'lyra-apprentice'
   | 'selene-arcanist'
   | 'bram-innkeeper'
   | 'kael-arena-master';
@@ -19,7 +20,7 @@ export type NpcService =
 
 export type NpcDialogueId =
   | 'mara-forge' | 'orin-stockhouse' | 'tavi-market' | 'elowen-sanctuary'
-  | 'garrick-armoury' | 'selene-arcanum' | 'bram-tavern' | 'kael-arena';
+  | 'garrick-armoury' | 'lyra-magic-shop' | 'selene-arcanum' | 'bram-tavern' | 'kael-arena';
 export type NpcIdleBehavior =
   | 'hammering' | 'checking-ledger' | 'arranging-stock' | 'quiet-reflection'
   | 'armour-drill' | 'arcane-study' | 'serving-patrons' | 'coaching';
@@ -139,6 +140,17 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     idleBehavior: 'armour-drill',
     dialogueId: 'garrick-armoury',
     barks: { arrival: ['Watch the racks. Every edge is where I left it.'], nearby: ['Balance first. Speed follows.'], afterService: ['Keep your feet under you and your guard honest.'] },
+  },
+  {
+    id: 'lyra-apprentice', name: 'Lyra', title: 'The Arcane Apprentice',
+    service: 'magic-shop', serviceLabel: 'Magic Shop training and wares',
+    summary: 'Keeps Elaris’s magic shop and introduces travellers to the arcane arts.',
+    greeting: 'You need not be a master to glimpse what magic can become. Come and look.',
+    servicePreview: 'Browse the Magic Staff, Magic training, and Arcane Study. Selene teaches at the Sylvaren Arcanum to the east.',
+    availability: 'Browse from your first visit. Save coins for a staff and further study as you grow.',
+    appearance: { portraitInitials: 'L', primaryColor: '#536786', accentColor: '#b8a0ed', description: 'A young shopkeeper in blue robes, with ink-stained cuffs and a silver crystal brooch.' },
+    interactionRadiusTiles: 2, idleBehavior: 'arcane-study', dialogueId: 'lyra-magic-shop',
+    barks: { arrival: ['A little glimpse of your future?'], nearby: ['Selene sends her notes from Sylvaren.'], afterService: ['Every great spell begins with practice.'] },
   },
   {
     id: 'selene-arcanist',

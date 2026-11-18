@@ -1,5 +1,5 @@
 import { WORLD_TILES, TILE_SIZE } from '../config/platform';
-import { authoredWorldAreaByKey } from './world';
+import { AUTHORED_WORLD_AREAS, isWithinWorldBounds } from './world';
 import { townBuildingsInArea } from './townBuildings';
 import type { ResourceNodeKind } from '../simulation/state';
 
@@ -12,7 +12,12 @@ const layouts = new Map<string, RoadLayout>();
 export function roadsForArea(areaKey: string): RoadLayout {
   const cached = layouts.get(areaKey); if (cached) return cached;
   const segments: RoadSegment[] = [];
-  if (authoredWorldAreaByKey(areaKey)) segments.push({ start: { x: 0, y: 85 }, end: { x: WORLD_TILES, y: 85 }, width: 4 });
+  // A settlement's through-road continues across the intervening wilderness.
+  // Both sides of every seam derive the same road from world content.
+  const [areaX, areaY] = areaKey.split(',').map(Number);
+  if (isWithinWorldBounds(areaX!, areaY!) && AUTHORED_WORLD_AREAS.some(area => area.y === areaY)) {
+    segments.push({ start: { x: 0, y: 85 }, end: { x: WORLD_TILES, y: 85 }, width: 4 });
+  }
   if (areaKey === '0,0') segments.push(
     { start: { x: 62, y: 84 }, end: { x: 75, y: 84 }, width: 2.3 },
     { start: { x: 82, y: 84 }, end: { x: 82, y: 98 }, width: 2.15 },

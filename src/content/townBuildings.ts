@@ -45,6 +45,9 @@ export interface TownBuildingSite {
   doorWidth: number;
   /** Site-specific sign; the blueprint's name is used when this is absent. */
   displayName?: string;
+  /** A regional branch may have its own keeper and authored room. */
+  npcId?: NpcId;
+  interiorId?: InteriorId;
   /**
    * Elaris sites are only in service while the town stands. Once it falls they
    * remain on the map as ruins, and the field copy carries the service.
@@ -187,6 +190,12 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
     },
     sites: [
       {
+        areaKey: '0,0', requiresElarisStanding: true, displayName: 'Elaris Magic Shop',
+        npcId: 'lyra-apprentice', interiorId: 'elaris-magic-shop',
+        footprint: { tileX: 82, tileY: 74, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 84, tileY: 79 }, doorWidth: 2,
+      },
+      {
         areaKey: '2,0',
         footprint: { tileX: 76, tileY: 76, tilesWide: 7, tilesHigh: 6 },
         door: { tileX: 78, tileY: 81 }, doorWidth: 2,
@@ -237,6 +246,8 @@ export const TOWN_BUILDINGS: readonly TownBuildingDefinition[] = TOWN_BUILDING_B
   .flatMap(({ sites, ...blueprint }) => sites.map((site) => ({
     ...blueprint,
     areaKey: site.areaKey,
+    npcId: site.npcId ?? blueprint.npcId,
+    interiorId: site.interiorId ?? blueprint.interiorId,
     displayName: site.displayName ?? blueprint.displayName,
     footprint: site.footprint,
     door: site.door,

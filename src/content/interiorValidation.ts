@@ -18,13 +18,10 @@ export function interiorContentValidationErrors(
   const errors: string[] = [];
   const knownNpcs = new Map(npcs.map((npc) => [npc.id, npc]));
   const interiorsById = new Map<string, InteriorDefinition>();
-  const interiorsByBuilding = new Map<string, InteriorDefinition>();
 
   for (const interior of interiors) {
     if (interiorsById.has(interior.id)) errors.push(`interior:${interior.id} is duplicated`);
     else interiorsById.set(interior.id, interior);
-    if (interiorsByBuilding.has(interior.buildingId)) errors.push(`interior building:${interior.buildingId} is duplicated`);
-    else interiorsByBuilding.set(interior.buildingId, interior);
     errors.push(...validateInteriorDefinition(interior, knownNpcs));
   }
 

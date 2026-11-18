@@ -63,7 +63,7 @@ describe('settlement building registry', () => {
       }
     }
     expect(townBuildingsInArea('0,0').map((building) => building.id)).not.toContain('farm');
-    expect(townBuildingsInArea('0,0').map((building) => building.id)).not.toContain('magic-shop');
+    expect(townBuildingsInArea('0,0').map((building) => building.id)).toContain('magic-shop');
     expect(townBuildingsInArea('1,0').map((building) => building.id)).toEqual(['farm']);
     expect(townBuildingsInArea('2,0').map((building) => building.id)).toEqual(['magic-shop']);
     // Every Elaris service has exactly one field copy to fall back on.
@@ -74,6 +74,16 @@ describe('settlement building registry', () => {
       expect(copies).toHaveLength(1);
       expect(copies[0]!.areaKey).not.toBe('0,0');
     }
+  });
+
+  it('introduces magic in Elaris without moving Selene out of Sylvaren', () => {
+    const branch = townBuildingsInArea('0,0').find((building) => building.id === 'magic-shop')!;
+    const arcanum = townBuildingsInArea('2,0').find((building) => building.id === 'magic-shop')!;
+    expect(branch.footprint).toEqual({ tileX: 82, tileY: 74, tilesWide: 7, tilesHigh: 6 });
+    expect(branch.npcId).toBe('lyra-apprentice');
+    expect(branch.interiorId).toBe('elaris-magic-shop');
+    expect(arcanum.npcId).toBe('selene-arcanist');
+    expect(arcanum.interiorId).toBe('sylvaren-arcanum');
   });
 
   it('excludes Elaris resources, wild spawns, and player build placement from town footprints', () => {

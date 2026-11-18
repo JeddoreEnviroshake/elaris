@@ -798,6 +798,7 @@ export function createDefaultGameBalance(): GameBalanceState {
       wearPerHit: definition.wearPerHit,
       rangePx: definition.rangePx,
       damageByTarget,
+      damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number>,
       wearMultiplierByTarget,
     }];
   })) as GameBalanceState['tools'];
@@ -850,7 +851,10 @@ export function createDefaultGameBalance(): GameBalanceState {
       itemHundredths: { ...DEFAULT_ITEM_WEIGHT_HUNDREDTHS },
     },
     camera: { ...ELARIS_CAMERA_DEFAULT_TENTHS },
-    hands: { actionTicks: HANDS_ACTION_TICKS, rangePx: INTERACTION_RANGE_PX, damageByTarget: handDamage },
+    hands: { actionTicks: HANDS_ACTION_TICKS, rangePx: INTERACTION_RANGE_PX, damageByTarget: handDamage, damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number> },
+    lightning: { manaCost: 2, cooldownTicks: 15, rangePx: TILE_SIZE * 3, speedPxPerSecond: TILE_SIZE * 30,
+      damageByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 1])) as Record<StrikeTarget, number>,
+      damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number> },
     objects: structuredClone(RESOURCE_BALANCE),
     tools,
     raiders: Object.fromEntries(RAIDER_DEFINITIONS.map((definition) => [definition.kindId, {
@@ -1002,10 +1006,10 @@ export function gameToolDefinition(state: GameState, id: ToolDefinitionId): Tool
   // 'structure' here would silently zero a tool's combat and wall rows the
   // moment the definition was read back through save-backed balance.
   const baseDamageByTarget = Object.fromEntries(STRIKE_TARGETS
-    .filter((target) => editable.damageByTarget[target] > 0)
+    .filter((target) => editable.damageByTarget[target] > 0 && editable.damageMultiplierBpsByTarget[target] > 0)
     .map((target) => [target, editable.damageByTarget[target]])) as Partial<Record<StrikeTarget, number>>;
   const wearMultiplierByTarget = Object.fromEntries(STRIKE_TARGETS
-    .filter((target) => editable.damageByTarget[target] > 0)
+    .filter((target) => editable.damageByTarget[target] > 0 && editable.damageMultiplierBpsByTarget[target] > 0)
     .map((target) => [target, editable.wearMultiplierByTarget[target]])) as Partial<Record<StrikeTarget, number>>;
   const craftCost = Object.fromEntries(GATHERABLE_RESOURCE_IDS
     .filter((resource) => editable.craftCost[resource] > 0)

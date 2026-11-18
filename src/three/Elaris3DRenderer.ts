@@ -25,7 +25,10 @@ import type {
 import type { ModelAssetKey } from './assetRegistry';
 import { ModelLibrary, type ModelPlacement } from './modelLibrary';
 import { ContactShadows, SceneFinish } from './sceneFinish';
+import { worldRenderPixelRatio } from './renderResolution';
+import { graphicsSettings, usePerformanceGraphics } from './graphicsSettings';
 import { TownEntrance, disposePaintedGround, entranceRoadMaterial, meadowMaterial } from './townEntrance';
+import { buildAreaContinuation } from './areaContinuation';
 import { addElarisEntranceArt, isElarisStoneStreetTile } from './elarisTownArt';
 import { QuaterniusArt, VegetationStream, buildStyledSettlement, settlementDoor, styledWaterMaterial, updateStyledWater } from './quaterniusArt';
 import type {
@@ -108,7 +111,7 @@ import { woodlandLighting } from './woodlandLighting';
 import { createGroveTree } from './groveTree';
 import { buildSettlementCraft } from './settlementCraft';
 import { RegionalTrees } from './regionalTrees';
-import { REGIONAL_ART } from './regionalPalette';
+import { REGIONAL_ART, REGIONAL_SCENE_PALETTE } from './regionalPalette';
 import { addRegionalLandmarkCraft } from './regionalLandmarks';
 import { Sculpt } from './characterSculpt';
 import { ConstructionArt, placeConstruction } from './constructionArt';
@@ -183,6 +186,11 @@ const PROTECTION_HIGHLIGHT_COLOR = 0x79efc2;
 const PROTECTION_HIGHLIGHT_ALPHA = 0.09;
 
 export interface ThreeRendererSnapshot {
+  readonly graphicsDevice: string;
+  readonly graphicsMode: 'performance' | 'quality';
+  readonly renderWidth: number;
+  readonly renderHeight: number;
+  readonly renderPixelRatio: number;
   readonly drawCalls: number;
   readonly triangles: number;
   readonly visibleModels: number;
@@ -211,6 +219,8 @@ export interface ThreeRendererSnapshot {
   readonly areaRebuild: DurationStats;
   /** CPU time inside each drawn frame (scene update plus GPU submission), independent of vsync. */
   readonly frameWork: DurationStats;
+  /** Drawn world intervals; simulation frames may be more frequent. */
+  readonly renderIntervals: DurationStats;
 }
 
 interface FeedbackParticle {
@@ -328,6 +338,8 @@ export class Elaris3DRenderer {
   /** The pointer currently dragging the first-person look, if any. */
   private lookPointer: { id: number; x: number; y: number } | null = null;
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly graphicsDevice: string;
+  private performanceMode = false;
   private readonly finish: SceneFinish;
   private readonly contactShadows = new ContactShadows();
   private woodlandSurface: THREE.DataTexture | null = null;
@@ -390,6 +402,8 @@ export class Elaris3DRenderer {
   // and what an ordinary frame costs, readable from Admin → Diagnostics.
   private readonly areaRebuildTimes = new DurationWindow(30);
   private readonly frameWorkTimes = new DurationWindow(240);
+  private renderIntervals = new DurationWindow(240);
+  private lastPresentedAt: number | null = null;
   private readonly motionTracker=new MotionTracker();
   private lastGatherKind:ResourceNodeState['kind']|null=null;
   private previousPlayerHp=Number.POSITIVE_INFINITY;
@@ -494,16 +508,20 @@ export class Elaris3DRenderer {
   ) {
     // Scene antialiasing belongs to the composer's target; the output is a quad.
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.matchMedia('(pointer: coarse)').matches ? 1.25 : 1.5));
+    const gl = this.renderer.getContext();
+    const deviceInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    this.graphicsDevice = String(gl.getParameter(deviceInfo ? deviceInfo.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    this.performanceMode = usePerformanceGraphics(graphicsSettings.preference, this.graphicsDevice);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !this.performanceMode;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // The overhead cutaway clips a town building's roof and upper walls while
     // the player is inside it.
     this.renderer.localClippingEnabled = true;
     this.finish = new SceneFinish(this.renderer, this.scene, this.camera, this.firstPersonHands);
+    this.finish.performanceMode = this.performanceMode;
     this.firstPersonCamera.rotation.order = 'YXZ';
     this.renderer.domElement.id = 'elaris-three-canvas';
     this.renderer.domElement.setAttribute('aria-label', 'Elaris 3D world');
@@ -531,6 +549,9 @@ export class Elaris3DRenderer {
     this.playerRoot.add(this.boatHull);
     this.playerLight.position.set(0, 1.6, 0);
     this.playerRoot.add(this.playerLight);
+    this.playerLight.userData.performanceEssential = true;
+    this.roomLight.userData.performanceEssential = true;
+    this.fill.userData.performanceOptionalLight = true;
     // Creature rigs face -z while the player faces +z, so the mount turns about.
     this.mountRoot.rotation.y = Math.PI;
     this.playerRoot.add(this.mountRoot);
@@ -587,6 +608,11 @@ export class Elaris3DRenderer {
   getSnapshot(): ThreeRendererSnapshot {
     const presentation = this.presentationProvider?.() ?? null;
     return {
+      graphicsDevice: this.graphicsDevice,
+      graphicsMode: this.performanceMode ? 'performance' : 'quality',
+      renderWidth: this.renderer.domElement.width,
+      renderHeight: this.renderer.domElement.height,
+      renderPixelRatio: this.renderer.getPixelRatio(),
       drawCalls: this.finish.stats.drawCalls,
       triangles: this.finish.stats.triangles,
       visibleModels: this.modelCount,
@@ -609,6 +635,7 @@ export class Elaris3DRenderer {
       townRooms: this.townRooms.map(({ room }) => room.snapshot()),
       areaRebuild: this.areaRebuildTimes.snapshot(),
       frameWork: this.frameWorkTimes.snapshot(16.67),
+      renderIntervals: this.renderIntervals.snapshot(50),
     };
   }
 
@@ -624,7 +651,10 @@ export class Elaris3DRenderer {
         for (const texture of Object.values(material)) if (texture instanceof THREE.Texture) textures.add(texture);
     });
     for (const texture of textures) this.renderer.initTexture(texture);
-    await this.renderer.compileAsync(this.scene, this.camera);
+    if (this.performanceMode) {
+      await this.finish.performanceScene.prepare(this.renderer, this.scene, this.camera);
+      await this.finish.performanceScene.prepare(this.renderer, this.firstPersonHands.scene, this.firstPersonHands.camera);
+    } else await this.renderer.compileAsync(this.scene, this.camera);
   }
 
   dispose(): void {
@@ -820,6 +850,8 @@ export class Elaris3DRenderer {
   private resize(): void {
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
+    const ratio = worldRenderPixelRatio(width, height, window.devicePixelRatio, window.matchMedia('(pointer: coarse)').matches, this.performanceMode);
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(width, height, false);
     this.finish.resize(width, height);
     const aspect = width / height;
@@ -842,6 +874,7 @@ export class Elaris3DRenderer {
   }
 
   private rebuildWorldNow(): void {
+    this.finish.performanceScene.clear();
     this.worldRevision += 1;
     this.areaRevealStartedAt = performance.now();
     this.areaKey = this.state.currentArea.key;
@@ -907,6 +940,7 @@ export class Elaris3DRenderer {
     ground.receiveShadow = true;
     ground.userData.sharedModelTextures = true;
     this.worldRoot.add(ground);
+    this.worldRoot.add(buildAreaContinuation(this.state, this.woodlandSurface!));
 
     const settlementBuildings = townBuildingsInArea(this.state.currentArea.key);
     // Field sites keep their 7×7 patch clear of decorative planting, as towns do.
@@ -917,7 +951,7 @@ export class Elaris3DRenderer {
       ...settlementBuildings.map((building) => building.footprint), ...siteFootprints,
     ]);
     this.worldRoot.add(this.vegetation.root);
-    this.vegetation.update(this.state.player.x / TILE_SIZE, this.state.player.y / TILE_SIZE);
+    this.vegetation.update(this.state.player.x / TILE_SIZE, this.state.player.y / TILE_SIZE, this.performanceMode ? 0 : 1);
     const fallen = hasElarisFallen(this.state);
     const buildSettlement = (buildings: readonly TownBuildingDefinition[]): void => {
       for (const building of buildings) this.buildTownBuilding(building, !isTownBuildingServing(this.state, building));
@@ -1009,14 +1043,7 @@ export class Elaris3DRenderer {
   }
 
   private areaPalette(): { sky: number; ground: number; patch: number; accent: number } {
-    switch (this.state.currentArea.theme) {
-      case 'forest': return { sky: 0x8db39a, ground: 0x31533d, patch: 0x234631, accent: 0x648d52 };
-      case 'mountain': return { sky: 0xbac8c3, ground: 0x526154, patch: 0x465048, accent: 0x7d8b7e };
-      case 'meadow': return { sky: 0xb7d9c3, ground: 0x66834c, patch: 0x547642, accent: 0x9aaa5c };
-      case 'thicket': return { sky: 0x91b59e, ground: 0x3b6045, patch: 0x2c4f38, accent: 0x71955b };
-      case 'marsh': return { sky: 0x9aada2, ground: 0x4c6253, patch: 0x3e554a, accent: 0x778865 };
-      case 'elaris': return { sky: 0xa8d2bc, ground: 0x507345, patch: 0x33583e, accent: 0x78965a };
-    }
+    return REGIONAL_SCENE_PALETTE[this.state.currentArea.theme];
   }
 
   private buildHeroEnvironment(environment: HeroEnvironmentComposition): void {
@@ -1116,6 +1143,7 @@ export class Elaris3DRenderer {
     if (!definition) return;
     const group = new THREE.Group();
     group.name = `landmark.${definition.landmark.id}`;
+    group.userData.performanceBatch = true;
     group.position.set(definition.landmark.tileX + 0.5, 0, definition.landmark.tileY + 0.5);
 
     if (definition.landmark.kind === 'sunwheel-orchard') {
@@ -1212,6 +1240,7 @@ export class Elaris3DRenderer {
   private buildFieldSite(view: SiteView): void {
     const group = new THREE.Group();
     group.name = `site.${view.id}`;
+    group.userData.performanceBatch = true;
     const centerX = view.anchorTileX + 0.5;
     const centerZ = view.anchorTileY + 0.5;
     group.position.set(centerX, 0, centerZ);
@@ -1447,6 +1476,7 @@ export class Elaris3DRenderer {
   private buildWaterTemple(): void {
     const root = new THREE.Group();
     root.name = 'landmark.elaris-water-temple';
+    root.userData.performanceBatch = true;
     root.position.set(ELARIS_WATER_TEMPLE.tileX + 0.5, 0, ELARIS_WATER_TEMPLE.tileY + 0.5);
 
     const paleStone = new THREE.MeshStandardMaterial({ color: 0xc9d8cf, roughness: 0.78, flatShading: true });
@@ -1895,6 +1925,7 @@ export class Elaris3DRenderer {
           const tree = createGroveTree(entranceVariant);
           tree.position.y = TREE_BASE_Y; tree.userData.modelAssetInstance = true;
           root.add(tree); this.modelCount++;
+          this.regionalTrees.addDistantVersion(tree, this.state.currentArea.theme);
           addGroundedTreeWind(tree);
           const materials: THREE.Material[] = [];
           tree.traverse(child => { if (child instanceof THREE.Mesh) materials.push(child.material as THREE.Material); });
@@ -2727,12 +2758,20 @@ export class Elaris3DRenderer {
     for (const arrow of active) {
       let mesh = this.playerArrowMeshes.get(arrow.id);
       if (!mesh) {
-        mesh = createArrowMesh();
+        mesh = arrow.kind === 'lightning' ? new THREE.Group() : createArrowMesh();
+        if (arrow.kind === 'lightning') {
+          const points = [new THREE.Vector3(0,0,-.65), new THREE.Vector3(.12,0,-.25),
+            new THREE.Vector3(-.1,0,-.1), new THREE.Vector3(.1,0,.2), new THREE.Vector3(0,0,.55)];
+          const curve = new THREE.CurvePath<THREE.Vector3>();
+          for (let index = 1; index < points.length; index++) curve.add(new THREE.LineCurve3(points[index-1]!, points[index]!));
+          mesh.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, .035, 5, false),
+            new THREE.MeshBasicMaterial({color: 0xb8edff, toneMapped: false})));
+        }
         this.playerArrowMeshes.set(arrow.id, mesh);
         this.arrowRoot.add(mesh);
       }
       mesh.position.set(arrow.x / TILE_SIZE, arrow.height, arrow.y / TILE_SIZE);
-      const dropSlope = playerArrowDropSlope(arrow.distance, arrow.range);
+      const dropSlope = arrow.kind === 'lightning' ? 0 : playerArrowDropSlope(arrow.distance, arrow.range);
       mesh.lookAt(mesh.position.x + arrow.dx, mesh.position.y + arrow.slope + dropSlope, mesh.position.z + arrow.dy);
     }
 
@@ -2908,15 +2947,31 @@ export class Elaris3DRenderer {
     this.renderFrameNow(time);
     // renderFrameNow stamps lastFrameAt only once it is past its early returns,
     // so skipped frames (hidden tab, journal backdrop) never count as cheap work.
-    if (this.lastFrameAt === time) this.frameWorkTimes.record(performance.now() - startedAt);
+    if (this.lastFrameAt === time) {
+      this.frameWorkTimes.record(performance.now() - startedAt);
+      if (this.lastPresentedAt !== null) this.renderIntervals.record(time - this.lastPresentedAt);
+      this.lastPresentedAt = time;
+    }
   };
 
   private renderFrameNow(time: number): void {
-    if (document.hidden) return;
+    if (document.hidden) { this.lastPresentedAt = null; return; }
+    const performanceMode = usePerformanceGraphics(graphicsSettings.preference, this.graphicsDevice);
+    if (performanceMode !== this.performanceMode) {
+      this.performanceMode = performanceMode;
+      this.renderer.shadowMap.enabled = !performanceMode;
+      this.finish.performanceMode = performanceMode;
+      this.resize();
+      this.renderIntervals = new DurationWindow(240);
+      this.lastPresentedAt = null;
+    }
     const presentation = this.presentationProvider?.() ?? null;
     // Keep the last world image as the journal's backdrop. Simulation continues,
     // while menu input and scrolling do not compete with world rendering.
-    if(presentation?.journalOpen || presentation?.worldBackdrop)return;
+    if(presentation?.journalOpen || presentation?.worldBackdrop) { this.lastPresentedAt = null; return; }
+    // Limit presentation only. The fixed-step simulation and input keep their
+    // normal clock, so harvesting, combat and survival never run in slow motion.
+    if (this.performanceMode && time - this.lastFrameAt < 1000 / 30 - 1) return;
     const deltaSeconds = Math.min(0.05, Math.max(0, (time - this.lastFrameAt) / 1000));
     this.lastFrameAt = time;
     if (this.state.currentArea.key !== this.areaKey
@@ -2980,7 +3035,7 @@ export class Elaris3DRenderer {
         :gathering?{...riderFrame,progress:presentation?.gatherProgress??0}:riderFrame,
     );
 
-    const firstPerson = firstPersonView.active && presentation?.placement == null;
+    const firstPerson = firstPersonView.active;
     if (firstPerson !== this.firstPersonFrame) this.setFirstPersonFrame(firstPerson);
     // The eye is inside the rig, so the local body is hidden; its ground
     // contact shadow is drawn separately and stays.
@@ -3044,9 +3099,10 @@ export class Elaris3DRenderer {
     this.syncArcaneStrikes(reducedMotion);
     this.updateArrows(deltaSeconds, reducedMotion);
     this.updateCombatEffects(presentation,time,reducedMotion);
-    this.updateAmbientMotes(time, reducedMotion);
+    if (!this.performanceMode) this.updateAmbientMotes(time, reducedMotion);
+    if (this.ambientMotes) this.ambientMotes.points.visible = !this.performanceMode;
     this.entrance?.update(time, reducedMotion);
-    this.vegetation?.update(player.x, player.z, firstPerson ? 2 : 1);
+    this.vegetation?.update(player.x, player.z, this.performanceMode ? 0 : firstPerson ? 2 : 1);
     this.contactShadows.update(this.state, this.workerRoot.children, pose, this.creatureRigs.values());
     updateStyledWater(time, reducedMotion);
     updateTreeWind(time, reducedMotion);
@@ -3064,6 +3120,7 @@ export class Elaris3DRenderer {
     this.updateDangerOverlay(time, deltaSeconds, reducedMotion);
     this.updatePurifierProtection(time, presentation);
     this.updateParticles(deltaSeconds);
+    this.finish.focus.x = player.x; this.finish.focus.z = player.z;
     this.finish.render();
   }
 

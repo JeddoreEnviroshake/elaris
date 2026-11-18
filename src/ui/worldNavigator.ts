@@ -16,6 +16,7 @@ import { hasDiscoveredRegionalLandmark } from '../simulation/regionalProgress';
 import type { WaystoneTravelResult } from '../simulation/waystones';
 import { siteViewsForArea } from '../presentation/siteViews';
 import { drawSiteMarker } from './mapMarkers';
+import { areaApproachLabels } from '../presentation/areaApproach';
 
 const MAP_SIZE = 112;
 /** Outer width of the woodland mini map: canvas + 8px padding + 1px border. */
@@ -35,6 +36,7 @@ export class WorldNavigator {
   private readonly root: HTMLDivElement;
   private readonly mapPanel: HTMLDivElement;
   private readonly coordinates: HTMLDivElement;
+  private readonly areaApproach: HTMLDivElement;
   private readonly cacheTimer: HTMLDivElement;
   private readonly mapToggleButton: HTMLButtonElement;
   private readonly worldMap: WorldMapPanel;
@@ -222,7 +224,17 @@ export class WorldNavigator {
     } satisfies Partial<CSSStyleDeclaration>);
     this.questList.append(this.questTitle, this.questObjective);
     this.questPanel.append(this.questButton, this.questList);
-    this.root.append(this.mapPanel, this.questPanel, this.mapToggleButton);
+    this.areaApproach = document.createElement('div');
+    this.areaApproach.dataset.areaApproach = '';
+    this.areaApproach.setAttribute('role', 'status');
+    Object.assign(this.areaApproach.style, {
+      display: 'none', width: '190px', boxSizing: 'border-box',
+      padding: '7px 9px', borderRadius: '7px',
+      background: 'rgba(9,20,14,0.88)', border: '1px solid rgba(232,217,170,0.3)',
+      color: '#e8d9aa', font: '600 12px system-ui, sans-serif',
+      lineHeight: '1.4', whiteSpace: 'pre-line', pointerEvents: 'none',
+    } satisfies Partial<CSSStyleDeclaration>);
+    this.root.append(this.mapPanel, this.areaApproach, this.questPanel, this.mapToggleButton);
     parent.appendChild(this.root);
     this.refresh(true);
   }
@@ -243,6 +255,9 @@ export class WorldNavigator {
     if (this.battleMode) return;
     const { x, y } = worldCoordinates(this.state.player.x, this.state.player.y);
     this.coordinates.textContent = `${areaDisplayName(this.state)} · X ${x}  Y ${y}`;
+    const approach = areaApproachLabels(this.state).join('\n');
+    if (this.areaApproach.textContent !== approach) this.areaApproach.textContent = approach;
+    this.areaApproach.style.display = approach ? 'block' : 'none';
     const cache = deathCacheView(this.state);
     this.cacheTimer.style.display = cache ? 'block' : 'none';
     this.cacheTimer.textContent = cache

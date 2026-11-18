@@ -248,7 +248,7 @@ describe('arcane study', () => {
     const state = rich();
     state.unlockedItemIds = [...BLUEPRINT_ITEM_IDS];
     const coins = state.coins;
-    expect(buyArcaneStudy(state)).toEqual({ ok: false, message: 'Selene has nothing left to teach you' });
+    expect(buyArcaneStudy(state)).toEqual({ ok: false, message: 'No further Arcane Study is available' });
     expect(state.coins).toBe(coins);
   });
 });

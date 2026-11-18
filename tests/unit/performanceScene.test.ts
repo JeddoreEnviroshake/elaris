@@ -1,0 +1,91 @@
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { PerformanceScene } from '../../src/three/performanceScene';
+import { RegionalTrees } from '../../src/three/regionalTrees';
+
+function renderer(draw: (scene: THREE.Scene) => void): THREE.WebGLRenderer {
+  return { render: draw } as unknown as THREE.WebGLRenderer;
+}
+
+describe('Performance scene rendering', () => {
+  it('warms hidden room materials without leaving proxies installed during the asynchronous wait', async () => {
+    const scene = new THREE.Scene(), effects = new PerformanceScene(), source = new THREE.MeshStandardMaterial();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), source); mesh.visible = false; scene.add(mesh);
+    let ready!: () => void;
+    const pending = new Promise<void>(resolve => { ready = resolve; });
+    const device = { compileAsync: vi.fn(() => { expect(mesh.material).toBeInstanceOf(THREE.MeshLambertMaterial); return pending; }) } as unknown as THREE.WebGLRenderer;
+    const result = effects.prepare(device, scene, new THREE.PerspectiveCamera());
+    expect(mesh.material).toBe(source); expect(mesh.visible).toBe(false);
+    ready(); await result; effects.clear();
+  });
+  it('uses simpler lighting while retaining live clipping, opacity and shader hooks', () => {
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), effects = new PerformanceScene();
+    const source = new THREE.MeshStandardMaterial({ color: 0xabcdef, transparent: true, opacity: .4, side: THREE.DoubleSide });
+    source.forceSinglePass = true;
+    const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 2); source.clippingPlanes = [cut];
+    source.onBeforeCompile = shader => { shader.vertexShader += '\n// retain authored wind and joints'; };
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), source); scene.add(mesh);
+    const sky = new THREE.Texture(); scene.environment = sky;
+    const light = new THREE.PointLight(), essential = new THREE.PointLight(); essential.userData.performanceEssential = true;
+    scene.add(light, essential);
+    const draw = renderer(() => {
+      const simple = mesh.material as unknown as THREE.MeshLambertMaterial;
+      expect(simple).toBeInstanceOf(THREE.MeshLambertMaterial);
+      expect(simple.forceSinglePass).toBe(true); expect(simple.opacity).toBe(source.opacity);
+      expect(simple.clippingPlanes?.[0]).toBe(cut); expect(scene.environment).toBeNull();
+      expect(light.visible).toBe(false); expect(essential.visible).toBe(true);
+      const shader = { vertexShader: '', fragmentShader: '', uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      simple.onBeforeCompile(shader, draw); expect(shader.vertexShader).toContain('authored wind and joints');
+    });
+    effects.render(draw, scene, camera, { x: 0, z: 0 });
+    expect(mesh.material).toBe(source); expect(scene.environment).toBe(sky); expect(light.visible).toBe(true);
+    source.opacity = .7; cut.constant = 4;
+    effects.render(draw, scene, camera, { x: 0, z: 0 }); effects.clear();
+  });
+
+  it('combines static scenery without combining doors or hidden container states', () => {
+    const scene = new THREE.Scene(), root = new THREE.Group(), effects = new PerformanceScene();
+    root.userData.performanceBatch = true; root.position.set(20, 0, 10); scene.add(root);
+    const material = new THREE.MeshStandardMaterial();
+    const a = new THREE.Mesh(new THREE.BoxGeometry(), material), b = new THREE.Mesh(new THREE.BoxGeometry(), material);
+    b.position.x = 2; root.add(a, b);
+    const hinge = new THREE.Group(), door = new THREE.Mesh(new THREE.BoxGeometry(), material);
+    hinge.add(door); root.add(hinge);
+    const hidden = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color: 0xff0000 }));
+    hidden.visible = false; root.add(hidden);
+    effects.render(renderer(() => {
+      expect(a.visible).toBe(false); expect(b.visible).toBe(false); expect(door.visible).toBe(true);
+      const batch = root.getObjectByName('performance.scenery-batch') as THREE.Mesh;
+      expect(batch).toBeDefined(); expect(batch.geometry.getAttribute('position').count).toBe(72);
+      batch.geometry.computeBoundingBox(); expect(batch.geometry.boundingBox!.max.x).toBeCloseTo(2.5);
+    }), scene, new THREE.PerspectiveCamera(), { x: 20, z: 10 });
+    expect(a.visible).toBe(true); expect(hidden.visible).toBe(false); expect(root.children).toHaveLength(4);
+    material.opacity = .3;
+    effects.render(renderer(() => { expect(a.visible).toBe(true); expect(root.getObjectByName('performance.scenery-batch')).toBeUndefined(); }),
+      scene, new THREE.PerspectiveCamera(), { x: 20, z: 10 });
+    effects.clear();
+  });
+
+  it('uses low-detail trees and hides distant trim only during the draw, including failed draws', () => {
+    const scene = new THREE.Scene(), effects = new PerformanceScene(), trees = new RegionalTrees();
+    const tree = trees.create('forest', .4); tree.position.x = 40; scene.add(tree);
+    const detail = new THREE.Group(); detail.userData.performanceDetail = true; detail.position.x = 40; scene.add(detail);
+    const near = tree.getObjectByName('tree.detail.near')!, far = tree.getObjectByName('tree.detail.far')!;
+    const triangles = (root: THREE.Object3D): number => { let total = 0; root.traverse(child => { if (child instanceof THREE.Mesh) total += (child.geometry.index?.count ?? child.geometry.getAttribute('position').count) / 3; }); return total; };
+    expect(triangles(far)).toBeLessThan(triangles(near) / 10);
+    const fail = renderer(() => { expect(near.visible).toBe(false); expect(far.visible).toBe(true); expect(detail.visible).toBe(false); throw new Error('draw failed'); });
+    expect(() => effects.render(fail, scene, new THREE.PerspectiveCamera(), { x: 0, z: 0 })).toThrow('draw failed');
+    expect(near.visible).toBe(true); expect(far.visible).toBe(false); expect(detail.visible).toBe(true);
+    expect(scene.matrixWorldAutoUpdate).toBe(true);
+    effects.render(renderer(() => { expect(near.visible).toBe(true); expect(far.visible).toBe(false); expect(detail.visible).toBe(true); }), scene, new THREE.PerspectiveCamera(), { x: 40, z: 0 });
+    effects.clear(); trees.dispose();
+  });
+
+  it('releases simplified materials when the original entity is disposed', () => {
+    const effects = new PerformanceScene(), scene = new THREE.Scene(), source = new THREE.MeshStandardMaterial();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), source); scene.add(mesh);
+    let dispose: ReturnType<typeof vi.spyOn> | undefined;
+    effects.render(renderer(() => { dispose = vi.spyOn(mesh.material, 'dispose'); }), scene, new THREE.PerspectiveCamera(), { x: 0, z: 0 });
+    source.dispose(); expect(dispose).toHaveBeenCalledOnce(); effects.clear();
+  });
+});

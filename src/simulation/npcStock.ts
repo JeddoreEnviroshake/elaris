@@ -99,10 +99,10 @@ export function nextArcaneStudyCost(state: GameState): number {
  */
 export function buyArcaneStudy(state: GameState): CommandResult {
   const [next] = unknownBlueprintIds(state);
-  if (!next) return { ok: false, message: 'Selene has nothing left to teach you' };
+  if (!next) return { ok: false, message: 'No further Arcane Study is available' };
   const cost = nextArcaneStudyCost(state);
   const name = next.replace(/-/g, ' ');
-  const transaction = spendCoins(state, cost, `Selene walks you through a rune; learned ${name}`);
+  const transaction = spendCoins(state, cost, `Studied a rune; learned ${name}`);
   if (!transaction.ok) return transaction;
   state.arcaneStudyPurchases = (state.arcaneStudyPurchases ?? 0) + 1;
   learnBlueprint(state, next);
