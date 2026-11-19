@@ -49,6 +49,8 @@ import type { BuildingState } from '../simulation/state';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Authored Earth elevation and optional projectile launch height; progress is unchanged.
+  109: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 110, contentVersion: 82 } }),
   // Roof stairs: an optional stairLevel; existing stairs stay on the ground.
   108: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 109, contentVersion: 81 } }),
   // Jumping and stairs: everyone knows Wood Stairs; heights are optional and default to the ground.
@@ -3024,6 +3026,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     for (const arrow of flight['arrows']) {
       if (!isRecord(arrow)) throw new SaveValidationError('invalid player arrow');
       if (arrow['kind'] !== undefined && arrow['kind'] !== 'lightning' && arrow['kind'] !== 'fireball') throw new SaveValidationError('invalid projectile kind');
+      if (arrow['originHeight'] !== undefined) requireNonNegativeInteger(arrow, 'originHeight');
       for (const field of ['id', 'originX', 'originY', 'x', 'y', 'height', 'dx', 'dy', 'slope', 'distance', 'range', 'damage']) {
         if (!Number.isSafeInteger(arrow[field])) throw new SaveValidationError('invalid player arrow ' + field);
       }

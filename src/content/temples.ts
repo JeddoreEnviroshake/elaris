@@ -2,6 +2,7 @@ import type { MagicAbility } from '../simulation/magicStatus';
 import type { TemplePartDefinition, TemplePartState, TileRect } from './templeParts';
 import { EARTH_TEMPLE_LAYOUT } from './earthTemple';
 import { EARTH_EXTERIOR } from './earthTempleExterior';
+import type { TempleJumpGap, TemplePlatform } from './templeElevation';
 
 /**
  * The four elemental temples (elemental-temples-plan.md). Earth → Fire → Water →
@@ -125,6 +126,9 @@ export interface TempleLayout {
   readonly walls: readonly TileRect[];
   /** Pit tiles (chasm terrain). Crossed by a bridge part or Levitation. */
   readonly chasms: readonly TileRect[];
+  readonly platforms?: readonly TemplePlatform[];
+  /** Short, explicitly jumpable breaks; other chasms still require their puzzle solution. */
+  readonly jumpGaps?: readonly TempleJumpGap[];
   readonly spawn: { readonly x: number; readonly y: number };
   readonly chambers: readonly TempleChamber[];
   readonly parts: readonly TemplePartDefinition[];

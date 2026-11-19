@@ -1,5 +1,6 @@
 import type { TempleLayout } from './temples';
 import { BOSS_DEFEATED } from './templeParts';
+import { EARTH_JUMP_GAPS, EARTH_PLATFORMS } from './templeElevation';
 
 /**
  * Earth Temple — "The Choking Deep", grey version (build order step 4).
@@ -70,13 +71,17 @@ export const EARTH_TEMPLE_LAYOUT: TempleLayout = {
     { x: 106, y: 80, w: 1, h: 20 },   // maze spine A (gap along the bottom)
     { x: 121, y: 85, w: 1, h: 20 },   // maze spine B (gap along the top)
   ],
-  chasms: [{ x: 50, y: 86, w: 4, h: 11 }],
+  chasms: [{ x: 50, y: 86, w: 4, h: 11 }, ...EARTH_JUMP_GAPS],
+  platforms: EARTH_PLATFORMS,
+  jumpGaps: EARTH_JUMP_GAPS,
   chambers: [
     { id: 'entry', name: 'The Entry Hall', rooms: [{ x: 76, y: 140, w: 13, h: 7 }, { x: 79, y: 100, w: 6, h: 40 }],
       goal: 'Cross the fogged hall. Temple fog hurts at once; each cloth mask you carry is used automatically and lasts 5 s. Breathe in the side alcove.' },
     { id: 'hub', name: 'The Hub', rooms: [{ x: 70, y: 84, w: 21, h: 16 }],
-      goal: 'Light the brazier at the end of each wing (west, east, north-west) to open the shaft seal to the north.',
+      goal: 'Light each wing’s brazier to open the shaft. West: climb the broken gallery and jump its short break. The east stairs lead to an overlook; you can also walk beneath it.',
       progress: { parts: ['fs-brazier', 'hb-brazier', 'r-brazier'], label: 'braziers lit' } },
+    { id: 'gallery', name: 'The Broken Gallery', rooms: [{ x: 56, y: 90, w: 14, h: 3 }],
+      goal: 'Climb the stone stairs, then jump the short amber-edged break (Space / Jump). A missed jump returns you safely to your last footing. Descend the far stairs to the sigil chamber.' },
     { id: 'far-sight-chasm', name: 'The Chasm', solvedBy: 'fs-bridge', rooms: [{ x: 44, y: 86, w: 26, h: 11 }],
       goal: 'Shoot the sigil across the chasm with your bow to lower the stone bridge.',
       progress: { parts: ['fs-far-sigil'], label: 'sigil lit' } },

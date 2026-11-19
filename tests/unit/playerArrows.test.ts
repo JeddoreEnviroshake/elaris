@@ -34,6 +34,13 @@ function portable(state: GameState, version = SAVE_SCHEMA_VERSION) {
 }
 
 describe('directional bow arrows', () => {
+  it.each(['arrow', 'lightning'] as const)('aims an elevated %s down toward a selected ground enemy', (kind) => {
+    const state = world(), enemy = raider(state, 48); state.player.elevation = 2200;
+    const aim = autoTargetArrowAim(state, { x: 1, y: 0 }, 0, { kind: 'raider', id: enemy.id }, playerShotRangePx(state), kind);
+    expect(aim.pitchDegrees).toBeLessThan(0);
+    const result = kind === 'arrow' ? fireDirectionalArrow(state, aim.direction, aim.pitchDegrees) : fireLightningBolt(state, aim.direction, aim.pitchDegrees);
+    expect(result.ok).toBe(true); run(state, 40); expect(enemy.hp).toBeLessThan(100);
+  });
   it('spends ammunition, wear and cooldown even when firing at empty ground', () => {
     const state = world();
     expect(fireDirectionalArrow(state, { x: 1, y: 0 }).ok).toBe(true);

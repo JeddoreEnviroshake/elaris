@@ -27,6 +27,7 @@ import { newWildCreature } from './worldGeneration';
 import { creatureDefinition } from '../content/creatures';
 import { isCreatureAway } from './expeditions';
 import type { GameState } from './state';
+import type { TemplePlatform } from '../content/templeElevation';
 
 /**
  * The elemental temples at run time: the interior instance, its per-tick
@@ -154,6 +155,7 @@ export function enterTemple(state: GameState, id: TempleId): TempleResult {
   state.buildings = []; state.raiders = []; state.playerArrowFlight = null;
   state.player.x = px(temple.layout!.spawn.x); state.player.y = px(temple.layout!.spawn.y);
   state.player.facing = 'up'; state.player.traversalMode = 'foot';
+  delete state.player.elevation; delete state.player.verticalVelocity; delete state.player.hoverElevation;
   state.dangerExposureStartedAtTick = null;
   reconcileLyraChapter(state);
   return { ok: true, message: `You enter the ${temple.name}: ${temple.title}. The world’s fog, raids and storms cannot reach you here. You carry ${state.inventory['cloth-mask']} cloth masks and ${state.inventory.arrow} arrows; nothing inside will give you more.` };
@@ -173,6 +175,7 @@ export function leaveTemple(state: GameState): TempleResult {
   state.player.y = temple.id==='earth'?px(temple.door.tileY+2*(temple.door.outsideDy??1)):instance.returnY;
   state.player.facing = temple.door.outsideDy===-1?'up':'down';
   state.templeInstance = null;
+  delete state.player.elevation; delete state.player.verticalVelocity; delete state.player.hoverElevation;
   state.playerArrowFlight = null;
   return { ok: true, message: `You step out of the ${temple.name}.` };
 }
@@ -197,6 +200,16 @@ export function templeTileBridged(state: GameState, tileX: number, tileY: number
   const active = activeLayout(state);
   if (!active) return false;
   return defsOf(active.layout, 'bridge').some(def => stateOf(active.instance, def).lowered && rectContainsTile(def.rect, tileX, tileY));
+}
+export function templePlatforms(state: GameState): readonly TemplePlatform[] {
+  return activeLayout(state)?.layout.platforms ?? [];
+}
+export function templeTileJumpable(state: GameState, tileX: number, tileY: number): boolean {
+  return activeLayout(state)?.layout.jumpGaps?.some(rect => rectContainsTile(rect, tileX, tileY)) ?? false;
+}
+export function templeJumpNeedsRecovery(state: GameState, elevation: number): boolean {
+  const tile = playerTile(state);
+  return activeLayout(state)?.layout.jumpGaps?.some(gap => rectContainsTile(gap, tile.x, tile.y) && elevation < gap.recoverBelow) ?? false;
 }
 function tileWalkableForBlock(state: GameState, layout: TempleLayout, tileX: number, tileY: number): boolean {
   const floor = layout.floors.some(rect => rectContainsTile(rect, tileX, tileY)) && !layout.walls.some(rect => rectContainsTile(rect, tileX, tileY));
@@ -330,7 +343,7 @@ function advanceInstance(state: GameState, temple: TempleDefinition, layout: Tem
   for (const def of defsOf(layout, 'pressure-plate')) {
     const rect = partTiles(def);
     changed = resolvePlate(stateOf(instance, def), {
-      player: rectContainsTile(rect, tile.x, tile.y),
+      player: (state.player.elevation ?? 0) === 0 && rectContainsTile(rect, tile.x, tile.y),
       companion: instance.companionPlateId === def.id,
       block: blocks.some(block => rectContainsTile(rect, block.tileX, block.tileY)),
       weight: !!def.heldWhen && conditionMet(def.heldWhen, parts, tick, progress.bossDefeated),

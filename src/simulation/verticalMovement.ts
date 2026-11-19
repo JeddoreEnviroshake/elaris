@@ -4,6 +4,7 @@ import { boundarySegmentAnchors, boundarySpan, effectiveBoundaryEdge } from './b
 import { pointInsideWallArt, wallSpriteBounds, type Bounds } from './buildingCollision';
 import { boundaryEdgeKey } from './environmentProgress';
 import type { BuildingState, GameState, StairFacing } from './state';
+import type { TemplePlatform } from '../content/templeElevation';
 
 /**
  * Vertical movement for the main world, using the same rules as The Broken
@@ -139,6 +140,7 @@ function opensForBody(span: Span, feet: number): boolean {
 
 /** Per-tick lookup of the player-built pieces that have height. */
 export interface VerticalIndex {
+  authored: readonly TemplePlatform[];
   edges: Map<string, BuildingState[]>;
   walls: BuildingState[];
   doors: BuildingState[];
@@ -146,8 +148,8 @@ export interface VerticalIndex {
   stairs: BuildingState[];
 }
 
-export function buildVerticalIndex(buildings: readonly BuildingState[]): VerticalIndex {
-  const index: VerticalIndex = { edges: new Map(), walls: [], doors: [], ceilings: [], stairs: [] };
+export function buildVerticalIndex(buildings: readonly BuildingState[], authored: readonly TemplePlatform[] = []): VerticalIndex {
+  const index: VerticalIndex = { authored, edges: new Map(), walls: [], doors: [], ceilings: [], stairs: [] };
   for (const building of buildings) {
     const definition = buildableById(building.definitionId);
     if (definition.layer === 'boundary') {
@@ -206,6 +208,11 @@ export function boundaryStepBlockedAt(
 
 /** Stairs are solid from the ground up to each tread; climbing is one riser at a time. */
 export function stairStepBlockedAt(index: VerticalIndex, fromX: number, fromY: number, toX: number, toY: number, feet: number, allowance: number): boolean {
+  for (const p of index.authored) {
+    const inside = (x: number, y: number) => x >= p.x * TILE_SIZE && x < (p.x + p.w) * TILE_SIZE
+      && y >= p.y * TILE_SIZE && y < (p.y + p.h) * TILE_SIZE;
+    if (inside(toX, toY) && blocksBody(p, feet, allowance) && !inside(fromX, fromY)) return true;
+  }
   for (const stairs of index.stairs) {
     const to = stairTopAt(stairs, toX, toY);
     // Stairs on a roof are above someone walking in the room below.
@@ -223,6 +230,10 @@ export interface SurfaceHit { top: number; building: BuildingState | null }
 /** Everything standable directly under a point: wall and door tops, ceilings and stair treads. */
 export function surfacesAt(index: VerticalIndex, x: number, y: number): Array<SurfaceHit & { bottom: number }> {
   const hits: Array<SurfaceHit & { bottom: number }> = [];
+  for (const p of index.authored) {
+    if (x >= p.x * TILE_SIZE && x < (p.x + p.w) * TILE_SIZE && y >= p.y * TILE_SIZE && y < (p.y + p.h) * TILE_SIZE)
+      hits.push({ top: p.top, bottom: p.bottom, building: null });
+  }
   const inside = (bounds: Bounds) => x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
   for (const wall of index.walls) {
     if (!inside(wallSpriteBounds(wall))) continue;

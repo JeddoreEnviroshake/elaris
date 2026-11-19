@@ -26,6 +26,8 @@ export interface PlayerArrow {
   y: number;
   /** Height in tiles in the renderer view; thousandths in saved flight state. */
   height: number;
+  /** Launch height for an elevated shot; old/grounded shots retain the 1050 default. */
+  originHeight?: number;
   dx: number;
   dy: number;
   slope: number;
@@ -115,7 +117,10 @@ export function autoTargetArrowAim(
   if (!target) return { direction: fallback, pitchDegrees };
   const x = target.x - state.player.x; const y = target.y - state.player.y;
   const length = Math.hypot(x, y);
-  return { direction: length > 0 ? { x: x / length, y: y / length } : fallback, pitchDegrees: 0 };
+  // Overhead/phone targeting must account for the raised launch point too.
+  const elevation = state.player.elevation ?? 0;
+  const targetPitch = elevation > 0 && length > 0 ? Math.atan2(-elevation / 1000, length / TILE_SIZE) * 180 / Math.PI : 0;
+  return { direction: length > 0 ? { x: x / length, y: y / length } : fallback, pitchDegrees: targetPitch };
 }
 
 /** Shoot along aim once. No target lookup, steering, or melee fallback. */
@@ -132,7 +137,8 @@ export function fireDirectionalArrow(state: GameState, aim: { x: number; y: numb
   const flight = runtime(state);
   flight.arrows.push({
     id: ++flight.nextId, originX: state.player.x, originY: state.player.y,
-    x: state.player.x * 1000, y: state.player.y * 1000, height: 1050,
+    x: state.player.x * 1000, y: state.player.y * 1000, height: 1050 + (state.player.elevation ?? 0),
+    ...((state.player.elevation ?? 0) > 0 ? { originHeight: 1050 + state.player.elevation! } : {}),
     dx: Math.round(aim.x / length * 1000), dy: Math.round(aim.y / length * 1000),
     slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
     distance: 0, range: playerShotRangePx(state), damage: playerShotDamage(state, null),
@@ -181,7 +187,8 @@ export function fireLightningBolt(state: GameState, aim: { x: number; y: number 
   const flight = runtime(state);
   flight.arrows.push({
     id: ++flight.nextId, kind: 'lightning', originX: state.player.x, originY: state.player.y,
-    x: state.player.x * 1000, y: state.player.y * 1000, height: 1050,
+    x: state.player.x * 1000, y: state.player.y * 1000, height: 1050 + (state.player.elevation ?? 0),
+    ...((state.player.elevation ?? 0) > 0 ? { originHeight: 1050 + state.player.elevation! } : {}),
     dx: Math.round(aim.x / length * 1000), dy: Math.round(aim.y / length * 1000),
     slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
     distance: 0, range: spell.rangePx, damage: lightningDamage(state, 'creature'),
@@ -200,7 +207,8 @@ export function fireFireball(state: GameState, aim: { x: number; y: number }, pi
   if (!Number.isFinite(length) || length === 0 || !Number.isFinite(pitchDegrees)) return { ok: false, message: 'Choose a direction to cast' };
   const flight = runtime(state);
   flight.arrows.push({ id: ++flight.nextId, kind: 'fireball', originX: state.player.x, originY: state.player.y,
-    x: state.player.x * 1000, y: state.player.y * 1000, height: 1050,
+    x: state.player.x * 1000, y: state.player.y * 1000, height: 1050 + (state.player.elevation ?? 0),
+    ...((state.player.elevation ?? 0) > 0 ? { originHeight: 1050 + state.player.elevation! } : {}),
     dx: Math.round(aim.x / length * 1000), dy: Math.round(aim.y / length * 1000),
     slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
     distance: 0, range: state.gameBalance.lightning.rangePx, damage: state.player.mana });
@@ -210,11 +218,12 @@ export function fireFireball(state: GameState, aim: { x: number; y: number }, pi
 }
 
 function heightAt(arrow: PlayerArrow, distance: number): number {
-  if (arrow.kind) return 1.05 + arrow.slope / 1000 * distance / TILE_SIZE;
+  const origin = (arrow.originHeight ?? 1050) / 1000;
+  if (arrow.kind) return origin + arrow.slope / 1000 * distance / TILE_SIZE;
   // Gravity acts throughout flight. Longer-range bows have a flatter curve,
   // while a level shot remains within the body hitbox at its effective range.
   const progress = distance / Math.max(1, arrow.range);
-  return 1.05 + arrow.slope / 1000 * distance / TILE_SIZE - PLAYER_ARROW_DROP_AT_RANGE_TILES * progress * progress;
+  return origin + arrow.slope / 1000 * distance / TILE_SIZE - PLAYER_ARROW_DROP_AT_RANGE_TILES * progress * progress;
 }
 
 /** Downward tangent in tiles per tile, shared by flight physics and the mesh. */

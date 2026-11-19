@@ -1,5 +1,27 @@
 # Elaris development checkpoint
 
+## Earth Temple elevation — November 18, 2026 (local)
+
+Earth now uses the main game's courtyard-derived movement and smooth stairs.
+The Broken Gallery on the west route has two stone staircases, a raised deck
+at 2.2 blocks, and a one-tile, amber-edged jump gap. A missed jump returns to
+the last safe footing without health/item/puzzle losses; old saves in the new
+gap return to their shrine, and old positions inside new stairs or beneath the
+enclosed gallery resume on top. The hub has an optional overlook and a genuine passage beneath it;
+overhead view fades that deck while the player is underneath. Both routes use
+one authored solid list for collision and rendering. The four-tile Far Sight
+chasm still requires its sigil bridge. No Levitation is required or granted.
+
+Save schema 110 / content 82 add the metadata migration and optional projectile
+launch height. Shots now originate at the player's elevation; entry, exit and
+respawn clear stale vertical motion. Ground plates require grounded feet.
+Existing puzzle parts, solved chambers, rewards and supplies are preserved.
+Validation: production build and all 1,581 unit tests pass; desktop and Pixel 7
+browser checks cover climbing, missed-jump recovery, jumping both directions,
+elevated reloads, head clearance and the hub underpass. Not committed or deployed.
+Other sessions may have separate pending terrain-rendering work in the shared
+workspace; it is not part of this temple change.
+
 ## Latest hosting release — November 18, 2026
 
 **Courtyard-style vertical movement in the main game (save schema 108 /

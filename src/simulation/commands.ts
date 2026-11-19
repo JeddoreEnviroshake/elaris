@@ -31,7 +31,7 @@ import { advanceExpeditions } from './expeditions';
 import { advanceCreatureWorkPassives } from './creatureWorkPassives';
 import { advanceOpeningFog } from './openingFog';
 import { advanceSiteSearch, discoverNearbySites, type SiteSearchResult } from './sites';
-import { advanceTemples, templeTileBlocked, templeTileBridged, tryTemplePush } from './temples';
+import { advanceTemples, templeJumpNeedsRecovery, templePlatforms, templeRespawnPoint, templeTileBlocked, templeTileBridged, templeTileJumpable, tryTemplePush } from './temples';
 
 /**
  * Transient per-tick movement intention derived from input. Not part of saved
@@ -411,7 +411,7 @@ function advanceFreeMovement(
 
   const feet = player.elevation ?? 0;
   const context: StepContext = {
-    occupancy: buildOccupancy(state.buildings), vertical: buildVerticalIndex(state.buildings), tiles: new Map(),
+    occupancy: buildOccupancy(state.buildings), vertical: buildVerticalIndex(state.buildings, templePlatforms(state)), tiles: new Map(),
     feet, allowance: movement.grounded && !isLevitating(state) ? STEP_UP : 0,
   };
   const areaKey = state.currentArea.key;
@@ -496,7 +496,7 @@ function tileAllows(state: GameState, tileX: number, tileY: number, context: Ste
     const terrain = terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, tileX, tileY);
     const water = terrain === 'shallow-water' || terrain === 'deep-water';
     // Off the ground (a jump or Levitation) the player passes over water; temples keep theirs solid.
-    allowed = (water && (isLevitating(state) || (context.feet > 0 && !state.templeInstance)))
+    allowed = (water && (isLevitating(state) || (context.feet > 0 && (!state.templeInstance || templeTileJumpable(state, tileX, tileY)))))
       || terrainAllows(terrain, state.player.traversalMode ?? 'foot');
     // Temple parts: closed doors, barriers and blocks are solid; a lowered bridge spans the chasm.
     if (state.templeInstance) allowed = !templeTileBlocked(state, tileX, tileY) && (allowed || templeTileBridged(state, tileX, tileY));
@@ -551,10 +551,17 @@ function advanceVertical(state: GameState, movement: GridMovementState): void {
     return;
   }
   const levitating = isLevitating(state);
-  const feet = player.elevation ?? 0;
+  let feet = player.elevation ?? 0;
+  // Old flat-floor saves resume atop new stairs and enclosed gallery decks.
+  if (feet === 0 && movement.grounded && !player.verticalVelocity) {
+    const embedded = templePlatforms(state).find(p => (p.stair || p.recoverToTop) && p.top > STEP_UP
+      && player.x >= p.x * TILE_SIZE && player.x < (p.x + p.w) * TILE_SIZE
+      && player.y >= p.y * TILE_SIZE && player.y < (p.y + p.h) * TILE_SIZE);
+    if (embedded) feet = embedded.top;
+  }
   if (levitating && player.hoverElevation === undefined) player.hoverElevation = feet + LEVITATION_LIFT;
   if (!levitating && player.hoverElevation !== undefined) delete player.hoverElevation;
-  const index = buildVerticalIndex(state.buildings);
+  const index = buildVerticalIndex(state.buildings, templePlatforms(state));
   let velocity = player.verticalVelocity ?? 0;
 
   movement.coyote = movement.grounded ? COYOTE_TICKS : Math.max(0, movement.coyote - 1);
@@ -595,11 +602,12 @@ function advanceVertical(state: GameState, movement: GridMovementState): void {
   movement.grounded = grounded;
   writeVertical(state, Math.max(0, next), velocity);
 
-  if (!grounded) return;
+  const missedTempleJump = !levitating && templeJumpNeedsRecovery(state, Math.max(0, next));
+  if (!grounded && !missedTempleJump) return;
   const elevation = Math.max(0, next);
   const tileX = Math.floor(player.x / TILE_SIZE), tileY = Math.floor(player.y / TILE_SIZE);
-  const onFoot = elevation > 0 || state.templeInstance !== null
-    || terrainAllows(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, tileX, tileY), 'foot');
+  const onFoot = !missedTempleJump && (elevation > 0 || templeTileBridged(state, tileX, tileY)
+    || terrainAllows(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, tileX, tileY), 'foot'));
   if (onFoot) {
     movement.lastSafe = { areaKey: state.currentArea.key, x: player.x, y: player.y, elevation };
     return;
@@ -609,7 +617,18 @@ function advanceVertical(state: GameState, movement: GridMovementState): void {
   if (safe && safe.areaKey === state.currentArea.key) {
     player.x = safe.x; player.y = safe.y;
     writeVertical(state, safe.elevation, 0);
+    movement.grounded = true;
     movement.subX = 0; movement.subY = 0;
     resetGridMovement(movement);
+  } else {
+    // Old saves may start on a newly authored break, with no transient footing.
+    const shrine = templeRespawnPoint(state);
+    if (shrine) {
+      player.x = shrine.x; player.y = shrine.y;
+      writeVertical(state, 0, 0);
+      movement.grounded = true;
+      movement.subX = 0; movement.subY = 0;
+      resetGridMovement(movement);
+    }
   }
 }

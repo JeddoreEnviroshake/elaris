@@ -1,4 +1,5 @@
-import { isStairs, stairFacingFromPlayer, stairPlacementLevel, STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
+import { buildVerticalIndex, floorAt, isStairs, stairFacingFromPlayer, stairPlacementLevel, STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
+import { templePlatforms } from '../simulation/temples';
 import { RaidEmergenceArt } from './raidEmergenceArt';
 import { RAID_RISE_TICKS } from '../simulation/raids';
 import { createWaystoneMonument, animateWaystoneMonument } from './waystoneArt';
@@ -126,6 +127,7 @@ import { ConstructionArt, placeConstruction } from './constructionArt';
 import { createConstructionLeaf, createConstructionModel } from './constructionModels';
 import { CraftGeometry, CRAFT } from './craftGeometry';
 import { TempleExterior, TEMPLE_CORNERS } from './templeExteriors';
+import { TerrainRelief } from './terrainRelief';
 import { earthExteriorSolidTile } from '../content/earthTempleExterior';
 // Elemental temples, grey placeholders (Claude): interior parts, boss, storm rings. See templePlaceholders/shared.ts.
 import { TemplePlaceholderScene } from './templePlaceholders';
@@ -356,6 +358,8 @@ export class Elaris3DRenderer {
   private readonly finish: SceneFinish;
   private readonly contactShadows = new ContactShadows();
   private woodlandSurface: THREE.DataTexture | null = null;
+  private readonly terrainRelief = new TerrainRelief();
+  private reliefGround: THREE.Mesh | null = null;
   private environmentTarget: THREE.WebGLRenderTarget | null = null;
   private readonly regionalTrees=new RegionalTrees();
   private readonly constructionArt=new ConstructionArt();
@@ -706,6 +710,7 @@ export class Elaris3DRenderer {
     this.townRooms.length = 0;
     this.disposeObject(this.contactShadows.mesh);
     this.resourceGrounding.dispose();
+    this.terrainRelief.dispose();
     this.woodlandSky.dispose();
     this.firstPersonHands.dispose();
     this.finish.dispose();
@@ -757,14 +762,21 @@ export class Elaris3DRenderer {
     raycaster.setFromCamera(pointer, this.activeCamera());
     const placement = this.presentationProvider?.()?.placement;
     if (firstPersonView.active && placement?.layer === 'ceiling') {
-      const ceiling = ceilingBuildRayTarget(this.state.buildings, raycaster.ray.origin, raycaster.ray.direction, this.camera.far);
+      const ceiling = this.terrainRelief.rayTarget(raycaster.ray, this.camera.far,
+        (origin, direction, length) => ceilingBuildRayTarget(this.state.buildings, origin, direction, length));
       if (ceiling) return { worldX: ceiling.x * TILE_SIZE, worldY: ceiling.y * TILE_SIZE };
     }
     if (placement && buildableById(placement.definitionId).boundaryClass === 'wall') {
-      const wall = wallBuildRayTarget(this.state.buildings, raycaster.ray.origin, raycaster.ray.direction, this.camera.far);
+      const wall = this.terrainRelief.rayTarget(raycaster.ray, this.camera.far,
+        (origin, direction, length) => wallBuildRayTarget(this.state.buildings, origin, direction, length));
       if (wall) return { worldX: wall.x * TILE_SIZE, worldY: wall.y * TILE_SIZE };
     }
     const hit = new THREE.Vector3();
+    if (this.reliefGround) {
+      const groundHit = raycaster.intersectObject(this.reliefGround, false)[0];
+      if (!groundHit) return null;
+      return { worldX: groundHit.point.x * TILE_SIZE, worldY: groundHit.point.z * TILE_SIZE };
+    }
     if (!raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) return null;
     return { worldX: hit.x * TILE_SIZE, worldY: hit.z * TILE_SIZE };
   }
@@ -973,17 +985,20 @@ export class Elaris3DRenderer {
     this.hemisphere.color.set(palette.sky).lerp(new THREE.Color(0xe8f4dc), 0.42);
     this.hemisphere.groundColor.set(palette.ground).multiplyScalar(0.62);
     // The dressed instance owns its visible floor/wall mask, with no hidden meadow or ridge draw.
+    this.reliefGround = null;
+    this.terrainRelief.rebuild(this.state);
     if (this.templePlaceholders.rebuild(this.state, this.worldRoot)) { this.syncEntities(true); return; }
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(WORLD_TILES, WORLD_TILES),
+      this.terrainRelief.groundGeometry(WORLD_TILES, WORLD_TILES, WORLD_TILES / 2, WORLD_TILES / 2),
       meadowMaterial(palette.ground, this.woodlandSurface = woodlandSurfaceTexture(this.state.currentArea.key),this.state.currentArea.theme),
     );
-    ground.rotation.x = -Math.PI / 2;
     ground.position.set(WORLD_TILES / 2, -0.08, WORLD_TILES / 2);
     ground.receiveShadow = true;
     ground.userData.sharedModelTextures = true;
+    ground.userData.reliefGround = true;
+    this.reliefGround = ground;
     this.worldRoot.add(ground);
-    this.worldRoot.add(buildAreaContinuation(this.state, this.woodlandSurface!));
+    this.worldRoot.add(buildAreaContinuation(this.state, this.woodlandSurface!, this.terrainRelief));
 
     const settlementBuildings = townBuildingsInArea(this.state.currentArea.key);
     // Field sites keep their 7×7 patch clear of decorative planting, as towns do.
@@ -2735,6 +2750,8 @@ export class Elaris3DRenderer {
       : turnTowards(this.followerFormationAngle, this.travelAngle, deltaSeconds, 5);
     const formation = this.followerFormationAngle;
     const placements = followerCreaturePlacements(this.state, { x: Math.sin(formation), y: Math.cos(formation) }, this.firstPersonFrame, pose);
+    const templeSolids = templePlatforms(this.state);
+    const templeFloors = templeSolids.length ? buildVerticalIndex([], templeSolids) : null;
     const party = this.state.pendingRespawn || this.state.player.traversalMode === 'boat' ? new Set<string>()
       : new Set(this.state.ownedCreatures.filter((creature) => creature.role === 'follow').map((creature) => creature.id));
     for (const [id, rig] of this.followerRigs) {
@@ -2771,7 +2788,9 @@ export class Elaris3DRenderer {
       const previous = { x: rig.root.position.x, z: rig.root.position.z };
       const position = easeFollowerToward(previous, slot, deltaSeconds);
       const dx = position.x - previous.x, dz = position.z - previous.z;
-      rig.root.position.set(position.x, 0, position.z);
+      const footing = templeFloors ? floorAt(templeFloors, position.x * TILE_SIZE, position.z * TILE_SIZE, (this.state.player.elevation ?? 0) + 320).top / 1000 : 0;
+      const followerY = rig.root.position.y + (footing - rig.root.position.y) * (1 - Math.exp(-16 * deltaSeconds));
+      rig.root.position.set(position.x, templeFloors ? followerY : 0, position.z);
       const helping = assistance?.creatureId === placement.id;
       // Face the way it is trotting; once settled, face the way the player does.
       const moving = deltaSeconds > 0 && Math.hypot(dx, dz) / deltaSeconds > 0.35 && Math.hypot(dx, dz) < 3;
@@ -3141,7 +3160,9 @@ export class Elaris3DRenderer {
     }
 
     const reveal = cameraRevealCue((time - this.areaRevealStartedAt) / 1000, reducedMotion);
-    const desiredTarget = new THREE.Vector3(player.x, 0, player.z);
+    const groundHeight = this.terrainRelief.heightAt(player.x, player.z);
+    this.playerLight.position.y = 1.6 + groundHeight;
+    const desiredTarget = new THREE.Vector3(player.x, groundHeight, player.z);
     if (this.landmarkBeacon && reveal.targetLead > 0) {
       const landmarkPosition = this.landmarkBeacon.root.getWorldPosition(new THREE.Vector3());
       const towardLandmark = landmarkPosition.sub(desiredTarget).setY(0);
@@ -3165,8 +3186,8 @@ export class Elaris3DRenderer {
       // Position is the interpolated render pose itself, with no follow lag;
       // rotation is the look state itself, with no easing. The sun and the
       // shadow frustum follow the player through cameraTarget.
-      this.cameraTarget.set(player.x, 0, player.z);
-      this.firstPersonCamera.position.set(player.x, FIRST_PERSON_EYE_HEIGHT + elevation, player.z);
+      this.cameraTarget.set(player.x, groundHeight, player.z);
+      this.firstPersonCamera.position.set(player.x, groundHeight + FIRST_PERSON_EYE_HEIGHT + elevation, player.z);
       this.firstPersonCamera.rotation.set(
         THREE.MathUtils.degToRad(firstPersonView.look.pitchDegrees),
         THREE.MathUtils.degToRad(firstPersonView.look.yawDegrees),
@@ -3225,6 +3246,11 @@ export class Elaris3DRenderer {
     this.updatePurifierProtection(time, presentation);
     this.updateParticles(deltaSeconds);
     this.finish.focus.x = player.x; this.finish.focus.z = player.z;
+    // Apply relief to world content, while the sky and foreground hands stay
+    // in camera space. Newly streamed vegetation is picked up here as well.
+    for (const root of this.scene.children) {
+      if (root !== this.woodlandSky.mesh) this.terrainRelief.dress(root);
+    }
     this.finish.render();
   }
 

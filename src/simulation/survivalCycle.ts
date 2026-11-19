@@ -801,6 +801,7 @@ export function chooseRespawn(state: GameState, destinationId: string): RespawnC
 
   state.player.x = destination.x;
   state.player.y = destination.y;
+  delete state.player.elevation; delete state.player.verticalVelocity; delete state.player.hoverElevation;
   state.player.facing = 'down';
   state.player.traversalMode = 'foot';
   state.player.hp = state.player.maxHp;

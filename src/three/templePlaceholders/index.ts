@@ -28,6 +28,7 @@ import { waterValvePlaceholder } from './waterValve';
 import { windVentPlaceholder } from './windVent';
 import { createTempleShell, updateTempleShell } from './shell';
 import { PuzzleLinks } from './puzzleLinks';
+import { createTempleElevation, updateTempleElevation } from './elevation';
 import { createStoneWardenPlaceholder, updateStoneWardenPlaceholder } from './stoneWarden';
 
 /** One placeholder per part kind; swap an entry's file for real art. */
@@ -79,6 +80,7 @@ export class TemplePlaceholderScene {
     const temple = templeForInstanceKey(state.currentArea.key);
     if (temple?.layout) {
       this.root.add(createTempleShell(temple.layout));
+      this.root.add(createTempleElevation(temple.layout));
       for (const def of temple.layout.parts) {
         const group = (PLACEHOLDERS[def.kind] as PartPlaceholder<typeof def.kind>).create(def as never);
         this.parts.set(def.id, { def, group });
@@ -97,6 +99,7 @@ export class TemplePlaceholderScene {
 
   update(state: GameState, reducedMotion=false, firstPerson=false): void {
     updateTempleShell(this.root,firstPerson);
+    updateTempleElevation(this.root, state, firstPerson);
     const instance = state.templeInstance;
     if (instance && this.parts.size) {
       for (const { def, group } of this.parts.values()) {

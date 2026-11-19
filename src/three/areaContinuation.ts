@@ -8,6 +8,7 @@ import type { GameState } from '../simulation/state';
 import { REGIONAL_ART, REGIONAL_SCENE_PALETTE } from './regionalPalette';
 import { meadowMaterial, entranceRoadMaterial } from './townEntrance';
 import { woodlandSurfaceTexture } from './woodlandSurface';
+import type { TerrainRelief } from './terrainRelief';
 
 // Beyond the farthest normal fog distance, including diagonal approaches.
 export const AREA_CONTINUATION_DEPTH = 80;
@@ -30,7 +31,7 @@ export function continuationRegions(state: GameState) {
 }
 
 /** Scenery only: never generates entities, visits regions, or changes collision. */
-export function buildAreaContinuation(state: GameState, currentSurface: THREE.Texture): THREE.Group {
+export function buildAreaContinuation(state: GameState, currentSurface: THREE.Texture, relief?: TerrainRelief): THREE.Group {
   const root = new THREE.Group();
   root.name = 'landscape.area-continuation';
   for (const { area, dx, dy, minX, minY, maxX, maxY } of continuationRegions(state)) {
@@ -39,12 +40,14 @@ export function buildAreaContinuation(state: GameState, currentSurface: THREE.Te
     group.name = `continuation.${area.key}`;
     const surface = woodlandSurfaceTexture(area.key, WORLD_TILES);
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(maxX - minX, maxY - minY).rotateX(-Math.PI / 2),
+      relief?.groundGeometry(maxX - minX, maxY - minY, origin.x + (minX + maxX) / 2, origin.y + (minY + maxY) / 2)
+        ?? new THREE.PlaneGeometry(maxX - minX, maxY - minY).rotateX(-Math.PI / 2),
       meadowMaterial(REGIONAL_SCENE_PALETTE[area.theme].ground, surface, area.theme, origin),
     );
     ground.position.set(origin.x + (minX + maxX) / 2, -.08, origin.y + (minY + maxY) / 2);
     ground.receiveShadow = true;
     ground.userData.sharedModelTextures = true;
+    ground.userData.reliefGround = true;
     group.add(ground);
 
     // Carry the current grass across the seam, then reveal the next biome over
@@ -69,6 +72,7 @@ export function buildAreaContinuation(state: GameState, currentSurface: THREE.Te
     verge.position.copy(ground.position); verge.position.y += .001;
     verge.receiveShadow = true;
     verge.userData.sharedModelTextures = true;
+    verge.userData.reliefGround = true;
     verge.renderOrder = -1;
     group.add(verge);
 

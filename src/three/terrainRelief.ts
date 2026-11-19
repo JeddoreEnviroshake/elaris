@@ -1,0 +1,192 @@
+import * as THREE from 'three';
+import { WORLD_TILES } from '../config/platform';
+import { describeArea } from '../simulation/areas';
+import { terrainAt } from '../simulation/landscape';
+import { areaSites } from '../simulation/sites';
+import { townPrecinctForArea } from '../content/townBuildings';
+import { TEMPLE_CORNERS } from './templeExteriors';
+import type { AreaDescriptor, AreaThemeId, GameState } from '../simulation/state';
+
+const BORDER = 80;
+const SIZE = WORLD_TILES + BORDER * 2 + 1;
+const HEIGHT_RANGE = 4;
+const smooth = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
+const profiles: Record<AreaThemeId, { height: number; rx: number; rz: number }> = {
+  elaris: { height: .85, rx: 23, rz: 20 },
+  meadow: { height: 1.45, rx: 27, rz: 23 },
+  forest: { height: 1.9, rx: 17, rz: 33 },
+  thicket: { height: 1.25, rx: 24, rz: 18 },
+  mountain: { height: 2.8, rx: 22, rz: 31 },
+  marsh: { height: .35, rx: 28, rz: 21 },
+};
+
+/** Sparse, broad landforms. Feet heights in the simulation remain relative to
+ * the local ground, so walking, jumping and combat retain their existing rules. */
+export class TerrainRelief {
+  readonly data = new Uint8Array(SIZE * SIZE);
+  readonly texture = new THREE.DataTexture(this.data, SIZE, SIZE, THREE.RedFormat);
+  private readonly uniform = { value: this.texture };
+  private readonly patched = new WeakSet<THREE.Material>();
+  private readonly meshes = new WeakSet<THREE.Object3D>();
+  private readonly bounded = new WeakSet<THREE.BufferGeometry>();
+
+  constructor() {
+    this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
+    this.texture.generateMipmaps = false;
+    this.texture.needsUpdate = true;
+  }
+
+  rebuild(state: GameState): void {
+    this.data.fill(0);
+    // Interiors have authored floors; temple exteriors retain their approaches.
+    const areas = new Map<string, { area: AreaDescriptor; precinct: ReturnType<typeof townPrecinctForArea>;
+      sites: ReturnType<typeof areaSites>; variation: number; sin: number; cos: number }>();
+    const distances = new Float32Array(SIZE * SIZE).fill(1000);
+    const heights = new Float32Array(SIZE * SIZE);
+    for (let row = 0; row < SIZE; row++) for (let col = 0; col < SIZE; col++) {
+      const x = col - BORDER, z = row - BORDER;
+      const dx = Math.floor(x / WORLD_TILES), dz = Math.floor(z / WORLD_TILES);
+      const ax = state.currentArea.x + dx, az = state.currentArea.y + dz;
+      const key = `${ax},${az}`;
+      let context = areas.get(key);
+      if (!context) {
+        const variation = ((Math.imul(ax + 7, 73856093) ^ Math.imul(az + 7, 19349663) ^ state.seed) >>> 0) / 4294967296;
+        const area = key === state.currentArea.key ? state.currentArea : state.visitedAreas[key] ?? describeArea(state.seed, ax, az);
+        context = { area,
+          precinct: townPrecinctForArea(key), sites: areaSites(state.seed, area, state.gameBalance.outlands.sitesPerArea), variation,
+          sin: Math.sin(variation * Math.PI), cos: Math.cos(variation * Math.PI) };
+        areas.set(key, context);
+      }
+      const { area, precinct, variation, sin, cos, sites } = context;
+      const lx = x - dx * WORLD_TILES, lz = z - dz * WORLD_TILES;
+      const index = row * SIZE + col;
+      const flat = Math.abs(ax) > 3 || Math.abs(az) > 3 || !!TEMPLE_CORNERS[key]
+        || sites.some(site => Math.abs(lx - site.anchorTileX) < 5 && Math.abs(lz - site.anchorTileY) < 5)
+        || (precinct.tilesWide > 0 && lx >= precinct.tileX - 3 && lx <= precinct.tileX + precinct.tilesWide + 3
+          && lz >= precinct.tileY - 3 && lz <= precinct.tileY + precinct.tilesHigh + 3);
+      if (flat || terrainAt(state.seed, area, Math.floor(lx), Math.floor(lz)) !== 'ground') {
+        distances[index] = 0; continue;
+      }
+      const profile = profiles[area.theme];
+      // Two offset summits leave most of each area quiet. Region coordinates
+      // turn the long axis and move summits without changing saved generation.
+      for (let hill = 0; hill < 2; hill++) {
+        const cx = hill ? 116 - variation * 12 : 32 + variation * 17;
+        const cz = hill ? 118 - variation * 20 : 39 + variation * 18;
+        const u = lx - cx, v = lz - cz;
+        const a = (u * cos + v * sin) / profile.rx;
+        const b = (-u * sin + v * cos) / profile.rz;
+        const falloff = Math.max(0, 1 - a * a - b * b);
+        heights[index] = Math.max(heights[index]!, profile.height * falloff * falloff);
+      }
+      heights[index] = heights[index]! * smooth(Math.min(lx, lz, WORLD_TILES - lx, WORLD_TILES - lz) / 10);
+    }
+    // Distance to water, bridges, level precincts and temple reservations.
+    // A twelve-tile transition keeps banks level without abrupt cut-off slopes.
+    for (let row = 0; row < SIZE; row++) for (let col = 0; col < SIZE; col++) {
+      const i = row * SIZE + col;
+      if (col) distances[i] = Math.min(distances[i]!, distances[i - 1]! + 1);
+      if (row) distances[i] = Math.min(distances[i]!, distances[i - SIZE]! + 1);
+    }
+    for (let row = SIZE - 1; row >= 0; row--) for (let col = SIZE - 1; col >= 0; col--) {
+      const i = row * SIZE + col;
+      if (col < SIZE - 1) distances[i] = Math.min(distances[i]!, distances[i + 1]! + 1);
+      if (row < SIZE - 1) distances[i] = Math.min(distances[i]!, distances[i + SIZE]! + 1);
+      this.data[i] = Math.round(255 * heights[i]! * smooth((distances[i]! - 2) / 12) / HEIGHT_RANGE);
+    }
+    this.texture.needsUpdate = true;
+  }
+
+  heightAt(x: number, z: number): number {
+    const u = THREE.MathUtils.clamp(x + BORDER, 0, SIZE - 1), v = THREE.MathUtils.clamp(z + BORDER, 0, SIZE - 1);
+    const col = Math.min(SIZE - 2, Math.floor(u)), row = Math.min(SIZE - 2, Math.floor(v));
+    const i = row * SIZE + col, fx = u - col, fz = v - row;
+    return THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.data[i]!, this.data[i + 1]!, fx),
+      THREE.MathUtils.lerp(this.data[i + SIZE]!, this.data[i + SIZE + 1]!, fx), fz) * HEIGHT_RANGE / 255;
+  }
+
+  /** Undo the ground's bend along short ray segments for wall/roof aiming. */
+  rayTarget<T>(ray: THREE.Ray, distance: number,
+    target: (origin: THREE.Vector3, direction: THREE.Vector3, length: number) => T | null): T | null {
+    const from = ray.origin.clone(); from.y -= this.heightAt(from.x, from.z);
+    const to = new THREE.Vector3(), direction = new THREE.Vector3();
+    for (let t = 1; t <= distance; t++) {
+      ray.at(t, to); to.y -= this.heightAt(to.x, to.z);
+      direction.subVectors(to, from);
+      const length = direction.length(); direction.normalize();
+      const hit = target(from, direction, length);
+      if (hit) return hit;
+      from.copy(to);
+    }
+    return null;
+  }
+
+  /** The floor uses actual geometry for correct normals and pointer picking. */
+  groundGeometry(width: number, depth: number, centerX: number, centerZ: number): THREE.PlaneGeometry {
+    const geometry = new THREE.PlaneGeometry(width, depth, Math.ceil(width), Math.ceil(depth)).rotateX(-Math.PI / 2);
+    const positions = geometry.getAttribute('position');
+    for (let i = 0; i < positions.count; i++) positions.setY(i, this.heightAt(positions.getX(i) + centerX, positions.getZ(i) + centerZ));
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+
+  /** Everything rendered on the ground shares one deformation, including
+   * instanced grass, animated actors, placement ghosts and their shadows. */
+  dress(root: THREE.Object3D): void {
+    root.traverse(child => {
+      if (child.userData.reliefGround) return;
+      if (!(child instanceof THREE.Mesh || child instanceof THREE.Sprite || child instanceof THREE.Points || child instanceof THREE.Line)) return;
+      const materials = Array.isArray(child.material) ? child.material : [child.material];
+      materials.forEach(material => this.patch(material));
+      if (!(child instanceof THREE.Mesh) || this.meshes.has(child)) return;
+      this.meshes.add(child);
+      if (child.castShadow) {
+        child.customDepthMaterial ??= new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+        this.patch(child.customDepthMaterial);
+        if (child.customDistanceMaterial) this.patch(child.customDistanceMaterial);
+      }
+      // GPU displacement can raise geometry beyond its original bounds.
+      if (!this.bounded.has(child.geometry)) {
+        this.bounded.add(child.geometry);
+        child.geometry.computeBoundingSphere();
+        if (child.geometry.boundingSphere) child.geometry.boundingSphere.radius += HEIGHT_RANGE;
+      }
+    });
+  }
+
+  private patch(material: THREE.Material): void {
+    if (this.patched.has(material)) return;
+    this.patched.add(material);
+    const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
+    material.onBeforeCompile = (shader, renderer) => {
+      previous.call(material, shader, renderer);
+      shader.uniforms.uTerrainRelief = this.uniform;
+      shader.vertexShader = `uniform sampler2D uTerrainRelief;
+        float reliefAt(vec2 p) { return texture2D(uTerrainRelief,(p+vec2(${BORDER}.5))/${SIZE}.).r*${HEIGHT_RANGE}.; }
+        ${shader.vertexShader}`;
+      if (shader.vertexShader.includes('#include <project_vertex>')) {
+        shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+          vec4 reliefPosition=vec4(transformed,1.);
+          #ifdef USE_BATCHING
+            reliefPosition=batchingMatrix*reliefPosition;
+          #endif
+          #ifdef USE_INSTANCING
+            reliefPosition=instanceMatrix*reliefPosition;
+          #endif
+          reliefPosition=modelMatrix*reliefPosition;
+          float reliefHeight=reliefAt(reliefPosition.xz);
+          mvPosition+=viewMatrix*vec4(0.,reliefHeight,0.,0.);
+          gl_Position=projectionMatrix*mvPosition;`)
+          .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined(USE_ENVMAP) || defined(DISTANCE) || defined(USE_SHADOWMAP) || defined(USE_TRANSMISSION) || NUM_SPOT_LIGHT_COORDS > 0\nworldPosition.y+=reliefHeight;\n#endif');
+      } else {
+        // Sprites billboard in view space, so raise their anchor only.
+        shader.vertexShader = shader.vertexShader.replace('gl_Position = projectionMatrix * mvPosition;',
+          'mvPosition += viewMatrix * vec4(0.,reliefAt(modelMatrix[3].xz),0.,0.);\ngl_Position = projectionMatrix * mvPosition;');
+      }
+    };
+    material.customProgramCacheKey = () => `${key}:terrain-relief-v1`;
+    material.needsUpdate = true;
+  }
+
+  dispose(): void { this.texture.dispose(); }
+}

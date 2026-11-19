@@ -478,11 +478,14 @@ describe('Earth Temple, grey version, start to finish', () => {
     const masksAfterHall = state.inventory['cloth-mask'];
 
     // ── Wing of Far Sight ──
-    expect(run.reachable(80, 90, 55, 91)).toBe(true);
+    // Walking reaches each side; the new gallery break between them requires
+    // the real jump arc, covered by earthElevation.test.ts.
+    expect(run.reachable(80, 90, 64, 91)).toBe(true);
+    expect(run.reachable(61, 91, 55, 91)).toBe(true);
     expect(run.reachable(80, 90, 47, 91)).toBe(false);
     run.at(55, 91); run.shoot(49, 91);
     expect(run.part<{ lowered: boolean }>('fs-bridge').lowered).toBe(true);
-    expect(run.reachable(80, 90, 35, 91)).toBe(true);
+    expect(run.reachable(61, 91, 35, 91)).toBe(true);
     run.at(35, 91);
     run.shoot(31, 91); run.shoot(35, 87); run.shoot(35, 95);
     expect(run.part<{ open: boolean }>('fs-timed-door').open).toBe(true);

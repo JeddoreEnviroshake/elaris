@@ -44,6 +44,19 @@ come back.
 | Multiplayer | **Solo instance now, co-op added later** (decided 2026-11-18) | Build the temple state per player and keep instance state separate from player progress, so a later shared instance can give each player their own reward without a rewrite |
 | Story hook | **Lyra** (the magic shop, which has no return chapter yet) is the temple guide. Her return chapter is the temple arc, and her shop reopens fully after Air | Ties into the Elaris rebuild, so you don't need a new NPC |
 
+## Earth elevation playtest (November 18, 2026)
+
+Earth uses the courtyard-derived main-game jump, gravity, coyote time, input
+buffering and smooth stair presentation. The west approach to Far Sight is now
+the Broken Gallery: stairs rise to 2.2 blocks, a short amber-edged break requires
+a normal jump, and stairs on the far side descend into the existing sigil room.
+The hub has an optional raised overlook with a walkable passage beneath it.
+Misses recover safely to the last footing; no masks, health, supplies or puzzle
+progress are charged. Older saves inside the new geometry remain recoverable.
+The large four-tile chasm is still gated by its original arrow sigil and bridge.
+Earth remains solvable without Levitation and without a companion; the existing
+wings, boss, Fireball reward and restoration progression are retained.
+
 ## World placement
 
 The four corners are empty and as far from Elaris as you can get. Each corner
