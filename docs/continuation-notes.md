@@ -30,8 +30,15 @@ refused ("Stairs need open ground or one flat roof under every step"). Roof
 stairs skip ground/terrain/resource/"standing there" checks, conflict only with
 other stairs at the same level, never block the room below, and render and
 ghost at roof height. Ground stairs under a ceiling act as a stairwell (you
-step up through onto the roof). Not handled: deleting the ceiling under roof
-stairs leaves them standing in the air.
+step up through onto the roof). Roof stairs come down with their roof
+(`strandedStairs` / `bringDownStrandedStairs`): demolishing a ceiling under them
+refunds the stairs at the usual half rate, Undo in full, and combat (a wall
+falls, its ceilings fall) leaves their materials as ground salvage.
+Raiders and roofs: ceilings, doors and stairs have no HP, so a player on a roof
+makes wave raiders attack the nearest wall within 10 tiles (`raidSupportTarget`)
+— when it falls, its ceilings and any stairs on them come down. A player on
+stairs is always reachable (hostiles follow you up stairs). The raider
+wall-targeting path has no direct unit test yet.
 
 The production build containing **The Broken Courtyard** movement prototype is
 deployed to Firebase Hosting project `elaris-abb6d`:

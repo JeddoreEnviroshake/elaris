@@ -1,4 +1,4 @@
-import { isStairs, stairFacingFromPlayer, stairPlacementLevel } from './verticalMovement';
+import { isStairs, stairFacingFromPlayer, stairPlacementLevel, strandedStairs } from './verticalMovement';
 import {
   INTERACTION_RANGE_PX,
   TAMING_RANGE_PX,
@@ -364,6 +364,7 @@ export function undoBuildingPlacement(state: GameState, buildingId: string): Com
   const [building] = state.buildings.splice(index, 1);
   if (!building) return { ok: false, message: 'Nothing to undo' };
   settleWallStack(state.buildings, building);
+  const stairsDown = bringDownStrandedStairs(state, 'undo');
   const definition = buildableById(building.definitionId);
   const center = buildingCenterPx(building);
   for (const [resource, amount] of Object.entries(definition.cost) as Array<[ResourceId, number]>) {
@@ -373,7 +374,7 @@ export function undoBuildingPlacement(state: GameState, buildingId: string): Com
   }
   recordBuildingRemoved(state, building.definitionId);
   updateAreaProgress(state);
-  return { ok: true, message: `Undid ${definition.displayName}` };
+  return { ok: true, message: `Undid ${definition.displayName}${stairsDown ? ' · stairs on it came down' : ''}` };
 }
 
 /**
@@ -414,6 +415,26 @@ export function demolitionRefund(def: BuildableDefinition): Array<[ResourceId, n
     .filter(([, refund]) => refund > 0);
 }
 
+/**
+ * Stairs built on a roof come down with it. Demolition refunds them at the
+ * usual half rate, Undo in full, and combat leaves their materials on the
+ * ground as salvage, the same way fallen ceilings are handled.
+ */
+function bringDownStrandedStairs(state: GameState, refund: 'demolish' | 'undo' | 'salvage'): number {
+  const stranded = strandedStairs(state.buildings);
+  for (const stairs of stranded) {
+    state.buildings.splice(state.buildings.indexOf(stairs), 1);
+    const def = buildableById(stairs.definitionId);
+    const center = buildingCenterPx(stairs);
+    const amounts = refund === 'demolish' ? demolitionRefund(def) : Object.entries(def.cost) as Array<[ResourceId, number]>;
+    for (const [resource, amount] of amounts) {
+      if (refund === 'salvage' || !tryAddResource(state, resource, amount)) addGroundDrop(state, resource, amount, center.x, center.y);
+    }
+    recordBuildingRemoved(state, stairs.definitionId);
+  }
+  return stranded.length;
+}
+
 export function removeBuilding(state: GameState, buildingId: string): CommandResult {
   const index = state.buildings.findIndex((building) => building.id === buildingId);
   if (index < 0) return { ok: false, message: 'Building not found' };
@@ -427,6 +448,7 @@ export function removeBuilding(state: GameState, buildingId: string): CommandRes
 
   state.buildings.splice(index, 1);
   settleWallStack(state.buildings, building);
+  const stairsDown = bringDownStrandedStairs(state, 'demolish');
   for (const creature of state.ownedCreatures) {
     if (creature.housingId !== building.id && creature.worksiteId !== building.id) continue;
     creature.role = 'rest';
@@ -444,7 +466,7 @@ export function removeBuilding(state: GameState, buildingId: string): CommandRes
   }
   updateAreaProgress(state);
   const refundNote = refunded.length > 0 ? ` (+${refunded.join(', ')})` : '';
-  return { ok: true, message: `Removed ${def.displayName}${refundNote}`, targetId: building.id };
+  return { ok: true, message: `Removed ${def.displayName}${refundNote}${stairsDown ? ' · stairs on it came down' : ''}`, targetId: building.id };
 }
 
 /**
@@ -544,6 +566,7 @@ export function damageStructure(state: GameState, buildingId: string, amount: nu
       recordBuildingRemoved(state, ceiling.definitionId);
     }
   }
+  bringDownStrandedStairs(state, 'salvage');
   for (const creature of state.ownedCreatures) {
     if (creature.housingId !== building.id && creature.worksiteId !== building.id) continue;
     creature.role = 'rest';

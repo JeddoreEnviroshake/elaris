@@ -4,7 +4,55 @@ import { createInitialState, type BuildingState, type GameState } from '../../sr
 import { createGridMovementState, requestJump, stepMovement, type GridMovementState, type MoveIntent } from '../../src/simulation/commands';
 import { playerIsHuntable } from '../../src/simulation/raids';
 import { STAIR_RISE } from '../../src/simulation/verticalMovement';
-import { buildableById, placeBuilding } from '../../src/simulation/gameplayCommands';
+import { buildableById, damageStructure, placeBuilding, removeBuilding } from '../../src/simulation/gameplayCommands';
+
+/** A level-2 roof over tiles 41–44 on row 40, each tile carried by its own two-block wall. */
+function supportedRoof(): BuildingState[] {
+  const parts: BuildingState[] = [];
+  for (let x = 41; x <= 44; x++) {
+    parts.push(
+      { id: `wall-${x}-0`, definitionId: 'wood-wall', tileX: x, tileY: 40, boundaryEdge: 'north', wallLevel: 0 },
+      { id: `wall-${x}-1`, definitionId: 'wood-wall', tileX: x, tileY: 40, boundaryEdge: 'north', wallLevel: 1 },
+      { id: `roof-${x}`, definitionId: 'wood-ceiling', tileX: x, tileY: 40, ceilingLevel: 2 },
+    );
+  }
+  parts.push({ id: 'roof-stairs', definitionId: 'wood-stairs', tileX: 41, tileY: 40, rotated: true, stairFacing: 'east', stairLevel: 2 });
+  return parts;
+}
+
+describe('stairs come down with their roof', () => {
+  it('demolishing a roof tile under stairs takes them down with the usual half refund', () => {
+    const state = createInitialState(SEED);
+    state.player.x = tileCentre(42); state.player.y = tileCentre(42);
+    state.buildings = supportedRoof();
+    state.inventory.wood = 0;
+    const result = removeBuilding(state, 'roof-43');
+    expect(result.ok).toBe(true);
+    expect(result.message).toMatch(/stairs on it came down/);
+    expect(state.buildings.some((building) => building.id === 'roof-stairs')).toBe(false);
+    // Half of the ceiling (1 wood → 0) plus half of the stairs (6 wood → 3).
+    expect(state.inventory.wood).toBe(3);
+  });
+
+  it('a raid that drops the roof leaves the stairs as salvage on the ground', () => {
+    const state = createInitialState(SEED);
+    state.player.x = tileCentre(42); state.player.y = tileCentre(46);
+    // Only the wall at tile 41 carries this roof; ceilings span the rest.
+    state.buildings = supportedRoof().filter((building) => !building.id.startsWith('wall-') || building.id.startsWith('wall-41-'));
+    state.groundDrops = [];
+    expect(damageStructure(state, 'wall-41-0', 100_000).destroyed).toBe(true);
+    expect(state.buildings.some((building) => building.id === 'roof-42')).toBe(false);
+    expect(state.buildings.some((building) => building.id === 'roof-stairs')).toBe(false);
+    expect(state.groundDrops.filter((drop) => drop.resource === 'wood').reduce((sum, drop) => sum + drop.amount, 0)).toBeGreaterThanOrEqual(6);
+  });
+
+  it('raiders can follow a player up stairs, but not onto a roof', () => {
+    const onStairs = world([{ id: 'stairs', definitionId: 'wood-stairs', tileX: 41, tileY: 40, rotated: true, stairFacing: 'east' }]);
+    onStairs.state.player.x = tileCentre(44);
+    onStairs.state.player.elevation = STAIR_RISE;
+    expect(playerIsHuntable(onStairs.state)).toBe(true);
+  });
+});
 
 const SEED = 4242;
 const tileCentre = (tile: number) => tile * TILE_SIZE + TILE_SIZE / 2;

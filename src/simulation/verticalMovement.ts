@@ -62,6 +62,21 @@ export function stairFacingFromPlayer(playerX: number, playerY: number, tileX: n
   return playerY <= (tileY + STAIR_LENGTH_TILES / 2) * TILE_SIZE ? 'south' : 'north';
 }
 
+/** Roof stairs whose roof is no longer whole at their height (a ceiling was removed or fell). */
+export function strandedStairs(buildings: readonly BuildingState[]): BuildingState[] {
+  return buildings.filter((stairs) => {
+    const level = stairs.stairLevel ?? 0;
+    if (!isStairs(stairs.definitionId) || level <= 0) return false;
+    const rotated = stairs.rotated === true;
+    const wide = rotated ? STAIR_LENGTH_TILES : 1, high = rotated ? 1 : STAIR_LENGTH_TILES;
+    for (let y = stairs.tileY; y < stairs.tileY + high; y++) for (let x = stairs.tileX; x < stairs.tileX + wide; x++) {
+      if (!buildings.some((building) => building.tileX === x && building.tileY === y
+        && buildableById(building.definitionId).layer === 'ceiling' && (building.ceilingLevel ?? 1) === level)) return true;
+    }
+    return false;
+  });
+}
+
 /** Height the stairs start from: the ground, or the roof they were built on. */
 export function stairBase(building: Pick<BuildingState, 'stairLevel'>): number {
   return (building.stairLevel ?? 0) * WALL_BLOCK;
@@ -245,9 +260,14 @@ export function playerElevation(state: GameState): number {
   return state.player.elevation ?? 0;
 }
 
-/** Ground hostiles cannot swing this high; raiders go for the structure underneath instead. */
+/**
+ * Ground hostiles cannot swing this high; raiders go for the structure underneath
+ * instead. Stairs are the exception: anything can follow the player up them.
+ */
 export function playerOutOfGroundReach(state: GameState): boolean {
-  return playerElevation(state) >= HOSTILE_REACH;
+  if (playerElevation(state) < HOSTILE_REACH) return false;
+  const support = playerSupport(state);
+  return !(support && isStairs(support.definitionId));
 }
 
 /** The structure the player is standing on, if any. */

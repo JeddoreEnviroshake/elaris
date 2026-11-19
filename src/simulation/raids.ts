@@ -518,7 +518,7 @@ function huntPlayer(
   const canHit = playerIsHuntable(state);
   if (!canHit) {
     // Up on a roof or wall top: a wave raider tears down whatever the player stands on.
-    const support = playerOutOfGroundReach(state) && !isPlayerEnclosed(state) ? playerSupport(state) : null;
+    const support = playerOutOfGroundReach(state) && !isPlayerEnclosed(state) ? raidSupportTarget(state) : null;
     if (support) {
       const center = buildingCenter(support);
       if (squaredDistance(raider.x, raider.y, center.x, center.y) <= ATTACK_REACH_SQ) {
@@ -566,6 +566,27 @@ function huntPlayer(
   raider.targetBuildingId = blocking?.id ?? null;
   if (blocking) attack(state, raider, definition, blocking);
   return { changed: true };
+}
+
+/**
+ * What a raider breaks to bring down a player standing up high. Walls have
+ * health, so a wall top is hit directly; ceilings and door tops do not, so
+ * raiders go for the nearest wall holding the roof up. When it falls, the
+ * ceilings it carried (and stairs on them) come down with it.
+ */
+function raidSupportTarget(state: GameState): BuildingState | null {
+  const support = playerSupport(state);
+  if (!support) return null;
+  if (structureMaxHp(support, state.gameBalance) !== null) return support;
+  const reach = (10 * TILE_SIZE) ** 2;
+  let best: BuildingState | null = null, bestDistance = reach;
+  for (const building of state.buildings) {
+    if (buildableById(building.definitionId).boundaryClass !== 'wall' || structureMaxHp(building, state.gameBalance) === null) continue;
+    const center = buildingCenter(building);
+    const distance = squaredDistance(center.x, center.y, state.player.x, state.player.y);
+    if (distance < bestDistance) { best = building; bestDistance = distance; }
+  }
+  return best;
 }
 
 /** Preserve safe refuges without erasing the pursuing threat. */
