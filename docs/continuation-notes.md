@@ -18,9 +18,10 @@ respawn clear stale vertical motion. Ground plates require grounded feet.
 Existing puzzle parts, solved chambers, rewards and supplies are preserved.
 Validation: production build and all 1,581 unit tests pass; desktop and Pixel 7
 browser checks cover climbing, missed-jump recovery, jumping both directions,
-elevated reloads, head clearance and the hub underpass. Not committed or deployed.
-Other sessions may have separate pending terrain-rendering work in the shared
-workspace; it is not part of this temple change.
+elevated reloads, head clearance and the hub underpass. Committed as 86681f9 and
+deployed to hosting November 18, 2026 (live entry index-FlvaXy41.js).
+The pending terrain-relief rendering work (terrainRelief.ts) shipped in the same
+commit.
 
 ## Latest hosting release — November 18, 2026
 
