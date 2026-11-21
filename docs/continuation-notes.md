@@ -1,5 +1,19 @@
 # Elaris development checkpoint
 
+## Open world Phase 2 step 1 — November 21, 2026 (local)
+
+Deployed to hosting from commit `19d7160` (live entry `index-DYX5Vc3T.js`).
+Area crossings no longer recompile every shader: scenery lights are
+`worldLight()` descriptors copied onto a fixed pool of 4 real lights
+(`src/three/pointLightPool.ts`), and the renderer precompiles a new area
+against the composer's target (`SceneFinish.compileAsync`) behind the travel
+cover, which now waits for the first presented frame. First-visit covers fell
+from 3.0–3.6 s to about 1 s on desktop. Next: step 2 (build the destination
+ahead and swap) in `open-world-plan.md`. Still to do: phone readings, including
+the GPU cost of the 4 always-on pool lights. Validation: production build and
+all 1,582 unit tests pass; e2e three-mode/town specs 9/10, the failure
+("mirrors the authoritative build-placement ghost") predates this work.
+
 ## Smaller download and open world Phase 1 — November 20, 2026 (local)
 
 Deployed to hosting from commit `5eca97c` (live entry `index-ate6iDjX.js`),
