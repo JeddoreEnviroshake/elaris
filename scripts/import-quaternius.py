@@ -2,7 +2,10 @@
 
 Usage: python scripts/import-quaternius.py <nature.zip> <village.zip>
 Requires Pillow. Models retain authored normals, UVs and material properties.
-Textures are capped at 512px and embedded, so each runtime asset is offline-safe.
+Textures are capped at 512px and embedded here; afterwards run
+`node scripts/share-glb-textures.mjs` to move them into one shared,
+de-duplicated folder (public/assets/3d/shared-textures) the GLBs reference,
+then `python scripts/webp-shared-textures.py` to re-encode them as WebP.
 """
 import io
 import json
