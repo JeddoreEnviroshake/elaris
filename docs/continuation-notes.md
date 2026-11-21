@@ -1,5 +1,19 @@
 # Elaris development checkpoint
 
+## Open world Phase 2 step 3 (first increment) — November 21, 2026 (local)
+
+Deployed to hosting from commit `9f1386d` (live entry `index-Cke5Y9-Y.js`).
+Entity visuals (trees, rocks, creatures, pickups) now stream by distance:
+built within 56 tiles of the player, released past 72; placed buildings stay
+built. Walk-in room interiors build when the player comes within 40 tiles.
+Teleport loads are ~30% faster and walking swaps cost ~0.4 ms on desktop.
+Ground/terrain chunking was deferred by measurement; follow-ups (shared
+creature rig geometry, shared room geometry) are listed in
+`open-world-plan.md`. Still to do: phone timings and memory near a border.
+Validation: production build and all 1,583 unit tests pass; one e2e test
+updated for streaming, remaining e2e failures also fail at the previous
+commit.
+
 ## Open world Phase 2 step 2 — November 21, 2026 (local)
 
 Deployed to hosting from commit `26b9316` (live entry `index-CqaXOtlN.js`).
