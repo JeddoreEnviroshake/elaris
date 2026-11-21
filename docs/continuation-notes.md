@@ -1,5 +1,17 @@
 # Elaris development checkpoint
 
+## Open world Phase 2 step 2 — November 21, 2026 (local)
+
+Deployed to hosting from commit `26b9316` (live entry `index-CqaXOtlN.js`).
+Walking across a border no longer shows the travel cover or rebuilds the 3D
+world: per-area renderer state lives in a `WorldSlot`, the neighbour is built
+ahead in 4 ms slices (`buildWorldSteps`) within 24 tiles of a border, and the
+crossing swaps it in (~2 ms on desktop). Teleports keep the full load. Details
+and numbers are in `open-world-plan.md`. Next: Phase 2 step 3 (chunk
+streaming). Still to do: phone timings and memory near a border.
+Validation: production build and all 1,583 unit tests pass; area, town and
+travel e2e failures all also fail at the previous commit.
+
 ## Open world Phase 2 step 1 — November 21, 2026 (local)
 
 Deployed to hosting from commit `19d7160` (live entry `index-DYX5Vc3T.js`).
