@@ -65,6 +65,20 @@ export class SceneFinish {
     this.composer.setSize(width, height);
   }
 
+  /**
+   * Compile `scene`'s shaders for the target the composer draws into. Shader
+   * programs depend on the render target (tone mapping and output colour
+   * space differ off-screen), so compiling against the canvas builds
+   * programs the composer never uses and the first real frame still blocks.
+   */
+  compileAsync(scene: THREE.Object3D, camera: THREE.Camera, targetScene: THREE.Scene | null = null): Promise<unknown> {
+    const previous = this.renderer.getRenderTarget();
+    // compileAsync reads the target synchronously, then only waits.
+    this.renderer.setRenderTarget(this.composer.readBuffer);
+    try { return this.renderer.compileAsync(scene, camera, targetScene); }
+    finally { this.renderer.setRenderTarget(previous); }
+  }
+
   /** Draw through a different camera (first person swaps in a perspective one). */
   setCamera(camera: THREE.Camera): void { this.renderPass.camera = camera; }
   setForegroundEnabled(enabled: boolean): void { this.foregroundPass.enabled = enabled; }

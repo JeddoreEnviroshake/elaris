@@ -154,6 +154,12 @@ export interface WorldSceneData {
   onStateChanged?: (kind: 'ordinary' | 'critical') => void;
   /** Cancel pending ordinary persistence before a transition paints. */
   onTransitionStarted?: () => void;
+  /**
+   * True once the 3D renderer has compiled and drawn the current area. The
+   * travel cover stays up until then, so shader compiles happen behind it
+   * instead of freezing the first visible frame.
+   */
+  areaPresented?: () => boolean;
   globalBalance?: GlobalBalanceService;
   /** System-level controls surfaced inside the Admin menu. */
   system?: AdminSystemControls;
@@ -230,6 +236,8 @@ const FACILITY_PANEL_DEFINITIONS: ReadonlySet<string> = new Set([
 const HUD_REFRESH_INTERVAL_MS = 500;
 
 const AREA_TRANSITION_SPLASH_MS = 1_000;
+/** Never hold the travel cover longer than this waiting for the 3D renderer. */
+const AREA_PRESENTATION_TIMEOUT_MS = 4_000;
 
 export class WorldScene extends Phaser.Scene {
   state!: GameState;
@@ -240,6 +248,7 @@ export class WorldScene extends Phaser.Scene {
   private onMoved: () => void = () => {};
   private onCriticalChanged: () => void = () => {};
   private onTransitionStarted: () => void = () => {};
+  private areaPresented: () => boolean = () => true;
   private globalBalance = globalBalanceService;
 
   private systemControls: AdminSystemControls = {};
@@ -482,6 +491,7 @@ export class WorldScene extends Phaser.Scene {
       this.onCriticalChanged = () => data.onStateChanged?.('critical');
     }
     this.onTransitionStarted = data.onTransitionStarted ?? (() => {});
+    this.areaPresented = data.areaPresented ?? (() => true);
     this.systemControls = data.system ?? {};
   }
 
@@ -2805,8 +2815,14 @@ export class WorldScene extends Phaser.Scene {
 
         // Keep the cover through the destination's first rendered frame, then
         // fade it away and persist after the animation is safely on screen.
-        this.transitionFrameB = requestAnimationFrame(() => {
+        const awaitPresentation = (): void => {
           this.transitionFrameB = null;
+          if (!this.sys.isActive()) return;
+          // The 3D renderer compiles the new area's shaders behind the cover.
+          if (!this.areaPresented() && performance.now() - startedAt < AREA_PRESENTATION_TIMEOUT_MS) {
+            this.transitionFrameB = requestAnimationFrame(awaitPresentation);
+            return;
+          }
           this.areaTransitionTimes.record(performance.now() - startedAt);
           const finishTransition = (): void => {
             this.transitionFinishTimer = null;
@@ -2829,7 +2845,8 @@ export class WorldScene extends Phaser.Scene {
           } else {
             finishTransition();
           }
-        });
+        };
+        this.transitionFrameB = requestAnimationFrame(awaitPresentation);
       });
     });
   }

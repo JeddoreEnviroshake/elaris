@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { worldLight } from './pointLightPool';
 import { CraftGeometry, CRAFT as C } from './craftGeometry';
 
 /** An open, walk-through astrolabe on a low plaza; no collision at the arrival point. */
@@ -32,7 +33,7 @@ export function createWaystoneMonument(): THREE.Group {
     const star = new THREE.Mesh(new THREE.OctahedronGeometry(.10), glow);
     star.position.set(1 + i * .18, 0, 0); orbit.add(star); root.add(orbit);
   }
-  const light = new THREE.PointLight(0x8ff0ce, 2.4, 7, 2);
+  const light = worldLight(0x8ff0ce, 2.4, 7, 2);
   light.position.y = 2.1; root.add(light);
   return root;
 }

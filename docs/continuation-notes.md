@@ -1,5 +1,19 @@
 # Elaris development checkpoint
 
+## Smaller download and open world Phase 1 — November 20, 2026 (local)
+
+Deployed to hosting from commit `5eca97c` (live entry `index-ate6iDjX.js`),
+for the user's phone test. Three size changes: Quaternius GLB textures are
+stored once in `public/assets/3d/shared-textures` and encoded as WebP
+(`scripts/share-glb-textures.mjs`, `scripts/webp-shared-textures.py`), and the
+meadow ground is painted in code (`src/three/meadowTexture.ts`) instead of a
+2.5 MB PNG. The offline precache went from about 29 MB to 10.4 MB. Shared
+textures now decode once (117 → 45). Open world Phase 1 draws neighbouring
+areas' trees, rocks, plants and settlement exteriors across borders; details,
+desktop A/B numbers and remaining gaps are in `open-world-plan.md`. Still to
+do: the phone measurement listed there under Phase 0. Validation: production
+build and all 1,582 unit tests pass; Playwright e2e not re-run.
+
 ## Earth Temple elevation — November 18, 2026 (local)
 
 Earth now uses the main game's courtyard-derived movement and smooth stairs.

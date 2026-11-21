@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { worldLight } from './pointLightPool';
 import { Sculpt, type Point } from './characterSculpt';
 import { ELARIS_WEST_ENTRANCE } from '../content/townDefences';
 
@@ -30,7 +31,7 @@ export function buildWoodlandGate(parent: THREE.Group): void {
     roof.add(new THREE.ConeGeometry(.27, .22, 4), COPPER, [x, 2.88, .62], [1, 1, 1], [0, Math.PI / 4, 0]);
     for (const dx of [-.13, .13]) for (const dz of [-.13, .13]) box(wood, [x + dx, 2.64, .62 + dz], [.025, .4, .025], BRASS);
     box(glow, [x, 2.64, .62], [.23, .33, .23], 0xffd68b);
-    const light = new THREE.PointLight(0xffc984, .8, 3, 2);
+    const light = worldLight(0xffc984, .8, 3, 2);
     light.position.set(x, 2.65, .75); gate.add(light);
   }
   box(wood, [0, 3.48, 0], [5.5, .28, .46], TIMBER);

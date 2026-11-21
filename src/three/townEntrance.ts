@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { worldLight } from './pointLightPool';
 import { isRoadPosition } from '../content/roads';
 import type { TownBuildingDefinition } from '../content/townBuildings';
 import { coordinateHash as signedCoordinateHash } from '../simulation/biomes';
@@ -165,7 +166,7 @@ export class TownEntrance {
   private readonly transform = new THREE.Object3D();
   private disposed = false;
   private smokeOrigin = new THREE.Vector3(76.8, 5.8, 76);
-  private readonly forgeGlow = new THREE.PointLight(0xffa456, 3.2, 5.5, 2);
+  private readonly forgeGlow = worldLight(0xffa456, 3.2, 5.5, 2);
   private footprints: readonly EnvironmentFootprint[] = [];
   private understorySignature = '';
 
@@ -300,7 +301,7 @@ export class TownEntrance {
    */
   async buildForge(group: THREE.Group, building: TownBuildingDefinition, ruined: boolean): Promise<THREE.Material[]> {
     if (ruined) {
-      this.forgeGlow.visible = false;
+      this.forgeGlow.userData.lit = false;
       this.smoke.visible = false;
       return buildStyledSettlement(new QuaterniusArt(this.models, group), group, building, true);
     }
@@ -337,7 +338,7 @@ export class TownEntrance {
     const coals = new THREE.Mesh(new THREE.PlaneGeometry(.61,.39),new THREE.MeshStandardMaterial({
       color:0xd97838,emissive:0xff6b20,emissiveIntensity:ruined?0:2.5,roughness:1}));
     coals.position.set(-2.03,.48,depth/2+.2); group.add(coals);
-    this.forgeGlow.position.set(-2.03,1,depth/2+.65); this.forgeGlow.visible=!ruined; group.add(this.forgeGlow);
+    this.forgeGlow.position.set(-2.03,1,depth/2+.65); this.forgeGlow.userData.lit=!ruined; group.add(this.forgeGlow);
     this.smoke.visible=!ruined;
     this.smokeOrigin.set(group.position.x+1.9,6.18,group.position.z-.75);
     const craftMaterials = buildForgeCraft(group, depth, ruined);

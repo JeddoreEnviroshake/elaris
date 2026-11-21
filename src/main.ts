@@ -156,6 +156,7 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
       state,
       onStateChanged,
       onTransitionStarted: () => controller.prepareCriticalSave(),
+      areaPresented: () => renderer3d.areaPresented,
       globalBalance: globalBalanceService,
       system: systemControls,
     });
@@ -279,6 +280,7 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
         state,
         onStateChanged,
         onTransitionStarted: () => controller.prepareCriticalSave(),
+      areaPresented: () => renderer3d.areaPresented,
         globalBalance: globalBalanceService,
           system: systemControls,
       });

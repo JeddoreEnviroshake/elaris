@@ -2,7 +2,8 @@
 
 Status: Phase 0 (measure) done on desktop on 2026-11-16, and the phone reading
 is still pending. Phase 1 (draw across borders) built on 2026-11-20 and measured
-on desktop; see "Phase 1 results". Phases 2–6 are not started. Written
+on desktop; see "Phase 1 results". Phase 2 step 1 (no shader recompiles on
+crossing) built 2026-11-21. Phase 2 steps 2–3 and Phases 3–6 are not started. Written
 2026-11-16. The decisions are listed first so they can be overturned in one place.
 
 ## Goal
@@ -264,6 +265,68 @@ leave the radius plus a one-chunk margin.
 
 **Done when:** walking across a border in a Playwright run leaves
 `worldRevision` unchanged and logs no frame above 50 ms.
+
+Phase 2 is built in steps. Each step ships on its own.
+
+1. **Stop crossings recompiling shaders** (done 2026-11-21, below).
+2. **Build the destination ahead and swap.** While the player is within about
+   20 tiles of a border, build that neighbour's full world into a hidden
+   group, a few milliseconds per frame, and compile it. On crossing, swap it
+   in and move the camera by the same ±160 units, instead of calling
+   `rebuildWorld()`. Keep the old home as the standby for walking back. This
+   needs the world-scoped renderer state (town rooms, door pivots,
+   occluders, vegetation stream, terrain relief, entity visuals) grouped
+   into one swappable object first. The travel cover can then go for
+   walking crossings.
+3. **Chunk streaming** as described above, replacing whole-area builds.
+
+#### Phase 2 step 1 results (2026-11-21)
+
+What a first visit was waiting on: a CPU profile of Elaris → Sylvaren
+(`tests/perf/first-visit-profile.perf.ts`) showed **3.0 s blocked in
+`getProgramInfoLog`**, three.js waiting for shader compiles. Building the
+area took about 0.3 s. Two causes:
+
+- **The point-light count changed between areas** (Elaris 9, Verdant Reach 3,
+  Sylvaren 4). three.js builds the light count into every shader, so each
+  change recompiled every material. It also happened mid-play whenever a
+  light-carrying object appeared: an equipped staff, a creature's glow.
+  Fix: [pointLightPool.ts](src/three/pointLightPool.ts). Scenery creates
+  `worldLight()`s, which stay hidden and only describe a light; four fixed
+  real lights take the nearest ones each frame. The scene always has six
+  point lights (pool, player, room), so lights never trigger a recompile.
+- **Precompiling targeted the wrong programs.** `prepare()` compiled against
+  the canvas, but normal-quality frames render into the composer's
+  half-float target, which needs different programs. Fix:
+  `SceneFinish.compileAsync` compiles with the composer's target bound.
+
+After an area change the renderer now loads, uploads and compiles the new
+area with `compileAsync` and draws nothing until it is ready (3 s cap). The
+travel cover waits for that first frame (`WorldSceneData.areaPresented`, 4 s
+cap), so compiling happens behind the cover instead of freezing the first
+visible frame.
+
+**Desktop, walking area change** (`transition-breakdown`, `first-visit-cost`):
+
+| | Before | After |
+|---|---|---|
+| Blocked on shaders, Elaris → Sylvaren | 3,000 ms | 140 ms |
+| Cover shown, first visit | 3,000–3,600 ms | ~1,030 ms (the 1 s minimum) |
+| Cover shown, revisit | ~1,020 ms | ~1,020 ms |
+| Slow frames after the cover lifts | 1.3–1.6 s frame on first visits | none over 40 ms |
+
+The remaining slow frame (up to ~730 ms cold on the first crossing out of
+Elaris) is the first draw after preparing, and it happens while the cover is
+still up. Steady frame times are unchanged (Elaris overhead p95 5.8 ms,
+Verdant Reach 3.6 ms). The four pool lights are always evaluated, which adds
+fragment work in areas that used to have one light. That cost is on the GPU
+and has not been measured on a phone.
+
+Probes kept in `tests/perf/`: `first-visit-cost.perf.ts` (programs, lights
+and slow frames per area change, and which scenery lights are unlit and why)
+and `first-visit-profile.perf.ts` (CPU profile summary). Note that Chrome
+caches compiled shaders on disk within one Playwright launch, so only the
+first test in a run measures cold compiles.
 
 ### Phase 3: Edges and labels
 

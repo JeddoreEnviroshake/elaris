@@ -7,6 +7,15 @@ import { RESIDENT_CHAPTERS, RESTORATION_MESSAGE_BOARDS } from '../content/reside
 import { isLevitating, magicShieldActive } from '../simulation/magicStatus';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
+import { PointLightPool, worldLight } from './pointLightPool';
+
+/**
+ * Scenery lights shining at once, nearest the player first. Elaris has seven
+ * light sources but they sit far apart, so four covers any one view.
+ */
+const SCENERY_LIGHT_POOL_SIZE = 4;
+/** Longest an area change may spend compiling before it is drawn anyway. */
+const AREA_PREPARE_TIMEOUT_MS = 3_000;
 import { playerArrows, playerArrowDropSlope } from '../simulation/playerArrows';
 import {MotionTracker,turnTowards,playerStride} from './animationMotion';
 import {creatureStride} from './creatureAnimation';
@@ -373,6 +382,10 @@ export class Elaris3DRenderer {
   private worldArt: QuaterniusArt | null = null;
   private vegetation: VegetationStream | null = null;
   private continuationScenery: ContinuationScenery | null = null;
+  /** An area change is compiling behind the travel cover; frames are skipped. */
+  private areaPreparing = false;
+  /** Frames drawn since the last area change finished preparing. */
+  private areaFramesDrawn = 1;
   private readonly entityVisuals = new Map<string, { signature: string; root: THREE.Object3D }>();
   private readonly worldRoot = new THREE.Group();
   private readonly entityRoot = new THREE.Group();
@@ -514,6 +527,8 @@ export class Elaris3DRenderer {
   private readonly sun = new THREE.DirectionalLight(0xfff0cf, 3.6);
   private readonly fill = new THREE.DirectionalLight(0x7aa6b6, 0.75);
   private readonly playerLight = new THREE.PointLight(0xffdda1, 0.28, 5.2, 2);
+  /** Fixed real lights that scenery `worldLight()`s shine through (see pointLightPool.ts). */
+  private readonly lightPool = new PointLightPool(this.scene, SCENERY_LIGHT_POOL_SIZE);
   private worldPointerHandler: WorldPointerHandler | null = null;
   private heldPointer: {
     id: number;
@@ -667,6 +682,29 @@ export class Elaris3DRenderer {
     };
   }
 
+  /**
+   * True once the current area has finished preparing and been drawn. The
+   * travel cover waits for this (WorldSceneData.areaPresented).
+   */
+  get areaPresented(): boolean {
+    return !this.areaPreparing && this.areaFramesDrawn > 0 && this.areaKey === this.state.currentArea.key;
+  }
+
+  /**
+   * After an area change, finish loading its models, upload its textures and
+   * compile its shaders before drawing it. compileAsync lets the driver
+   * compile in parallel, so the cover keeps animating; drawing first instead
+   * blocked the main thread on each shader in turn. Capped so a slow device
+   * still shows the area.
+   */
+  private prepareArea(): void {
+    const revision = this.worldRevision;
+    this.areaPreparing = true;
+    this.areaFramesDrawn = 0;
+    const done = (): void => { if (revision === this.worldRevision) this.areaPreparing = false; };
+    void Promise.race([this.prepare(), new Promise((resolve) => setTimeout(resolve, AREA_PREPARE_TIMEOUT_MS))]).then(done, done);
+  }
+
   /** Upload shared maps and compile hidden rooms while the loading menu covers
    * the world, so approaching the forge does not pay their first-use cost. */
   async prepare(): Promise<void> {
@@ -682,7 +720,7 @@ export class Elaris3DRenderer {
     if (this.performanceMode) {
       await this.finish.performanceScene.prepare(this.renderer, this.scene, this.camera);
       await this.finish.performanceScene.prepare(this.renderer, this.firstPersonHands.scene, this.firstPersonHands.camera);
-    } else await this.renderer.compileAsync(this.scene, this.camera);
+    } else await this.finish.compileAsync(this.scene, this.camera);
   }
 
   dispose(): void {
@@ -1308,7 +1346,7 @@ export class Elaris3DRenderer {
         halo.position.y = height;
         group.add(halo);
       }
-      const glow = new THREE.PointLight(0x9bf2e9, 1.8, 8, 2);
+      const glow = worldLight(0x9bf2e9, 1.8, 8, 2);
       glow.position.y = 2.8;
       basin.receiveShadow = true;
       spire.castShadow = true;
@@ -1540,7 +1578,7 @@ export class Elaris3DRenderer {
       const root = createConstructionModel('air-purifier', true);
       root.name = `town.air-purifier.${purifier.x}.${purifier.y}`;
       root.position.set(purifier.x + 0.5, 0, purifier.y + 0.5);
-      const vent = new THREE.PointLight(0x7fe3b0, 2, 3, 2);
+      const vent = worldLight(0x7fe3b0, 2, 3, 2);
       vent.position.y = 1.2;
       root.add(vent);
       this.worldRoot.add(root);
@@ -1600,7 +1638,7 @@ export class Elaris3DRenderer {
     basinWater.position.y = 1.08;
     const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 8), aqua);
     pearl.position.y = 2.05;
-    const light = new THREE.PointLight(0x7ff9ed, 2.8, 10, 2);
+    const light = worldLight(0x7ff9ed, 2.8, 10, 2);
     light.position.y = 2.3;
     root.add(basin, basinWater, pearl, light);
 
@@ -3086,8 +3124,17 @@ export class Elaris3DRenderer {
     if (this.performanceMode && time - this.lastFrameAt < 1000 / 30 - 1) return;
     const deltaSeconds = Math.min(0.05, Math.max(0, (time - this.lastFrameAt) / 1000));
     this.lastFrameAt = time;
-    if (this.state.currentArea.key !== this.areaKey
-      || this.restorationSignature !== `${hasElarisFallen(this.state)}:${JSON.stringify(this.state.restoration)}`) this.rebuildWorld();
+    const areaChanged = this.state.currentArea.key !== this.areaKey;
+    if (areaChanged
+      || this.restorationSignature !== `${hasElarisFallen(this.state)}:${JSON.stringify(this.state.restoration)}`) {
+      this.rebuildWorld();
+      // Only area changes run under the travel cover; a restoration rebuild
+      // happens mid-play and must keep drawing.
+      if (areaChanged) this.prepareArea();
+    }
+    // While the new area compiles behind the travel cover, keep the last image.
+    if (this.areaPreparing) return;
+    this.areaFramesDrawn++;
     if (time - this.lastSyncAt > 240) {
       this.lastSyncAt = time;
       this.syncEntities();
@@ -3212,6 +3259,7 @@ export class Elaris3DRenderer {
     batchedTreeCutaway.player.value.set(player.x, groundHeight + 1, player.z);
     if (firstPerson) batchedTreeCutaway.camera.value.copy(batchedTreeCutaway.player.value);
     else batchedTreeCutaway.camera.value.copy(this.camera.position);
+    this.lightPool.update(this.scene, player);
     this.placementRangeRing.visible = placementActive;
     if (placementActive) this.placementRangeRing.position.set(player.x, 0.035, player.z);
     const batch = presentation?.batchPlacements ?? [];

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { worldLight } from './pointLightPool';
 import { buildWarden } from './playerModel';
 import { createSculptedCreature } from './creatureModels';
 import { Sculpt, surface, type SculptDetail } from './characterSculpt';
@@ -124,7 +125,7 @@ function makeStaff(): THREE.Group {
   crown.position.y = 0.12;
   const focus = sphere(0.09, standard(0x9d72e8, 0.35));
   focus.position.y = 0.12;
-  const glow = new THREE.PointLight(0xb58cff, 0.8, 1.8, 2);
+  const glow = worldLight(0xb58cff, 0.8, 1.8, 2);
   glow.position.y = 0.12;
   root.add(shaft, crown, focus, glow);
   return root;
