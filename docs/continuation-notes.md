@@ -1,5 +1,19 @@
 # Elaris development checkpoint
 
+## Seamless borders part A — November 21, 2026 (local)
+
+Deployed to hosting from commit `9cb35f3` (live entry `index-BHbrPpQe.js`).
+The real neighbouring area is now drawn across a border instead of
+stand-ins, so trees, caches and field sites carry across and stay after
+crossing. Ground colours blend over 8 tiles each side of a border, ground
+noise is world-wide, and sky/fog/light ease within 16 tiles of a border.
+Build-ahead starts 40 tiles out. Desktop: worst crossing frame 17 ms, swap
+0.8 ms; corners draw ~50% more triangles. Still open: creatures across the
+border stand still, the corner diagonal is a stand-in, contact shadows are
+current-area only, and part B (raiders carrying across, codex's sim lane)
+is not started. Phone check pending. Validation: build and 1,583 unit tests
+pass; remaining e2e failures also fail at the previous commit.
+
 ## Open world Phase 2 step 3 (first increment) — November 21, 2026 (local)
 
 Deployed to hosting from commit `9f1386d` (live entry `index-Cke5Y9-Y.js`).
