@@ -87,12 +87,13 @@ services or third-party licenses. Regional tree templates share immutable geomet
 and retain independent instance materials for occlusion and wind. The original
 entrance grove sculpts remain in use around the west gate.
 
-`public/assets/terrain/painted-meadow.png` is an original AI-generated,
-tileable diffuse texture created for Elaris on 2026-11-14 with OpenAI image
-generation. It is separate from the third-party CC0 model packs; no external
-artist or third-party texture library is attributed to it. The source brief
-specified a quiet hand-painted sage/olive meadow viewed directly from above.
-The texture ships locally and is shared between overworld and battle ground.
+The meadow ground texture is original code-authored work in
+`src/three/meadowTexture.ts`: a seeded, seamlessly tiling 1024px canvas of
+mottled sage/olive turf, fanned grass tufts, leafy clumps and a few straw
+blades, painted once at runtime. It replaced the 2.5 MB AI-generated
+`painted-meadow.png` (2026-11-14) on 2026-11-20 with matched colour and
+contrast, and uses no downloaded asset or third-party license. Only the Elaris
+theme shows it; regional themes overwrite the ground colour in the shader.
 
 Roof recoloring preserves the Quaternius tile wear and normals. The water-depth
 blend, woven rug patterns, soft instanced contact shadows, rounded character

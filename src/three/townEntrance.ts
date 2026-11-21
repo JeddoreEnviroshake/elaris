@@ -15,6 +15,7 @@ import { finishRoof } from './visualDirection';
 import { buildForgeCraft, buildWoodlandGate } from './woodlandLandmarks';
 import { buildUnderstory } from './woodlandUnderstory';
 import { REGIONAL_ART } from './regionalPalette';
+import { paintMeadow } from './meadowTexture';
 
 // The legacy hash's last XOR returns a signed 32-bit value. Normalize locally
 // without changing existing world generation or save compatibility.
@@ -35,7 +36,8 @@ export interface EntrancePlant extends ModelPlacement {
 let paintedGround: THREE.Texture | null = null;
 function groundTexture(): THREE.Texture {
   if (paintedGround) return paintedGround;
-  const texture = new THREE.TextureLoader().load('/assets/terrain/painted-meadow.png');
+  const canvas = document.createElement('canvas'); paintMeadow(canvas);
+  const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
   texture.anisotropy=4;paintedGround=texture;return texture;
 }
