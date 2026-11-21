@@ -142,7 +142,6 @@
 [aria-label=Hotbar] button .elaris-icon {color:#405940}
 [aria-label=Hotbar] button[aria-label$=": empty"] {opacity:.5}
 [data-action-button] {border-radius:50% 50% 35% 35%!important;background:linear-gradient(145deg,#e2cb95,#b08d56)!important;color:#1f392a!important;font-weight:800!important;border:1px solid #f1dca3!important;box-shadow:0 5px 18px #06201466,inset 0 0 0 4px #e6d7a522,inset 0 1px #fff2c799!important}
-[data-sprint-toggle] {border-radius:10px!important;background:linear-gradient(145deg,#324d38f2,#1b382cf2)!important;font-size:11px!important}
 [data-rail-button] {border-radius:13px!important;background:linear-gradient(145deg,#36513df2,#18372bf5)!important;border:1px solid #c5ad7388!important;box-shadow:0 4px 12px #06201544,inset 0 0 0 3px #cfb5750d!important}
 [data-rail-button] .elaris-icon {color:#ddc997!important}
 [data-dpad-base] {background:radial-gradient(circle,#3d583933,#213c2111)!important;border:1px solid #eadbbc33!important;box-shadow:inset 0 0 16px #183c2422}

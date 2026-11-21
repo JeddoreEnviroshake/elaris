@@ -183,12 +183,14 @@ export interface WorldPerformanceSnapshot {
   };
 }
 
+/** Stick deflection (0–1, past the dead zone) from which travel becomes a sprint. */
+const STICK_SPRINT_MAGNITUDE = 0.8;
+
 interface MovementKeys {
   up: Phaser.Input.Keyboard.Key;
   down: Phaser.Input.Keyboard.Key;
   left: Phaser.Input.Keyboard.Key;
   right: Phaser.Input.Keyboard.Key;
-  slow: Phaser.Input.Keyboard.Key;
 }
 
 /** Where the player stood before a frame's simulation, per movement surface. */
@@ -284,6 +286,8 @@ export class WorldScene extends Phaser.Scene {
   private joystick!: TouchJoystick;
   private keys: MovementKeys | null = null;
   private altKeys: MovementKeys | null = null;
+  /** The keyboard's Shift sprint toggle. Touch sprints by stick depth instead. */
+  private keyboardSprint = false;
   private intent: MoveIntent = NO_MOVE;
   private readonly gridMovement = createGridMovementState();
   /** First-person HUD furniture (rail toggle, crosshair, inspect button). */
@@ -937,6 +941,7 @@ export class WorldScene extends Phaser.Scene {
     }
     this.updateTownVisit();
     this.retireQueuedStep(movingBefore, poseBefore);
+    this.hud.setWinded(this.gridMovement.winded);
     if (this.interiorSession.allowsWorldInteraction
       && (this.state.player.x !== poseBefore.x || this.state.player.y !== poseBefore.y)) this.onMoved();
     if (!inputBlocked) {
@@ -1505,15 +1510,15 @@ export class WorldScene extends Phaser.Scene {
         down: kb.addKey(K.S),
         left: kb.addKey(K.A),
         right: kb.addKey(K.D),
-        slow: kb.addKey(K.SHIFT),
       };
       this.altKeys = {
         up: kb.addKey(K.UP),
         down: kb.addKey(K.DOWN),
         left: kb.addKey(K.LEFT),
         right: kb.addKey(K.RIGHT),
-        slow: kb.addKey(K.SHIFT),
       };
+      // Shift toggles sprint for keyboard travel; the stick sprints by depth.
+      kb.addKey(K.SHIFT).on('down', () => this.toggleKeyboardSprint());
       this.actionKey = kb.addKey(K.E);
       this.jumpKey = kb.addKey(K.SPACE);
       this.craftKey = kb.addKey(K.C);
@@ -2739,19 +2744,20 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private gatherRawInput(): MoveIntent {
-    // The Sprint toggle applies to stick and keyboard travel alike.
-    const sprint = this.hud.sprinting;
+    // Keyboard travel sprints while the Shift toggle is on.
+    const sprint = this.keyboardSprint;
     // A queued tile outranks the stick and keys: the stick is at rest during a
     // tap anyway, and the queue clears the instant the tile starts.
     if (this.queuedStep) return { x: this.queuedStep.x, y: this.queuedStep.y, slow: false, sprint };
     const stick = this.joystick.getVector();
     if (stick.magnitude > 0.05) {
-      return { x: stick.x, y: stick.y, slow: false, sprint, continuous: true };
+      // A light push walks; pushing the stick most of the way out sprints.
+      const stickSprint = stick.magnitude >= STICK_SPRINT_MAGNITUDE;
+      return { x: stick.x, y: stick.y, slow: false, sprint: stickSprint, continuous: true };
     }
 
     let x = 0;
     let y = 0;
-    let slow = false;
     for (const set of [this.keys, this.altKeys]) {
       if (!set) continue;
       // In first person the left/right arrows turn the view instead.
@@ -2760,11 +2766,15 @@ export class WorldScene extends Phaser.Scene {
       if (set.right.isDown && !turnsInstead) x += 1;
       if (set.up.isDown) y -= 1;
       if (set.down.isDown) y += 1;
-      if (set.slow.isDown) slow = true;
     }
     x = Math.max(-1, Math.min(1, x));
     y = Math.max(-1, Math.min(1, y));
-    return { x, y, slow, sprint, continuous: true };
+    return { x, y, slow: false, sprint, continuous: true };
+  }
+
+  private toggleKeyboardSprint(): void {
+    this.keyboardSprint = !this.keyboardSprint;
+    this.hud.showFeedback(this.keyboardSprint ? 'Sprint on (Shift)' : 'Sprint off (Shift)', true);
   }
 
   private alignIntentToPresentation(intent: MoveIntent): MoveIntent {

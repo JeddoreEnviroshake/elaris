@@ -427,7 +427,7 @@ export interface AreaSnapshot extends AreaDescriptor {
   groundDrops: GroundDropState[];
   containers: WorldContainerState[];
   buildings: BuildingState[];
-  /** Live raiders. Absent areas resolve their raid abstractly, so this stays empty for them. */
+  /** Resting resident roamers and site guards; wave raiders are never saved here. */
   raiders: RaiderState[];
 }
 
@@ -1419,7 +1419,7 @@ export interface GameState {
   highestRatingEverTenths: number;
   resourceNodes: ResourceNodeState[];
   wildCreatures: WildCreatureState[];
-  /** Hostile raiders in the current area during a danger minute; empty otherwise. */
+  /** Live wave raiders, resident roamers/guards, and chasers carried across a border. */
   raiders: RaiderState[];
   /** Arrows in flight, in fixed-point thousandths; null before the first shot. */
   /** Optional for saves created before selectable magic. */

@@ -31,7 +31,6 @@
   [data-menu-gold] {font-size:14px}
   [data-dpad-base] {bottom:calc(var(--ui-safe-bottom) + 140px)!important}
   [data-action-button], [data-magic-attack] {bottom:calc(var(--ui-safe-bottom) + 140px)!important}
-  [data-sprint-toggle] {bottom:calc(var(--ui-safe-bottom) + 220px)!important}
   [data-first-person-secondary] {bottom:calc(var(--ui-safe-bottom) + 286px)!important}
 }
 

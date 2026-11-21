@@ -250,12 +250,25 @@ export function sprintStaminaPerSecond(state: GameState): number {
 }
 
 /**
- * Sprinting needs stamina left to spend; the toggle stays on but the player
- * drops back to a walk the moment the bar empties, and resumes once one
- * second's worth has recovered.
+ * Sprinting needs stamina left to spend: the player drops back to a walk the
+ * moment the bar cannot pay for another second.
  */
 export function canSprint(state: GameState): boolean {
   return state.player.stamina >= sprintStaminaPerSecond(state);
+}
+
+/** Share of the stamina bar (percent) a winded player must recover before sprinting again. */
+export const SPRINT_RESUME_STAMINA_PERCENT = 25;
+
+/**
+ * Stamina a winded player needs back before a sprint resumes. Without this gap
+ * a held sprint would flicker between walk and sprint every regen pulse.
+ */
+export function sprintResumeStamina(state: GameState): number {
+  return Math.max(
+    sprintStaminaPerSecond(state),
+    Math.ceil(state.player.maxStamina * SPRINT_RESUME_STAMINA_PERCENT / 100),
+  );
 }
 export function actionCooldown(_state: GameState, ticks: number): number { return Math.max(1, Math.round(ticks)); }
 export function inventoryCapacity(_state: GameState): number { return INVENTORY_SLOTS; }

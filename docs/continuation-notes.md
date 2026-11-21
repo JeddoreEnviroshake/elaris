@@ -1,5 +1,25 @@
 # Elaris development checkpoint
 
+## Seamless borders part B, renderer half — November 21, 2026 (local)
+
+Not committed or deployed. Codex's sim side (B1 chasers cross keeping ids,
+B2 areas keep resting roamers/guards, `AreaActivationPreview.raiders`) is in
+the working tree, also uncommitted. Renderer (`Elaris3DRenderer.ts`): a
+walking swap no longer clears raider rigs. `handOverRaiders` shifts carried
+chasers' rigs and smoothed positions by one area width with the frame, moves
+the area-just-left's resting roamers into that slot's own `raiderRoot`, and
+promotes the new area's neighbour rigs to live ones, all by id (no pop, no
+duplicates). Each `WorldSlot` draws its preview's saved roamers/guards idle
+(`syncSlotRaiders`). Off-map chasers draw where the sim puts them. A rebuild
+(teleport, reload, spare not ready) still starts raider rigs fresh.
+Check: `tests/perf/raider-crossing.perf.ts` (GPU, perf config, `CROSSING=`)
+passes east, west, south and north: rig identity and on-screen position
+across the swap, 4 quick back-and-forth crossings, a night-raid wave raider
+carried, reload mid-chase draws the chaser at x = −15 px. Typecheck, build
+and 1,603 unit tests pass. Open (sim lane): a carried roamer that gives up
+is deleted on stepping outside the area and is not returned to its home
+snapshot, so it vanishes at the border and its area tops up a fresh one.
+
 ## Seamless borders part A — November 21, 2026 (local)
 
 Deployed to hosting from commit `9cb35f3` (live entry `index-BHbrPpQe.js`).

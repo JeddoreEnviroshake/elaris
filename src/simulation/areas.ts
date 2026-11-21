@@ -3,7 +3,7 @@ import { coordinateHash } from './biomes';
 import { generateAreaContainers, generateAreaResourceNodes, generateWildCreatures, starterResourceNodes } from './worldGeneration';
 import { isResourceClearOfRoad } from '../content/roads';
 import { effectiveBuildingDimensions } from './buildingGeometry';
-import type { AreaDescriptor, AreaSnapshot, AreaThemeId, Facing, GameState, ResourceNodeKind, ResourceNodeState } from './state';
+import type { AreaDescriptor, AreaSnapshot, AreaThemeId, Facing, GameState, RaiderState, ResourceNodeKind, ResourceNodeState } from './state';
 import { recordAreaVisit } from './questTracking';
 import { authoredWorldAreaAt, canTravelToWorldArea, isWithinWorldBounds } from '../content/world';
 import { townBuildingsInArea } from '../content/townBuildings';
@@ -143,10 +143,12 @@ export function saveCurrentArea(state: GameState): void {
     groundDrops: state.groundDrops,
     containers: state.containers,
     buildings: state.buildings,
-    // Raiders never travel with a snapshot: a live raid the player walks away
-    // from is already recorded as settled for this cycle, so its survivors
-    // simply give up rather than freezing in place until the player returns.
-    raiders: [],
+    // Only resident, resting hostiles belong to this area. Chasers travel with
+    // the player; returning visitors still have a home outside this frame.
+    // Wave raiders belong to their danger minute and are never frozen here.
+    raiders: state.raiders.filter((raider) => raider.roaming === true && !raider.chasingPlayer
+      && (raider.homeX === undefined || (raider.homeX >= 0 && raider.homeX <= WORLD_PX))
+      && (raider.homeY === undefined || (raider.homeY >= 0 && raider.homeY <= WORLD_PX))),
   };
 }
 
@@ -179,7 +181,7 @@ export function enterWorldArea(state: GameState, x: number, y: number): boolean 
   return true;
 }
 
-function activateArea(state: GameState, area: AreaSnapshot): void {
+function activateArea(state: GameState, area: AreaSnapshot, carriedRaiders: RaiderState[] = []): void {
   releaseOpeningProtection(state, area.key);
   const authored = describeArea(state.seed, area.x, area.y);
   state.currentArea = activeAreaDescriptor({ ...area, ...authored });
@@ -195,7 +197,8 @@ function activateArea(state: GameState, area: AreaSnapshot): void {
   }
   state.containers = area.containers;
   state.buildings = area.buildings;
-  state.raiders = [];
+  // Keep the saved roster independent of live movement and pursuit changes.
+  state.raiders = [...structuredClone(area.raiders), ...carriedRaiders];
   state.raidEmergences = [];
   reconcileRoadResources(state);
   recordAreaVisit(state);
@@ -255,7 +258,7 @@ export function previewAreaResourceNodes(state: GameState, descriptor: AreaDescr
 
 /** The live slices an area occupies while it is the current area. */
 export type AreaActivationPreview = Pick<GameState,
-  'currentArea' | 'resourceNodes' | 'wildCreatures' | 'groundDrops' | 'containers' | 'buildings'>;
+  'currentArea' | 'resourceNodes' | 'wildCreatures' | 'groundDrops' | 'containers' | 'buildings' | 'raiders'>;
 
 /**
  * Read-only: what `activateArea` would put in the live slices if the player
@@ -276,6 +279,7 @@ export function previewAreaActivation(state: GameState, descriptor: AreaDescript
       area.seed, area.key, townBuildingsInArea(area.key).length > 0, area, state.seed, area.key,
     ),
     buildings: area.buildings,
+    raiders: saved?.raiders ?? [],
   };
 }
 
@@ -286,10 +290,21 @@ export function enterAdjacentArea(state: GameState, direction: Facing): boolean 
   const destinationX = state.currentArea.x + dx;
   const destinationY = state.currentArea.y + dy;
   if (!canTravelToWorldArea(state.currentArea.x, state.currentArea.y, destinationX, destinationY)) return false;
+  const carriedRaiders = structuredClone(state.raiders.filter((raider) => raider.chasingPlayer === true));
   saveCurrentArea(state);
+  for (const raider of carriedRaiders) {
+    raider.x -= dx * WORLD_PX;
+    raider.y -= dy * WORLD_PX;
+    if (raider.homeX !== undefined) raider.homeX -= dx * WORLD_PX;
+    if (raider.homeY !== undefined) raider.homeY -= dy * WORLD_PX;
+    if (raider.raidWaypoint) {
+      raider.raidWaypoint.x -= dx * WORLD_PX;
+      raider.raidWaypoint.y -= dy * WORLD_PX;
+    }
+  }
   const descriptor = describeArea(state.seed, destinationX, destinationY);
   const area = state.visitedAreas[descriptor.key] ?? createAreaSnapshot(state, descriptor);
-  activateArea(state, area);
+  activateArea(state, area, carriedRaiders);
 
   const inset = TILE_SIZE / 2 + 1;
   if (direction === 'left') state.player.x = WORLD_PX - inset;

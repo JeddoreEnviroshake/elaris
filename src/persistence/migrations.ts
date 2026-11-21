@@ -2604,6 +2604,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       throw new SaveValidationError('invalid visited area entities');
     }
     for (const container of rawArea['containers']) validateWorldContainer(container);
+    for (const raider of rawArea['raiders']) validateRaider(raider);
   }
 
   const player = state['player'];
@@ -3041,30 +3042,8 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   const raiders = state['raiders'];
   if (!Array.isArray(raiders)) throw new SaveValidationError('missing raiders');
   for (const raider of raiders) {
-    if (!isRecord(raider) || typeof raider['id'] !== 'string' || !entityIds.add(raider['id']) || !isRaiderKindId(raider['kindId'])) {
-      throw new SaveValidationError('invalid raider');
-    }
-    // Integer positions are a hard requirement, not a nicety: a fractional
-    // coordinate would make canonicalizeGameState throw on the next save.
-    requireNonNegativeInteger(raider, 'x'); requireNonNegativeInteger(raider, 'y');
-    requirePositiveInteger(raider, 'hp'); requirePositiveInteger(raider, 'maxHp');
-    requirePositiveInteger(raider, 'level');
-    requireNonNegativeInteger(raider, 'nextAttackTick');
-    if (raider['emergedAtTick'] !== undefined) requireNonNegativeInteger(raider, 'emergedAtTick');
-    if (raider['raidWaypoint'] !== undefined) {
-      if (!isRecord(raider['raidWaypoint'])) throw new SaveValidationError('invalid raid waypoint');
-      for (const key of ['x', 'y', 'untilTick']) requireNonNegativeInteger(raider['raidWaypoint'], key);
-    }
-    if ((raider['hp'] as number) > (raider['maxHp'] as number)) throw new SaveValidationError('raider hp exceeds maxHp');
-    if (raider['targetBuildingId'] !== null && typeof raider['targetBuildingId'] !== 'string') {
-      throw new SaveValidationError('invalid raider target');
-    }
-    if (raider['chasingPlayer'] !== undefined && typeof raider['chasingPlayer'] !== 'boolean') {
-      throw new SaveValidationError('invalid raider chase');
-    }
-    if (raider['siteId'] !== undefined && typeof raider['siteId'] !== 'string') {
-      throw new SaveValidationError('invalid raider site');
-    }
+    validateRaider(raider);
+    entityIds.add((raider as Record<string, unknown>)['id'] as string);
   }
   validateArcaneStorm(state, entityIds);
   if (state['raidEmergences'] !== undefined) {
@@ -3368,6 +3347,39 @@ function requireNumber(obj: Record<string, unknown>, key: string): void {
 
 function requireString(obj: Record<string, unknown>, key: string): void {
   if (typeof obj[key] !== 'string') throw new SaveValidationError(`expected string ${key}`);
+}
+
+/** Both live chasers and saved residents use the existing RaiderState shape. */
+function validateRaider(raider: unknown): void {
+  if (!isRecord(raider) || typeof raider['id'] !== 'string' || !isRaiderKindId(raider['kindId'])) {
+    throw new SaveValidationError('invalid raider');
+  }
+  // Carried positions, homes and waypoints can be outside the current area.
+  for (const key of ['x', 'y', 'homeX', 'homeY']) {
+    if ((key === 'homeX' || key === 'homeY') && raider[key] === undefined) continue;
+    if (!Number.isSafeInteger(raider[key])) throw new SaveValidationError('invalid raider ' + key);
+  }
+  requirePositiveInteger(raider, 'hp'); requirePositiveInteger(raider, 'maxHp');
+  requirePositiveInteger(raider, 'level');
+  requireNonNegativeInteger(raider, 'nextAttackTick');
+  if (raider['emergedAtTick'] !== undefined) requireNonNegativeInteger(raider, 'emergedAtTick');
+  if (raider['raidWaypoint'] !== undefined) {
+    const waypoint = raider['raidWaypoint'];
+    if (!isRecord(waypoint) || !Number.isSafeInteger(waypoint['x']) || !Number.isSafeInteger(waypoint['y'])) {
+      throw new SaveValidationError('invalid raid waypoint');
+    }
+    requireNonNegativeInteger(waypoint, 'untilTick');
+  }
+  if ((raider['hp'] as number) > (raider['maxHp'] as number)) throw new SaveValidationError('raider hp exceeds maxHp');
+  if (raider['targetBuildingId'] !== null && typeof raider['targetBuildingId'] !== 'string') {
+    throw new SaveValidationError('invalid raider target');
+  }
+  for (const key of ['roaming', 'chasingPlayer']) {
+    if (raider[key] !== undefined && typeof raider[key] !== 'boolean') throw new SaveValidationError('invalid raider ' + key);
+  }
+  if (raider['siteId'] !== undefined && typeof raider['siteId'] !== 'string') {
+    throw new SaveValidationError('invalid raider site');
+  }
 }
 
 function requireNonNegativeInteger(obj: Record<string, unknown>, key: string): void {

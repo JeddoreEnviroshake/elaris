@@ -26,8 +26,6 @@ import {
   meleeDamageBonus,
   movementSpeed,
   rangedDamageBonus,
-  canSprint,
-  sprintSpeedMultiplier,
   sprintStaminaPerSecond,
   staminaRegeneration,
   tamingChanceBonusBps,
@@ -297,14 +295,13 @@ export class GameplayHud {
   private magicHeld = false;
   private readonly actionButton: HTMLButtonElement;
   private readonly snareButton: HTMLButtonElement;
-  private readonly sprintButton: HTMLButtonElement;
   private readonly jumpButton: HTMLButtonElement;
   private battleMode = false;
   private tameTarget: WildCreatureState | null = null;
   private buildMode = false;
   private firstPersonLayout = false;
   /** Presentation-only: the scene reads it each frame to build the move intent. */
-  private sprintEnabled = false;
+  private winded = false;
   /** Presentation-only: the scene reads it each frame to repeat the shot. */
   private actionHeld = false;
   private contextActionOverride: { label: string; hint: string } | null = null;
@@ -636,29 +633,7 @@ export class GameplayHud {
     this.magicCost.style.display = 'block';
     this.magicButton.append(this.magicCost);
 
-    // Sprint sits directly above the thumb action rather than on the menu rail:
-    // it is held on during travel, so it has to be reachable without opening
-    // anything. Stacking it above the action button — rather than beside it —
-    // keeps the space to the left of the thumb clear for the world.
-    this.sprintButton = uiButton('Sprint', () => this.toggleSprint());
-    this.sprintButton.dataset.sprintToggle = '';
-    this.sprintButton.setAttribute('aria-pressed', 'false');
-    Object.assign(this.sprintButton.style, {
-      position: 'absolute',
-      // Centred on the 72px action button: 18 + (72 - 58) / 2.
-      right: 'calc(env(safe-area-inset-right) + 25px)',
-      bottom: 'calc(env(safe-area-inset-bottom) + 114px)',
-      width: '58px',
-      height: '48px',
-      minHeight: '48px',
-      borderRadius: '24px',
-      padding: '4px',
-      fontSize: '12px',
-      fontWeight: '700',
-      lineHeight: '1.2',
-    });
-
-    // Jump sits above the spell button, mirroring Sprint above the action.
+    // Jump sits above the spell button.
     // pointerdown, not click, so the hop starts the instant the thumb lands.
     this.jumpButton = uiButton('Jump', () => {});
     this.jumpButton.dataset.jumpButton = '';
@@ -1070,7 +1045,7 @@ export class GameplayHud {
       this.blueprintClaim, this.xpBar, this.tameBar,
       this.healthBar, this.staminaBar, this.manaBar, this.resourceFlash,
     );
-    this.root.append(this.navigationHeader, this.statusStack, this.target, this.actionButton, this.magicButton, this.sprintButton, this.jumpButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
+    this.root.append(this.navigationHeader, this.statusStack, this.target, this.actionButton, this.magicButton, this.jumpButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
     this.feedback.dataset.buildFeedback = '';
     this.resourceFlash.dataset.buildFeedback = '';
     this.root.append(this.gatherFeedback);
@@ -1113,7 +1088,7 @@ export class GameplayHud {
   }
 
   /**
-   * Build mode owns the thumbs. Sprint and the action button both do nothing
+   * Build mode owns the thumbs. Jump, magic and the action button do nothing
    * useful while a ghost is out — the ghost is steered with the d-pad and
    * committed with Place — and they sit exactly where the placement bar and
    * the pad need the room, so they step aside for the duration.
@@ -1140,7 +1115,6 @@ export class GameplayHud {
 
   private refreshThumbControls(): void {
     const hidden = this.battleMode || this.buildMode;
-    this.sprintButton.style.display = hidden ? 'none' : 'block';
     this.jumpButton.style.display = hidden ? 'none' : 'block';
     this.magicButton.style.display = hidden ? 'none' : 'block';
     if (hidden) this.magicHeld = false;
@@ -1149,12 +1123,20 @@ export class GameplayHud {
 
   /** "Tame 47% · Fed +20 · Unnoticed +10", the breakdown the target card shows. */
   /**
-   * Whether the player is asking to sprint. The toggle stays on when stamina
-   * runs dry — the simulation simply stops honouring it — so travel resumes at
-   * a sprint as soon as the bar recovers rather than needing a second tap.
+   * Sprint lives on the movement controls now (push the stick further, or
+   * Shift on a keyboard). A sprint that empties the bar leaves the player
+   * winded — walking until stamina recovers — which the SP bar shows.
    */
-  get sprinting(): boolean {
-    return this.sprintEnabled;
+  setWinded(winded: boolean): void {
+    if (this.winded === winded) return;
+    this.winded = winded;
+    this.staminaBar.dataset.winded = String(winded);
+    this.staminaBarFill.style.background = this.staminaColour();
+    this.staminaBar.title = winded ? 'Stamina · winded: walking until it recovers' : 'Stamina';
+  }
+
+  private staminaColour(): string {
+    return this.winded ? '#a0692c' : '#e2c15a';
   }
 
   get magicPressed(): boolean { return this.magicHeld; }
@@ -1175,34 +1157,6 @@ export class GameplayHud {
   private readonly onActionPressEnd = (): void => {
     this.actionHeld = false;
   };
-
-  private toggleSprint(): void {
-    this.sprintEnabled = !this.sprintEnabled;
-    const cost = sprintStaminaPerSecond(this.state);
-    this.showFeedback(
-      this.sprintEnabled
-        ? `Sprinting · ${sprintSpeedMultiplier(this.state)}x speed · ${cost} SP/s`
-        : 'Sprint off',
-      true,
-    );
-    this.refreshSprint();
-  }
-
-  /** Colour and label the toggle: on, on-but-out-of-stamina, or off. */
-  private refreshSprint(): void {
-    const multiplier = sprintSpeedMultiplier(this.state);
-    const cost = sprintStaminaPerSecond(this.state);
-    const winded = this.sprintEnabled && !canSprint(this.state);
-    this.sprintButton.textContent = winded ? 'Winded' : 'Sprint';
-    this.sprintButton.style.background = this.sprintEnabled
-      ? winded ? 'rgba(120,84,26,0.92)' : 'rgba(226,193,90,0.92)'
-      : 'rgba(30,48,37,0.94)';
-    this.sprintButton.style.color = this.sprintEnabled && !winded ? '#14210f' : '#e8f0ea';
-    this.sprintButton.setAttribute('aria-pressed', String(this.sprintEnabled));
-    this.sprintButton.setAttribute('aria-label', 'Sprint');
-    this.sprintButton.title = `Sprint: ${multiplier}x walking speed for ${cost} SP per second`;
-    this.sprintButton.dataset.sprintActive = String(this.sprintEnabled && !winded);
-  }
 
   /** Move the former standalone panels into the shared gameplay menu. */
   attachToMenu(menu: InventoryPanel): void {
@@ -1358,7 +1312,7 @@ export class GameplayHud {
     );
     this.refreshVitalBar(
       this.staminaBar, this.staminaBarFill, this.staminaBarValue, 'sp', 'Stamina',
-      player.stamina, player.maxStamina, () => '#e2c15a',
+      player.stamina, player.maxStamina, () => this.staminaColour(),
     );
     this.refreshVitalBar(
       this.manaBar, this.manaBarFill, this.manaBarValue, 'mp', 'Mana',
@@ -1476,7 +1430,6 @@ export class GameplayHud {
       }
     }
     this.craftEmpty.style.display = ownedRecipes === 0 ? 'block' : 'none';
-    this.refreshSprint();
     this.refreshConsumableRecipes();
     this.refreshTools();
     this.progressionGuide.refresh();

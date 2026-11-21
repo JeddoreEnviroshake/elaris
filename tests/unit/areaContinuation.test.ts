@@ -72,7 +72,7 @@ describe('area approaches', () => {
     enterWorldArea(state, 1, 0);
     const live = {
       currentArea: state.currentArea, resourceNodes: state.resourceNodes, wildCreatures: state.wildCreatures,
-      groundDrops: state.groundDrops, containers: state.containers, buildings: state.buildings,
+      groundDrops: state.groundDrops, containers: state.containers, buildings: state.buildings, raiders: state.raiders,
     };
     expect(JSON.parse(JSON.stringify(preview))).toEqual(JSON.parse(JSON.stringify(live)));
     // A visited region previews its saved arrays themselves.

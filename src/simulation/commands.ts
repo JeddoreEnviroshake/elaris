@@ -7,7 +7,7 @@ import { expireBlueprintDrops } from './carriedBlueprints';
 import { advanceDeathCacheExpiry } from './deathCache';
 import { advanceGardenBeds } from './gardenBeds';
 import { advanceWoodlotPlanters } from './woodlotPlanters';
-import { canSprint, movementSpeed, recoverPlayer, sprintStaminaPerSecond } from './characterProgression';
+import { canSprint, movementSpeed, recoverPlayer, sprintResumeStamina, sprintStaminaPerSecond } from './characterProgression';
 import { describeArea, enterAdjacentArea } from './areas';
 import { resolveTownMovement } from './town';
 import { advanceFurnaces } from './processing';
@@ -43,11 +43,12 @@ import { advanceTemples, templeJumpNeedsRecovery, templePlatforms, templeRespawn
 export interface MoveIntent {
   x: number;
   y: number;
-  /** Explicit slow-walk request (Shift), independent of magnitude. */
+  /** Explicit slow-walk request, independent of magnitude. No key binds it now that Shift toggles sprint. */
   slow: boolean;
   /**
-   * The Sprint toggle. Optional so the many call sites that never sprint —
-   * interiors, tests, scripted movement — keep reading as plain walking.
+   * A sprint request: the stick pushed past its sprint threshold, or the
+   * keyboard's Shift toggle. Optional so the many call sites that never sprint
+   * — interiors, tests, scripted movement — keep reading as plain walking.
    */
   sprint?: boolean;
   /** Held controls walk freely; a non-continuous intent is a one-tile d-pad tap. */
@@ -89,6 +90,11 @@ export interface GridMovementState {
    * partial point the bar cannot represent.
    */
   sprintTicks: number;
+  /**
+   * Set when a sprint ran the bar dry. The player walks, sprint request or
+   * not, until stamina is back to `sprintResumeStamina`.
+   */
+  winded: boolean;
   /** Ticks a jump press stays remembered (courtyard-style buffer). */
   jumpBuffer: number;
   /** Ticks after walking off an edge in which a jump still counts. */
@@ -107,7 +113,7 @@ export function requestJump(movement: GridMovementState): void {
 export function createGridMovementState(): GridMovementState {
   return {
     moving: false, targetX: 0, targetY: 0, directionX: 0, directionY: 0, slow: false,
-    subX: 0, subY: 0, tapRemaining: 0, sprintTicks: 0,
+    subX: 0, subY: 0, tapRemaining: 0, sprintTicks: 0, winded: false,
     jumpBuffer: 0, coyote: 0, grounded: true, lastSafe: null,
   };
 }
@@ -274,11 +280,14 @@ export function stepMovement(
   const toolDropsExpired = expireToolDrops(state);
   const deathCacheExpired = advanceDeathCacheExpiry(state);
   const dropsChanged = groundDropsExpired || blueprintDropsExpired || toolDropsExpired || deathCacheExpired;
-  // Sprinting is only under way when the toggle is on, the player is actually
-  // travelling, and there is stamina left to bill for the second.
-  const sprinting = intent.sprint === true
-    && canSprint(state)
+  // Sprinting is only under way when it is requested, the player is actually
+  // travelling, there is stamina left to bill for the second, and a sprint
+  // that emptied the bar has recovered enough to resume.
+  const wantsSprint = intent.sprint === true
     && (movement.moving || cardinalDirection(intent) !== null);
+  if (movement.winded && state.player.stamina >= sprintResumeStamina(state)) movement.winded = false;
+  if (wantsSprint && !movement.winded && !canSprint(state)) movement.winded = true;
+  const sprinting = wantsSprint && !movement.winded;
   const recoveryChanged = recoverPlayer(state, sprinting);
   const staminaBeforeSprint = state.player.stamina;
   if (sprinting) {

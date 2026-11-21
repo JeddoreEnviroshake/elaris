@@ -100,8 +100,6 @@
 [data-rail-button][aria-label=Menu]{border-radius:7px 7px 19px 19px!important;border-color:#c8b17b!important}
 [data-action-button]{border-radius:13px 13px 24px 24px!important;background:linear-gradient(145deg,#e8d4a0,#b89b61)!important;
   border:1px solid #f4e2b2!important;color:#243e2d!important;box-shadow:inset 0 0 0 4px #957d4433,inset 0 1px #fff3d7,0 5px 12px #061b1555!important;font-family:var(--elaris-font-display)!important;font-size:15px!important}
-[data-sprint-toggle]{border-radius:7px!important;background:#1e382af2!important;border-color:#b2a16e77!important;color:#e5d9b7!important}
-[data-sprint-toggle][data-sprint-active=true]{background:#a99b64!important;color:#172c1f!important}
 [data-dpad-base]{background:radial-gradient(circle,#35513a44,#1a332522)!important;border:1px solid #e2cea355!important;
   box-shadow:inset 0 0 0 6px #142b231a!important}
 [data-dpad-thumb]{background:radial-gradient(circle,#e7d8ad66,#9eae7a44)!important;border-color:#eddab277!important}

@@ -664,7 +664,10 @@ function stepRaider(
   let horizontal = Math.abs(dx) >= Math.abs(dy);
   const directX = raider.x + (horizontal ? Math.sign(dx) : 0) * Math.min(definition.speedPxPerTick, Math.abs(dx));
   const directY = raider.y + (horizontal ? 0 : Math.sign(dy)) * Math.min(definition.speedPxPerTick, Math.abs(dy));
-  if (!raider.roaming && raidGroundBlocked(state, directX, directY)) {
+  // A chaser can still be in the old area after the frame shifts. Let it walk
+  // through that off-map strip until it reaches this area's terrain.
+  const enteringFromOutside = raider.x < 0 || raider.y < 0 || raider.x >= WORLD_PX || raider.y >= WORLD_PX;
+  if (!raider.roaming && raidGroundBlocked(state, directX, directY, enteringFromOutside)) {
     destination = raidDetour(state, raider, target);
     const stalled = destination.x === raider.x && destination.y === raider.y;
     raider.raidWaypoint = { ...destination, untilTick: state.tick + (stalled ? 15 : TICKS_PER_SECOND) };
@@ -678,14 +681,14 @@ function stepRaider(
   if (blocking) return blocking;
   const step = Math.min(definition.speedPxPerTick, Math.abs(horizontal ? dx : dy));
   const nextX = raider.x + directionX * step, nextY = raider.y + directionY * step;
-  if (!raider.roaming && raidGroundBlocked(state, nextX, nextY)) return null;
+  if (!raider.roaming && raidGroundBlocked(state, nextX, nextY, enteringFromOutside)) return null;
   raider.x = nextX; raider.y = nextY;
   return null;
 }
 
-function raidGroundBlocked(state: GameState, x: number, y: number): boolean {
-  return x < 0 || y < 0 || x >= WORLD_PX || y >= WORLD_PX
-    || isTownPositionBlocked(state, x, y)
+function raidGroundBlocked(state: GameState, x: number, y: number, enteringFromOutside = false): boolean {
+  if (x < 0 || y < 0 || x >= WORLD_PX || y >= WORLD_PX) return !enteringFromOutside;
+  return isTownPositionBlocked(state, x, y)
     || (isElarisSanctuary(state) && isWithinTownSafeZoneWorldPosition(x, y))
     || !terrainCapabilities(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings,
       Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))).walkable;
@@ -777,6 +780,9 @@ function nudge(
   directionY: number,
   distance: number,
 ): boolean {
+  // Clamping an off-map chaser would snap it to the border. It can separate
+  // normally once its own movement has brought it into the current area.
+  if (raider.x < 0 || raider.y < 0 || raider.x >= WORLD_PX || raider.y >= WORLD_PX) return false;
   if (blockingBoundary(state.buildings, raider.x, raider.y, directionX, directionY)) return false;
   const x = clampToWorld(raider.x + directionX * distance);
   const y = clampToWorld(raider.y + directionY * distance);
@@ -904,9 +910,9 @@ function areaAcceptsRoamers(state: GameState): boolean {
 export function advanceRoamers(state: GameState): RaidAdvanceResult {
   if (state.pendingRespawn) return { changed: false };
   let changed = false;
-  if (!areaAcceptsRoamers(state)) return { changed };
-  if (spawnRoamersIfShort(state)) changed = true;
-  if (spawnSiteGuardsIfShort(state)) changed = true;
+  const acceptsRoamers = areaAcceptsRoamers(state);
+  if (acceptsRoamers && spawnRoamersIfShort(state)) changed = true;
+  if (acceptsRoamers && spawnSiteGuardsIfShort(state)) changed = true;
 
   const balance = state.gameBalance.defense;
   const huntable = playerIsHuntable(state);
@@ -921,6 +927,10 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
     if (!roamer.roaming) continue;
     const definition = leveledRaiderDefinition(state, roamer);
     const home = { x: roamer.homeX ?? roamer.x, y: roamer.homeY ?? roamer.y };
+    const foreignHome = outsideArea(home.x, home.y);
+    // Raid nights and sanctuaries still pause their resident population, but
+    // must not freeze pursuers carried in from another area.
+    if (!acceptsRoamers && !foreignHome) continue;
     const leashSq = roamer.siteId ? guardLeashSq : roamerLeashSq;
     const playerDistanceSq = squaredDistance(roamer.x, roamer.y, state.player.x, state.player.y);
     const leashed = playerDistanceSq > leashSq;
@@ -947,15 +957,26 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
       changed = true;
     }
 
+    if (foreignHome && outsideArea(roamer.x, roamer.y)) {
+      state.raiders.splice(state.raiders.indexOf(roamer), 1);
+      changed = true;
+      continue;
+    }
+
     // Out of leash or out of interest: walk home. Standing still at the end of
     // the tether would leave a permanent ring of stuck enemies around the map.
-    if (squaredDistance(roamer.x, roamer.y, home.x, home.y) > TILE_SIZE * TILE_SIZE) {
+    if (foreignHome || squaredDistance(roamer.x, roamer.y, home.x, home.y) > TILE_SIZE * TILE_SIZE) {
       stepRaider(state, roamer, definition, home);
       changed = true;
+      if (foreignHome && outsideArea(roamer.x, roamer.y)) state.raiders.splice(state.raiders.indexOf(roamer), 1);
     }
   }
-  if (separateRaiders(state)) changed = true;
+  if ((acceptsRoamers || changed) && separateRaiders(state)) changed = true;
   return { changed };
+}
+
+function outsideArea(x: number, y: number): boolean {
+  return x < 0 || y < 0 || x > WORLD_PX || y > WORLD_PX;
 }
 
 /**

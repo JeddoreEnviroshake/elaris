@@ -61,6 +61,7 @@ import { coordinateHash } from '../simulation/biomes';
 import type {
   BuildingState,
   GameState,
+  RaiderState,
   ResourceNodeState,
   SpeciesId,
 } from '../simulation/state';
@@ -443,10 +444,21 @@ class WorldSlot {
   /** A streamed entity sync in progress, and when the last one started. */
   entitySync: Generator<void, void> | null = null;
   syncedAt = Number.NEGATIVE_INFINITY;
+  /**
+   * The neighbour's saved roamers and site guards, standing still where the
+   * simulation left them (it does not tick a neighbour). Empty while the slot
+   * is the current area: the live raiders then live in the renderer's
+   * `raiderRoot`, and a crossing hands rigs between the two by id.
+   */
+  readonly raiderRoot = new THREE.Group();
+  readonly raiderVisuals = new Map<string, RaiderVisual>();
+  /** The roster `raiderVisuals` was last matched against. */
+  raiderRoster: readonly RaiderState[] | null = null;
 
   constructor() {
     this.group.name = 'world.slot';
-    this.group.add(this.root, this.entityRoot, this.constructionArt.root);
+    this.raiderRoot.name = 'world.slot.raiders';
+    this.group.add(this.root, this.entityRoot, this.constructionArt.root, this.raiderRoot);
   }
 }
 
@@ -1117,14 +1129,19 @@ export class Elaris3DRenderer {
    * followers, strikes and arrows. Both a rebuild and a walking swap do this,
    * because the simulation clears the same things on an area change.
    */
-  private clearAreaTransients(): void {
+  private clearAreaTransients(keepRaiders = false): void {
     this.clearGroup(this.protectionRoot);
     this.protectionSignature = '';
     this.protectionRequest = '';
     this.lastProtectionSyncAt = Number.NEGATIVE_INFINITY;
-    // A raid belongs to one area; crossing a boundary drops its wave and any
-    // arrow still in the air, and re-seeds the tracker against the new area.
-    this.clearGroup(this.raiderRoot);
+    // A rebuild drops every raider rig. A walking swap keeps them: the
+    // simulation carries chasers across with the same ids, and
+    // handOverRaiders moves the rest between the live roster and the slots.
+    // Arrows in the air drop either way, and the tracker re-seeds.
+    if (!keepRaiders) {
+      this.clearGroup(this.raiderRoot);
+      this.raiderVisuals.clear();
+    }
     this.raidEmergenceArt.clear();
     // Worksites are area-local, so the workers staffing them do not travel.
     this.clearGroup(this.workerRoot);
@@ -1133,7 +1150,6 @@ export class Elaris3DRenderer {
     this.playerArrowMeshes.clear();
     this.combatEffects.clear();this.lastCombatActionId=Number.NEGATIVE_INFINITY;this.lastTameThrowId=Number.NEGATIVE_INFINITY;
     this.stormVisuals.clear();
-    this.raiderVisuals.clear();
     this.workerRigs.clear();
     this.followerRigs.clear();
     this.followerSlotLostAt.clear();
@@ -1156,6 +1172,9 @@ export class Elaris3DRenderer {
     slot.townRooms.length = 0;
     this.clearGroup(slot.root);
     this.clearGroup(slot.entityRoot);
+    this.clearGroup(slot.raiderRoot);
+    slot.raiderVisuals.clear();
+    slot.raiderRoster = null;
     slot.constructionArt.dispose();
     slot.entityVisuals.clear();
     slot.creatureRigs.clear();
@@ -1314,7 +1333,7 @@ export class Elaris3DRenderer {
   }
 
   /** The shown neighbour keeps streaming its grass and entities around the player. */
-  private maintainShownNeighbour(time: number, deadline: number): void {
+  private maintainShownNeighbour(time: number, deadline: number, reducedMotion: boolean): void {
     const shown = this.shownNeighbour;
     if (!shown) return;
     this.inSlot(shown, () => {
@@ -1322,6 +1341,92 @@ export class Elaris3DRenderer {
       this.vegetation?.update(player.x / TILE_SIZE, player.y / TILE_SIZE, this.performanceMode ? 0 : this.firstPersonFrame ? 3 : 1);
       this.streamEntities(time, deadline, true);
     });
+    this.syncSlotRaiders(shown, time, reducedMotion);
+  }
+
+  /**
+   * Draw a neighbour slot's saved roamers and guards in its own frame, idle
+   * where the simulation saved them. Matched by id, so rigs handed over at a
+   * crossing are reused rather than rebuilt.
+   */
+  private syncSlotRaiders(slot: WorldSlot, time: number, reducedMotion: boolean): void {
+    const roster = slot.previewing ? (slot.preview.raiders as readonly RaiderState[] | undefined) ?? [] : [];
+    if (roster !== slot.raiderRoster) {
+      slot.raiderRoster = roster;
+      const ids = new Set(roster.map((raider) => raider.id));
+      for (const [id, visual] of slot.raiderVisuals) {
+        if (ids.has(id)) continue;
+        slot.raiderRoot.remove(visual.rig.root);
+        this.disposeObject(visual.rig.root);
+        slot.raiderVisuals.delete(id);
+      }
+      for (const raider of roster) {
+        const position = worldToThree(raider.x, raider.y);
+        const visual = slot.raiderVisuals.get(raider.id);
+        if (visual) {
+          visual.x = position.x; visual.z = position.z; visual.moving = false;
+          visual.rig.root.position.set(position.x, 0, position.z);
+          continue;
+        }
+        // A resting roamer has no travel to face along; spread headings by position.
+        const fold = coordinateHash(0x5a17, raider.x, raider.y);
+        const heading = (fold - Math.floor(fold)) * Math.PI * 2;
+        const created = this.createRaiderVisual(raider, position, heading);
+        slot.raiderVisuals.set(raider.id, created);
+        slot.raiderRoot.add(created.rig.root);
+      }
+    }
+    for (const visual of slot.raiderVisuals.values()) visual.rig.animate(time, 'idle', reducedMotion);
+  }
+
+  /** A raider's rig and level plate, standing at `position` and facing `heading`. */
+  private createRaiderVisual(raider: RaiderState, position: { x: number; z: number }, heading: number): RaiderVisual {
+    const rig = createRaiderRig(raider.kindId);
+    rig.root.name = raider.id;
+    rig.root.position.set(position.x, 0, position.z);
+    rig.root.rotation.y = heading;
+    const plate = this.createLevelPlate(raider.level);
+    plate.position.set(0, RAIDER_CHEST_HEIGHT[raider.kindId] + 1.1, 0);
+    rig.root.add(plate);
+    return { rig, x: position.x, z: position.z, heading, moving: false };
+  }
+
+  /**
+   * Hand raider rigs across a walking swap, by id, in the swap's frame.
+   * Live rigs the simulation carried (chasers) move one area width with the
+   * frame, so they keep walking. Live rigs that stayed home are the area
+   * just left's resting roster and move into that slot. The new area's
+   * neighbour rigs become live ones, already standing where the sim has them.
+   */
+  private handOverRaiders(previous: WorldSlot, next: WorldSlot, shiftX: number, shiftZ: number): void {
+    const live = new Set(this.liveState.raiders.map((raider) => raider.id));
+    const leftHome = new Set(((previous.preview.raiders as readonly RaiderState[] | undefined) ?? []).map((raider) => raider.id));
+    this.clearGroup(previous.raiderRoot);
+    previous.raiderVisuals.clear();
+    previous.raiderRoster = null;
+    for (const [id, visual] of this.raiderVisuals) {
+      if (live.has(id)) {
+        visual.x += shiftX; visual.z += shiftZ;
+        visual.rig.root.position.x += shiftX; visual.rig.root.position.z += shiftZ;
+        continue;
+      }
+      this.raiderVisuals.delete(id);
+      this.raiderRoot.remove(visual.rig.root);
+      if (leftHome.has(id)) {
+        // Coordinates were the area just left's own, which is that slot's frame.
+        previous.raiderRoot.add(visual.rig.root);
+        previous.raiderVisuals.set(id, visual);
+      } else this.disposeObject(visual.rig.root);
+    }
+    for (const [id, visual] of next.raiderVisuals) {
+      next.raiderRoot.remove(visual.rig.root);
+      if (live.has(id) && !this.raiderVisuals.has(id)) {
+        this.raiderRoot.add(visual.rig.root);
+        this.raiderVisuals.set(id, visual);
+      } else this.disposeObject(visual.rig.root);
+    }
+    next.raiderVisuals.clear();
+    next.raiderRoster = null;
   }
 
   /** Upload a built slot's textures and compile its shaders, without drawing it. */
@@ -1388,7 +1493,7 @@ export class Elaris3DRenderer {
     const startedAt = performance.now();
     const next = this.spare!, previous = this.world;
     this.finish.performanceScene.clear();
-    this.clearAreaTransients();
+    this.clearAreaTransients(true);
     this.cancelEntitySync(next);
     this.cancelEntitySync(previous);
     next.previewing = false;
@@ -1409,6 +1514,7 @@ export class Elaris3DRenderer {
     this.applyStandIns();
 
     const shiftX = -next.dx * WORLD_TILES, shiftZ = -next.dy * WORLD_TILES;
+    this.handOverRaiders(previous, next, shiftX, shiftZ);
     this.camera.position.x += shiftX; this.camera.position.z += shiftZ;
     this.cameraTarget.x += shiftX; this.cameraTarget.z += shiftZ;
     if (this.travelAnchor) { this.travelAnchor.x += shiftX; this.travelAnchor.z += shiftZ; }
@@ -3311,21 +3417,14 @@ export class Elaris3DRenderer {
       const position = worldToThree(raider.x, raider.y);
       let visual = this.raiderVisuals.get(raider.id);
       if (!visual) {
-        const rig = createRaiderRig(raider.kindId);
-        rig.root.name = raider.id;
-        rig.root.position.set(position.x, 0, position.z);
         // A raider walks in from the world edge, so it starts facing the base.
         const spawnHeading = Math.atan2(
           this.state.player.x - raider.x,
           this.state.player.y - raider.y,
         );
-        rig.root.rotation.y = spawnHeading;
-        const plate = this.createLevelPlate(raider.level);
-        plate.position.set(0, RAIDER_CHEST_HEIGHT[raider.kindId] + 1.1, 0);
-        rig.root.add(plate);
-        visual = { rig, x: position.x, z: position.z, heading: spawnHeading, moving: false };
+        visual = this.createRaiderVisual(raider, position, spawnHeading);
         this.raiderVisuals.set(raider.id, visual);
-        this.raiderRoot.add(rig.root);
+        this.raiderRoot.add(visual.rig.root);
       }
 
       const chase = 1 - Math.pow(RAIDER_FOLLOW_RATE, deltaSeconds);
@@ -3707,11 +3806,11 @@ export class Elaris3DRenderer {
     this.streamTownRooms(streamDeadline);
     this.buildAhead();
     this.syncShownNeighbour();
-    this.maintainShownNeighbour(time, performance.now() + STREAM_BUDGET_MS);
+    const reducedMotion = presentation?.prefersReducedMotion ?? false;
+    this.maintainShownNeighbour(time, performance.now() + STREAM_BUDGET_MS, reducedMotion);
 
     const pose = presentation?.playerPosition ?? this.state.player;
     const player = worldToThree(pose.x, pose.y);
-    const reducedMotion = presentation?.prefersReducedMotion ?? false;
     this.templeExterior?.update(time / 1000, reducedMotion);
     this.templePlaceholders.update(this.state,reducedMotion,this.firstPersonFrame);
     const activeTarget = presentation?.placement ? null : presentation?.target ?? null;

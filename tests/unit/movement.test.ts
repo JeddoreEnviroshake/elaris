@@ -10,7 +10,7 @@ import {
 } from '../../src/simulation/commands';
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
-import { staminaRegeneration } from '../../src/simulation/characterProgression';
+import { sprintResumeStamina, staminaRegeneration } from '../../src/simulation/characterProgression';
 import { beginPlayerDefeat } from '../../src/simulation/survivalCycle';
 import { provokeCreature } from '../../src/simulation/creatureCombat';
 import { newWildCreature } from '../../src/simulation/worldGeneration';
@@ -507,6 +507,31 @@ describe('sprint and stamina', () => {
     run(tired, hold(1, 0, { sprint: true }), 30);
     expect(tired.player.x).toBe(walk.player.x);
     expect(tired.player.stamina).toBe(0);
+  });
+
+  it('stays winded after emptying the bar until a quarter of it recovers', () => {
+    const state = createInitialState(SEED);
+    const movement = createGridMovementState();
+    moveToOpenGround(state);
+    const cost = state.gameBalance.characterDefaults.sprintStaminaPerSecond;
+    const resume = sprintResumeStamina(state);
+    expect(resume).toBe(Math.max(cost, Math.ceil(state.player.maxStamina / 4)));
+    state.player.stamina = cost;
+    const right = hold(1, 0, { sprint: true });
+    // One paid second empties the bar and leaves the player winded.
+    for (let tick = 0; tick < 60; tick += 1) stepMovement(state, right, 16, movement);
+    stepMovement(state, right, 16, movement);
+    expect(movement.winded).toBe(true);
+    // Enough for one more second is not enough to resume.
+    expect(resume - 1).toBeGreaterThanOrEqual(cost);
+    state.player.stamina = resume - 1;
+    stepMovement(state, right, 16, movement);
+    expect(movement.winded).toBe(true);
+    expect(movement.sprintTicks).toBe(0);
+    state.player.stamina = resume;
+    stepMovement(state, right, 16, movement);
+    expect(movement.winded).toBe(false);
+    expect(movement.sprintTicks).toBe(1);
   });
 
   it('does not spend sprint stamina while standing still', () => {

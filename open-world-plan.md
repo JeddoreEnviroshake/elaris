@@ -503,6 +503,12 @@ switch that keeps raiders and the encounter, shifting their coordinates by
 changes. Phase 4 also lets the player walk into the 4-tile margin, so
 "current area" stops being something the player can feel.
 
+Handoff for Codex: [raiders-across-borders-handoff.md](raiders-across-borders-handoff.md)
+(B1 chasers cross keeping their ids, B2 each area keeps its roamers and guards;
+the raid settle rule stays as it is).
+
+B1/B2 landed (2026-11-21): raiders carry across borders and resting roamers/guards persist; B3 (wild creature chasers) skipped.
+
 #### Part A results (2026-11-21)
 
 Built and checked on desktop with `crossing-snap.perf.ts`. Screenshots from the
