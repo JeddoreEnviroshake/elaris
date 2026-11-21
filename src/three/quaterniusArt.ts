@@ -1,4 +1,5 @@
 import { isElarisWaystonePlaza } from '../content/townDefences';
+import { areaFrame } from './areaFrame';
 import * as THREE from 'three';
 import { isRoadPosition } from '../content/roads';
 import type { TownBuildingDefinition } from '../content/townBuildings';
@@ -449,19 +450,20 @@ const waterTime = {value: 0};
 export function updateStyledWater(time: number, reducedMotion: boolean): void { waterTime.value = reducedMotion ? 0 : time / 1000; }
 
 export function styledWaterMaterial(color: number, opacity: number, depthMask?: Uint8Array,
-  palette:RegionalArtPalette['water']=REGIONAL_ART.elaris.water): THREE.MeshBasicMaterial {
+  palette:RegionalArtPalette['water']=REGIONAL_ART.elaris.water, slotOrigin: THREE.Vector2 = areaFrame.origin): THREE.MeshBasicMaterial {
   const material = new THREE.MeshBasicMaterial({color, transparent:true, opacity});
   const mask=depthMask?new THREE.DataTexture(depthMask,160,160,THREE.RedFormat):null;
   if(mask){mask.minFilter=mask.magFilter=THREE.LinearFilter;mask.needsUpdate=true;material.userData.ownedTextures=[mask];}
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uStyledWaterTime = waterTime;
-    shader.vertexShader = `varying vec2 vWaterWorld;\n${shader.vertexShader}`.replace('#include <begin_vertex>',
+    shader.uniforms.uSlotOrigin = { value: slotOrigin };
+    shader.vertexShader = `uniform vec2 uSlotOrigin; varying vec2 vWaterWorld;\n${shader.vertexShader}`.replace('#include <begin_vertex>',
       `#include <begin_vertex>
        vec4 waterPosition = vec4(position,1.);
        #ifdef USE_INSTANCING
          waterPosition = instanceMatrix * waterPosition;
        #endif
-       vWaterWorld = (modelMatrix * waterPosition).xz;`);
+       vWaterWorld = (modelMatrix * waterPosition).xz - uSlotOrigin;`);
     shader.fragmentShader = `varying vec2 vWaterWorld; uniform float uStyledWaterTime;\n${shader.fragmentShader}`
       .replace('#include <color_fragment>', `#include <color_fragment>
         float drift = sin(vWaterWorld.x*.65+vWaterWorld.y*.51+uStyledWaterTime*.12);

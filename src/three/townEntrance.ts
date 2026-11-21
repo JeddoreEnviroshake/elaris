@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { areaFrame } from './areaFrame';
 import { worldLight } from './pointLightPool';
 import { isRoadPosition } from '../content/roads';
 import type { TownBuildingDefinition } from '../content/townBuildings';
@@ -65,7 +66,8 @@ export function entrancePlanting(seed: number, footprints: readonly EnvironmentF
 }
 
 /** Smooth color variation across the ground, without tile or polygon outlines. */
-export function meadowMaterial(color: number, surface?: THREE.Texture,theme:AreaThemeId='elaris', origin = new THREE.Vector2()): THREE.MeshStandardMaterial {
+export function meadowMaterial(color: number, surface?: THREE.Texture,theme:AreaThemeId='elaris', origin = new THREE.Vector2(),
+  slotOrigin: THREE.Vector2 = areaFrame.origin, cell: { x: number; y: number } = { x: 0, y: 0 }): THREE.MeshStandardMaterial {
   const profile=REGIONAL_ART[theme];
   const pigment=(hex:number):string=>`vec3(${new THREE.Color(hex).toArray().map(n=>n.toFixed(6)).join(',')})`;
   const regional=theme!=='elaris';
@@ -73,28 +75,31 @@ export function meadowMaterial(color: number, surface?: THREE.Texture,theme:Area
   material.onBeforeCompile = (shader) => {
     if (surface) shader.uniforms.uWoodlandSurface = { value: surface };
     shader.uniforms.uGroundOrigin = { value: origin };
-    shader.vertexShader = `uniform vec2 uGroundOrigin; varying vec2 vMeadow;\n${shader.vertexShader}`.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\nvMeadow = (modelMatrix * vec4(position, 1.0)).xz - uGroundOrigin;',
+    shader.uniforms.uSlotOrigin = { value: slotOrigin };
+    // Noise and turf sample world-wide coordinates, so the pattern runs on across borders.
+    shader.uniforms.uAreaCell = { value: new THREE.Vector2(cell.x, cell.y) };
+    shader.vertexShader = `uniform vec2 uGroundOrigin; uniform vec2 uSlotOrigin; uniform vec2 uAreaCell; varying vec2 vMeadow; varying vec2 vMeadowGlobal;\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nvMeadow = (modelMatrix * vec4(position, 1.0)).xz - uSlotOrigin - uGroundOrigin;\nvMeadowGlobal = vMeadow + uAreaCell * 160.;',
     );
-    shader.fragmentShader = `${surface ? 'uniform sampler2D uWoodlandSurface;' : ''} varying vec2 vMeadow;
+    shader.fragmentShader = `${surface ? 'uniform sampler2D uWoodlandSurface;' : ''} varying vec2 vMeadow; varying vec2 vMeadowGlobal;
       float meadowHash(vec2 p) { return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float meadowNoise(vec2 p) {
         vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
         return mix(mix(meadowHash(i),meadowHash(i+vec2(1.,0.)),f.x),
           mix(meadowHash(i+vec2(0.,1.)),meadowHash(i+vec2(1.,1.)),f.x),f.y);
       }\n${shader.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
-      float broad = meadowNoise(vMeadow * .13);
-      float fine = meadowNoise(vMeadow * 3.);
+      float broad = meadowNoise(vMeadowGlobal * .13);
+      float fine = meadowNoise(vMeadowGlobal * 3.);
       diffuseColor.rgb *= mix(vec3(.60,.77,.76), vec3(1.04,1.08,.91), broad);
       diffuseColor.rgb *= .95 + fine * .1;
       ${regional?`diffuseColor.rgb=mix(${pigment(profile.ground[0])},${pigment(profile.ground[1])},broad*.94+fine*.06);
         diffuseColor.rgb*=.92+fine*.14;`:''}
-      ${theme==='mountain'?`float ledge=abs(sin(vMeadow.y*.63+meadowNoise(vMeadow*.18)*3.));
+      ${theme==='mountain'?`float ledge=abs(sin(vMeadowGlobal.y*.63+meadowNoise(vMeadowGlobal*.18)*3.));
         float crack=1.-smoothstep(.015,.065,ledge);
         diffuseColor.rgb*=1.-crack*.19;
-        float mineral=smoothstep(.72,.88,meadowNoise(vMeadow*.51));
+        float mineral=smoothstep(.72,.88,meadowNoise(vMeadowGlobal*.51));
         diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(0x958066)},mineral*.22);`:''}
-      ${theme==='forest'||theme==='thicket'?`float litter=smoothstep(.68,.9,meadowNoise(vMeadow*1.8));
+      ${theme==='forest'||theme==='thicket'?`float litter=smoothstep(.68,.9,meadowNoise(vMeadowGlobal*1.8));
         diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(profile.soil)},litter*.20);`:''}
       ${theme==='marsh'?`float peat=1.-smoothstep(.19,.40,broad);
         diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(profile.soil)},peat*.58);`:''}
@@ -106,16 +111,17 @@ export function meadowMaterial(color: number, surface?: THREE.Texture,theme:Area
       float grove=${regional?'0.':'(1.-smoothstep(48.,57.,vMeadow.x))*smoothstep(65.,71.,vMeadow.y)*(1.-smoothstep(96.,104.,vMeadow.y))'};
       diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.75,.85,.68),grove*(1.-verge)*(.18+fine*.28));` : ''}`);
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
-      THREE.ShaderChunk.map_fragment.replaceAll('vMapUv','vMeadow * .115').replace('diffuseColor *= sampledDiffuseColor;',
+      THREE.ShaderChunk.map_fragment.replaceAll('vMapUv','vMeadowGlobal * .115').replace('diffuseColor *= sampledDiffuseColor;',
         'float turfLight=dot(sampledDiffuseColor.rgb,vec3(.2126,.7152,.0722)); sampledDiffuseColor.rgb=mix(vec3(turfLight),sampledDiffuseColor.rgb,.30); sampledDiffuseColor.rgb=mix(vec3(.16,.225,.145),sampledDiffuseColor.rgb,.32); diffuseColor *= sampledDiffuseColor;'));
   };
-  material.customProgramCacheKey = () => `woodland-ground-v4:${theme}:${!!surface}`;
+  material.customProgramCacheKey = () => `woodland-ground-v5:${theme}:${!!surface}`;
   if (surface) material.userData.ownedTextures = [surface];
   return material;
 }
 
 /** Small repeating dirt/aggregate map; all road tiles share one material. */
-export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture, origin = new THREE.Vector2()): THREE.MeshStandardMaterial {
+export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture, origin = new THREE.Vector2(),
+  slotOrigin: THREE.Vector2 = areaFrame.origin): THREE.MeshStandardMaterial {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
   const context = canvas.getContext('2d')!;
   context.fillStyle = '#9a805b'; context.fillRect(0, 0, 128, 128);
@@ -135,13 +141,14 @@ export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture,
     material.transparent=true;material.userData.ownedTextures=[roadMask];}
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uRoadOrigin = { value: origin };
-    shader.vertexShader = `uniform vec2 uRoadOrigin; varying vec2 vRoadWorld;\n${shader.vertexShader}`.replace('#include <begin_vertex>',
+    shader.uniforms.uSlotOrigin = { value: slotOrigin };
+    shader.vertexShader = `uniform vec2 uRoadOrigin; uniform vec2 uSlotOrigin; varying vec2 vRoadWorld;\n${shader.vertexShader}`.replace('#include <begin_vertex>',
       `#include <begin_vertex>
        vec4 roadPosition = vec4(position,1.);
        #ifdef USE_INSTANCING
          roadPosition = instanceMatrix * roadPosition;
        #endif
-       vRoadWorld = (modelMatrix * roadPosition).xz - uRoadOrigin;`);
+       vRoadWorld = (modelMatrix * roadPosition).xz - uSlotOrigin - uRoadOrigin;`);
     shader.fragmentShader = `varying vec2 vRoadWorld;\n${shader.fragmentShader}`.replace('#include <map_fragment>',
       THREE.ShaderChunk.map_fragment.replaceAll('vMapUv', 'vRoadWorld * .7'));
     if (surface) {

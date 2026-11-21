@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { areaFrame } from './areaFrame';
 import { roadsForArea } from '../content/roads';
 import { WORLD_TILES } from '../config/platform';
 import { townBuildingsInArea } from '../content/townBuildings';
@@ -57,7 +58,7 @@ export function* woodlandSurfaceTextureSteps(areaKey: string, size = WORLD_TILES
 }
 
 /** Used by both the paving and dirt; a little grass returns between edge stones. */
-export function softenStreet(root: THREE.Object3D, surface: THREE.Texture): void {
+export function softenStreet(root: THREE.Object3D, surface: THREE.Texture, slotOrigin: THREE.Vector2 = areaFrame.origin): void {
   root.traverse(child => {
     if (!(child instanceof THREE.Mesh)) return;
     for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
@@ -66,13 +67,14 @@ export function softenStreet(root: THREE.Object3D, surface: THREE.Texture): void
       material.transparent = true; material.forceSinglePass = true;
       material.onBeforeCompile = shader => {
         shader.uniforms.uWoodlandSurface = { value: surface };
-        shader.vertexShader = `varying vec2 vStreetWorld;\n${shader.vertexShader}`.replace('#include <begin_vertex>',
+        shader.uniforms.uSlotOrigin = { value: slotOrigin };
+        shader.vertexShader = `uniform vec2 uSlotOrigin; varying vec2 vStreetWorld;\n${shader.vertexShader}`.replace('#include <begin_vertex>',
           `#include <begin_vertex>
            vec4 streetPosition=vec4(position,1.);
            #ifdef USE_INSTANCING
              streetPosition=instanceMatrix*streetPosition;
            #endif
-           vStreetWorld=(modelMatrix*streetPosition).xz;`);
+           vStreetWorld=(modelMatrix*streetPosition).xz-uSlotOrigin;`);
         shader.fragmentShader = `varying vec2 vStreetWorld; uniform sampler2D uWoodlandSurface;\n${shader.fragmentShader}`
           .replace('#include <color_fragment>', `#include <color_fragment>
             float street=texture2D(uWoodlandSurface,vStreetWorld/160.).r;

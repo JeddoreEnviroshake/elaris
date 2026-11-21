@@ -1,4 +1,5 @@
 import { buildVerticalIndex, floorAt, isStairs, stairFacingFromPlayer, stairPlacementLevel, STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
+import { areaFrame } from './areaFrame';
 import { templePlatforms } from '../simulation/temples';
 import { RaidEmergenceArt } from './raidEmergenceArt';
 import { RAID_RISE_TICKS } from '../simulation/raids';
@@ -17,7 +18,11 @@ const SCENERY_LIGHT_POOL_SIZE = 4;
 /** Longest an area change may spend compiling before it is drawn anyway. */
 const AREA_PREPARE_TIMEOUT_MS = 3_000;
 /** Start building a neighbour's world when the player is this close to its border. */
-const BUILD_AHEAD_TILES = 24;
+const BUILD_AHEAD_TILES = 40;
+/** A neighbour's world stays resident until the player is this far from its border. */
+const NEIGHBOUR_RELEASE_TILES = 64;
+/** Sky, fog and light blend toward a neighbour's over this many tiles from a border. */
+const REGION_TINT_TILES = 16;
 /** Main-thread time a frame may spend building ahead. */
 const BUILD_AHEAD_BUDGET_MS = 4;
 /**
@@ -429,8 +434,15 @@ class WorldSlot {
   preparing = false;
   /** While true, `view` answers with this slot's area instead of the live one. */
   previewing = false;
+  /** What `view` answers with while previewing: the area's live slices. */
+  preview: Record<PropertyKey, unknown> = {};
   /** The state build code reads for this slot (see Elaris3DRenderer.state). */
   view: GameState | null = null;
+  /** Where the slot is drawn: (0, 0) when it is the current area, one area width over as a neighbour. */
+  readonly origin = new THREE.Vector2();
+  /** A streamed entity sync in progress, and when the last one started. */
+  entitySync: Generator<void, void> | null = null;
+  syncedAt = Number.NEGATIVE_INFINITY;
 
   constructor() {
     this.group.name = 'world.slot';
@@ -561,7 +573,6 @@ export class Elaris3DRenderer {
   private targetStatus: THREE.Sprite | null = null;
   private readonly resizeObserver: ResizeObserver;
   private worldRevision = 0;
-  private lastSyncAt = Number.NEGATIVE_INFINITY;
   private lastFrameAt = performance.now();
   // Open-world baseline (open-world-plan.md, Phase 0): what a load costs today
   // and what an ordinary frame costs, readable from Admin → Diagnostics.
@@ -1087,11 +1098,14 @@ export class Elaris3DRenderer {
     this.cancelEntitySync();
     this.retireSpare();
     this.retireSlot(this.world);
-    this.world = new WorldSlot();
-    this.scene.add(this.world.group);
-    const steps = this.buildWorldSteps(false);
-    while (!steps.next().done) { /* run every step now */ }
-    this.showSlotLook(this.world);
+    const slot = this.world = new WorldSlot();
+    slot.view = this.makeView(slot);
+    this.scene.add(slot.group);
+    this.inSlot(slot, () => {
+      const steps = this.buildWorldSteps(false);
+      while (!steps.next().done) { /* run every step now */ }
+    });
+    this.showSlotLook(slot);
   }
 
   private currentRestorationSignature(): string {
@@ -1150,6 +1164,7 @@ export class Elaris3DRenderer {
   private retireSpare(): void {
     if (!this.spare) return;
     this.retireSlot(this.spare);
+    if (this.shownNeighbour === this.spare) { this.shownNeighbour = null; this.applyStandIns(); }
     this.spare = null;
   }
 
@@ -1190,7 +1205,7 @@ export class Elaris3DRenderer {
     if (!target) {
       // Two whole areas cost memory; keep the spare only while its border is near.
       const spare = this.spare;
-      if (spare && (spare.fromKey !== this.areaKey || this.borderDistance(spare.dx, spare.dy) > BUILD_AHEAD_TILES * 2)) this.retireSpare();
+      if (spare && (spare.fromKey !== this.areaKey || this.borderDistance(spare.dx, spare.dy) > NEIGHBOUR_RELEASE_TILES)) this.retireSpare();
       return;
     }
     let slot = this.spare;
@@ -1212,33 +1227,101 @@ export class Elaris3DRenderer {
   }
 
   private startBuildAhead(dx: number, dy: number): WorldSlot {
-    const live = this.liveState;
-    const descriptor = describeArea(live.seed, live.currentArea.x + dx, live.currentArea.y + dy);
-    const preview: Record<PropertyKey, unknown> = { ...previewAreaActivation(live, descriptor) };
     const slot = new WorldSlot();
-    slot.areaKey = descriptor.key;
-    slot.fromKey = live.currentArea.key;
-    slot.dx = dx; slot.dy = dy;
-    slot.previewing = true;
-    // The neighbour as build code would see it once the player stands there:
-    // its own live slices, the player in its coordinates, and the area being
-    // left as a visited area (its strip across the border is drawn from it).
-    // After the swap the view simply forwards to the live state, so anything
-    // that kept a reference to it keeps working.
-    slot.view = new Proxy(live, {
+    slot.view = this.makeView(slot);
+    slot.areaKey = this.previewSlot(slot, dx, dy);
+    slot.steps = this.buildWorldSteps(true);
+    return slot;
+  }
+
+  /**
+   * The state a slot's build and sync code reads. While the slot previews a
+   * neighbour it answers as that area would once the player stood there: its
+   * own live slices, the player in its coordinates, and the current area as
+   * a visited area (its strip across the border is drawn from it). Otherwise
+   * it forwards to the live state. Every slot reads through one, so a slot
+   * can turn from current area into neighbour and back.
+   */
+  private makeView(slot: WorldSlot): GameState {
+    return new Proxy(this.liveState, {
       get: (target, key, receiver) => {
         if (!slot.previewing) return Reflect.get(target, key, receiver);
-        if (key === 'player') return { ...target.player, x: target.player.x - dx * WORLD_PX, y: target.player.y - dy * WORLD_PX };
+        if (key === 'player') return { ...target.player, x: target.player.x - slot.dx * WORLD_PX, y: target.player.y - slot.dy * WORLD_PX };
         if (key === 'visitedAreas') return { ...target.visitedAreas, [target.currentArea.key]: {
           ...target.currentArea, resourceNodes: target.resourceNodes, wildCreatures: target.wildCreatures,
           groundDrops: target.groundDrops, containers: target.containers, buildings: target.buildings, raiders: [],
         } };
-        if (key in preview) return preview[key];
+        if (key in slot.preview) return slot.preview[key];
         return Reflect.get(target, key, receiver);
       },
     });
-    slot.steps = this.buildWorldSteps(true);
-    return slot;
+  }
+
+  /** Point a slot's view at the current area's neighbour (dx, dy); returns its key. */
+  private previewSlot(slot: WorldSlot, dx: number, dy: number): string {
+    const live = this.liveState;
+    const descriptor = describeArea(live.seed, live.currentArea.x + dx, live.currentArea.y + dy);
+    slot.preview = { ...previewAreaActivation(live, descriptor) };
+    slot.fromKey = live.currentArea.key;
+    slot.dx = dx; slot.dy = dy;
+    slot.previewing = true;
+    return descriptor.key;
+  }
+
+  /** Draw a slot (dx, dy) areas from the current one. */
+  private placeSlot(slot: WorldSlot, dx: number, dy: number): void {
+    slot.origin.set(dx * WORLD_TILES, dy * WORLD_TILES);
+    slot.group.position.set(slot.origin.x, 0, slot.origin.y);
+  }
+
+  /** The ready neighbour drawn beside the current area, in place of its stand-ins. */
+  private shownNeighbour: WorldSlot | null = null;
+
+  /**
+   * Show the spare slot beside the current area once it is ready, so the
+   * real neighbour (ground, grass, trees, caches, sites, creatures) is what
+   * lies across the border, and nothing changes when the player crosses.
+   */
+  private syncShownNeighbour(): void {
+    const spare = this.spare;
+    const show = spare?.ready && spare.fromKey === this.areaKey ? spare : null;
+    if (show === this.shownNeighbour) return;
+    this.shownNeighbour?.group.removeFromParent();
+    this.shownNeighbour = show;
+    if (show) {
+      this.placeSlot(show, show.dx, show.dy);
+      show.group.traverse((child) => { if (child.userData.worldLabel) child.visible = !this.firstPersonFrame; });
+      this.scene.add(show.group);
+    }
+    this.applyStandIns();
+  }
+
+  /**
+   * Each piece of ground has one owner: the current area hides its stand-in
+   * strips (straight and diagonal) on the shown neighbour's side, and the
+   * neighbour hides its own strips facing back.
+   */
+  private applyStandIns(): void {
+    const shown = this.shownNeighbour;
+    const hideFacing = (slot: WorldSlot, dx: number, dy: number): void => {
+      slot.root.traverse((child) => {
+        const side = child.userData.continuation as { dx: number; dy: number } | undefined;
+        if (side) child.visible = !((dx !== 0 && side.dx === dx) || (dy !== 0 && side.dy === dy));
+      });
+    };
+    hideFacing(this.world, shown?.dx ?? 0, shown?.dy ?? 0);
+    if (shown) hideFacing(shown, -shown.dx, -shown.dy);
+  }
+
+  /** The shown neighbour keeps streaming its grass and entities around the player. */
+  private maintainShownNeighbour(time: number, deadline: number): void {
+    const shown = this.shownNeighbour;
+    if (!shown) return;
+    this.inSlot(shown, () => {
+      const player = this.state.player;
+      this.vegetation?.update(player.x / TILE_SIZE, player.y / TILE_SIZE, this.performanceMode ? 0 : this.firstPersonFrame ? 3 : 1);
+      this.streamEntities(time, deadline, true);
+    });
   }
 
   /** Upload a built slot's textures and compile its shaders, without drawing it. */
@@ -1306,18 +1389,24 @@ export class Elaris3DRenderer {
     const next = this.spare!, previous = this.world;
     this.finish.performanceScene.clear();
     this.clearAreaTransients();
-    previous.group.removeFromParent();
+    this.cancelEntitySync(next);
+    this.cancelEntitySync(previous);
     next.previewing = false;
+    this.placeSlot(next, 0, 0);
     this.world = next;
-    this.scene.add(next.group);
+    if (!next.group.parent) this.scene.add(next.group);
     this.showSlotLook(next);
     this.templePlaceholders.rebuild(this.state, this.worldRoot);
     // Labels hide in first person; a slot built ahead missed any toggle.
     next.group.traverse((child) => { if (child.userData.worldLabel) child.visible = !this.firstPersonFrame; });
-    previous.fromKey = next.areaKey;
-    previous.dx = -next.dx; previous.dy = -next.dy;
+    // The area just left stays drawn where it is, now as the neighbour: its
+    // view previews the state the simulation saved for it on the way out.
+    this.previewSlot(previous, -next.dx, -next.dy);
+    this.placeSlot(previous, previous.dx, previous.dy);
     previous.ready = true;
     this.spare = previous;
+    this.shownNeighbour = previous;
+    this.applyStandIns();
 
     const shiftX = -next.dx * WORLD_TILES, shiftZ = -next.dy * WORLD_TILES;
     this.camera.position.x += shiftX; this.camera.position.z += shiftZ;
@@ -1329,8 +1418,7 @@ export class Elaris3DRenderer {
     // moved), and the player has walked on since it was built: changed and
     // newly near visuals stream in over the next frames, then the
     // scene-wide resource layers follow.
-    this.cancelEntitySync();
-    this.entitySync = this.syncEntitySteps(true, false);
+    this.world.entitySync = this.syncEntitySteps(true, false);
     this.areaSwapTimes.record(performance.now() - startedAt);
   }
 
@@ -1352,12 +1440,13 @@ export class Elaris3DRenderer {
    * drawn area is untouched between slices.
    */
   private inSlot(slot: WorldSlot, work: () => void): void {
-    const state = this.state, world = this.world, sampling = this.terrainRelief.sampling;
+    const state = this.state, world = this.world, sampling = this.terrainRelief.sampling, origin = areaFrame.origin;
     this.state = slot.view ?? this.liveState;
     this.world = slot;
     this.terrainRelief.sampling = slot.reliefData ?? this.terrainRelief.data;
+    areaFrame.origin = slot.origin;
     try { work(); } finally {
-      this.state = state; this.world = world; this.terrainRelief.sampling = sampling;
+      this.state = state; this.world = world; this.terrainRelief.sampling = sampling; areaFrame.origin = origin;
     }
   }
 
@@ -1382,7 +1471,7 @@ export class Elaris3DRenderer {
     this.woodlandSurface = yield* woodlandSurfaceTextureSteps(this.state.currentArea.key);
     const ground = new THREE.Mesh(
       groundGeometry,
-      meadowMaterial(palette.ground, this.woodlandSurface, this.state.currentArea.theme),
+      meadowMaterial(palette.ground, this.woodlandSurface, this.state.currentArea.theme, undefined, undefined, this.state.currentArea),
     );
     ground.position.set(WORLD_TILES / 2, -0.08, WORLD_TILES / 2);
     ground.receiveShadow = true;
@@ -1538,6 +1627,26 @@ export class Elaris3DRenderer {
     if (walls) void this.worldArt?.surface(walls, 'entrance.rock', .12);
   }
 
+  /**
+   * The current area's palette, eased toward a neighbour's within
+   * REGION_TINT_TILES of the border (half way at the border itself). It is a
+   * function of where the player stands, so crossing changes nothing.
+   */
+  private regionPalette(): { sky: number; ground: number } {
+    const area = this.liveState.currentArea, own = this.areaPalette();
+    const sky = new THREE.Color(own.sky), ground = new THREE.Color(own.ground);
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+      const distance = this.borderDistance(dx, dy);
+      if (distance >= REGION_TINT_TILES || !isWithinWorldBounds(area.x + dx, area.y + dy)) continue;
+      const theme = describeArea(this.liveState.seed, area.x + dx, area.y + dy).theme;
+      const other = REGIONAL_SCENE_PALETTE[theme];
+      const weight = .5 * (1 - THREE.MathUtils.smoothstep(distance, 0, REGION_TINT_TILES));
+      sky.lerp(new THREE.Color(other.sky), weight);
+      ground.lerp(new THREE.Color(other.ground), weight);
+    }
+    return { sky: sky.getHex(), ground: ground.getHex() };
+  }
+
   private areaPalette(): { sky: number; ground: number; patch: number; accent: number } {
     return REGIONAL_SCENE_PALETTE[this.state.currentArea.theme];
   }
@@ -1619,9 +1728,9 @@ export class Elaris3DRenderer {
     }
     // Reuse the forge's authored uneven brick at exactly one world tile per slab.
     // One instanced batch covers the square and every street inside the gates.
-    const surface = this.woodlandSurface;
+    const surface = this.woodlandSurface, origin = this.world.origin;
     void this.worldArt?.batch(this.worldRoot, 'entrance.paving', paving, .0101).then(batch => {
-      if (batch && surface) softenStreet(batch, surface);
+      if (batch && surface) softenStreet(batch, surface, origin);
     });
     if (!tiles.length) return;
     const mask=new Uint8Array(WORLD_TILES*WORLD_TILES);
@@ -2251,12 +2360,9 @@ export class Elaris3DRenderer {
     return inside;
   }
 
-  /** A streamed entity sync in progress on the drawn slot. */
-  private entitySync: Generator<void, void> | null = null;
-
-  private cancelEntitySync(): void {
-    this.entitySync?.return();
-    this.entitySync = null;
+  private cancelEntitySync(slot: WorldSlot = this.world): void {
+    slot.entitySync?.return();
+    slot.entitySync = null;
   }
 
   /**
@@ -2264,15 +2370,16 @@ export class Elaris3DRenderer {
    * spread over frames: walking streams nearby trees, rocks and creatures in
    * and releases far ones, within STREAM_BUDGET_MS.
    */
-  private streamEntities(time: number, deadline: number): void {
-    if (!this.entitySync && time - this.lastSyncAt > 240) {
-      this.lastSyncAt = time;
-      this.entitySync = this.syncEntitySteps(false, false);
+  private streamEntities(time: number, deadline: number, background = false): void {
+    const slot = this.world;
+    if (!slot.entitySync && time - slot.syncedAt > 240) {
+      slot.syncedAt = time;
+      slot.entitySync = this.syncEntitySteps(false, background);
     }
-    const steps = this.entitySync;
+    const steps = slot.entitySync;
     if (!steps) return;
     do {
-      if (steps.next().done) { this.entitySync = null; return; }
+      if (steps.next().done) { slot.entitySync = null; return; }
     } while (performance.now() < deadline);
   }
 
@@ -3599,6 +3706,8 @@ export class Elaris3DRenderer {
     this.streamEntities(time, streamDeadline);
     this.streamTownRooms(streamDeadline);
     this.buildAhead();
+    this.syncShownNeighbour();
+    this.maintainShownNeighbour(time, performance.now() + STREAM_BUDGET_MS);
 
     const pose = presentation?.playerPosition ?? this.state.player;
     const player = worldToThree(pose.x, pose.y);
@@ -3937,7 +4046,7 @@ export class Elaris3DRenderer {
     const timer = survivalSchedule(this.state);
     const cue = atmosphereCue(timer, this.state.gameBalance.raid.safePhaseSeconds, this.dangerFogStrength);
     const pulse = reducedMotion ? 0 : Math.sin(time * 0.00018) * 0.055;
-    const palette = this.areaPalette();
+    const palette = this.regionPalette();
     // A danger night takes most of the sky: the horizon (and so the distance
     // haze that fades into it) wears the event's own colour.
     const tintWeight = 0.16 + cue.twilight * 0.42 + cue.night * 0.72;

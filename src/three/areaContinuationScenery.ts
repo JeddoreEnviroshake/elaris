@@ -67,6 +67,8 @@ export class ContinuationScenery {
       const originX = dx * 160, originZ = dy * 160;
       const group = new THREE.Group();
       group.name = `continuation-scenery.${area.key}`;
+      // Which side this stand-in fills; hidden while the real neighbour is drawn there.
+      group.userData.continuation = { dx: region.dx, dy: region.dy };
       group.position.set(originX, 0, originZ);
       this.root.add(group);
       // Distance in tiles from this neighbour's tile to the border the player stands behind.

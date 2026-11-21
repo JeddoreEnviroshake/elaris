@@ -28,7 +28,9 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone area boundary'
     await expect.poll(() => page.evaluate(() => {
       const root = (globalThis as any).__renderer3d.worldRoot.getObjectByName('landscape.area-continuation');
       const east = root?.getObjectByName('continuation.1,0');
-      return { neighbors: root?.children.length, road: !!east?.getObjectByName('continuation.road') };
+      // Neighbour strips only; the current area's border skirts sit beside them.
+      const neighbors = root?.children.filter((child: { name: string }) => child.name.startsWith('continuation.')).length;
+      return { neighbors, road: !!east?.getObjectByName('continuation.road') };
     })).toEqual({ neighbors: 8, road: true });
     await page.screenshot({ path: testInfo.outputPath('road-overhead.png') });
     await page.evaluate(() => {

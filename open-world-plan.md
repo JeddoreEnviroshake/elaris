@@ -455,6 +455,116 @@ Follow-ups worth measuring on a phone first:
 - **Chunking the ground and terrain mask,** if memory near a border is still
   high.
 
+### Seamless borders (proposed 2026-11-21; part A built the same day)
+
+The user's report after step 3: crossing still "snaps" the grass, raiders
+and cache sites. Screenshots from the same spot on both sides
+(`tests/perf/crossing-snap.perf.ts`) show why. Across the border the
+renderer draws **stand-ins**, and only the current area is real:
+
+| What snaps | Why |
+|---|---|
+| Ground colour | The verge always carries the *current* area's grass 16 tiles past the border, so the colour line jumps 16 tiles when "current" changes |
+| Grass tufts | Ground cover is only planted inside the current area |
+| Trees across the border | Continuation stand-ins; next to Elaris they are low-poly silhouettes (`lightweight`) |
+| Caches, field sites, creatures | Only drawn for the current area |
+| Sky, fog and ambient tint | Set per area on the swap |
+| Raiders | The simulation clears them on an area change (`activateArea`, `raidSettledAreaKeys`) |
+
+**A. Show the real neighbour (presentation, Claude's lane).** The neighbour's
+real world is already built ahead (step 2). Draw it at its offset instead of
+the stand-ins.
+
+1. **Draw the ready spare slot** at `(dx, dy) × 160`. In each slot, hide the
+   three continuation strips (straight and two diagonals) facing the other.
+   Each region then has exactly one owner, with no overlap. Each slot keeps
+   streaming its entities and vegetation around the player (the neighbour
+   through its view). Its creatures stand still until the simulation ticks
+   neighbours (Phase 5).
+2. **Area-origin uniform** for the four shaders that sample area-local
+   textures by world position: meadow (`uGroundOrigin` exists), water depth
+   mask, road mask and street softening. A slot drawn at an offset must
+   subtract its origin.
+3. **Symmetric ground blend.** Each area's ground eases its colour toward the
+   neighbour's over 8 tiles inside each border. Every area does the same, so
+   the blend is a function of world position and never moves on a swap.
+4. **Sky, fog and light** lerp between the two areas' palettes by the
+   player's distance to the border (±16 tiles), not on the swap.
+5. Later, a **warm set of up to 3** neighbours, so corners stop using stand-ins
+   too. Memory near a corner is the risk to measure on a phone first.
+
+Cost: near a border, two areas draw. Entity streaming (step 3) limits each to
+nearby visuals, and the ground meshes are a few draws.
+
+**B. Raiders and chasers carry across (simulation, Phases 4–5).** These touch
+files Codex edits, so they need a handoff note first. A crossing becomes a home
+switch that keeps raiders and the encounter, shifting their coordinates by
+±2,560 px. Raids settle by leash distance from their anchor, not when the area
+changes. Phase 4 also lets the player walk into the 4-tile margin, so
+"current area" stops being something the player can feel.
+
+#### Part A results (2026-11-21)
+
+Built and checked on desktop with `crossing-snap.perf.ts`. Screenshots from the
+same spot before and after a crossing now match, overhead and first person:
+the same ground colours either side of the border, grass tufts on both sides,
+the real trees, both caches, and the same tint.
+
+- The ready spare slot is drawn at its offset (`syncShownNeighbour`), and
+  `applyStandIns` hides the facing stand-ins in both slots. After a swap, the
+  area just left stays drawn as the neighbour. Its view previews the state the
+  simulation saved for it (`previewSlot`), so it never reads the new current
+  area. Every slot now reads through a view (`makeView`), including the one a
+  full load builds.
+- The shown neighbour keeps streaming vegetation and entities around the
+  player (`maintainShownNeighbour`). Its lamps join the light pool.
+- `areaFrame.origin` (src/three/areaFrame.ts) is the slot origin that the
+  meadow, road, water and street shaders subtract.
+- Ground noise and turf sample world-wide coordinates (`uAreaCell`), so the
+  pattern runs on across a border.
+- The old one-sided 16-tile verge is replaced by **border skirts**. Each area
+  draws its own ground 8 tiles past every border, half opaque at the border
+  (`BORDER_SKIRT_TILES`). A stand-in strip carries the neighbour's skirt over
+  the current area's edge, so stand-in and real neighbour look the same. The
+  skirts are thin bands, about 90k fewer triangles than the old verge in
+  Elaris.
+- Sky, fog and ambient light ease toward the neighbour's palette within 16
+  tiles of a border (`regionPalette`).
+- Build-ahead now starts 40 tiles from a border (was 24), so the real
+  neighbour usually replaces the stand-ins before the border is in view. It is
+  released at 64 tiles.
+
+**Desktop** (`area-baseline`, compared with the Phase 1 run):
+
+| | Phase 1 | Now |
+|---|---|---|
+| Overhead frame work p95, corner | 2.6–4.3 ms | 2.1–2.9 ms |
+| Overhead frame work p95, mid-area | 3.5–6.7 ms | 1.9–4.4 ms |
+| Triangles at a corner, overhead | 272–367k | 403–503k |
+| Worst frame at a walking crossing | 33 ms (step 2) | 17 ms |
+
+The extra corner triangles are the real neighbour. That is GPU work, to check
+on a phone.
+
+E2E: `area-boundary` now counts neighbour strips by name (the skirts group
+sits beside them). Elaris's 1440px view fell from 701k to 645k triangles and
+the 390px view is back under its limit. The phone woodland slice now passes
+its triangle checks. The remaining failures also fail at the previous commit.
+
+Still open:
+
+- Creatures in the shown neighbour stand still until the player crosses (the
+  simulation does not tick them; Phase 5).
+- The diagonal area at a corner is still a stand-in (warm set of up to 3,
+  item 5).
+- Contact shadows and resource grounding cover only the current area's nodes.
+- Raiders (part B).
+
+**Should the square areas go?** Recommendation: no. With A and B the squares
+are invisible bookkeeping: names, themes, save buckets, raid seeds, the
+atlas. Removing them would mean global coordinates in every save and every
+system that reads `x`/`y`, for no visible gain over A + B.
+
 ### Phase 3: Edges and labels
 
 - Visible rock or deep-water band along the outer world border in `terrainAt`

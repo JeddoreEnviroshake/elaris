@@ -4,7 +4,7 @@ import { canTravelToWorldArea } from '../content/world';
 import { isRoadTile } from '../content/roads';
 import { describeArea } from '../simulation/areas';
 import { terrainAtWithBuildings, type TerrainKind } from '../simulation/landscape';
-import type { GameState } from '../simulation/state';
+import type { AreaThemeId, GameState } from '../simulation/state';
 import { REGIONAL_ART, REGIONAL_SCENE_PALETTE } from './regionalPalette';
 import { meadowMaterial, entranceRoadMaterial } from './townEntrance';
 import { drain, woodlandSurfaceTextureSteps } from './woodlandSurface';
@@ -30,6 +30,56 @@ export function continuationRegions(state: GameState) {
   return regions;
 }
 
+/** Ground colours blend over this many tiles on each side of a border. */
+export const BORDER_SKIRT_TILES = 8;
+
+/**
+ * An area's own ground, drawn transparent past its border: half opaque at
+ * the border, gone BORDER_SKIRT_TILES out. Every area skirts every border
+ * the same way, so the blend depends only on where the border is, not on
+ * which area is current, and crossing changes nothing.
+ */
+function skirtMaterial(theme: AreaThemeId, surface: THREE.Texture, origin: THREE.Vector2, cell: { x: number; y: number }): THREE.MeshStandardMaterial {
+  const material = meadowMaterial(REGIONAL_SCENE_PALETTE[theme].ground, surface, theme, origin, undefined, cell);
+  material.transparent = true;
+  material.depthWrite = false;
+  const compile = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    compile.call(material, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>', `
+      vec2 outsideArea=max(max(-vMeadow,vMeadow-vec2(${WORLD_TILES.toFixed(1)})),vec2(0.));
+      diffuseColor.a*=.5*(1.-smoothstep(0.,${BORDER_SKIRT_TILES.toFixed(1)},length(outsideArea)));
+      if(diffuseColor.a<=.001)discard;
+      #include <alphatest_fragment>`);
+  };
+  material.customProgramCacheKey = () => `border-skirt-v1:${theme}`;
+  return material;
+}
+
+/** The BORDER_SKIRT_TILES band along the current area's border toward (dx, dy), just outside or just inside it. */
+function* skirtBand(dx: number, dy: number, side: 'outside' | 'inside', relief?: TerrainRelief):
+  Generator<void, { geometry: THREE.BufferGeometry; x: number; z: number }> {
+  const S = BORDER_SKIRT_TILES, W = WORLD_TILES, out = side === 'outside';
+  const range = (d: number): [number, number] => d > 0 ? (out ? [W, W + S] : [W - S, W]) : d < 0 ? (out ? [-S, 0] : [0, S]) : [0, W];
+  const [minX, maxX] = range(dx), [minZ, maxZ] = range(dy);
+  const x = (minX + maxX) / 2, z = (minZ + maxZ) / 2;
+  const geometry = relief
+    ? yield* relief.groundGeometrySteps(maxX - minX, maxZ - minZ, x, z)
+    : new THREE.PlaneGeometry(maxX - minX, maxZ - minZ).rotateX(-Math.PI / 2);
+  return { geometry, x, z };
+}
+
+function skirtMesh(geometry: THREE.BufferGeometry, material: THREE.Material, x: number, z: number): THREE.Mesh {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'continuation.skirt';
+  mesh.position.set(x, -.079, z);
+  mesh.receiveShadow = true;
+  mesh.userData.sharedModelTextures = true;
+  mesh.userData.reliefGround = true;
+  mesh.renderOrder = -1;
+  return mesh;
+}
+
 /** Scenery only: never generates entities, visits regions, or changes collision. */
 export function buildAreaContinuation(state: GameState, currentSurface: THREE.Texture, relief?: TerrainRelief): THREE.Group {
   return drain(buildAreaContinuationSteps(state, currentSurface, relief));
@@ -40,17 +90,23 @@ export function* buildAreaContinuationSteps(state: GameState, currentSurface: TH
   relief?: TerrainRelief): Generator<void, THREE.Group> {
   const root = new THREE.Group();
   root.name = 'landscape.area-continuation';
+  // The current area's own skirts stay when a real neighbour replaces a stand-in strip.
+  const skirts = new THREE.Group();
+  skirts.name = 'landscape.border-skirts';
+  root.add(skirts);
   for (const { area, dx, dy, minX, minY, maxX, maxY } of continuationRegions(state)) {
     const origin = new THREE.Vector2(dx * WORLD_TILES, dy * WORLD_TILES);
     const group = new THREE.Group();
     group.name = `continuation.${area.key}`;
+    // Which side this stand-in fills; hidden while the real neighbour is drawn there.
+    group.userData.continuation = { dx, dy };
     const surface = yield* woodlandSurfaceTextureSteps(area.key, WORLD_TILES);
     const groundGeometry = relief
       ? yield* relief.groundGeometrySteps(maxX - minX, maxY - minY, origin.x + (minX + maxX) / 2, origin.y + (minY + maxY) / 2)
       : new THREE.PlaneGeometry(maxX - minX, maxY - minY).rotateX(-Math.PI / 2);
     const ground = new THREE.Mesh(
       groundGeometry,
-      meadowMaterial(REGIONAL_SCENE_PALETTE[area.theme].ground, surface, area.theme, origin),
+      meadowMaterial(REGIONAL_SCENE_PALETTE[area.theme].ground, surface, area.theme, origin, undefined, area),
     );
     ground.position.set(origin.x + (minX + maxX) / 2, -.08, origin.y + (minY + maxY) / 2);
     ground.receiveShadow = true;
@@ -58,31 +114,18 @@ export function* buildAreaContinuationSteps(state: GameState, currentSurface: TH
     ground.userData.reliefGround = true;
     group.add(ground);
 
-    // Carry the current grass across the seam, then reveal the next biome over
-    // sixteen tiles. The shared coordinates and surface match the loaded floor
-    // exactly at the border, including when approaching a corner off the road.
-    const vergeMaterial = meadowMaterial(REGIONAL_SCENE_PALETTE[state.currentArea.theme].ground,
-      currentSurface, state.currentArea.theme);
-    delete vergeMaterial.userData.ownedTextures; // The active ground owns it.
-    vergeMaterial.transparent = true;
-    vergeMaterial.depthWrite = false;
-    const compileVerge = vergeMaterial.onBeforeCompile;
-    vergeMaterial.onBeforeCompile = (shader, renderer) => {
-      compileVerge.call(vergeMaterial, shader, renderer);
-      shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>', `
-        vec2 outsideArea=max(max(-vMeadow,vMeadow-vec2(${WORLD_TILES.toFixed(1)})),vec2(0.));
-        diffuseColor.a*=1.-smoothstep(0.,16.,length(outsideArea));
-        if(diffuseColor.a<=.001)discard;
-        #include <alphatest_fragment>`);
-    };
-    vergeMaterial.customProgramCacheKey = () => `continuation-verge:${state.currentArea.theme}`;
-    const verge = new THREE.Mesh(ground.geometry.clone(), vergeMaterial);
-    verge.position.copy(ground.position); verge.position.y += .001;
-    verge.receiveShadow = true;
-    verge.userData.sharedModelTextures = true;
-    verge.userData.reliefGround = true;
-    verge.renderOrder = -1;
-    group.add(verge);
+    // Two skirts per border, each only BORDER_SKIRT_TILES deep. The current
+    // area's own reaches over this neighbour and stays with a real neighbour.
+    // The neighbour's reaches over the current area's edge, standing in for
+    // the one its real world draws, and hides with the rest of this strip.
+    const ownSkirt = skirtMaterial(state.currentArea.theme, currentSurface, new THREE.Vector2(), state.currentArea);
+    delete ownSkirt.userData.ownedTextures; // The active ground owns it.
+    const ownBand = yield* skirtBand(dx, dy, 'outside', relief);
+    skirts.add(skirtMesh(ownBand.geometry, ownSkirt, ownBand.x, ownBand.z));
+    const theirSkirt = skirtMaterial(area.theme, surface, origin, area);
+    delete theirSkirt.userData.ownedTextures; // The strip ground owns it.
+    const theirBand = yield* skirtBand(dx, dy, 'inside', relief);
+    group.add(skirtMesh(theirBand.geometry, theirSkirt, theirBand.x, theirBand.z));
 
     const tiles: Record<Exclude<TerrainKind, 'ground'> | 'road', { x: number; y: number }[]> = {
       'shallow-water': [], 'deep-water': [], bridge: [], 'rock-wall': [], road: [],
