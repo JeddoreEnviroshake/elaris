@@ -157,6 +157,7 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
       onStateChanged,
       onTransitionStarted: () => controller.prepareCriticalSave(),
       areaPresented: () => renderer3d.areaPresented,
+      seamlessArea: (areaKey: string) => renderer3d.canSwapTo(areaKey),
       globalBalance: globalBalanceService,
       system: systemControls,
     });
@@ -281,6 +282,7 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
         onStateChanged,
         onTransitionStarted: () => controller.prepareCriticalSave(),
       areaPresented: () => renderer3d.areaPresented,
+      seamlessArea: (areaKey: string) => renderer3d.canSwapTo(areaKey),
         globalBalance: globalBalanceService,
           system: systemControls,
       });

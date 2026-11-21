@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { continuationRegions, AREA_CONTINUATION_DEPTH } from '../../src/three/areaContinuation';
 import { areaApproachLabels } from '../../src/presentation/areaApproach';
 import { createInitialState } from '../../src/simulation/state';
-import { describeArea, enterWorldArea, previewAreaResourceNodes } from '../../src/simulation/areas';
+import { describeArea, enterWorldArea, previewAreaActivation, previewAreaResourceNodes } from '../../src/simulation/areas';
 import { TILE_SIZE, WORLD_TILES, WORLD_PX } from '../../src/config/platform';
 import { isRoadTile } from '../../src/content/roads';
 import { terrainAllows, terrainAt } from '../../src/simulation/landscape';
@@ -60,6 +60,24 @@ describe('area approaches', () => {
     state.resourceNodes[0]!.hp = 0;
     enterWorldArea(state, 0, 0);
     expect(previewAreaResourceNodes(state, east)[0]!.hp).toBe(0);
+  });
+
+  it('previews every live slice an activation would load, without visiting', () => {
+    const state = createInitialState(42);
+    const east = describeArea(state.seed, 1, 0);
+    const before = JSON.stringify(state);
+    const preview = previewAreaActivation(state, east);
+    expect(JSON.stringify(state)).toBe(before);
+
+    enterWorldArea(state, 1, 0);
+    const live = {
+      currentArea: state.currentArea, resourceNodes: state.resourceNodes, wildCreatures: state.wildCreatures,
+      groundDrops: state.groundDrops, containers: state.containers, buildings: state.buildings,
+    };
+    expect(JSON.parse(JSON.stringify(preview))).toEqual(JSON.parse(JSON.stringify(live)));
+    // A visited region previews its saved arrays themselves.
+    enterWorldArea(state, 0, 0);
+    expect(previewAreaActivation(state, east).resourceNodes).toBe(state.visitedAreas[east.key]!.resourceNodes);
   });
 
   it('connects settlement roads through wilderness with identical traversable edge tiles', () => {

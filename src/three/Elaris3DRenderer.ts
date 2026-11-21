@@ -16,6 +16,10 @@ import { PointLightPool, worldLight } from './pointLightPool';
 const SCENERY_LIGHT_POOL_SIZE = 4;
 /** Longest an area change may spend compiling before it is drawn anyway. */
 const AREA_PREPARE_TIMEOUT_MS = 3_000;
+/** Start building a neighbour's world when the player is this close to its border. */
+const BUILD_AHEAD_TILES = 24;
+/** Main-thread time a frame may spend building ahead. */
+const BUILD_AHEAD_BUDGET_MS = 4;
 import { playerArrows, playerArrowDropSlope } from '../simulation/playerArrows';
 import {MotionTracker,turnTowards,playerStride} from './animationMotion';
 import {creatureStride} from './creatureAnimation';
@@ -28,7 +32,10 @@ import { ELARIS_WATER_TEMPLE } from '../content/elarisWaters';
 import { creatureDefinition } from '../content/creatures';
 import { regionalIdentityForArea } from '../content/regions';
 import { buildableById } from '../content/buildingParts';
-import { TILE_SIZE, WORLD_TILES } from '../config/platform';
+import { TILE_SIZE, WORLD_PX, WORLD_TILES } from '../config/platform';
+import { describeArea, previewAreaActivation } from '../simulation/areas';
+import { isWithinWorldBounds } from '../content/world';
+import { templeForInstanceKey } from '../content/temples';
 import { GARDEN_BED_GROW_TICKS, WOODLOT_GROW_TICKS, gameToolDefinition } from '../config/balance';
 import { BUILD_RANGE_PX } from '../simulation/gameplayCommands';
 import { DOOR_HEIGHT, WALL_BLOCK_HEIGHT, wallBuildRayTarget } from '../simulation/wallStacking';
@@ -46,7 +53,7 @@ import { ContactShadows, SceneFinish } from './sceneFinish';
 import { worldRenderPixelRatio } from './renderResolution';
 import { graphicsSettings, usePerformanceGraphics } from './graphicsSettings';
 import { TownEntrance, disposePaintedGround, entranceRoadMaterial, meadowMaterial } from './townEntrance';
-import { buildAreaContinuation } from './areaContinuation';
+import { buildAreaContinuationSteps } from './areaContinuation';
 import { ContinuationScenery } from './areaContinuationScenery';
 import { addElarisEntranceArt, isElarisStoneStreetTile } from './elarisTownArt';
 import { QuaterniusArt, VegetationStream, buildStyledSettlement, settlementDoor, styledWaterMaterial, updateStyledWater } from './quaterniusArt';
@@ -124,7 +131,7 @@ import { WoodlandSky } from './woodlandSky';
 import { addGroundedTreeWind, updateTreeWind } from './groundedTreeWind';
 import { FirstPersonHands, firstPersonHandsFrame } from './firstPersonHands';
 import { DurationWindow, type DurationStats } from '../platform/durationWindow';
-import { softenStreet, woodlandSurfaceTexture } from './woodlandSurface';
+import { softenStreet, woodlandSurfaceTextureSteps } from './woodlandSurface';
 import { updateUnderstory } from './woodlandUnderstory';
 import { woodlandLighting } from './woodlandLighting';
 import { createGroveTree } from './groveTree';
@@ -241,6 +248,11 @@ export interface ThreeRendererSnapshot {
   readonly townRooms: readonly TownRoomSnapshot[];
   /** Synchronous cost of tearing down and rebuilding the scene for one area. */
   readonly areaRebuild: DurationStats;
+  /** Cost of swapping in a neighbour's world built ahead (a walking crossing). */
+  readonly areaSwap: DurationStats;
+  /** The neighbour built ahead (or kept for walking back), and whether it can be swapped in. */
+  readonly spareArea: string | null;
+  readonly spareReady: boolean;
   /** CPU time inside each drawn frame (scene update plus GPU submission), independent of vsync. */
   readonly frameWork: DurationStats;
   /** Drawn world intervals; simulation frames may be more frequent. */
@@ -344,12 +356,85 @@ export function worldToThree(x: number, y: number): { x: number; z: number } {
 }
 
 
+type DoorPivot = { pivot: THREE.Object3D; oppositePivot?: THREE.Object3D; cx: number; cz: number; angle?: number };
+type AreaPalette = { sky: number; ground: number; patch: number; accent: number };
+
+/**
+ * Everything the renderer builds for one area: its ground, scenery, town,
+ * entities and the bookkeeping that animates them. The renderer draws one
+ * slot; a walking crossing swaps in a neighbour's slot that was built ahead,
+ * hidden, instead of rebuilding (open-world-plan.md, Phase 2 step 2).
+ */
+class WorldSlot {
+  /** The slot's only scene child; holds the world, entity and construction roots. */
+  readonly group = new THREE.Group();
+  readonly root = new THREE.Group();
+  readonly entityRoot = new THREE.Group();
+  readonly constructionArt = new ConstructionArt();
+  areaKey = '';
+  restorationSignature = '';
+  palette: AreaPalette | null = null;
+  /** This area's relief heights, copied into the shared relief texture when shown. */
+  reliefData: Uint8Array | null = null;
+  entrance: TownEntrance | null = null;
+  worldArt: QuaterniusArt | null = null;
+  vegetation: VegetationStream | null = null;
+  continuationScenery: ContinuationScenery | null = null;
+  reliefGround: THREE.Mesh | null = null;
+  woodlandSurface: THREE.DataTexture | null = null;
+  entitySignature = '';
+  modelCount = 0;
+  readonly entityVisuals = new Map<string, { signature: string; root: THREE.Object3D }>();
+  readonly creatureRigs = new Map<string, CreatureRig>();
+  /** Hinged leaf pivots for placed doors, plus each door's tile-space center. */
+  readonly doorPivots = new Map<string, DoorPivot>();
+  readonly resourceHp = new Map<string, number>();
+  readonly previousDrops = new Map<string, { x: number; y: number }>();
+  readonly occluders: SceneOccluder[] = [];
+  /** Walk-in rooms of this area's town buildings. */
+  readonly townRooms: TownRoomEntry[] = [];
+  /** Permanent Elaris gates live in the world root, so entity rebuilds do not discard them. */
+  readonly townGatePivots = new Map<string, DoorPivot>();
+  readonly townGateOpenness = new Map<string, number>();
+  ambientMotes: AmbientMotes | null = null;
+  landmarkBeacon: LandmarkBeacon | null = null;
+  templeExterior: TempleExterior | null = null;
+  /** Each field-site container's closed and searched meshes, keyed `${siteId}#${index}`. */
+  readonly siteCrates = new Map<string, { closed: THREE.Object3D; searched: THREE.Object3D }>();
+  siteCrateSignature = '';
+  /** Building ahead: the build steps still to run (null once built). */
+  steps: Generator<void, void> | null = null;
+  /** Built, uploaded and compiled; can be swapped in this frame. */
+  ready = false;
+  /** The drawn area this slot borders, and its direction from there. */
+  fromKey = '';
+  dx = 0;
+  dy = 0;
+  preparing = false;
+  /** While true, `view` answers with this slot's area instead of the live one. */
+  previewing = false;
+  /** The state build code reads for this slot (see Elaris3DRenderer.state). */
+  view: GameState | null = null;
+
+  constructor() {
+    this.group.name = 'world.slot';
+    this.group.add(this.root, this.entityRoot, this.constructionArt.root);
+  }
+}
+
 /**
  * A presentation-only 3D frontend for the existing deterministic simulation.
  * Phaser continues to own input, menus, commands, and fixed-step state.
  */
 export class Elaris3DRenderer {
   private readonly scene = new THREE.Scene();
+  /** The authoritative simulation state. */
+  private readonly liveState: GameState;
+  /**
+   * What build and sync code reads: `liveState`, except while a slot is being
+   * built ahead, when it is that slot's view of the neighbouring area.
+   */
+  private state: GameState;
   private readonly camera = new THREE.OrthographicCamera(-12, 12, 12, -12, 0.1, 160);
   /**
    * First person's camera. It sits at the render pose and turns only when the
@@ -367,28 +452,63 @@ export class Elaris3DRenderer {
   private performanceMode = false;
   private readonly finish: SceneFinish;
   private readonly contactShadows = new ContactShadows();
-  private woodlandSurface: THREE.DataTexture | null = null;
   private readonly terrainRelief = new TerrainRelief();
-  private reliefGround: THREE.Mesh | null = null;
   private environmentTarget: THREE.WebGLRenderTarget | null = null;
   private readonly regionalTrees=new RegionalTrees();
-  private readonly constructionArt=new ConstructionArt();
   private disposed = false;
   private readonly resourceGrounding = new ResourceGrounding();
   private readonly woodlandSky = new WoodlandSky();
   private readonly firstPersonHands = new FirstPersonHands();
   private readonly models = new ModelLibrary();
-  private entrance: TownEntrance | null = null;
-  private worldArt: QuaterniusArt | null = null;
-  private vegetation: VegetationStream | null = null;
-  private continuationScenery: ContinuationScenery | null = null;
+  /** The area being drawn. Build code reaches its parts through the accessors below. */
+  private world = new WorldSlot();
+  /** A neighbour's world being built ahead, or the previous area kept for walking back. */
+  private spare: WorldSlot | null = null;
+  private get worldRoot(): THREE.Group { return this.world.root; }
+  private get entityRoot(): THREE.Group { return this.world.entityRoot; }
+  private get constructionArt(): ConstructionArt { return this.world.constructionArt; }
+  private get areaKey(): string { return this.world.areaKey; }
+  private set areaKey(value: string) { this.world.areaKey = value; }
+  private get restorationSignature(): string { return this.world.restorationSignature; }
+  private set restorationSignature(value: string) { this.world.restorationSignature = value; }
+  private get entrance(): TownEntrance | null { return this.world.entrance; }
+  private set entrance(value: TownEntrance | null) { this.world.entrance = value; }
+  private get worldArt(): QuaterniusArt | null { return this.world.worldArt; }
+  private set worldArt(value: QuaterniusArt | null) { this.world.worldArt = value; }
+  private get vegetation(): VegetationStream | null { return this.world.vegetation; }
+  private set vegetation(value: VegetationStream | null) { this.world.vegetation = value; }
+  private get continuationScenery(): ContinuationScenery | null { return this.world.continuationScenery; }
+  private set continuationScenery(value: ContinuationScenery | null) { this.world.continuationScenery = value; }
+  private get reliefGround(): THREE.Mesh | null { return this.world.reliefGround; }
+  private set reliefGround(value: THREE.Mesh | null) { this.world.reliefGround = value; }
+  private get woodlandSurface(): THREE.DataTexture | null { return this.world.woodlandSurface; }
+  private set woodlandSurface(value: THREE.DataTexture | null) { this.world.woodlandSurface = value; }
+  private get entitySignature(): string { return this.world.entitySignature; }
+  private set entitySignature(value: string) { this.world.entitySignature = value; }
+  private get modelCount(): number { return this.world.modelCount; }
+  private set modelCount(value: number) { this.world.modelCount = value; }
+  private get entityVisuals(): WorldSlot['entityVisuals'] { return this.world.entityVisuals; }
+  private get creatureRigs(): WorldSlot['creatureRigs'] { return this.world.creatureRigs; }
+  private get doorPivots(): WorldSlot['doorPivots'] { return this.world.doorPivots; }
+  private get resourceHp(): WorldSlot['resourceHp'] { return this.world.resourceHp; }
+  private get previousDrops(): WorldSlot['previousDrops'] { return this.world.previousDrops; }
+  private get occluders(): WorldSlot['occluders'] { return this.world.occluders; }
+  private get townRooms(): WorldSlot['townRooms'] { return this.world.townRooms; }
+  private get townGatePivots(): WorldSlot['townGatePivots'] { return this.world.townGatePivots; }
+  private get townGateOpenness(): WorldSlot['townGateOpenness'] { return this.world.townGateOpenness; }
+  private get ambientMotes(): AmbientMotes | null { return this.world.ambientMotes; }
+  private set ambientMotes(value: AmbientMotes | null) { this.world.ambientMotes = value; }
+  private get landmarkBeacon(): LandmarkBeacon | null { return this.world.landmarkBeacon; }
+  private set landmarkBeacon(value: LandmarkBeacon | null) { this.world.landmarkBeacon = value; }
+  private get templeExterior(): TempleExterior | null { return this.world.templeExterior; }
+  private set templeExterior(value: TempleExterior | null) { this.world.templeExterior = value; }
+  private get siteCrates(): WorldSlot['siteCrates'] { return this.world.siteCrates; }
+  private get siteCrateSignature(): string { return this.world.siteCrateSignature; }
+  private set siteCrateSignature(value: string) { this.world.siteCrateSignature = value; }
   /** An area change is compiling behind the travel cover; frames are skipped. */
   private areaPreparing = false;
   /** Frames drawn since the last area change finished preparing. */
   private areaFramesDrawn = 1;
-  private readonly entityVisuals = new Map<string, { signature: string; root: THREE.Object3D }>();
-  private readonly worldRoot = new THREE.Group();
-  private readonly entityRoot = new THREE.Group();
   private readonly playerRoot = new THREE.Group();
   private readonly actorRoot = new THREE.Group();
   private readonly boatHull = new THREE.Group();
@@ -412,8 +532,6 @@ export class Elaris3DRenderer {
   private readonly combatEffects = new CombatEffects();
   private lastCombatActionId=Number.NEGATIVE_INFINITY;
   private lastTameThrowId=Number.NEGATIVE_INFINITY;
-  /** Walk-in rooms of this area's town buildings, rebuilt with the world. */
-  private readonly townRooms: TownRoomEntry[] = [];
   /**
    * The one light every room shares. It always exists — moved to the building
    * the player is in and dimmed to nothing outside — so walking through a
@@ -427,14 +545,12 @@ export class Elaris3DRenderer {
   private targetStatus: THREE.Sprite | null = null;
   private readonly resizeObserver: ResizeObserver;
   private worldRevision = 0;
-  private areaKey = '';
-  private restorationSignature = '';
-  private entitySignature = '';
   private lastSyncAt = Number.NEGATIVE_INFINITY;
   private lastFrameAt = performance.now();
   // Open-world baseline (open-world-plan.md, Phase 0): what a load costs today
   // and what an ordinary frame costs, readable from Admin → Diagnostics.
   private readonly areaRebuildTimes = new DurationWindow(30);
+  private readonly areaSwapTimes = new DurationWindow(30);
   private readonly frameWorkTimes = new DurationWindow(240);
   private renderIntervals = new DurationWindow(240);
   private lastPresentedAt: number | null = null;
@@ -443,22 +559,12 @@ export class Elaris3DRenderer {
   private previousPlayerHp=Number.POSITIVE_INFINITY;
   private playerHurtAt=Number.NEGATIVE_INFINITY;
   private cameraTarget = new THREE.Vector3();
-  private modelCount = 0;
   private presentationProvider: (() => ThreePresentationState | null) | null = null;
   private placementSignature = '';
   private selectionSignature = '';
   private targetSignature = '';
-  private readonly resourceHp = new Map<string, number>();
-  private readonly previousDrops = new Map<string, { x: number; y: number }>();
   private readonly particles: FeedbackParticle[] = [];
-  private readonly occluders: SceneOccluder[] = [];
-  private ambientMotes: AmbientMotes | null = null;
-  private landmarkBeacon: LandmarkBeacon | null = null;
-  private templeExterior: TempleExterior | null = null;
   private readonly templePlaceholders = new TemplePlaceholderScene();
-  /** Each field-site container's closed and searched meshes, keyed `${siteId}#${index}`. */
-  private readonly siteCrates = new Map<string, { closed: THREE.Object3D; searched: THREE.Object3D }>();
-  private siteCrateSignature = '';
   private readonly lastCreatureTraceAt = new Map<string, number>();
   private areaRevealStartedAt = performance.now();
   private readonly dangerOverlay: HTMLDivElement;
@@ -471,7 +577,6 @@ export class Elaris3DRenderer {
   private tintThreat: DangerThreat | null = null;
   private tintOpacity = -1;
   private protectionSignature = '';
-  private readonly creatureRigs = new Map<string, CreatureRig>();
   // Raiders live outside entityRoot: they move every tick, and entityRoot is
   // torn down and rebuilt whenever the entity signature changes.
   private readonly raiderRoot = new THREE.Group();
@@ -496,13 +601,8 @@ export class Elaris3DRenderer {
   private readonly arrows: FlyingArrow[] = [];
   private readonly playerArrowMeshes = new Map<number, THREE.Group>();
   private readonly arrowTracker = new ArrowShotTracker();
-  /** Hinged leaf pivots for placed doors, plus each door's tile-space center. */
-  private readonly doorPivots = new Map<string, { pivot: THREE.Object3D; oppositePivot?: THREE.Object3D; cx: number; cz: number }>();
   /** Persisted openness (0 closed → 1 open) per door, survives entity rebuilds. */
   private readonly doorOpenness = new Map<string, number>();
-  /** Permanent Elaris gates live in worldRoot, so entity rebuilds do not discard them. */
-  private readonly townGatePivots = new Map<string, { pivot: THREE.Object3D; oppositePivot?: THREE.Object3D; cx: number; cz: number; angle?: number }>();
-  private readonly townGateOpenness = new Map<string, number>();
   private playerRig!: PlayerRig;
   /** Ridden creature under the player, rebuilt only when the species changes. */
   private readonly mountRoot = new THREE.Group();
@@ -544,8 +644,10 @@ export class Elaris3DRenderer {
 
   constructor(
     private readonly container: HTMLElement,
-    private readonly state: GameState,
+    state: GameState,
   ) {
+    this.liveState = state;
+    this.state = state;
     // Scene antialiasing belongs to the composer's target; the output is a quad.
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     const gl = this.renderer.getContext();
@@ -579,7 +681,7 @@ export class Elaris3DRenderer {
     this.container.appendChild(this.dangerOverlay);
 
     this.scene.add(
-      this.worldRoot, this.entityRoot, this.constructionArt.root, this.raiderRoot, this.raidEmergenceArt.root, this.workerRoot, this.stormRoot, this.arrowRoot,
+      this.world.group, this.raiderRoot, this.raidEmergenceArt.root, this.workerRoot, this.stormRoot, this.arrowRoot,
       this.feedbackRoot, this.protectionRoot, this.playerRoot, this.combatEffects.root,
       this.roomLight,
       this.contactShadows.mesh,
@@ -677,6 +779,9 @@ export class Elaris3DRenderer {
       interiorId: this.townRooms.find(({ room }) => room.isPlayerInside)?.room.interior?.id ?? null,
       townRooms: this.townRooms.map(({ room }) => room.snapshot()),
       areaRebuild: this.areaRebuildTimes.snapshot(),
+      areaSwap: this.areaSwapTimes.snapshot(),
+      spareArea: this.spare?.areaKey ?? null,
+      spareReady: this.spare?.ready ?? false,
       frameWork: this.frameWorkTimes.snapshot(16.67),
       renderIntervals: this.renderIntervals.snapshot(50),
     };
@@ -731,11 +836,8 @@ export class Elaris3DRenderer {
     window.removeEventListener('pointerup', this.onWorldPointerUp);
     window.removeEventListener('pointercancel', this.cancelHeldPointer);
     this.cancelHeldPointer();
-    this.entrance?.retire();
-    this.worldArt?.retire();
-    this.vegetation?.retire();
-    this.disposeObject(this.worldRoot);
-    this.disposeObject(this.entityRoot);
+    this.retireSpare();
+    this.retireSlot(this.world);
     this.disposeObject(this.raiderRoot);
     this.raidEmergenceArt.clear();
     this.disposeObject(this.workerRoot);
@@ -746,8 +848,6 @@ export class Elaris3DRenderer {
     this.disposeObject(this.playerRoot);
     this.disposeObject(this.focusRing);
     this.combatEffects.dispose();
-    for (const { room } of this.townRooms) room.retire();
-    this.townRooms.length = 0;
     this.disposeObject(this.contactShadows.mesh);
     this.resourceGrounding.dispose();
     this.terrainRelief.dispose();
@@ -758,7 +858,6 @@ export class Elaris3DRenderer {
     disposePaintedGround();
     this.models.dispose();
     this.regionalTrees.dispose();
-    this.constructionArt.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.dangerOverlay.remove();
@@ -963,26 +1062,31 @@ export class Elaris3DRenderer {
     this.areaRebuildTimes.record(performance.now() - startedAt);
   }
 
+  /** The full load: teleports, world loads and restoration changes. */
   private rebuildWorldNow(): void {
     this.finish.performanceScene.clear();
     this.worldRevision += 1;
     this.areaRevealStartedAt = performance.now();
-    this.areaKey = this.state.currentArea.key;
-    this.restorationSignature = `${hasElarisFallen(this.state)}:${JSON.stringify(this.state.restoration)}`;
-    this.entitySignature = '';
-    this.entrance?.retire();
-    this.worldArt?.retire();
-    this.vegetation?.retire();
-    this.continuationScenery?.retire();
-    this.continuationScenery = null;
-    this.entrance = null;
-    this.vegetation = null;
-    this.constructionArt.clear();
-    this.entityVisuals.clear();
-    this.creatureRigs.clear();
-    this.doorPivots.clear();
-    this.clearGroup(this.worldRoot);
-    this.clearGroup(this.entityRoot);
+    this.clearAreaTransients();
+    this.retireSpare();
+    this.retireSlot(this.world);
+    this.world = new WorldSlot();
+    this.scene.add(this.world.group);
+    const steps = this.buildWorldSteps(false);
+    while (!steps.next().done) { /* run every step now */ }
+    this.showSlotLook(this.world);
+  }
+
+  private currentRestorationSignature(): string {
+    return `${hasElarisFallen(this.liveState)}:${JSON.stringify(this.liveState.restoration)}`;
+  }
+
+  /**
+   * Drop what belongs to the moment rather than the map: raids, workers,
+   * followers, strikes and arrows. Both a rebuild and a walking swap do this,
+   * because the simulation clears the same things on an area change.
+   */
+  private clearAreaTransients(): void {
     this.clearGroup(this.protectionRoot);
     this.protectionSignature = '';
     this.protectionRequest = '';
@@ -1005,34 +1109,260 @@ export class Elaris3DRenderer {
     this.followerFormationAngle = null;
     this.arrows.length = 0;
     this.arrowTracker.reset();
-    this.resourceHp.clear();
-    this.previousDrops.clear();
-    this.occluders.length = 0;
-    for (const { room } of this.townRooms) room.retire();
-    this.townRooms.length = 0;
-    this.townGatePivots.clear();
-    this.townGateOpenness.clear();
-    this.ambientMotes = null;
-    this.landmarkBeacon = null;
-    this.templeExterior = null;
-    this.siteCrates.clear();
-    this.siteCrateSignature = '';
     this.lastCreatureTraceAt.clear();
-    this.modelCount = 0;
-    this.worldArt = new QuaterniusArt(this.models, this.worldRoot);
+  }
 
-    const palette = this.areaPalette();
+  /** Dispose everything a slot built. */
+  private retireSlot(slot: WorldSlot): void {
+    slot.steps = null;
+    slot.ready = false;
+    slot.group.removeFromParent();
+    slot.entrance?.retire();
+    slot.worldArt?.retire();
+    slot.vegetation?.retire();
+    slot.continuationScenery?.retire();
+    for (const { room } of slot.townRooms) room.retire();
+    slot.townRooms.length = 0;
+    this.clearGroup(slot.root);
+    this.clearGroup(slot.entityRoot);
+    slot.constructionArt.dispose();
+    slot.entityVisuals.clear();
+    slot.creatureRigs.clear();
+  }
+
+  private retireSpare(): void {
+    if (!this.spare) return;
+    this.retireSlot(this.spare);
+    this.spare = null;
+  }
+
+  /**
+   * The neighbour worth building ahead: the nearest border within
+   * BUILD_AHEAD_TILES that the player could walk across. Only surface areas
+   * take part; temple instances and teleports keep the full load.
+   */
+  private buildAheadTarget(): { dx: number; dy: number; key: string } | null {
+    const area = this.liveState.currentArea;
+    if (!isWithinWorldBounds(area.x, area.y) || templeForInstanceKey(area.key)) return null;
+    const edges = [{ dx: -1, dy: 0 }, { dx: 1, dy: 0 }, { dx: 0, dy: -1 }, { dx: 0, dy: 1 }]
+      .map((edge) => ({ ...edge, distance: this.borderDistance(edge.dx, edge.dy) }))
+      .filter((edge) => edge.distance <= BUILD_AHEAD_TILES && isWithinWorldBounds(area.x + edge.dx, area.y + edge.dy))
+      .sort((a, b) => a.distance - b.distance);
+    // Near a corner, keep the neighbour already started unless the other
+    // border is clearly nearer, so the two do not take turns being rebuilt.
+    const spare = this.spare;
+    const current = spare && spare.fromKey === area.key ? edges.find((edge) => edge.dx === spare.dx && edge.dy === spare.dy) : undefined;
+    const edge = current && current.distance <= edges[0]!.distance + 6 ? current : edges[0];
+    if (!edge) return null;
+    return { dx: edge.dx, dy: edge.dy, key: `${area.x + edge.dx},${area.y + edge.dy}` };
+  }
+
+  /** Tiles from the player to the drawn area's border in direction (dx, dy). */
+  private borderDistance(dx: number, dy: number): number {
+    const tileX = this.liveState.player.x / TILE_SIZE, tileY = this.liveState.player.y / TILE_SIZE;
+    return dx === -1 ? tileX : dx === 1 ? WORLD_TILES - tileX : dy === -1 ? tileY : WORLD_TILES - tileY;
+  }
+
+  /**
+   * Walking toward a border builds that neighbour's world into a hidden
+   * slot, a few milliseconds per frame, then uploads and compiles it, so the
+   * crossing can swap it in instead of rebuilding behind the travel cover.
+   */
+  private buildAhead(): void {
+    const target = this.buildAheadTarget();
+    if (!target) {
+      // Two whole areas cost memory; keep the spare only while its border is near.
+      const spare = this.spare;
+      if (spare && (spare.fromKey !== this.areaKey || this.borderDistance(spare.dx, spare.dy) > BUILD_AHEAD_TILES * 2)) this.retireSpare();
+      return;
+    }
+    let slot = this.spare;
+    if (slot && (slot.areaKey !== target.key || slot.fromKey !== this.areaKey
+      || slot.restorationSignature !== this.currentRestorationSignature())) {
+      this.retireSpare();
+      slot = null;
+    }
+    slot ??= this.spare = this.startBuildAhead(target.dx, target.dy);
+    const steps = slot.steps;
+    if (!steps) return;
+    const deadline = performance.now() + BUILD_AHEAD_BUDGET_MS;
+    this.inSlot(slot, () => {
+      do {
+        if (steps.next().done) { slot.steps = null; break; }
+      } while (performance.now() < deadline);
+    });
+    if (!slot.steps) void this.prepareSlot(slot);
+  }
+
+  private startBuildAhead(dx: number, dy: number): WorldSlot {
+    const live = this.liveState;
+    const descriptor = describeArea(live.seed, live.currentArea.x + dx, live.currentArea.y + dy);
+    const preview: Record<PropertyKey, unknown> = { ...previewAreaActivation(live, descriptor) };
+    const slot = new WorldSlot();
+    slot.areaKey = descriptor.key;
+    slot.fromKey = live.currentArea.key;
+    slot.dx = dx; slot.dy = dy;
+    slot.previewing = true;
+    // The neighbour as build code would see it once the player stands there:
+    // its own live slices, the player in its coordinates, and the area being
+    // left as a visited area (its strip across the border is drawn from it).
+    // After the swap the view simply forwards to the live state, so anything
+    // that kept a reference to it keeps working.
+    slot.view = new Proxy(live, {
+      get: (target, key, receiver) => {
+        if (!slot.previewing) return Reflect.get(target, key, receiver);
+        if (key === 'player') return { ...target.player, x: target.player.x - dx * WORLD_PX, y: target.player.y - dy * WORLD_PX };
+        if (key === 'visitedAreas') return { ...target.visitedAreas, [target.currentArea.key]: {
+          ...target.currentArea, resourceNodes: target.resourceNodes, wildCreatures: target.wildCreatures,
+          groundDrops: target.groundDrops, containers: target.containers, buildings: target.buildings, raiders: [],
+        } };
+        if (key in preview) return preview[key];
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    slot.steps = this.buildWorldSteps(true);
+    return slot;
+  }
+
+  /** Upload a built slot's textures and compile its shaders, without drawing it. */
+  private async prepareSlot(slot: WorldSlot): Promise<void> {
+    if (slot.preparing) return;
+    slot.preparing = true;
+    const revision = this.worldRevision;
+    try {
+      await this.models.whenReady();
+      if (this.disposed || slot !== this.spare || revision !== this.worldRevision) return;
+      // One piece of the world at a time, within the frame budget: setting up
+      // a whole area's programs at once blocked a frame for ~45 ms.
+      const pieces = [...slot.root.children, ...slot.entityRoot.children, slot.constructionArt.root];
+      const compiles: Promise<unknown>[] = [];
+      const uploaded = new Set<THREE.Texture>();
+      let deadline = performance.now() + BUILD_AHEAD_BUDGET_MS;
+      for (const piece of pieces) {
+        if (performance.now() > deadline) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          if (this.disposed || slot !== this.spare || revision !== this.worldRevision) return;
+          deadline = performance.now() + BUILD_AHEAD_BUDGET_MS;
+        }
+        // Relief is a material patch; compiling before it would build programs the slot never uses.
+        this.terrainRelief.dress(piece);
+        piece.traverse((child) => {
+          if (!(child instanceof THREE.Mesh || child instanceof THREE.Sprite || child instanceof THREE.Points)) return;
+          for (const material of Array.isArray(child.material) ? child.material : [child.material])
+            for (const texture of Object.values(material)) {
+              if (!(texture instanceof THREE.Texture) || uploaded.has(texture)) continue;
+              uploaded.add(texture);
+              this.renderer.initTexture(texture);
+            }
+        });
+        if (!this.performanceMode) compiles.push(this.finish.compileAsync(piece, this.camera, this.scene));
+      }
+      await Promise.all(compiles);
+      if (slot === this.spare && revision === this.worldRevision && !slot.steps) slot.ready = true;
+    } finally { slot.preparing = false; }
+  }
+
+  /**
+   * True when the live area is the spare slot's area, reached by walking
+   * across its border, and the slot is built and compiled. WorldScene asks
+   * this to skip the travel cover; the next frame swaps the slot in.
+   */
+  canSwapTo(areaKey: string): boolean {
+    const slot = this.spare;
+    if (!slot?.ready || slot.areaKey !== areaKey || slot.fromKey !== this.areaKey
+      || this.liveState.currentArea.key !== areaKey
+      || slot.restorationSignature !== this.currentRestorationSignature()) return false;
+    // The simulation puts a walking player just inside the edge they came through.
+    const { x, y } = this.liveState.player, edge = TILE_SIZE * 2;
+    return slot.dx === 1 ? x < edge : slot.dx === -1 ? x > WORLD_PX - edge
+      : slot.dy === 1 ? y < edge : y > WORLD_PX - edge;
+  }
+
+  /**
+   * Show the spare slot as the drawn area. Coordinates are area-local, so
+   * everything that follows the player (camera, motion tracks) moves by one
+   * area width the opposite way; on screen nothing jumps. The old area stays
+   * as the spare, ready for walking back.
+   */
+  private swapToSpare(): void {
+    const startedAt = performance.now();
+    const next = this.spare!, previous = this.world;
+    this.finish.performanceScene.clear();
+    this.clearAreaTransients();
+    previous.group.removeFromParent();
+    next.previewing = false;
+    this.world = next;
+    this.scene.add(next.group);
+    this.showSlotLook(next);
+    this.templePlaceholders.rebuild(this.state, this.worldRoot);
+    // Labels hide in first person; a slot built ahead missed any toggle.
+    next.group.traverse((child) => { if (child.userData.worldLabel) child.visible = !this.firstPersonFrame; });
+    previous.fromKey = next.areaKey;
+    previous.dx = -next.dx; previous.dy = -next.dy;
+    previous.ready = true;
+    this.spare = previous;
+
+    const shiftX = -next.dx * WORLD_TILES, shiftZ = -next.dy * WORLD_TILES;
+    this.camera.position.x += shiftX; this.camera.position.z += shiftZ;
+    this.cameraTarget.x += shiftX; this.cameraTarget.z += shiftZ;
+    if (this.travelAnchor) { this.travelAnchor.x += shiftX; this.travelAnchor.z += shiftZ; }
+    this.motionTracker.shiftOrigin(shiftX, shiftZ);
+    for (const particle of this.particles) { particle.mesh.position.x += shiftX; particle.mesh.position.z += shiftZ; }
+    // The live area may differ from the preview (a crop grew, a creature
+    // moved); only changed visuals rebuild. The scene-wide layers follow.
+    this.syncEntities(true);
+    this.areaSwapTimes.record(performance.now() - startedAt);
+  }
+
+  /** Scene-wide look that follows the drawn area: sky, fog, ambient tint and relief. */
+  private showSlotLook(slot: WorldSlot): void {
+    const palette = slot.palette ?? this.areaPalette();
     this.scene.background = new THREE.Color(palette.sky);
     this.scene.fog = new THREE.Fog(palette.sky, BASE_FOG_NEAR, BASE_FOG_FAR);
     this.hemisphere.color.set(palette.sky).lerp(new THREE.Color(0xe8f4dc), 0.42);
     this.hemisphere.groundColor.set(palette.ground).multiplyScalar(0.62);
+    if (slot.reliefData) this.terrainRelief.apply(slot.reliefData);
+    this.terrainRelief.sampling = this.terrainRelief.data;
+  }
+
+  /**
+   * Run `work` as if `slot` were the drawn area: build code then reads the
+   * slot's state view (the neighbour, for a slot built ahead), adds to the
+   * slot's roots and samples the slot's relief. Restored afterwards, so the
+   * drawn area is untouched between slices.
+   */
+  private inSlot(slot: WorldSlot, work: () => void): void {
+    const state = this.state, world = this.world, sampling = this.terrainRelief.sampling;
+    this.state = slot.view ?? this.liveState;
+    this.world = slot;
+    this.terrainRelief.sampling = slot.reliefData ?? this.terrainRelief.data;
+    try { work(); } finally {
+      this.state = state; this.world = world; this.terrainRelief.sampling = sampling;
+    }
+  }
+
+  /**
+   * Build the current slot (`this.world`) for `this.state`'s area, yielding
+   * between pieces of work so a slot built ahead can be spread over frames.
+   * `ahead` skips the few things that act on the whole scene; the swap does
+   * them instead.
+   */
+  private *buildWorldSteps(ahead: boolean): Generator<void, void> {
+    this.areaKey = this.state.currentArea.key;
+    this.restorationSignature = `${hasElarisFallen(this.state)}:${JSON.stringify(this.state.restoration)}`;
+    this.worldArt = new QuaterniusArt(this.models, this.worldRoot);
+    const palette = this.world.palette = this.areaPalette();
     // The dressed instance owns its visible floor/wall mask, with no hidden meadow or ridge draw.
-    this.reliefGround = null;
-    this.terrainRelief.rebuild(this.state);
-    if (this.templePlaceholders.rebuild(this.state, this.worldRoot)) { this.syncEntities(true); return; }
+    const relief = yield* this.terrainRelief.compute(this.state);
+    this.world.reliefData = relief;
+    this.terrainRelief.sampling = relief;
+    if (!ahead && this.templePlaceholders.rebuild(this.state, this.worldRoot)) { yield* this.syncEntitySteps(true, ahead); return; }
+    const groundGeometry = yield* this.terrainRelief.groundGeometrySteps(WORLD_TILES, WORLD_TILES, WORLD_TILES / 2, WORLD_TILES / 2);
+    yield;
+    this.woodlandSurface = yield* woodlandSurfaceTextureSteps(this.state.currentArea.key);
     const ground = new THREE.Mesh(
-      this.terrainRelief.groundGeometry(WORLD_TILES, WORLD_TILES, WORLD_TILES / 2, WORLD_TILES / 2),
-      meadowMaterial(palette.ground, this.woodlandSurface = woodlandSurfaceTexture(this.state.currentArea.key),this.state.currentArea.theme),
+      groundGeometry,
+      meadowMaterial(palette.ground, this.woodlandSurface, this.state.currentArea.theme),
     );
     ground.position.set(WORLD_TILES / 2, -0.08, WORLD_TILES / 2);
     ground.receiveShadow = true;
@@ -1040,7 +1370,8 @@ export class Elaris3DRenderer {
     ground.userData.reliefGround = true;
     this.reliefGround = ground;
     this.worldRoot.add(ground);
-    this.worldRoot.add(buildAreaContinuation(this.state, this.woodlandSurface!, this.terrainRelief));
+    yield;
+    this.worldRoot.add(yield* buildAreaContinuationSteps(this.state, this.woodlandSurface, this.terrainRelief));
     // Elaris is already at its frame budget, so its neighbours draw as silhouettes.
     // `?noNeighbourScenery` (dev only) switches this off for perf A/B runs.
     if (!(import.meta.env.DEV && new URLSearchParams(location.search).has('noNeighbourScenery'))) {
@@ -1049,6 +1380,7 @@ export class Elaris3DRenderer {
       this.continuationScenery.build(this.state, {
         lightweight: this.performanceMode || this.state.currentArea.theme === 'elaris',
       });
+      yield;
     }
 
     const settlementBuildings = townBuildingsInArea(this.state.currentArea.key);
@@ -1062,6 +1394,7 @@ export class Elaris3DRenderer {
     ]);
     this.worldRoot.add(this.vegetation.root);
     this.vegetation.update(this.state.player.x / TILE_SIZE, this.state.player.y / TILE_SIZE, this.performanceMode ? 0 : 1);
+    yield;
     const fallen = hasElarisFallen(this.state);
     if (fallen) for (const board of RESTORATION_MESSAGE_BOARDS.filter(board => board.areaKey === this.state.currentArea.key)) {
       const root = new THREE.Group(); root.name = 'restoration.message-board';
@@ -1080,40 +1413,48 @@ export class Elaris3DRenderer {
       const label = this.createWorldLabel(board.label); label.position.set(0, 2.25, 0); root.add(label);
       this.worldRoot.add(root);
     }
-    const buildSettlement = (buildings: readonly TownBuildingDefinition[]): void => {
-      for (const building of buildings) this.buildTownBuilding(building, !isTownBuildingServing(this.state, building));
-    };
+    const state = this.state;
+    function* buildSettlement(renderer: Elaris3DRenderer, buildings: readonly TownBuildingDefinition[]): Generator<void, void> {
+      for (const building of buildings) {
+        yield* renderer.buildTownBuildingSteps(building, !isTownBuildingServing(state, building));
+        yield;
+      }
+    }
     if (this.state.currentArea.theme === 'elaris') {
       this.entrance = new TownEntrance(this.models, this.state);
       this.worldRoot.add(this.entrance.root);
       this.entrance.build(settlementBuildings.map((building) => building.footprint));
+      yield;
       const environment = composeHeroEnvironment(
         this.state.currentArea.seed,
         settlementBuildings.map((building) => building.footprint),
       );
       this.buildHeroEnvironment(environment);
-      buildSettlement(settlementBuildings);
+      yield* buildSettlement(this, settlementBuildings);
       this.buildTownDefences(fallen);
       this.buildWaterTemple();
       // The permanent sanctuary and travel network survive the fall.
       this.buildSanctuaryBeacon();
+      yield;
     } else if (settlementBuildings.length > 0) {
-      buildSettlement(settlementBuildings);
+      yield* buildSettlement(this, settlementBuildings);
     }
     this.buildTownPaths();
     this.buildRegionalLandmark();
     this.buildFieldSites();
-    this.buildLandscapeTerrain();
+    yield;
+    yield* this.buildLandscapeTerrainSteps();
     const templeElement = TEMPLE_CORNERS[this.state.currentArea.key];
     if (templeElement) {
       this.templeExterior = new TempleExterior(templeElement);
       this.worldRoot.add(this.templeExterior.root);
     }
-    this.syncEntities(true);
+    yield;
+    yield* this.syncEntitySteps(true, ahead);
   }
 
   /** Render the same semantic tile mask that owns collision in the simulation. */
-  private buildLandscapeTerrain(): void {
+  private *buildLandscapeTerrainSteps(): Generator<void, void> {
     const waterPalette=REGIONAL_ART[this.state.currentArea.theme].water;
     const depthMask=new Uint8Array(WORLD_TILES*WORLD_TILES);
     const tiles: Record<Exclude<TerrainKind, 'ground'>, Array<{ x: number; z: number }>> = {
@@ -1123,6 +1464,7 @@ export class Elaris3DRenderer {
       'rock-wall': [],
     };
     for (let tileZ = 0; tileZ < WORLD_TILES; tileZ += 1) {
+      if (tileZ % 32 === 31) yield;
       for (let tileX = 0; tileX < WORLD_TILES; tileX += 1) {
         const kind = terrainAt(this.state.seed, this.state.currentArea, tileX, tileZ);
         // The authored ziggurat already renders these solid tiles; do not add ridge rocks over it.
@@ -1654,9 +1996,9 @@ export class Elaris3DRenderer {
     this.worldRoot.add(root);
   }
 
-  private buildTownBuilding(building: TownBuildingDefinition, ruined = false): void {
+  private *buildTownBuildingSteps(building: TownBuildingDefinition, ruined = false): Generator<void, void> {
     if (building.id === 'arena') {
-      this.buildArena(building, ruined);
+      yield* this.buildArena(building, ruined);
       return;
     }
     const group = new THREE.Group();
@@ -1666,19 +2008,22 @@ export class Elaris3DRenderer {
     this.worldRoot.add(group);
     const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), TOWN_CUT_OPEN);
     const revision = this.worldRevision;
+    // The assembly resolves later; its occluder belongs to the slot built now.
+    const slot = this.world;
     if (!ruined) this.hangTownDoor(group, building, cut);
     const assembly = this.entrance && building.id === 'weaponsmith'
       ? this.entrance.buildForge(group, building, ruined)
       : buildStyledSettlement(this.worldArt!, group, building, ruined);
     void assembly.then((materials) => {
       if (revision !== this.worldRevision || !group.parent) return;
-      this.registerOccluder(group, building.footprint.tilesWide * .43, materials, .24, 'world');
+      this.registerOccluder(group, building.footprint.tilesWide * .43, materials, .24, 'world', slot);
       for (const material of materials) material.clippingPlanes = [cut];
     });
     const label = this.createWorldLabel(townBuildingStatusLabel(this.state, building));
     label.position.set(0, building.id === 'church' ? 8 : building.id === 'magic-shop' ? 8.7 : 5.5, 0);
     group.add(label);
-    this.addTownRoom(building, ruined, group, cut, label);
+    yield;
+    yield* this.addTownRoom(building, ruined, group, cut, label);
     this.addRestorationScaffolding(group, building);
     addElarisEntranceArt(group, building, ruined, this.worldArt!);
   }
@@ -1699,11 +2044,12 @@ export class Elaris3DRenderer {
   }
 
   /** Furnish a walk-in building's room in the world, inside its own walls. */
-  private addTownRoom(building: TownBuildingDefinition, ruined: boolean, shell: THREE.Group,
-    cut: THREE.Plane, label: THREE.Sprite): void {
-    const room = new TownRoom(this.models, building, ruined);
+  private *addTownRoom(building: TownBuildingDefinition, ruined: boolean, shell: THREE.Group,
+    cut: THREE.Plane, label: THREE.Sprite): Generator<void, void> {
+    const room = new TownRoom(this.models, building, ruined, true);
     this.worldRoot.add(room.root);
     this.townRooms.push({ room, shell, cut, label });
+    yield* room.construction;
   }
 
   /** Hang the doorway's leaf on a hinge that swings it inward as the player nears. */
@@ -1738,7 +2084,7 @@ export class Elaris3DRenderer {
    * The open-air arena: a sand oval fenced by posts and rails, with a gap at
    * its gate. The fence stands on the same ellipse the simulation collides with.
    */
-  private buildArena(building: TownBuildingDefinition, ruined = false): void {
+  private *buildArena(building: TownBuildingDefinition, ruined = false): Generator<void, void> {
     const { footprint, interiorTheme } = building;
     const shell = townBuildingShell(building);
     const group = new THREE.Group();
@@ -1811,7 +2157,8 @@ export class Elaris3DRenderer {
     const label = this.createWorldLabel(townBuildingStatusLabel(this.state, building));
     label.position.set(0, 3.2, -radiusZ);
     group.add(label);
-    this.addTownRoom(building, ruined, group, new THREE.Plane(new THREE.Vector3(0, -1, 0), TOWN_CUT_OPEN), label);
+    yield;
+    yield* this.addTownRoom(building, ruined, group, new THREE.Plane(new THREE.Vector3(0, -1, 0), TOWN_CUT_OPEN), label);
     addElarisEntranceArt(group, building, ruined, this.worldArt!);
   }
 
@@ -1849,29 +2196,44 @@ export class Elaris3DRenderer {
   }
 
   private syncEntities(force = false): void {
+    const steps = this.syncEntitySteps(force, false);
+    while (!steps.next().done) { /* run every step now */ }
+  }
+
+  /**
+   * Reconcile entity visuals with the state, yielding after every few new
+   * visuals. `ahead` (building a neighbour's slot) leaves the scene-wide
+   * resource layers and door memory alone; the swap syncs those.
+   */
+  private *syncEntitySteps(force: boolean, ahead: boolean): Generator<void, void> {
     const signature = this.computeEntitySignature();
     if (!force && signature === this.entitySignature) return;
     this.detectEntityEffects(force);
     this.entitySignature = signature;
     const live = new Set<string>();
-    const sync = (key: string, visualSignature: string, create: () => void): void => {
+    let created = 0;
+    /** True when a new visual was built; the caller may then yield. */
+    const sync = (key: string, visualSignature: string, create: () => void): boolean => {
       live.add(key);
-      if (this.entityVisuals.get(key)?.signature === visualSignature) return;
+      if (this.entityVisuals.get(key)?.signature === visualSignature) return false;
       this.removeEntityVisual(key);
       const index = this.entityRoot.children.length;
       create();
       const root = this.entityRoot.children[index];
       if (root) this.entityVisuals.set(key, { signature: visualSignature, root });
+      if (++created < 6) return false;
+      created = 0;
+      return true;
     };
     const doorIds = new Set(this.state.buildings
       .filter((building) => building.definitionId.includes('door') || building.definitionId.includes('gate'))
       .map((building) => building.id));
-    for (const id of [...this.doorOpenness.keys()]) if (!doorIds.has(id)) this.doorOpenness.delete(id);
+    if (!ahead) for (const id of [...this.doorOpenness.keys()]) if (!doorIds.has(id)) this.doorOpenness.delete(id);
     for (const node of this.state.resourceNodes) {
-      sync(`resource:${node.id}`, `${node.kind}:${node.x}:${node.y}:${node.hp > 0}`, () => this.buildResourceNode(node));
+      if (sync(`resource:${node.id}`, `${node.kind}:${node.x}:${node.y}:${node.hp > 0}`, () => this.buildResourceNode(node))) yield;
     }
     for (const creature of this.state.wildCreatures) {
-      sync(`creature:${creature.id}`, `${creature.speciesId}:${creature.level}`, () => {
+      if (sync(`creature:${creature.id}`, `${creature.speciesId}:${creature.level}`, () => {
       const position = worldToThree(creature.x, creature.y);
       const rig = createCreatureRig(creature.speciesId);
       rig.root.position.set(position.x, 0, position.z);
@@ -1890,7 +2252,9 @@ export class Elaris3DRenderer {
       this.creatureRigs.set(creature.id, rig);
       this.entityRoot.add(rig.root);
       this.modelCount += 1;
-      });
+      // A rig costs about as much as a handful of trees.
+      created += 5;
+      })) yield;
     }
     for (const drop of this.state.groundDrops) {
       sync(`drop:${drop.id}`, `${drop.resource}:${drop.x}:${drop.y}:${drop.amount}`, () => {
@@ -1907,7 +2271,7 @@ export class Elaris3DRenderer {
       });
     }
     for (const building of this.state.buildings) {
-      sync(`building:${building.id}`, this.buildingVisualSignature(building), () => this.buildPlacedStructure(building));
+      if (sync(`building:${building.id}`, this.buildingVisualSignature(building), () => this.buildPlacedStructure(building))) yield;
     }
     for (const container of this.state.containers) {
       sync(`container:${container.id}`, `${container.kind}:${container.x}:${container.y}:${container.opened}`, () => {
@@ -1926,8 +2290,10 @@ export class Elaris3DRenderer {
       });
     }
     for (const key of this.entityVisuals.keys()) if (!live.has(key)) this.removeEntityVisual(key);
-    this.resourceGrounding.sync(this.state.resourceNodes,this.state.currentArea.theme);
-    this.contactShadows.syncResources(this.state.resourceNodes);
+    if (!ahead) {
+      this.resourceGrounding.sync(this.state.resourceNodes,this.state.currentArea.theme);
+      this.contactShadows.syncResources(this.state.resourceNodes);
+    }
     this.entrance?.syncUnderstory();
     this.vegetation?.syncStructures();
     this.constructionArt.sync();
@@ -3124,9 +3490,12 @@ export class Elaris3DRenderer {
     if (this.performanceMode && time - this.lastFrameAt < 1000 / 30 - 1) return;
     const deltaSeconds = Math.min(0.05, Math.max(0, (time - this.lastFrameAt) / 1000));
     this.lastFrameAt = time;
-    const areaChanged = this.state.currentArea.key !== this.areaKey;
-    if (areaChanged
-      || this.restorationSignature !== `${hasElarisFallen(this.state)}:${JSON.stringify(this.state.restoration)}`) {
+    const areaChanged = this.liveState.currentArea.key !== this.areaKey;
+    const restorationChanged = this.restorationSignature !== this.currentRestorationSignature();
+    if (areaChanged && !restorationChanged && this.canSwapTo(this.liveState.currentArea.key)) {
+      // A walking crossing into a neighbour built ahead: no rebuild, no cover.
+      this.swapToSpare();
+    } else if (areaChanged || restorationChanged) {
       this.rebuildWorld();
       // Only area changes run under the travel cover; a restoration rebuild
       // happens mid-play and must keep drawing.
@@ -3135,6 +3504,7 @@ export class Elaris3DRenderer {
     // While the new area compiles behind the travel cover, keep the last image.
     if (this.areaPreparing) return;
     this.areaFramesDrawn++;
+    this.buildAhead();
     if (time - this.lastSyncAt > 240) {
       this.lastSyncAt = time;
       this.syncEntities();
@@ -3391,13 +3761,15 @@ export class Elaris3DRenderer {
     scale?: { x: number; y: number; z: number },
   ): Promise<THREE.Group> {
     const revision = this.worldRevision;
+    const slot = this.world;
     const options = targetHeight === undefined && tint === undefined
       ? {}
       : { ...(targetHeight === undefined ? {} : { targetHeight }), ...(tint === undefined ? {} : { tint }) };
     return this.models.instantiate(key, options).then((model) => {
       let ancestor: THREE.Object3D = parent;
       while (ancestor.parent) ancestor = ancestor.parent;
-      if (revision !== this.worldRevision || ancestor !== this.scene) {
+      // A slot built ahead is not in the scene yet; its group is the root.
+      if (revision !== this.worldRevision || (ancestor !== this.scene && ancestor !== slot.group)) {
         this.disposeObject(model);
         return model;
       }
@@ -3406,7 +3778,7 @@ export class Elaris3DRenderer {
       if (scale) model.scale.set(scale.x, scale.y, scale.z);
       parent.add(model);
       model.userData.modelAssetInstance = true;
-      this.modelCount += 1;
+      slot.modelCount += 1;
       return model;
     }).catch((error: unknown) => {
       console.warn(`[3d] Unable to load ${key}; keeping procedural fallback.`, error);
@@ -3420,10 +3792,11 @@ export class Elaris3DRenderer {
     materials: readonly THREE.Material[],
     minimumOpacity: number,
     scope: SceneOccluder['scope'],
+    slot: WorldSlot = this.world,
   ): void {
     if (materials.length === 0) return;
     for (const material of materials) { material.transparent = true; material.forceSinglePass = true; }
-    this.occluders.push({
+    slot.occluders.push({
       object,
       radius,
       minimumOpacity,

@@ -25,6 +25,12 @@ const profiles: Record<AreaThemeId, { height: number; rx: number; rz: number }> 
 export class TerrainRelief {
   readonly data = new Uint8Array(SIZE * SIZE);
   readonly texture = new THREE.DataTexture(this.data, SIZE, SIZE, THREE.RedFormat);
+  /**
+   * Heights that `heightAt` reads. Normally the drawn `data`; while a
+   * neighbour's world is being built ahead it points at that area's heights,
+   * so its ground and strips bend to its own relief.
+   */
+  sampling: Uint8Array = this.data;
   private readonly uniform = { value: this.texture };
   private readonly patched = new WeakSet<THREE.Material>();
   private readonly meshes = new WeakSet<THREE.Object3D>();
@@ -37,13 +43,32 @@ export class TerrainRelief {
   }
 
   rebuild(state: GameState): void {
-    this.data.fill(0);
+    const steps = this.compute(state);
+    let step = steps.next();
+    while (!step.done) step = steps.next();
+    this.apply(step.value);
+  }
+
+  /** Show heights computed by `compute` (an area swap or a rebuild). */
+  apply(heights: Uint8Array): void {
+    this.data.set(heights);
+    this.texture.needsUpdate = true;
+  }
+
+  /**
+   * Compute an area's relief into a new buffer, yielding between row bands
+   * so it can be spread over frames.
+   */
+  *compute(state: GameState): Generator<void, Uint8Array> {
+    const data = new Uint8Array(SIZE * SIZE);
     // Interiors have authored floors; temple exteriors retain their approaches.
     const areas = new Map<string, { area: AreaDescriptor; precinct: ReturnType<typeof townPrecinctForArea>;
       sites: ReturnType<typeof areaSites>; variation: number; sin: number; cos: number }>();
     const distances = new Float32Array(SIZE * SIZE).fill(1000);
     const heights = new Float32Array(SIZE * SIZE);
-    for (let row = 0; row < SIZE; row++) for (let col = 0; col < SIZE; col++) {
+    for (let row = 0; row < SIZE; row++) {
+      if (row % 24 === 23) yield;
+      for (let col = 0; col < SIZE; col++) {
       const x = col - BORDER, z = row - BORDER;
       const dx = Math.floor(x / WORLD_TILES), dz = Math.floor(z / WORLD_TILES);
       const ax = state.currentArea.x + dx, az = state.currentArea.y + dz;
@@ -80,7 +105,9 @@ export class TerrainRelief {
         heights[index] = Math.max(heights[index]!, profile.height * falloff * falloff);
       }
       heights[index] = heights[index]! * smooth(Math.min(lx, lz, WORLD_TILES - lx, WORLD_TILES - lz) / 10);
+      }
     }
+    yield;
     // Distance to water, bridges, level precincts and temple reservations.
     // A twelve-tile transition keeps banks level without abrupt cut-off slopes.
     for (let row = 0; row < SIZE; row++) for (let col = 0; col < SIZE; col++) {
@@ -92,17 +119,18 @@ export class TerrainRelief {
       const i = row * SIZE + col;
       if (col < SIZE - 1) distances[i] = Math.min(distances[i]!, distances[i + 1]! + 1);
       if (row < SIZE - 1) distances[i] = Math.min(distances[i]!, distances[i + SIZE]! + 1);
-      this.data[i] = Math.round(255 * heights[i]! * smooth((distances[i]! - 2) / 12) / HEIGHT_RANGE);
+      data[i] = Math.round(255 * heights[i]! * smooth((distances[i]! - 2) / 12) / HEIGHT_RANGE);
     }
-    this.texture.needsUpdate = true;
+    return data;
   }
 
   heightAt(x: number, z: number): number {
     const u = THREE.MathUtils.clamp(x + BORDER, 0, SIZE - 1), v = THREE.MathUtils.clamp(z + BORDER, 0, SIZE - 1);
     const col = Math.min(SIZE - 2, Math.floor(u)), row = Math.min(SIZE - 2, Math.floor(v));
     const i = row * SIZE + col, fx = u - col, fz = v - row;
-    return THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.data[i]!, this.data[i + 1]!, fx),
-      THREE.MathUtils.lerp(this.data[i + SIZE]!, this.data[i + SIZE + 1]!, fx), fz) * HEIGHT_RANGE / 255;
+    const data = this.sampling;
+    return THREE.MathUtils.lerp(THREE.MathUtils.lerp(data[i]!, data[i + 1]!, fx),
+      THREE.MathUtils.lerp(data[i + SIZE]!, data[i + SIZE + 1]!, fx), fz) * HEIGHT_RANGE / 255;
   }
 
   /** Undo the ground's bend along short ray segments for wall/roof aiming. */
@@ -123,9 +151,21 @@ export class TerrainRelief {
 
   /** The floor uses actual geometry for correct normals and pointer picking. */
   groundGeometry(width: number, depth: number, centerX: number, centerZ: number): THREE.PlaneGeometry {
+    const steps = this.groundGeometrySteps(width, depth, centerX, centerZ);
+    let step = steps.next();
+    while (!step.done) step = steps.next();
+    return step.value;
+  }
+
+  /** `groundGeometry`, yielding between bands so it can be spread over frames. */
+  *groundGeometrySteps(width: number, depth: number, centerX: number, centerZ: number): Generator<void, THREE.PlaneGeometry> {
     const geometry = new THREE.PlaneGeometry(width, depth, Math.ceil(width), Math.ceil(depth)).rotateX(-Math.PI / 2);
     const positions = geometry.getAttribute('position');
-    for (let i = 0; i < positions.count; i++) positions.setY(i, this.heightAt(positions.getX(i) + centerX, positions.getZ(i) + centerZ));
+    for (let i = 0; i < positions.count; i++) {
+      if (i % 8192 === 8191) yield;
+      positions.setY(i, this.heightAt(positions.getX(i) + centerX, positions.getZ(i) + centerZ));
+    }
+    yield;
     geometry.computeVertexNormals();
     return geometry;
   }

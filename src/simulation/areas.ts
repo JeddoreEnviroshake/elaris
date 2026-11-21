@@ -253,6 +253,32 @@ export function previewAreaResourceNodes(state: GameState, descriptor: AreaDescr
     .filter((node) => isResourceClearOfRoad(descriptor.key, node));
 }
 
+/** The live slices an area occupies while it is the current area. */
+export type AreaActivationPreview = Pick<GameState,
+  'currentArea' | 'resourceNodes' | 'wildCreatures' | 'groundDrops' | 'containers' | 'buildings'>;
+
+/**
+ * Read-only: what `activateArea` would put in the live slices if the player
+ * entered `descriptor` now. The renderer builds a neighbour's world from this
+ * before the player crosses. Never writes to state, so a preview neither
+ * visits the region nor generates its legacy containers into the save.
+ */
+export function previewAreaActivation(state: GameState, descriptor: AreaDescriptor): AreaActivationPreview {
+  const saved = state.visitedAreas[descriptor.key];
+  const area = saved ?? createAreaSnapshot(state, descriptor);
+  const authored = describeArea(state.seed, area.x, area.y);
+  return {
+    currentArea: activeAreaDescriptor({ ...area, ...authored }),
+    resourceNodes: saved ? saved.resourceNodes : area.resourceNodes.filter((node) => isResourceClearOfRoad(descriptor.key, node)),
+    wildCreatures: area.wildCreatures,
+    groundDrops: area.groundDrops,
+    containers: Array.isArray(area.containers) ? area.containers : generateAreaContainers(
+      area.seed, area.key, townBuildingsInArea(area.key).length > 0, area, state.seed, area.key,
+    ),
+    buildings: area.buildings,
+  };
+}
+
 /** Persist the old region and restore or deterministically create its neighbor. */
 export function enterAdjacentArea(state: GameState, direction: Facing): boolean {
   const dx = direction === 'left' ? -1 : direction === 'right' ? 1 : 0;

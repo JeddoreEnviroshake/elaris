@@ -160,6 +160,8 @@ export interface WorldSceneData {
    * instead of freezing the first visible frame.
    */
   areaPresented?: () => boolean;
+  /** True when a walking crossing into `areaKey` needs no travel cover (the 3D renderer built it ahead). */
+  seamlessArea?: (areaKey: string) => boolean;
   globalBalance?: GlobalBalanceService;
   /** System-level controls surfaced inside the Admin menu. */
   system?: AdminSystemControls;
@@ -249,6 +251,7 @@ export class WorldScene extends Phaser.Scene {
   private onCriticalChanged: () => void = () => {};
   private onTransitionStarted: () => void = () => {};
   private areaPresented: () => boolean = () => true;
+  private seamlessArea: (areaKey: string) => boolean = () => false;
   private globalBalance = globalBalanceService;
 
   private systemControls: AdminSystemControls = {};
@@ -492,6 +495,7 @@ export class WorldScene extends Phaser.Scene {
     }
     this.onTransitionStarted = data.onTransitionStarted ?? (() => {});
     this.areaPresented = data.areaPresented ?? (() => true);
+    this.seamlessArea = data.seamlessArea ?? (() => false);
     this.systemControls = data.system ?? {};
   }
 
@@ -920,7 +924,8 @@ export class WorldScene extends Phaser.Scene {
     if (templeEvents.length) { this.hud.showFeedback(templeEvents.join(' · '), true); this.onCriticalChanged(); }
     this.templeObjective?.update(templeGuidance(this.state));
     if (this.state.currentArea.key !== areaKeyBeforeMovement) {
-      this.beginAreaTransition();
+      if (this.seamlessArea(this.state.currentArea.key)) this.continueAcrossBorder();
+      else this.beginAreaTransition();
       return;
     }
     if (this.simulationVisualsDirty) {
@@ -2787,6 +2792,26 @@ export class WorldScene extends Phaser.Scene {
     if (result.ok) { this.simulationVisualsDirty = true; this.onCriticalChanged(); }
     this.refreshHudNow();
     if (this.state.currentArea.key !== areaBefore) this.beginAreaTransition();
+  }
+
+  /**
+   * A walking crossing into a neighbour the 3D renderer already built: no
+   * travel cover. Area-bound menus close, the Phaser-side indexes rebuild at
+   * once, and a name label stands in for the reveal.
+   */
+  private continueAcrossBorder(): void {
+    resetGridMovement(this.gridMovement);
+    this.buildMenu.close();
+    this.buildingItemMenu.close();
+    this.hud.closeFacility();
+    this.onTransitionStarted();
+    this.rebuildAreaWorld();
+    this.hud.showFeedback(areaDisplayName(this.state), true);
+    if (this.transitionSaveTimer !== null) clearTimeout(this.transitionSaveTimer);
+    this.transitionSaveTimer = setTimeout(() => {
+      this.transitionSaveTimer = null;
+      if (this.sys.isActive()) this.onCriticalChanged();
+    }, 260);
   }
 
   private beginAreaTransition(): void {

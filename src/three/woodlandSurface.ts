@@ -6,9 +6,23 @@ import { townBuildingsInArea } from '../content/townBuildings';
 /** A presentation-only signed distance field. Continuous road curves replace
  * staircase tile edges; collision, construction and saved terrain stay intact. */
 export function woodlandSurfaceData(areaKey: string, resolution = WORLD_TILES * 2): Uint8Array {
+  return drain(woodlandSurfaceDataSteps(areaKey, resolution));
+}
+
+/** Run a build generator to completion. */
+export function drain<T>(steps: Generator<void, T>): T {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** `woodlandSurfaceData`, yielding between row bands so it can be spread over frames. */
+export function* woodlandSurfaceDataSteps(areaKey: string, resolution = WORLD_TILES * 2): Generator<void, Uint8Array> {
   const data = new Uint8Array(resolution * resolution * 4);
   const roads = roadsForArea(areaKey), buildings = townBuildingsInArea(areaKey);
+  const band = Math.max(1, Math.floor(16384 / resolution));
   for (let row = 0; row < resolution; row++) for (let col = 0; col < resolution; col++) {
+    if (col === 0 && row % band === band - 1) yield;
     const x = (col + .5) * WORLD_TILES / resolution, z = (row + .5) * WORLD_TILES / resolution;
     let distance = roads.square ? roads.square.radius - Math.hypot(x - roads.square.x, z - roads.square.y) : -100;
     for (const { start, end, width } of roads.segments) {
@@ -32,7 +46,11 @@ export function woodlandSurfaceData(areaKey: string, resolution = WORLD_TILES * 
 }
 
 export function woodlandSurfaceTexture(areaKey: string, size = WORLD_TILES * 2): THREE.DataTexture {
-  const texture = new THREE.DataTexture(woodlandSurfaceData(areaKey, size), size, size);
+  return drain(woodlandSurfaceTextureSteps(areaKey, size));
+}
+
+export function* woodlandSurfaceTextureSteps(areaKey: string, size = WORLD_TILES * 2): Generator<void, THREE.DataTexture> {
+  const texture = new THREE.DataTexture(yield* woodlandSurfaceDataSteps(areaKey, size), size, size);
   texture.minFilter = texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
   return texture;

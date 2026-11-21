@@ -90,14 +90,21 @@ export class TownRoom {
   /** Whether furniture currently casts sun shadows; null until first applied. */
   private furnitureShadows: boolean | null = null;
   private shadowRefreshCountdown = 0;
+  /**
+   * The room's build. Run to completion in the constructor unless
+   * `deferBuild` is set; then the caller steps it, a few props at a time, so
+   * a world built ahead spreads the room over frames.
+   */
+  readonly construction: Generator<void, void>;
 
-  constructor(models: ModelLibrary, readonly building: TownBuildingDefinition, readonly ruined: boolean) {
+  constructor(models: ModelLibrary, readonly building: TownBuildingDefinition, readonly ruined: boolean, deferBuild = false) {
     this.shell = townBuildingShell(building);
     this.interior = ruined ? null : interiorDefinitionById(building.interiorId);
     this.root.name = `town-room:${building.id}`;
     this.root.position.set(building.footprint.tileX, 0, building.footprint.tileY);
     this.art = new QuaterniusArt(models, this.root);
-    this.build();
+    this.construction = this.build();
+    if (!deferBuild) while (!this.construction.next().done) { /* build now */ }
   }
 
   /** Whether a three.js x/z point (tiles) is between this building's walls. */
@@ -237,7 +244,7 @@ export class TownRoom {
   /** Stop late-arriving models from attaching; the renderer disposes the meshes with worldRoot. */
   retire(): void { this.art.retire(); }
 
-  private build(): void {
+  private *build(): Generator<void, void> {
     const theme = this.building.interiorTheme;
     const floorColor = colorOf(theme.surface, theme.exteriorWall);
     const accentColor = colorOf(theme.accent, theme.exteriorAccent);
@@ -264,10 +271,14 @@ export class TownRoom {
         this.addRug(width, depth, this.building.id === 'tavern' ? 0x744e43 : this.building.id === 'church' ? 0x4a6473 : 0x65516f);
       }
     }
+    yield;
     buildInteriorCraft(this.root, this.building, this.ruined);
     if (!this.interior) return;
+    yield;
 
+    let props = 0;
     for (const prop of this.interior.props) {
+      if (++props % 4 === 0) yield;
       const propRoot = new THREE.Group();
       propRoot.name = `interior-prop:${prop.prefab}:${prop.id}`;
       propRoot.position.set(prop.x, this.shell.kind === 'room' ? 0.03 : 0.1, prop.y);
@@ -284,8 +295,12 @@ export class TownRoom {
         this.creatures.push({ rig, phase: prop.x, baseX: prop.x, baseZ: prop.y });
       }
     }
-    for (const spawn of this.interior.npcSpawns) this.addNpc(spawn.npcId, spawn.activity, spawn.x, spawn.y, spawn.facing);
-    this.interior.patrons.forEach((patron, index) => {
+    for (const spawn of this.interior.npcSpawns) {
+      yield;
+      this.addNpc(spawn.npcId, spawn.activity, spawn.x, spawn.y, spawn.facing);
+    }
+    yield;
+    for (const [index, patron] of this.interior.patrons.entries()) {
       const rig = createPlayerRig({ cloth: index % 2 ? 0x54796d : 0x805346, leather: 0x3f3128, skin: 0xb9825e, boot: 0x241c18, cloak: 0x3d4c42 }, 'compact');
       rig.root.name = `interior-patron:${index}`;
       rig.root.position.set(patron.x, 0.06, patron.y);
@@ -293,7 +308,8 @@ export class TownRoom {
       rig.root.scale.setScalar(0.88);
       this.root.add(rig.root);
       this.patrons.push(rig);
-    });
+    }
+    yield;
     this.addEmbers(glowColor);
     // Character rigs carry a held staff's glow light. Rooms own no lights: one
     // that appeared as the player walked near would change the scene's light

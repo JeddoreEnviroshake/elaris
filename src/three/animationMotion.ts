@@ -40,8 +40,13 @@ interface Track {x:number;z:number;heading:number;time:number;phase:number;speed
 /** Weak ownership means region changes cannot retain old animation tracks. */
 export class MotionTracker {
   private readonly tracks=new WeakMap<THREE.Object3D,Track>();
+  private originX=0;
+  private originZ=0;
   speed(root:THREE.Object3D):number{return this.tracks.get(root)?.speed??0;}
+  /** The drawn area changed under a walking player: every position moved by (dx, dz) without anyone moving. */
+  shiftOrigin(dx:number,dz:number):void{this.originX-=dx;this.originZ-=dz;}
   sample(root:THREE.Object3D,time:number,x:number,z:number,heading:number,stride=.74):AnimationFrame {
+    x+=this.originX;z+=this.originZ;
     let track=this.tracks.get(root);
     if(!track){track={x,z,heading,time,phase:0,speed:0,frame:{deltaSeconds:1/60,speed:0,phase:0,turn:0}};this.tracks.set(root,track);return track.frame;}
     const dt=Math.max(.001,(time-track.time)/1000),distance=Math.hypot(x-track.x,z-track.z);

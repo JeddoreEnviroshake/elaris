@@ -7,7 +7,7 @@ import { terrainAtWithBuildings, type TerrainKind } from '../simulation/landscap
 import type { GameState } from '../simulation/state';
 import { REGIONAL_ART, REGIONAL_SCENE_PALETTE } from './regionalPalette';
 import { meadowMaterial, entranceRoadMaterial } from './townEntrance';
-import { woodlandSurfaceTexture } from './woodlandSurface';
+import { drain, woodlandSurfaceTextureSteps } from './woodlandSurface';
 import type { TerrainRelief } from './terrainRelief';
 
 // Beyond the farthest normal fog distance, including diagonal approaches.
@@ -32,16 +32,24 @@ export function continuationRegions(state: GameState) {
 
 /** Scenery only: never generates entities, visits regions, or changes collision. */
 export function buildAreaContinuation(state: GameState, currentSurface: THREE.Texture, relief?: TerrainRelief): THREE.Group {
+  return drain(buildAreaContinuationSteps(state, currentSurface, relief));
+}
+
+/** `buildAreaContinuation`, yielding between pieces so it can be spread over frames. */
+export function* buildAreaContinuationSteps(state: GameState, currentSurface: THREE.Texture,
+  relief?: TerrainRelief): Generator<void, THREE.Group> {
   const root = new THREE.Group();
   root.name = 'landscape.area-continuation';
   for (const { area, dx, dy, minX, minY, maxX, maxY } of continuationRegions(state)) {
     const origin = new THREE.Vector2(dx * WORLD_TILES, dy * WORLD_TILES);
     const group = new THREE.Group();
     group.name = `continuation.${area.key}`;
-    const surface = woodlandSurfaceTexture(area.key, WORLD_TILES);
+    const surface = yield* woodlandSurfaceTextureSteps(area.key, WORLD_TILES);
+    const groundGeometry = relief
+      ? yield* relief.groundGeometrySteps(maxX - minX, maxY - minY, origin.x + (minX + maxX) / 2, origin.y + (minY + maxY) / 2)
+      : new THREE.PlaneGeometry(maxX - minX, maxY - minY).rotateX(-Math.PI / 2);
     const ground = new THREE.Mesh(
-      relief?.groundGeometry(maxX - minX, maxY - minY, origin.x + (minX + maxX) / 2, origin.y + (minY + maxY) / 2)
-        ?? new THREE.PlaneGeometry(maxX - minX, maxY - minY).rotateX(-Math.PI / 2),
+      groundGeometry,
       meadowMaterial(REGIONAL_SCENE_PALETTE[area.theme].ground, surface, area.theme, origin),
     );
     ground.position.set(origin.x + (minX + maxX) / 2, -.08, origin.y + (minY + maxY) / 2);
@@ -80,7 +88,9 @@ export function buildAreaContinuation(state: GameState, currentSurface: THREE.Te
       'shallow-water': [], 'deep-water': [], bridge: [], 'rock-wall': [], road: [],
     };
     const buildings = state.visitedAreas[area.key]?.buildings ?? [];
+    yield;
     for (let y = minY; y < maxY; y++) for (let x = minX; x < maxX; x++) {
+      if (x === minX && (y - minY) % 40 === 39) yield;
       const kind = terrainAtWithBuildings(state.seed, area, buildings, x, y);
       if (kind !== 'ground') tiles[kind].push({ x, y });
       else if (isRoadTile(area.key, x, y)) tiles.road.push({ x, y });
@@ -108,6 +118,7 @@ export function buildAreaContinuation(state: GameState, currentSurface: THREE.Te
     add('rock-wall', .95, .39, new THREE.MeshStandardMaterial({ color: area.theme === 'mountain' ? 0x737e78 : 0x59635e, roughness: 1 }));
     if (tiles.road.length) add('road', 0, -.025, entranceRoadMaterial(undefined, surface, origin));
     root.add(group);
+    yield;
   }
   return root;
 }

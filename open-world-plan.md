@@ -3,7 +3,8 @@
 Status: Phase 0 (measure) done on desktop on 2026-11-16, and the phone reading
 is still pending. Phase 1 (draw across borders) built on 2026-11-20 and measured
 on desktop; see "Phase 1 results". Phase 2 step 1 (no shader recompiles on
-crossing) built 2026-11-21. Phase 2 steps 2–3 and Phases 3–6 are not started. Written
+crossing) and step 2 (walking crossings swap a world built ahead, no travel
+cover) built 2026-11-21. Phase 2 step 3 and Phases 3–6 are not started. Written
 2026-11-16. The decisions are listed first so they can be overturned in one place.
 
 ## Goal
@@ -277,7 +278,7 @@ Phase 2 is built in steps. Each step ships on its own.
    needs the world-scoped renderer state (town rooms, door pivots,
    occluders, vegetation stream, terrain relief, entity visuals) grouped
    into one swappable object first. The travel cover can then go for
-   walking crossings.
+   walking crossings. (Done 2026-11-21, below.)
 3. **Chunk streaming** as described above, replacing whole-area builds.
 
 #### Phase 2 step 1 results (2026-11-21)
@@ -327,6 +328,70 @@ and slow frames per area change, and which scenery lights are unlit and why)
 and `first-visit-profile.perf.ts` (CPU profile summary). Note that Chrome
 caches compiled shaders on disk within one Playwright launch, so only the
 first test in a run measures cold compiles.
+
+#### Phase 2 step 2 results (2026-11-21)
+
+Walking across a border no longer shows the travel cover or rebuilds the
+world. Teleports, respawns and temple doors still take the full load.
+
+How it works:
+
+- **One swappable piece per area.** `WorldSlot` (in
+  [Elaris3DRenderer.ts](src/three/Elaris3DRenderer.ts)) holds everything an
+  area's world consists of: world, entity and construction roots, town rooms,
+  door and gate pivots, occluders, vegetation stream, continuation scenery,
+  relief heights, palette, entity visuals and creature rigs. The renderer's old
+  fields became accessors onto the drawn slot, so the rest of the file is
+  unchanged. Raiders, workers, followers, strikes and arrows stay
+  renderer-wide and are cleared on any area change, as the simulation does.
+- **Built ahead in slices.** Within 24 tiles of a border (`BUILD_AHEAD_TILES`),
+  the neighbour's slot is built at most 4 ms per frame
+  (`BUILD_AHEAD_BUDGET_MS`). The build is now one generator,
+  `buildWorldSteps`, which a teleport runs to completion. Terrain relief,
+  ground geometry, the ground texture, continuation strips, the terrain mask,
+  town buildings, walk-in rooms (`TownRoom.construction`) and entity sync all
+  yield partway. The slot is then dressed with relief, its textures uploaded
+  and its shaders compiled, one piece of the world per call within the same
+  budget. Compiling a whole area in one call blocked a frame for about 45 ms.
+- **The neighbour's state without visiting it.** Build code reads
+  `this.state`. While a slot builds, that is a proxy over the live state which
+  answers with `previewAreaActivation` ([areas.ts](src/simulation/areas.ts)):
+  exactly what entering the area would load, read-only and unit-tested against
+  a real visit. It also shifts the player into the neighbour's coordinates and
+  exposes the area being left as visited. After the swap the proxy forwards to
+  the live state, so objects that kept it keep working.
+- **The swap.** WorldScene asks `renderer3d.canSwapTo(key)` after a walking
+  crossing (`WorldSceneData.seamlessArea`). If the slot is ready it skips the
+  cover, rebuilds its Phaser-side indexes, shows the area name as feedback and
+  saves 260 ms later. The renderer then swaps the slot in on the same tick. It
+  moves the camera, camera target, travel anchor, particles and motion tracks
+  by one area width (`MotionTracker.shiftOrigin`), so nothing jumps. Entity
+  visuals reconcile against the live area (only changed ones rebuild).
+- **Walking back is free.** The old area stays as the spare. It is released
+  once the player is more than 48 tiles from its border, so two whole areas
+  are only resident near a border. Near a corner, the neighbour already
+  started is kept unless the other border is clearly nearer.
+
+**Desktop, walking Verdant Reach → Elaris and back** (`walking-crossing.perf.ts`):
+
+| | Before | After |
+|---|---|---|
+| Travel cover on a walking crossing | 1.0–1.4 s | none |
+| World rebuild on crossing | 200–420 ms in one frame | none (`worldRevision` unchanged) |
+| Swap cost | — | 1.2–2.0 ms |
+| Worst frame at the crossing | — | 33 ms (two vsyncs; Phaser's `rebuildAreaWorld` ~20 ms in Elaris) |
+| Worst frame while building ahead | — | 17 ms, none over 33 ms |
+| Releasing the kept area | — | worst frame 17 ms |
+
+Teleport loads are unchanged (`transition-breakdown`: Elaris 386 ms, Verdant
+Reach 257–334 ms). Unit tests pass; the area, town and travel e2e specs show
+only failures that also fail at the previous commit.
+
+Not yet known: phone timings. A build step that takes 17 ms on desktop
+could take 50–70 ms on a phone. The slowest steps left are the arena room and
+the Elaris terrain-mask finish (about 12–17 ms each). Phone memory near a
+border is also unmeasured, since two whole areas are resident there.
+`STEP_DEBUG=1` on `walking-crossing.perf.ts` lists the slowest build steps.
 
 ### Phase 3: Edges and labels
 
