@@ -1,10 +1,20 @@
 # Elaris development checkpoint
 
+## Sprint on the stick — November 21, 2026 (local)
+
+Deployed with part B below (commit `6524cd0`, live entry `index-DLSfj9GJ.js`).
+No Sprint button: the stick sprints from 80% deflection
+(`STICK_SPRINT_MAGNITUDE`), Shift toggles sprint on keyboard (Shift no longer
+slow-walks; `slow` is now unbound). Emptying the bar sets
+`GridMovementState.winded` until stamina reaches `sprintResumeStamina` (25% of
+max, at least one second's cost); the SP bar darkens while winded. Phone feel
+check pending.
+
 ## Seamless borders part B, renderer half — November 21, 2026 (local)
 
-Not committed or deployed. Codex's sim side (B1 chasers cross keeping ids,
-B2 areas keep resting roamers/guards, `AreaActivationPreview.raiders`) is in
-the working tree, also uncommitted. Renderer (`Elaris3DRenderer.ts`): a
+Deployed to hosting from commit `6524cd0` (live entry `index-DLSfj9GJ.js`)
+together with Codex's sim side (B1 chasers cross keeping ids, B2 areas keep
+resting roamers/guards, `AreaActivationPreview.raiders`). Renderer (`Elaris3DRenderer.ts`): a
 walking swap no longer clears raider rigs. `handOverRaiders` shifts carried
 chasers' rigs and smoothed positions by one area width with the frame, moves
 the area-just-left's resting roamers into that slot's own `raiderRoot`, and
