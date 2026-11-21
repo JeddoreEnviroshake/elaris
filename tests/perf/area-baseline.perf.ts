@@ -31,7 +31,7 @@ interface FrameSample {
 interface AreaResult {
   key: string; name: string; theme: string;
   rebuildMs: number | null; transitionMs: number | null;
-  overheadMid: FrameSample; firstPersonMid: FrameSample; overheadCorner: FrameSample;
+  overheadMid: FrameSample; firstPersonMid: FrameSample; overheadCorner: FrameSample; firstPersonCorner: FrameSample;
 }
 
 async function travel(page: Page, x: number, y: number): Promise<void> {
@@ -106,7 +106,9 @@ async function sample(page: Page): Promise<FrameSample> {
 }
 
 test('area load and frame-time baseline', async ({ page }, testInfo) => {
-  await openApp(page, 'render=3d');
+  // PERF_QUERY adds URL flags (e.g. noNeighbourScenery for an A/B run);
+  // PERF_LABEL suffixes the output file so runs do not overwrite each other.
+  await openApp(page, ['render=3d', process.env.PERF_QUERY].filter(Boolean).join('&'));
   await waitForDebugHandles(page);
   await setFirstPerson(page, false);
 
@@ -131,12 +133,15 @@ test('area load and frame-time baseline', async ({ page }, testInfo) => {
     await setFirstPerson(page, false);
     await placePlayer(page, 3, 3);
     const overheadCorner = await sample(page);
-    results.push({ ...loaded, overheadMid, firstPersonMid, overheadCorner });
+    await setFirstPerson(page, true);
+    const firstPersonCorner = await sample(page);
+    await setFirstPerson(page, false);
+    results.push({ ...loaded, overheadMid, firstPersonMid, overheadCorner, firstPersonCorner });
   }
 
   const outDir = path.join(process.cwd(), 'tmp', 'perf');
   fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(path.join(outDir, `area-baseline-${testInfo.project.name}.json`), JSON.stringify(results, null, 2));
+  fs.writeFileSync(path.join(outDir, `area-baseline-${testInfo.project.name}${process.env.PERF_LABEL ? `-${process.env.PERF_LABEL}` : ''}.json`), JSON.stringify(results, null, 2));
 
   const ms = (value: number | null): string => (value == null ? '—' : value.toFixed(1));
   const row = (r: AreaResult): string => [
@@ -145,12 +150,15 @@ test('area load and frame-time baseline', async ({ page }, testInfo) => {
     `${ms(r.overheadMid.workP50)} / ${ms(r.overheadMid.workP95)}`,
     `${ms(r.firstPersonMid.workP50)} / ${ms(r.firstPersonMid.workP95)}`,
     `${ms(r.overheadCorner.workP50)} / ${ms(r.overheadCorner.workP95)}`,
+    `${ms(r.firstPersonCorner.workP50)} / ${ms(r.firstPersonCorner.workP95)}`,
+    `${r.overheadCorner.drawCalls} / ${r.firstPersonCorner.drawCalls}`,
+    `${Math.round(r.overheadCorner.triangles / 1000)}k / ${Math.round(r.firstPersonCorner.triangles / 1000)}k`,
     `${r.overheadMid.fps.toFixed(0)} / ${r.firstPersonMid.fps.toFixed(0)}`,
     `${r.overheadMid.drawCalls} / ${r.firstPersonMid.drawCalls}`,
     `${Math.round(r.overheadMid.triangles / 1000)}k / ${Math.round(r.firstPersonMid.triangles / 1000)}k`,
   ].join(' | ');
   console.log(`\n### ${testInfo.project.name}\n`);
-  console.log('| Area | 3D rebuild ms | Transition ms | Overhead mid work p50/p95 | FP mid work p50/p95 | Overhead corner work p50/p95 | FPS overhead/FP | Draws overhead/FP | Tris overhead/FP |');
-  console.log('|---|---|---|---|---|---|---|---|---|');
+  console.log('| Area | 3D rebuild ms | Transition ms | Overhead mid work p50/p95 | FP mid work p50/p95 | Overhead corner work p50/p95 | FP corner work p50/p95 | Corner draws overhead/FP | Corner tris overhead/FP | FPS overhead/FP | Draws overhead/FP | Tris overhead/FP |');
+  console.log('|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const result of results) console.log(`| ${row(result)} |`);
 });

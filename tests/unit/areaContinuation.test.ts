@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { continuationRegions, AREA_CONTINUATION_DEPTH } from '../../src/three/areaContinuation';
 import { areaApproachLabels } from '../../src/presentation/areaApproach';
 import { createInitialState } from '../../src/simulation/state';
-import { describeArea, enterWorldArea } from '../../src/simulation/areas';
+import { describeArea, enterWorldArea, previewAreaResourceNodes } from '../../src/simulation/areas';
 import { TILE_SIZE, WORLD_TILES, WORLD_PX } from '../../src/config/platform';
 import { isRoadTile } from '../../src/content/roads';
 import { terrainAllows, terrainAt } from '../../src/simulation/landscape';
@@ -42,6 +42,24 @@ describe('area approaches', () => {
     expect(JSON.stringify(state)).toBe(before);
     state.currentArea = describeArea(state.seed, 3, 3);
     expect(continuationRegions(state)).toHaveLength(3);
+  });
+
+  it('previews a neighbour\'s trees and rocks exactly as a first visit generates them, without visiting', () => {
+    const state = createInitialState(42);
+    const east = describeArea(state.seed, 1, 0);
+    const before = JSON.stringify(state);
+    const preview = previewAreaResourceNodes(state, east);
+    expect(preview.length).toBeGreaterThan(20);
+    expect(JSON.stringify(state)).toBe(before);
+    expect(state.visitedAreas[east.key]).toBeUndefined();
+
+    enterWorldArea(state, 1, 0);
+    const visited = state.resourceNodes.map(({ id, kind, x, y }) => ({ id, kind, x, y }));
+    expect(preview.map(({ id, kind, x, y }) => ({ id, kind, x, y }))).toEqual(visited);
+    // Once visited, the preview is the saved state, including felled trees.
+    state.resourceNodes[0]!.hp = 0;
+    enterWorldArea(state, 0, 0);
+    expect(previewAreaResourceNodes(state, east)[0]!.hp).toBe(0);
   });
 
   it('connects settlement roads through wilderness with identical traversable edge tiles', () => {

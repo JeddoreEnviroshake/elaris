@@ -1,8 +1,9 @@
 # Open World Plan
 
 Status: Phase 0 (measure) done on desktop on 2026-11-16, and the phone reading
-is still pending. Nothing else is built. Written 2026-11-16. The decisions are listed
-first so they can be overturned in one place.
+is still pending. Phase 1 (draw across borders) built on 2026-11-20 and measured
+on desktop; see "Phase 1 results". Phases 2–6 are not started. Written
+2026-11-16. The decisions are listed first so they can be overturned in one place.
 
 ## Goal
 
@@ -183,6 +184,68 @@ crossing still loads, but you can now see what's ahead of you.
 
 **Done when:** a screenshot at a border shows continuous ground, rivers and
 trees on both sides, and frame time at a four-area corner is within the budget.
+
+#### Phase 1 results (2026-11-20)
+
+Status: built and measured on desktop hardware GPU. Phone not measured.
+
+What draws past the border now:
+
+- Ground, water, bridges, rock walls and roads, as before
+  ([areaContinuation.ts](src/three/areaContinuation.ts)).
+- **New:** the neighbours' trees, stumps, rocks, ore, plants and berry bushes,
+  plus settlement building exteriors and Elaris's fence perimeter
+  ([areaContinuationScenery.ts](src/three/areaContinuationScenery.ts)).
+  Visited neighbours draw their saved nodes, so felled trees show as stumps.
+  Unvisited ones use `previewAreaResourceNodes`
+  ([areas.ts](src/simulation/areas.ts)), which returns exactly what a first
+  visit generates and never writes to state.
+- Everything is instanced, one batch per 32-tile chunk so culling works.
+  Trees within 24 tiles of the border use full detail; farther trees, and all
+  neighbour trees seen from Elaris or in performance mode, use the regional
+  silhouette. Batched trees dither away between the camera and the player,
+  in place of the per-tree occluder fade.
+- Not yet drawn: decorative ground cover (grass and ferns from
+  `VegetationStream`), player-built structures in visited neighbours, the
+  arena, Elaris's gates and hero dressing, landmarks, and field sites.
+
+Supporting change: [modelLibrary.ts](src/three/modelLibrary.ts) decodes each
+shared texture once (45 decodes, down from 117), which roughly halved the time
+to load all 34 Quaternius models (about 140 → 70 ms, desktop). Streaming in
+Phase 2 will load models during play, so this matters more there.
+
+How it was measured: `tests/perf/area-baseline.perf.ts` now also samples
+first person at the corner. `PERF_QUERY=noNeighbourScenery` (a DEV-only URL
+flag) turns the new scenery off for an A/B run, and `PERF_LABEL` names the
+output file. `tests/perf/border-screenshots.perf.ts` captures overhead and
+first-person views at three borders.
+
+**Desktop A/B** (3D frame work p95 ms; triangles):
+
+| Area | Overhead mid p95 off / on | Corner overhead p95 off / on | Corner tris off / on | FP mid tris off / on |
+|---|---|---|---|---|
+| Elaris | 5.6 / 6.7 | 3.2 / 4.3 | 290k / 290k | 778k / 783k |
+| Verdant Reach | 3.8 / 5.3 | 2.7 / 4.1 | 258k / 274k | 461k / 530k |
+| Sylvaren | 4.8 / 5.5 | 3.3 / 4.2 | 350k / 367k | 665k / 709k |
+| Dusky Forest | 4.2 / 4.6 | 3.0 / 3.6 | 338k / 354k | 623k / 682k |
+| Iron Highlands | 3.0 / 3.5 | 2.2 / 2.6 | 253k / 272k | 377k / 419k |
+
+Reading it:
+
+1. **Budget met on desktop.** Every four-area corner stays far below the
+   same area's mid-area p95, which is the Phase 1 budget. Overhead mid-area
+   triangles are identical with and without the scenery (culling works).
+   First person, which sees farther, draws 5–15% more triangles.
+2. The "on" run was about 0.5 ms slower everywhere, including the mountain
+   area where little was added, so part of the p95 difference is run-to-run
+   noise. Treat differences under ~1 ms as noise.
+3. A first version used one batch per neighbour strip. It added 40–65% more
+   triangles even mid-area, because a strip-sized bounding sphere is never
+   culled. Chunked batches fixed that.
+4. **The 2026-11-16 baseline is out of date.** Elaris overhead p95 is now
+   about 6 ms, against 18.7 ms then, with half the draw calls. The renderer
+   changed in between. Re-take Phase 0 on the phone before relying on its
+   numbers.
 
 ### Phase 2: Chunk streaming replaces `rebuildWorld`
 

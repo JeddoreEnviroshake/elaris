@@ -238,6 +238,21 @@ function createAreaSnapshot(state: GameState, descriptor: AreaDescriptor): AreaS
   };
 }
 
+/**
+ * Read-only view of a region's resource nodes for drawing across a border:
+ * its saved nodes once visited, otherwise exactly what a first visit would
+ * generate (minus roadside nodes, as activation removes them). Never writes
+ * to state, so looking at a region does not count as visiting it.
+ */
+export function previewAreaResourceNodes(state: GameState, descriptor: AreaDescriptor): readonly ResourceNodeState[] {
+  const saved = state.visitedAreas[descriptor.key];
+  if (saved) return saved.resourceNodes;
+  const weights = regionalIdentityForArea(descriptor.key)?.resourceWeights ?? THEMES[descriptor.theme].weights;
+  return generateAreaResourceNodes(descriptor.seed, weights, townBuildingsInArea(descriptor.key).length > 0,
+    state.gameBalance.objects, descriptor, state.seed, descriptor.key)
+    .filter((node) => isResourceClearOfRoad(descriptor.key, node));
+}
+
 /** Persist the old region and restore or deterministically create its neighbor. */
 export function enterAdjacentArea(state: GameState, direction: Facing): boolean {
   const dx = direction === 'left' ? -1 : direction === 'right' ? 1 : 0;

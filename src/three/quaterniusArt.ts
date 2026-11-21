@@ -65,10 +65,10 @@ export class QuaterniusArt {
   }
 
   async batch(parent: THREE.Group, key: ModelAssetKey, placements: readonly ModelPlacement[], height?: number,
-    fit?: {width: number; depth?: number}, shadows = false): Promise<THREE.Group | null> {
+    fit?: {width: number; depth?: number}, shadows = false, tint?: number): Promise<THREE.Group | null> {
     if (!placements.length) return null;
     try {
-      const batch = await this.models.instantiateBatch(key, placements, height, fit);
+      const batch = await this.models.instantiateBatch(key, placements, height, fit, tint);
       if (!this.owns(parent)) { releaseArt(batch); return null; }
       batch.traverse((child) => { if (child instanceof THREE.Mesh) child.castShadow = shadows; });
       parent.add(batch);

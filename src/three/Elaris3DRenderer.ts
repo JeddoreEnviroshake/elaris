@@ -38,6 +38,7 @@ import { worldRenderPixelRatio } from './renderResolution';
 import { graphicsSettings, usePerformanceGraphics } from './graphicsSettings';
 import { TownEntrance, disposePaintedGround, entranceRoadMaterial, meadowMaterial } from './townEntrance';
 import { buildAreaContinuation } from './areaContinuation';
+import { ContinuationScenery } from './areaContinuationScenery';
 import { addElarisEntranceArt, isElarisStoneStreetTile } from './elarisTownArt';
 import { QuaterniusArt, VegetationStream, buildStyledSettlement, settlementDoor, styledWaterMaterial, updateStyledWater } from './quaterniusArt';
 import type {
@@ -119,7 +120,7 @@ import { updateUnderstory } from './woodlandUnderstory';
 import { woodlandLighting } from './woodlandLighting';
 import { createGroveTree } from './groveTree';
 import { buildSettlementCraft } from './settlementCraft';
-import { RegionalTrees } from './regionalTrees';
+import { RegionalTrees, batchedTreeCutaway } from './regionalTrees';
 import { REGIONAL_ART, REGIONAL_SCENE_PALETTE } from './regionalPalette';
 import { addRegionalLandmarkCraft } from './regionalLandmarks';
 import { Sculpt } from './characterSculpt';
@@ -371,6 +372,7 @@ export class Elaris3DRenderer {
   private entrance: TownEntrance | null = null;
   private worldArt: QuaterniusArt | null = null;
   private vegetation: VegetationStream | null = null;
+  private continuationScenery: ContinuationScenery | null = null;
   private readonly entityVisuals = new Map<string, { signature: string; root: THREE.Object3D }>();
   private readonly worldRoot = new THREE.Group();
   private readonly entityRoot = new THREE.Group();
@@ -933,6 +935,8 @@ export class Elaris3DRenderer {
     this.entrance?.retire();
     this.worldArt?.retire();
     this.vegetation?.retire();
+    this.continuationScenery?.retire();
+    this.continuationScenery = null;
     this.entrance = null;
     this.vegetation = null;
     this.constructionArt.clear();
@@ -999,6 +1003,15 @@ export class Elaris3DRenderer {
     this.reliefGround = ground;
     this.worldRoot.add(ground);
     this.worldRoot.add(buildAreaContinuation(this.state, this.woodlandSurface!, this.terrainRelief));
+    // Elaris is already at its frame budget, so its neighbours draw as silhouettes.
+    // `?noNeighbourScenery` (dev only) switches this off for perf A/B runs.
+    if (!(import.meta.env.DEV && new URLSearchParams(location.search).has('noNeighbourScenery'))) {
+      this.continuationScenery = new ContinuationScenery(this.models, this.regionalTrees);
+      this.worldRoot.add(this.continuationScenery.root);
+      this.continuationScenery.build(this.state, {
+        lightweight: this.performanceMode || this.state.currentArea.theme === 'elaris',
+      });
+    }
 
     const settlementBuildings = townBuildingsInArea(this.state.currentArea.key);
     // Field sites keep their 7×7 patch clear of decorative planting, as towns do.
@@ -3195,6 +3208,10 @@ export class Elaris3DRenderer {
       );
       this.firstPersonHands.update(firstPersonHandsFrame(this.state, presentation));
     }
+    // Batched neighbour trees thin out between the camera and the player.
+    batchedTreeCutaway.player.value.set(player.x, groundHeight + 1, player.z);
+    if (firstPerson) batchedTreeCutaway.camera.value.copy(batchedTreeCutaway.player.value);
+    else batchedTreeCutaway.camera.value.copy(this.camera.position);
     this.placementRangeRing.visible = placementActive;
     if (placementActive) this.placementRangeRing.position.set(player.x, 0.035, player.z);
     const batch = presentation?.batchPlacements ?? [];

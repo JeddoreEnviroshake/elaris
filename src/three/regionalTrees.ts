@@ -53,6 +53,45 @@ export class RegionalTrees {
     root.add(far); root.userData.performanceTree = true;
   }
 
+  /**
+   * Many read-only trees as instanced draws: one per template mesh rather
+   * than one object per tree. `far` uses the regional silhouette. Placement
+   * matches create(), so a batched tree looks like the one you meet after
+   * crossing. Batched trees cannot fade one by one, so the material dithers
+   * away wherever it stands between the camera and the player instead.
+   */
+  batch(theme:AreaThemeId,trees:readonly {x:number;y:number;z:number;variation:number}[],far:boolean):THREE.Group {
+    const group=new THREE.Group();group.name=`regional.tree-batch.${theme}.${far?'far':'near'}`;
+    const byTemplate=new Map<THREE.Group,typeof trees[number][]>();
+    for(const tree of trees){
+      let template:THREE.Group;
+      if(far){this.addDistantVersion(new THREE.Group(),theme);template=this.distantTemplates.get(theme)!;}
+      else{
+        const bucket=Math.min(2,Math.floor(tree.variation*3)),key=`${theme}:${bucket}`;
+        template=this.templates.get(key)??sculptRegionalTree(theme,bucket);this.templates.set(key,template);
+      }
+      const list=byTemplate.get(template)??[];list.push(tree);byTemplate.set(template,list);
+    }
+    const placement=new THREE.Object3D(),matrix=new THREE.Matrix4();
+    for(const [template,list] of byTemplate){
+      template.updateMatrixWorld(true);
+      template.traverse(child=>{
+        if(!(child instanceof THREE.Mesh))return;
+        const material=(child.material as THREE.Material).clone();ditherBetweenCameraAndPlayer(material);
+        const mesh=new THREE.InstancedMesh(child.geometry,material,list.length);
+        mesh.name=`${child.name}.batch`;mesh.castShadow=!far;mesh.receiveShadow=true;
+        mesh.userData.sharedModelGeometry=true;
+        list.forEach((tree,index)=>{
+          placement.position.set(tree.x,tree.y,tree.z);placement.rotation.set(0,tree.variation*Math.PI*2,0);
+          placement.scale.setScalar(.92+tree.variation*.16);placement.updateMatrix();
+          mesh.setMatrixAt(index,matrix.multiplyMatrices(placement.matrix,child.matrixWorld));
+        });
+        mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();group.add(mesh);
+      });
+    }
+    return group;
+  }
+
   dispose():void {
     for(const root of this.templates.values())root.traverse(child=>{
       if(child instanceof THREE.Mesh){child.geometry.dispose();(child.material as THREE.Material).dispose();}
@@ -63,6 +102,44 @@ export class RegionalTrees {
     });
     this.distantTemplates.clear();
   }
+}
+
+/** World positions the renderer refreshes each frame for batched-tree cutaway. */
+export const batchedTreeCutaway={
+  player:{value:new THREE.Vector3(0,-1000,0)},
+  camera:{value:new THREE.Vector3(0,-1000,0)},
+};
+
+/**
+ * Discard a dithered share of fragments inside a 1.6-unit tube from the
+ * camera to the player's chest. Skipped in first person, where the camera
+ * sits at the player and the tube collapses.
+ */
+function ditherBetweenCameraAndPlayer(material:THREE.Material):void {
+  const previous=material.onBeforeCompile;
+  material.onBeforeCompile=(shader,renderer)=>{
+    previous.call(material,shader,renderer);
+    shader.uniforms.uCutawayPlayer=batchedTreeCutaway.player;
+    shader.uniforms.uCutawayCamera=batchedTreeCutaway.camera;
+    shader.vertexShader=`varying vec3 vCutawayWorld;\n${shader.vertexShader}`.replace('#include <begin_vertex>',`#include <begin_vertex>
+      vec4 cutawayPosition=vec4(transformed,1.);
+      #ifdef USE_INSTANCING
+        cutawayPosition=instanceMatrix*cutawayPosition;
+      #endif
+      vCutawayWorld=(modelMatrix*cutawayPosition).xyz;`);
+    shader.fragmentShader=`uniform vec3 uCutawayPlayer;uniform vec3 uCutawayCamera;varying vec3 vCutawayWorld;\n${shader.fragmentShader}`
+      .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
+      {
+        vec3 cutawaySpan=uCutawayCamera-uCutawayPlayer;float cutawayLength=dot(cutawaySpan,cutawaySpan);
+        if(cutawayLength>4.){
+          float along=clamp(dot(vCutawayWorld-uCutawayPlayer,cutawaySpan)/cutawayLength,0.,1.);
+          float reach=length(vCutawayWorld-(uCutawayPlayer+cutawaySpan*along));
+          float hide=(1.-smoothstep(1.,1.6,reach))*step(.02,along)*.82;
+          if(fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9898,78.233)))*43758.5453)<hide)discard;
+        }
+      }`);
+  };
+  material.customProgramCacheKey=()=>`batched-tree-cutaway:${(material as THREE.MeshStandardMaterial).vertexColors}`;
 }
 
 function sculptRegionalTree(theme:AreaThemeId,variant:number):THREE.Group {
