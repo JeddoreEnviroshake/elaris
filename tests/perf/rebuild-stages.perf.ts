@@ -32,7 +32,7 @@ test('rebuild stage timings', async ({ page }, testInfo) => {
       };
       for (const name of ['rebuildWorldNow', 'buildLandscapeTerrain', 'buildHeroEnvironment', 'buildTownBuilding', 'buildArena',
         'buildTownDefences', 'buildWaterTemple', 'buildTownPaths', 'buildRegionalLandmark', 'buildFieldSites',
-        'buildSanctuaryBeacon', 'syncEntities', 'buildResourceNode', 'buildPlacedStructure']) wrap(renderer, name);
+        'buildSanctuaryBeacon', 'buildResourceNode', 'buildPlacedStructure']) wrap(renderer, name);
       wrap(renderer.terrainRelief, 'rebuild', 'terrainRelief.rebuild');
       wrap(renderer.terrainRelief, 'groundGeometry', 'terrainRelief.groundGeometry');
       wrap(renderer.templePlaceholders, 'rebuild', 'templePlaceholders.rebuild');

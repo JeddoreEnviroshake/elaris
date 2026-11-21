@@ -211,8 +211,12 @@ test('leaving and returning to Elaris retires old scenery and creature rigs', as
   },original);
   await expect.poll(() => page.evaluate(() => {
     const debug = globalThis as unknown as Debug;
+    const state = debug.__game.scene.getScene('world').state;
+    // Creature rigs stream by distance (Elaris3DRenderer ENTITY_STREAM_IN_TILES = 56).
+    const nearby = state.wildCreatures.filter((creature: { x: number; y: number }) =>
+      Math.hypot(creature.x - state.player.x, creature.y - state.player.y) / 16 <= 56).length;
     return !!debug.__renderer3d.worldRoot.getObjectByName('town.weaponsmith')?.userData.entranceForgeReady
-      && debug.__renderer3d.creatureRigs.size === debug.__game.scene.getScene('world').state.wildCreatures.length;
+      && nearby > 0 && debug.__renderer3d.creatureRigs.size === nearby;
   })).toBe(true);
   expect(errors).toEqual([]);
 });

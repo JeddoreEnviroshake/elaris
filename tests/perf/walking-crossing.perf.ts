@@ -86,7 +86,7 @@ test('walking crossings swap a world built ahead', async ({ page }, testInfo) =>
         const t = performance.now(); try { return fn.apply(this, args); } finally { g.__frameWork.push([performance.now() - t, label]); }
       };
     }
-    for (const name of ['prepareSlot', 'buildAhead', 'syncEntities', 'swapToSpare', 'retireSpare']) {
+    for (const name of ['prepareSlot', 'buildAhead', 'streamEntities', 'streamTownRooms', 'swapToSpare', 'retireSpare']) {
       const fn = renderer[name];
       renderer[name] = function (...args: unknown[]) {
         const t = performance.now(); try { return fn.apply(this, args); } finally { g.__frameWork.push([performance.now() - t, name]); }

@@ -20,6 +20,18 @@ const AREA_PREPARE_TIMEOUT_MS = 3_000;
 const BUILD_AHEAD_TILES = 24;
 /** Main-thread time a frame may spend building ahead. */
 const BUILD_AHEAD_BUDGET_MS = 4;
+/**
+ * Entity visuals stream by distance from the player (open-world-plan.md,
+ * Phase 2 step 3). Within IN tiles they are built; past OUT they are
+ * released. First person's fog ends at 48 tiles and the overhead frustum
+ * reaches far less, so nothing visible is ever missing.
+ */
+const ENTITY_STREAM_IN_TILES = 56;
+const ENTITY_STREAM_OUT_TILES = 72;
+/** A walk-in room's interior is built once the player comes this close. */
+const ROOM_STREAM_TILES = 40;
+/** Main-thread time a frame may spend streaming entities and rooms in. */
+const STREAM_BUDGET_MS = 3;
 import { playerArrows, playerArrowDropSlope } from '../simulation/playerArrows';
 import {MotionTracker,turnTowards,playerStride} from './animationMotion';
 import {creatureStride} from './creatureAnimation';
@@ -304,6 +316,10 @@ interface TownRoomEntry {
    */
   readonly cut: THREE.Plane;
   readonly label: THREE.Sprite;
+  /** The interior is built (`room.construction` finished). */
+  built: boolean;
+  /** Built and compiled; until then the interior stays hidden. */
+  ready: boolean;
 }
 
 /** Height the overhead cutaway clips a shell to while the player is inside it. */
@@ -1068,6 +1084,7 @@ export class Elaris3DRenderer {
     this.worldRevision += 1;
     this.areaRevealStartedAt = performance.now();
     this.clearAreaTransients();
+    this.cancelEntitySync();
     this.retireSpare();
     this.retireSlot(this.world);
     this.world = new WorldSlot();
@@ -1309,8 +1326,11 @@ export class Elaris3DRenderer {
     this.motionTracker.shiftOrigin(shiftX, shiftZ);
     for (const particle of this.particles) { particle.mesh.position.x += shiftX; particle.mesh.position.z += shiftZ; }
     // The live area may differ from the preview (a crop grew, a creature
-    // moved); only changed visuals rebuild. The scene-wide layers follow.
-    this.syncEntities(true);
+    // moved), and the player has walked on since it was built: changed and
+    // newly near visuals stream in over the next frames, then the
+    // scene-wide resource layers follow.
+    this.cancelEntitySync();
+    this.entitySync = this.syncEntitySteps(true, false);
     this.areaSwapTimes.record(performance.now() - startedAt);
   }
 
@@ -2046,10 +2066,45 @@ export class Elaris3DRenderer {
   /** Furnish a walk-in building's room in the world, inside its own walls. */
   private *addTownRoom(building: TownBuildingDefinition, ruined: boolean, shell: THREE.Group,
     cut: THREE.Plane, label: THREE.Sprite): Generator<void, void> {
+    // The interior streams in when the player comes near (streamTownRooms).
     const room = new TownRoom(this.models, building, ruined, true);
     this.worldRoot.add(room.root);
-    this.townRooms.push({ room, shell, cut, label });
-    yield* room.construction;
+    this.townRooms.push({ room, shell, cut, label, built: false, ready: false });
+    yield;
+  }
+
+  /**
+   * Build the interior of the nearest unbuilt room within ROOM_STREAM_TILES,
+   * a few props per frame, then compile it before it may show. Most
+   * interiors are never visited; building them all cost Elaris 16 MB of
+   * geometry and ~40% of its build.
+   */
+  private streamTownRooms(deadline: number): void {
+    const tileX = this.liveState.player.x / TILE_SIZE, tileY = this.liveState.player.y / TILE_SIZE;
+    let nearest: TownRoomEntry | null = null, nearestDistance = ROOM_STREAM_TILES;
+    for (const entry of this.townRooms) {
+      if (entry.built) continue;
+      const centre = entry.room.centre;
+      const distance = Math.hypot(centre.x - tileX, centre.z - tileY);
+      if (distance <= nearestDistance) { nearest = entry; nearestDistance = distance; }
+    }
+    if (!nearest) return;
+    const entry = nearest;
+    do {
+      if (entry.room.construction.next().done) { entry.built = true; void this.prepareTownRoom(entry); return; }
+    } while (performance.now() < deadline);
+  }
+
+  private async prepareTownRoom(entry: TownRoomEntry): Promise<void> {
+    const revision = this.worldRevision;
+    this.terrainRelief.dress(entry.room.root);
+    entry.room.root.traverse((child) => {
+      if (!(child instanceof THREE.Mesh || child instanceof THREE.Sprite || child instanceof THREE.Points)) return;
+      for (const material of Array.isArray(child.material) ? child.material : [child.material])
+        for (const texture of Object.values(material)) if (texture instanceof THREE.Texture) this.renderer.initTexture(texture);
+    });
+    if (!this.performanceMode) await this.finish.compileAsync(entry.room.root, this.camera, this.scene);
+    if (revision === this.worldRevision) entry.ready = true;
   }
 
   /** Hang the doorway's leaf on a hinge that swings it inward as the player nears. */
@@ -2174,6 +2229,7 @@ export class Elaris3DRenderer {
       const prefix = `${entry.room.building.id}:`;
       const focus = focusedHotspot?.startsWith(prefix) ? focusedHotspot.slice(prefix.length) : null;
       entry.room.update({ playerX: player.x, playerZ: player.z, focusedHotspotId: focus, timeMs: time, reducedMotion, firstPerson });
+      if (!entry.ready) entry.room.root.visible = false;
       const playerInside = entry.room.isPlayerInside;
       if (playerInside) inside = entry;
       // First person hides every world label; overhead, a building's own sign
@@ -2195,9 +2251,36 @@ export class Elaris3DRenderer {
     return inside;
   }
 
-  private syncEntities(force = false): void {
-    const steps = this.syncEntitySteps(force, false);
-    while (!steps.next().done) { /* run every step now */ }
+  /** A streamed entity sync in progress on the drawn slot. */
+  private entitySync: Generator<void, void> | null = null;
+
+  private cancelEntitySync(): void {
+    this.entitySync?.return();
+    this.entitySync = null;
+  }
+
+  /**
+   * Keep entity visuals in step with the state and the player's position,
+   * spread over frames: walking streams nearby trees, rocks and creatures in
+   * and releases far ones, within STREAM_BUDGET_MS.
+   */
+  private streamEntities(time: number, deadline: number): void {
+    if (!this.entitySync && time - this.lastSyncAt > 240) {
+      this.lastSyncAt = time;
+      this.entitySync = this.syncEntitySteps(false, false);
+    }
+    const steps = this.entitySync;
+    if (!steps) return;
+    do {
+      if (steps.next().done) { this.entitySync = null; return; }
+    } while (performance.now() < deadline);
+  }
+
+  /** Whether an entity at (x, y) px should have a visual, with hysteresis. */
+  private entityInStream(key: string, x: number, y: number): boolean {
+    const player = this.state.player;
+    const distance = Math.hypot(x - player.x, y - player.y) / TILE_SIZE;
+    return distance <= (this.entityVisuals.has(key) ? ENTITY_STREAM_OUT_TILES : ENTITY_STREAM_IN_TILES);
   }
 
   /**
@@ -2209,11 +2292,12 @@ export class Elaris3DRenderer {
     const signature = this.computeEntitySignature();
     if (!force && signature === this.entitySignature) return;
     this.detectEntityEffects(force);
-    this.entitySignature = signature;
     const live = new Set<string>();
     let created = 0;
     /** True when a new visual was built; the caller may then yield. */
-    const sync = (key: string, visualSignature: string, create: () => void): boolean => {
+    const sync = (key: string, visualSignature: string, create: () => void, x?: number, y?: number): boolean => {
+      // Out of stream range: not live, so an existing visual is released below.
+      if (x !== undefined && y !== undefined && !this.entityInStream(key, x, y)) return false;
       live.add(key);
       if (this.entityVisuals.get(key)?.signature === visualSignature) return false;
       this.removeEntityVisual(key);
@@ -2230,7 +2314,7 @@ export class Elaris3DRenderer {
       .map((building) => building.id));
     if (!ahead) for (const id of [...this.doorOpenness.keys()]) if (!doorIds.has(id)) this.doorOpenness.delete(id);
     for (const node of this.state.resourceNodes) {
-      if (sync(`resource:${node.id}`, `${node.kind}:${node.x}:${node.y}:${node.hp > 0}`, () => this.buildResourceNode(node))) yield;
+      if (sync(`resource:${node.id}`, `${node.kind}:${node.x}:${node.y}:${node.hp > 0}`, () => this.buildResourceNode(node), node.x, node.y)) yield;
     }
     for (const creature of this.state.wildCreatures) {
       if (sync(`creature:${creature.id}`, `${creature.speciesId}:${creature.level}`, () => {
@@ -2254,7 +2338,7 @@ export class Elaris3DRenderer {
       this.modelCount += 1;
       // A rig costs about as much as a handful of trees.
       created += 5;
-      })) yield;
+      }, creature.x, creature.y)) yield;
     }
     for (const drop of this.state.groundDrops) {
       sync(`drop:${drop.id}`, `${drop.resource}:${drop.x}:${drop.y}:${drop.amount}`, () => {
@@ -2268,7 +2352,7 @@ export class Elaris3DRenderer {
       mesh.castShadow = true;
       mesh.name = drop.id;
       this.entityRoot.add(mesh);
-      });
+      }, drop.x, drop.y);
     }
     for (const building of this.state.buildings) {
       if (sync(`building:${building.id}`, this.buildingVisualSignature(building), () => this.buildPlacedStructure(building))) yield;
@@ -2277,17 +2361,17 @@ export class Elaris3DRenderer {
       sync(`container:${container.id}`, `${container.kind}:${container.x}:${container.y}:${container.opened}`, () => {
         this.buildWorldPickup(container.id, container.x, container.y, 0x987044,
           container.kind.replaceAll('-', ' '), container.opened);
-      });
+      }, container.x, container.y);
     }
     for (const drop of this.state.toolDrops) {
       sync(`tool:${drop.id}`, `${drop.tool.definitionId}:${drop.x}:${drop.y}`, () => {
         this.buildWorldPickup(drop.id, drop.x, drop.y, 0xa6bbc2, 'Dropped tool');
-      });
+      }, drop.x, drop.y);
     }
     for (const drop of this.state.blueprintDrops) {
       sync(`blueprint:${drop.id}`, `${drop.blueprintId}:${drop.x}:${drop.y}`, () => {
         this.buildWorldPickup(drop.id, drop.x, drop.y, 0xe1c684, 'Blueprint');
-      });
+      }, drop.x, drop.y);
     }
     for (const key of this.entityVisuals.keys()) if (!live.has(key)) this.removeEntityVisual(key);
     if (!ahead) {
@@ -2297,6 +2381,8 @@ export class Elaris3DRenderer {
     this.entrance?.syncUnderstory();
     this.vegetation?.syncStructures();
     this.constructionArt.sync();
+    // Recorded last: a sync cancelled partway leaves the old signature, so it runs again.
+    this.entitySignature = signature;
   }
 
   private buildWorldPickup(id: string, x: number, y: number, color: number, label: string, opened = false): void {
@@ -2374,7 +2460,12 @@ export class Elaris3DRenderer {
       this.state.toolDrops.map(({id, x, y, tool}) => [id, x, y, tool.definitionId]),
       this.state.blueprintDrops.map(({id, x, y, blueprintId}) => [id, x, y, blueprintId]),
     ]);
-    return `${this.state.currentArea.key}|${resources}|${creatures}|${drops}|${buildings}|${pickups}`;
+    // Streaming: crossing an 8-tile cell changes which entities are in range.
+    const player = this.state.player;
+    const cell = `${Math.floor(player.x / TILE_SIZE / 8)},${Math.floor(player.y / TILE_SIZE / 8)}`;
+    const creatureCells = this.state.wildCreatures
+      .map((creature) => `${Math.floor(creature.x / TILE_SIZE / 8)},${Math.floor(creature.y / TILE_SIZE / 8)}`).join(',');
+    return `${this.state.currentArea.key}|${cell}|${creatureCells}|${resources}|${creatures}|${drops}|${buildings}|${pickups}`;
   }
 
   private detectEntityEffects(seedOnly: boolean): void {
@@ -3504,11 +3595,10 @@ export class Elaris3DRenderer {
     // While the new area compiles behind the travel cover, keep the last image.
     if (this.areaPreparing) return;
     this.areaFramesDrawn++;
+    const streamDeadline = performance.now() + STREAM_BUDGET_MS;
+    this.streamEntities(time, streamDeadline);
+    this.streamTownRooms(streamDeadline);
     this.buildAhead();
-    if (time - this.lastSyncAt > 240) {
-      this.lastSyncAt = time;
-      this.syncEntities();
-    }
 
     const pose = presentation?.playerPosition ?? this.state.player;
     const player = worldToThree(pose.x, pose.y);

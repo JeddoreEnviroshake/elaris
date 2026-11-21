@@ -4,7 +4,9 @@ Status: Phase 0 (measure) done on desktop on 2026-11-16, and the phone reading
 is still pending. Phase 1 (draw across borders) built on 2026-11-20 and measured
 on desktop; see "Phase 1 results". Phase 2 step 1 (no shader recompiles on
 crossing) and step 2 (walking crossings swap a world built ahead, no travel
-cover) built 2026-11-21. Phase 2 step 3 and Phases 3–6 are not started. Written
+cover) built 2026-11-21. Phase 2 step 3 started 2026-11-21: entity visuals and
+room interiors stream by distance; terrain chunking deferred (see "step 3
+results"). Phases 3–6 are not started. Written
 2026-11-16. The decisions are listed first so they can be overturned in one place.
 
 ## Goal
@@ -280,6 +282,9 @@ Phase 2 is built in steps. Each step ships on its own.
    into one swappable object first. The travel cover can then go for
    walking crossings. (Done 2026-11-21, below.)
 3. **Chunk streaming** as described above, replacing whole-area builds.
+   Re-scoped by measurement (2026-11-21, below): entities and room interiors
+   stream by distance first; the ground and terrain mask stay whole-area
+   until a phone reading shows they matter.
 
 #### Phase 2 step 1 results (2026-11-21)
 
@@ -392,6 +397,63 @@ could take 50–70 ms on a phone. The slowest steps left are the arena room and
 the Elaris terrain-mask finish (about 12–17 ms each). Phone memory near a
 border is also unmeasured, since two whole areas are resident there.
 `STEP_DEBUG=1` on `walking-crossing.perf.ts` lists the slowest build steps.
+
+#### Phase 2 step 3 results, first increment (2026-11-21)
+
+Measured first (`tests/perf/slot-contents.perf.ts`, desktop): what one area's
+world slot holds, by piece.
+
+- **Entity visuals:** 150–240 per area, and 70–80% of them lie more than 48 tiles
+  from the area centre. Each wild creature rig builds its own geometry, about
+  11 MB per area.
+- **Walk-in room interiors:** 16 MB of geometry in Elaris (306 meshes), and
+  about 40% of its build-ahead steps, though most are never entered.
+- **Ground, terrain mask and continuation strips:** 8–15 MB in a few large
+  instanced meshes. Splitting these into chunks saves little, so it waits.
+
+What changed:
+
+- **Entities stream by distance.** Resource nodes, wild creatures, drops,
+  containers and pickups get a visual within 56 tiles of the player
+  (`ENTITY_STREAM_IN_TILES`); it is released past 72 (`..._OUT_TILES`).
+  First person's fog ends at 48 tiles and the overhead frustum reaches less,
+  so nothing visible goes missing. Placed buildings (bases) stay always built.
+  The entity signature includes the player's and each creature's 8-tile
+  cell, so walking re-syncs. The sync is a generator stepped within 3 ms per
+  frame (`STREAM_BUDGET_MS`). A sync cancelled partway keeps the old signature
+  and runs again. Ground-contact shadows and resource grounding still cover
+  every node.
+- **Room interiors stream in.** `TownRoom` is created with its build
+  deferred. Within 40 tiles (`ROOM_STREAM_TILES`) the nearest unbuilt room is
+  built a few props per frame, then compiled, and only then may it show. The
+  shell, collision, shelter and "inside" checks never depended on the
+  interior.
+- **The swap no longer syncs entities in one go:** it starts a streamed
+  sync.
+
+**Desktop:**
+
+| | Step 2 | Now |
+|---|---|---|
+| Entity visuals, standing mid-area (Elaris / Verdant / Sylvaren) | 153 / 216 / 241 | 55 / 78 / 96 |
+| Creature-rig geometry, Verdant Reach | 11.9 MB | 2.7 MB |
+| Swap cost on a walking crossing | 1.2–2.0 ms | 0.3–0.4 ms |
+| Slowest build-ahead step | 17 ms | 12 ms |
+| Teleport rebuild (Elaris / Verdant / Sylvaren) | 386 / 257 / 222 ms | 256 / 174 / 151 ms |
+
+The first draw after a teleport (up to ~360 ms in Elaris) is unchanged. It
+happens behind the travel cover, as recorded in step 1.
+
+E2E: `town-entrance` "leaving and returning to Elaris" now expects creature
+rigs only within the stream radius. The other failures in the entity, room,
+combat and first-person specs also fail at the previous commit.
+
+Follow-ups worth measuring on a phone first:
+
+- **Shared creature rig geometry per species.** Each rig still builds its own.
+- **Shared room interior geometry.**
+- **Chunking the ground and terrain mask,** if memory near a border is still
+  high.
 
 ### Phase 3: Edges and labels
 
