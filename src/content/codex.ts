@@ -1,4 +1,5 @@
-import type { ResourceId } from '../simulation/state';
+import type { FishId, ResourceId } from '../simulation/state';
+import { FISH_DEFINITIONS, FISH_IDS } from './fish';
 
 /** Field descriptions complement recipe-derived uses in the Codex. */
 export const RESOURCE_FIELD_NOTES: Readonly<Record<ResourceId, string>> = {
@@ -32,4 +33,5 @@ export const RESOURCE_FIELD_NOTES: Readonly<Record<ResourceId, string>> = {
   'sealed-satchel': 'A sealed field relic. No usable action is currently available for this item.',
   'vault-key': 'An ancient field relic. No usable action is currently available for this item.',
   'recall-flare': 'A field relic. No usable action is currently available for this item.',
+  ...Object.fromEntries(FISH_IDS.map((id) => [id, `Caught with a rod. ${FISH_DEFINITIONS[id].hint} Sells to Tavi, or to Bram for more.`])) as Record<FishId, string>,
 };

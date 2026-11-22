@@ -1,3 +1,5 @@
+import { EquipmentPanel, type EquipmentPanelActions } from './equipmentPanel';
+import { equipmentDefinition, EQUIPMENT_SLOT_LABELS } from '../content/equipment';
 import { isHotbarItem } from '../simulation/hotbarItems';
 import { BAG_ITEM_LABELS, INVENTORY_SLOTS, toolDefinition } from '../config/balance';
 import { nextRepairCost, usedInventorySlots } from '../simulation/gameplayCommands';
@@ -10,7 +12,7 @@ import { createUiIcon, setUiIcon, type UiIconName } from './icons';
 import { characterPortrait } from './portraits';
 import { createGraphicsControl } from './graphicsControl';
 
-export interface InventoryPanelActions {
+export interface InventoryPanelActions extends EquipmentPanelActions {
   /** A tool cell was tapped; equipping stays explicit. */
   onEquipTool: (toolId: string) => void;
   /** Restore a worn tool to full, charged at the same price the Craft panel used. */
@@ -92,12 +94,14 @@ export class InventoryPanel {
   private activeTab: MenuTabId = 'bag';
   private actionOverlay: HTMLDivElement | null = null;
   private inventorySignature='';
+  private readonly equipmentPanel: EquipmentPanel;
 
   constructor(
     parent: HTMLElement,
     private readonly state: GameState,
     private readonly actions: InventoryPanelActions,
   ) {
+    this.equipmentPanel = new EquipmentPanel(state, actions);
     this.root = div({ position: 'absolute', inset: '0', pointerEvents: 'none', zIndex: '13' });
     this.backdrop=div({position:'absolute',inset:'0',display:'none',pointerEvents:'auto'});
     this.backdrop.className='elaris-menu-backdrop';
@@ -245,6 +249,7 @@ export class InventoryPanel {
 
   /** Add one of the existing gameplay panels to the shared menu popup. */
   registerTab(id: MenuTabId, label: string, content: HTMLElement, onActivate?: () => void): void {
+    if (id === 'character') content.prepend(this.equipmentPanel.root);
     const button = uiButton(label, () => this.openTab(id));
     button.dataset.menuTab=id;
     const copy=div({});copy.className='elaris-menu-nav-copy';
@@ -314,6 +319,7 @@ export class InventoryPanel {
       tab.button.style.borderColor = selected ? '#ffe08a' : 'rgba(255,255,255,0.16)';
     }
     next.button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    this.equipmentPanel.refresh();
     next.onActivate?.();
     if(!wasOpen)next.button.focus({preventScroll:true});
   }
@@ -355,6 +361,7 @@ export class InventoryPanel {
 
   /** Rebuild the grid from state; cheap at INVENTORY_SLOTS cells. */
   refresh(): void {
+    this.equipmentPanel.refresh();
     if (!this.open) return;
     this.refreshIdentity();
     const currentWeight = bagWeightHundredths(this.state);
@@ -383,6 +390,17 @@ export class InventoryPanel {
         amount.textContent = `×${entry.amount} · Weight ${formatWeight(totalWeight)}`;
         name.className='elaris-slot-name';amount.className='elaris-slot-amount';
         cell.append(icon,name, amount);
+      } else if (entry.kind === 'equipment') {
+        const definition = equipmentDefinition(entry.item.definitionId);
+        const cell = this.cell('button') as HTMLButtonElement;
+        cell.dataset.itemKind = 'equipment';
+        cell.setAttribute('aria-label', `${definition.name}, ${EQUIPMENT_SLOT_LABELS[definition.slot]}, ${definition.quality}`);
+        cell.style.borderColor = definition.quality === 'rare' ? '#b99be4' : definition.quality === 'uncommon' ? '#91bd83' : '#a2ab93';
+        const icon = createUiIcon('character', 32);
+        const name = div({ fontSize: '12px', fontWeight: '600' }); name.textContent = definition.name;
+        const hint = div({ fontSize: '10px', opacity: '0.8' }); hint.textContent = `${EQUIPMENT_SLOT_LABELS[definition.slot]} · Compare / equip`;
+        cell.append(icon, name, hint);
+        cell.addEventListener('click', () => { this.equipmentPanel.selectItem(entry.item); this.openTab('character'); });
       } else if (entry.kind === 'blueprint') {
         // Unregistered, so it reads as cargo rather than as knowledge: the
         // name is plain, and the cell says what it is still waiting for.

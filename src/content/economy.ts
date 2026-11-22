@@ -1,4 +1,5 @@
-import type { ResourceId, SpeciesId } from '../simulation/state';
+import type { FishId, ResourceId, SpeciesId } from '../simulation/state';
+import { FISH_DEFINITIONS, FISH_IDS } from './fish';
 import type { NonEmptyEfficiencyAxes } from './efficiency';
 import type { UnlockRequirement } from '../simulation/unlocks';
 
@@ -51,7 +52,14 @@ export const SELL_PRICES: Readonly<Record<ResourceId, number>> = {
   'sealed-satchel': 0,
   'vault-key': 0,
   'recall-flare': 0,
+  // Tavi's base price; Bram pays BRAM_FISH_PREMIUM_BPS on top.
+  ...Object.fromEntries(FISH_IDS.map((id) => [id, FISH_DEFINITIONS[id].sellPrice])) as Record<FishId, number>,
 };
+
+/** Bram pays this share of Tavi's price for fish, in basis points (+25%). */
+export const BRAM_FISH_PREMIUM_BPS = 12_500;
+/** Tavi's Willow Rod. Cheap on purpose: fishing is the calm loop anyone can start. */
+export const WILLOW_ROD_COST = 60;
 
 /**
  * Ranks 1–2 are the original apprentice work. Ranks 3–4 are Mara's Master

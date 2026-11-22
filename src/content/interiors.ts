@@ -90,6 +90,7 @@ export type InteriorHotspot = InteriorServiceHotspot | InteriorExamineHotspot;
 export interface InteriorNpcSpawn extends RoomPose {
   readonly npcId: NpcId;
   readonly activity: InteriorNpcActivity;
+  readonly ghost?: boolean;
 }
 
 /** A townsperson who only adds life to the room; solid like the keeper. */
@@ -430,7 +431,7 @@ export function interiorColliders(interior: InteriorDefinition): RoomRect[] {
     const turned = prop.rotationDegrees === 90 || prop.rotationDegrees === 270;
     push(prop.x, prop.y, (turned ? size.depth : size.width) * scale, (turned ? size.width : size.depth) * scale);
   }
-  for (const person of [...interior.npcSpawns, ...interior.patrons]) {
+  for (const person of [...interior.npcSpawns.filter(spawn => !spawn.ghost), ...interior.patrons]) {
     push(person.x, person.y, INTERIOR_PERSON_SIZE, INTERIOR_PERSON_SIZE);
   }
   return rects;

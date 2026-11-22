@@ -1,7 +1,10 @@
 import { RESIDENT_CHAPTERS } from './residentRestoration';
+import type { NpcId } from './npcs';
 import { LYRA_ELARIS, LYRA_TEMPLE_STEPS, lyraTempleChapterOpen } from './lyraTempleChapter';
 import { CRAFTABLE_TOOL_DEFINITIONS, TOOL_DEFINITIONS } from '../config/balance';
 import { MARA_CHAPTER_STEPS, MARA_STAGES } from './restoration';
+import { maraChapterStepAt, residentChapterStepAt } from '../simulation/restoration';
+import { lyraMissionObjective, lyraMissionTarget } from '../simulation/npcQuestLocations';
 import { hasElarisFallen } from '../simulation/elarisFall';
 import { BUILDABLES, buildableById } from './buildingParts';
 import { COMPANION_ABILITIES, creatureBondLevel } from './companionAbilities';
@@ -34,6 +37,9 @@ export type QuestReward = {
 };
 
 export interface QuestDefinition {
+  requiredNpc?: NpcId;
+  ghostPlayable?: boolean;
+  destination?: (state: GameState) => { areaKey: string; label: string } | null;
   id: QuestId;
   title: string;
   category: QuestCategory;
@@ -511,9 +517,12 @@ const explorationQuests: QuestDefinition[] = [
 ];
 
 const maraQuests: QuestDefinition[] = MARA_CHAPTER_STEPS.map((step, index) => ({
+  requiredNpc: 'mara-smith',
+  ghostPlayable: true,
+  destination: state => maraChapterStepAt(state, step.stage)?.destination ?? null,
   id: step.id, title: step.title, category: 'main', tier: 3,
   mapAreaKey: step.destination.areaKey, locationLabel: step.destination.label,
-  objective: () => step.objective,
+  objective: state => maraChapterStepAt(state, step.stage)?.objective ?? step.objective,
   available: (state) => hasElarisFallen(state)
     && MARA_STAGES.indexOf(state.restoration.maraStage) >= index,
   complete: (state) => MARA_STAGES.indexOf(state.restoration.maraStage) > index,
@@ -522,9 +531,12 @@ const maraQuests: QuestDefinition[] = MARA_CHAPTER_STEPS.map((step, index) => ({
 export const QUEST_DEFINITIONS: readonly QuestDefinition[] = [
   ...maraQuests,
   ...RESIDENT_CHAPTERS.flatMap(chapter => chapter.steps.map((step, index): QuestDefinition => ({
+    requiredNpc: chapter.npcId,
+    ghostPlayable: true,
+    destination: state => residentChapterStepAt(state, chapter.id, index)?.target ?? null,
     id: `${chapter.id}-restoration-${step.id}`, title: step.title, category: 'main', tier: 3,
     mapAreaKey: step.target.areaKey, locationLabel: step.target.label,
-    objective: () => step.objective,
+    objective: state => residentChapterStepAt(state, chapter.id, index)?.objective ?? step.objective,
     available: state => hasElarisFallen(state) && state.restoration.residents[chapter.id].step >= index,
     complete: state => state.restoration.residents[chapter.id].step > index,
   }))),
@@ -533,14 +545,21 @@ export const QUEST_DEFINITIONS: readonly QuestDefinition[] = [
     const target = step.target === 'lyra' ? LYRA_ELARIS : step.target;
     return {
       id: `lyra-temple-${step.id}`, title: step.title, category: 'main', tier: 3,
+      requiredNpc: 'lyra-apprentice',
+      ghostPlayable: true,
+      destination: state => lyraMissionTarget(state, index),
       mapAreaKey: target.areaKey, locationLabel: step.target === 'lyra' ? 'Lyra (Elaris magic shop, or the Sylvaren Arcanum after the fall)' : target.label,
-      objective: () => step.objective,
+      objective: state => lyraMissionObjective(state, index),
       available: state => state.elementalTemples.lyraStep >= index && lyraTempleChapterOpen(state.elementalTemples.lyraStep, state.player.level),
       complete: state => state.elementalTemples.lyraStep > index,
     };
   }),
   ...mainQuests, ...unlockQuests, ...craftingQuests, ...creatureQuests,
-  ...buildingQuests, ...facilityQuests, ...economyQuests, ...explorationQuests,
+  ...buildingQuests, ...facilityQuests, ...economyQuests.map((quest): QuestDefinition => {
+    if (quest.id.includes('merchant') || quest.id === 'market-regular' || quest.id === 'trading-company') return { ...quest, requiredNpc: 'tavi-trader' };
+    if (quest.id.startsWith('farm-order-') || quest.id === 'trusted-stockkeeper') return { ...quest, requiredNpc: 'orin-stockkeeper' };
+    return quest;
+  }), ...explorationQuests,
 ];
 
 export const QUEST_IDS = new Set<string>(QUEST_DEFINITIONS.map((quest) => quest.id));

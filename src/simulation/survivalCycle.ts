@@ -1,3 +1,4 @@
+import { spareEquipment } from './equipment';
 import { ELARIS_WAYSTONE_TILE } from '../content/townDefences';
 import { magicShieldActive } from './magicStatus';
 import {
@@ -672,6 +673,13 @@ function applySafeguardCharms(state: GameState): number {
     state.equippedToolId = null;
   }
 
+  const spare = spareEquipment(state);
+  const savedEquipment = spare.slice(0, Math.min(charms, spare.length));
+  const cachedEquipment = spare.slice(savedEquipment.length);
+  charms -= savedEquipment.length; spent += savedEquipment.length; lost += cachedEquipment.length;
+  const lostEquipmentIds = new Set(cachedEquipment.map(item => item.instanceId));
+  state.equipment = state.equipment.filter(item => !lostEquipmentIds.has(item.instanceId));
+
   // Resource stacks last, cheapest thing a charm can be spent on. A charm
   // saves a whole stack, never a single unit — spending one to keep one wood
   // would make the item worthless.
@@ -702,7 +710,7 @@ function applySafeguardCharms(state: GameState): number {
   // player's feet under a ten-minute deadline, and the map lights a beacon on
   // it. The bag is still empty walking away — the cost of a defeat is the run
   // back through whatever killed you, made on the clock.
-  stashDeathCache(state, cachedResources, cachedTools);
+  stashDeathCache(state, cachedResources, cachedTools, cachedEquipment);
   return lost;
 }
 

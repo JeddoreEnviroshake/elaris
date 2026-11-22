@@ -5,6 +5,10 @@ import { terrainAt } from '../simulation/landscape';
 import { areaSites } from '../simulation/sites';
 import { townPrecinctForArea } from '../content/townBuildings';
 import { TEMPLE_CORNERS } from './templeExteriors';
+import { isSilverfallReserved } from '../content/silverfall';
+import { geographyHeight, geographyInfluence } from '../content/worldGeography';
+import { wildernessReserved } from '../content/wildernessLandforms';
+import { isRoadPosition } from '../content/roads';
 import type { AreaDescriptor, AreaThemeId, GameState } from '../simulation/state';
 
 const BORDER = 80;
@@ -67,7 +71,7 @@ export class TerrainRelief {
     const distances = new Float32Array(SIZE * SIZE).fill(1000);
     const heights = new Float32Array(SIZE * SIZE);
     for (let row = 0; row < SIZE; row++) {
-      if (row % 24 === 23) yield;
+      if (row % 4 === 3) yield;
       for (let col = 0; col < SIZE; col++) {
       const x = col - BORDER, z = row - BORDER;
       const dx = Math.floor(x / WORLD_TILES), dz = Math.floor(z / WORLD_TILES);
@@ -86,6 +90,10 @@ export class TerrainRelief {
       const lx = x - dx * WORLD_TILES, lz = z - dz * WORLD_TILES;
       const index = row * SIZE + col;
       const flat = Math.abs(ax) > 3 || Math.abs(az) > 3 || !!TEMPLE_CORNERS[key]
+        || !!area.landClearingTiles?.includes(`${Math.floor(lx)},${Math.floor(lz)}`)
+        || isRoadPosition(key, lx, lz)
+        || wildernessReserved(state.seed, area, lx, lz, 3)
+        || isSilverfallReserved(key, lx, lz, 5)
         || sites.some(site => Math.abs(lx - site.anchorTileX) < 5 && Math.abs(lz - site.anchorTileY) < 5)
         || (precinct.tilesWide > 0 && lx >= precinct.tileX - 3 && lx <= precinct.tileX + precinct.tilesWide + 3
           && lz >= precinct.tileY - 3 && lz <= precinct.tileY + precinct.tilesHigh + 3);
@@ -105,6 +113,8 @@ export class TerrainRelief {
         heights[index] = Math.max(heights[index]!, profile.height * falloff * falloff);
       }
       heights[index] = heights[index]! * smooth(Math.min(lx, lz, WORLD_TILES - lx, WORLD_TILES - lz) / 10);
+      const gx = ax * WORLD_TILES + lx, gz = az * WORLD_TILES + lz, influence = geographyInfluence(gx, gz);
+      heights[index] = heights[index]! * (1 - influence) + geographyHeight(state.seed, gx, gz) * influence;
       }
     }
     yield;

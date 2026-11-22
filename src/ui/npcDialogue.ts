@@ -26,6 +26,7 @@ export class NpcDialogue {
       position: 'fixed', left: 'max(10px, env(safe-area-inset-left))', right: 'max(10px, env(safe-area-inset-right))',
       bottom: 'max(10px, env(safe-area-inset-bottom))', zIndex: '41', display: 'none',
       maxWidth: '820px', margin: '0 auto', padding: '14px', borderRadius: '16px',
+      maxHeight: 'calc(100dvh - 24px)', overflowY: 'auto', overscrollBehavior: 'contain',
       color: '#fff4dc', background: 'linear-gradient(145deg, rgba(35,25,22,.97), rgba(17,21,27,.98))',
       border: '1px solid rgba(255,190,105,.42)', boxShadow: '0 18px 48px rgba(0,0,0,.55)',
       gridTemplateColumns: '64px minmax(0, 1fr)', gap: '12px', pointerEvents: 'auto',
@@ -119,6 +120,9 @@ export class NpcDialogue {
     this.view.choices.forEach((choice, index) => {
       const button = uiButton(`${index + 1}. ${choice.label}`, () => this.callbacks.onChoice(choice.id));
       button.dataset.choiceId = choice.id;
+      if (choice.id === 'attack-resident') {
+        button.style.borderColor = '#b96c61'; button.style.color = '#f4c4bb';
+      }
       button.style.minHeight = '44px';
       this.choices.append(button);
     });

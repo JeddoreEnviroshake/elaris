@@ -6,8 +6,22 @@ export interface TemplePlatform extends TileRect {
   readonly bottom: number;
   readonly top: number;
   readonly stair?: boolean;
+  /** Optional absolute tile contour. Rectangular temple floors omit it. */
+  readonly outline?: readonly { readonly x: number; readonly y: number }[];
   /** Old flat-floor saves here must resume on top rather than inside an enclosed undercroft. */
   readonly recoverToTop?: boolean;
+}
+
+/** Shared top footprint for rendering, footing, side collision and old-save recovery. */
+export function platformContains(p: TemplePlatform, x: number, y: number): boolean {
+  if (x < p.x || x >= p.x + p.w || y < p.y || y >= p.y + p.h) return false;
+  if (!p.outline) return true;
+  let inside = false;
+  for (let i = 0, j = p.outline.length - 1; i < p.outline.length; j = i++) {
+    const a = p.outline[i]!, b = p.outline[j]!;
+    if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
 }
 
 function stairs(id: string, x: number, y: number, direction: 'east' | 'west' | 'north'): TemplePlatform[] {

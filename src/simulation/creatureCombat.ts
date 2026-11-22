@@ -1,4 +1,8 @@
 import { magicShieldActive } from './magicStatus';
+import { silverfallGroundBlocked, silverfallTerrainAt } from '../content/silverfall';
+import { wildernessGroundBlocked } from '../content/wildernessLandforms';
+import { isWildernessArea } from '../content/worldGeography';
+import { terrainAtWithBuildings, terrainCapabilities } from './landscape';
 import { leveledCreatureDefinition } from '../config/balance';
 import { isOpeningTuftle } from '../content/onboarding';
 import { TILE_SIZE, WORLD_PX } from '../config/platform';
@@ -374,6 +378,15 @@ function stepCreature(
   const step = Math.min(speedPxPerTick, Math.abs(horizontal ? dx : dy));
   const nextX = clampToWorld(creature.x + directionX * step);
   const nextY = clampToWorld(creature.y + directionY * step);
+  if (isWildernessArea(state.currentArea)) {
+    const blocked = (x: number, y: number) => wildernessGroundBlocked(state.seed, state.currentArea, x / TILE_SIZE, y / TILE_SIZE)
+      || !terrainCapabilities(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))).walkable;
+    if (blocked(nextX, nextY) && !blocked(creature.x, creature.y)) return false;
+  }
+  const silverfallBlocked = (x: number, y: number) => silverfallGroundBlocked(state.currentArea.key, state.currentArea.landClearingTiles, x / TILE_SIZE, y / TILE_SIZE)
+    || (state.currentArea.key === '0,-1' && !state.currentArea.landClearingTiles?.includes(`${Math.floor(x / TILE_SIZE)},${Math.floor(y / TILE_SIZE)}`)
+      && !!silverfallTerrainAt(state.currentArea.key, x / TILE_SIZE, y / TILE_SIZE)?.endsWith('water'));
+  if (silverfallBlocked(nextX, nextY) && !silverfallBlocked(creature.x, creature.y)) return false;
   if (nextX === creature.x && nextY === creature.y) return false;
   creature.x = nextX;
   creature.y = nextY;

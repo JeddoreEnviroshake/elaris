@@ -1,4 +1,7 @@
+import { equipmentBonuses } from './equipment';
 import { playerOutOfGroundReach, playerSupport } from './verticalMovement';
+import { silverfallGroundBlocked } from '../content/silverfall';
+import { wildernessGroundBlocked } from '../content/wildernessLandforms';
 import { terrainAtWithBuildings, terrainCapabilities } from './landscape';
 import { isTownPositionBlocked, townBuildingAroundPlayer, townBuildingContaining, townShellFor } from './town';
 import { shellDoorstep } from '../content/interiors';
@@ -246,6 +249,8 @@ export const RAID_RISE_TICKS = Math.floor(TICKS_PER_SECOND / 2);
 
 /** Ground must be outside rooms, town shells, water, scenery and protected Elaris. */
 export function canRaidEmergeAt(state: GameState, x: number, y: number, clearanceTiles = 6): boolean {
+  if (wildernessGroundBlocked(state.seed, state.currentArea, x / TILE_SIZE, y / TILE_SIZE)) return false;
+  if (silverfallGroundBlocked(state.currentArea.key, state.currentArea.landClearingTiles, x / TILE_SIZE, y / TILE_SIZE)) return false;
   if (x < TILE_SIZE || y < TILE_SIZE || x >= WORLD_PX - TILE_SIZE || y >= WORLD_PX - TILE_SIZE) return false;
   if (squaredDistance(x, y, state.player.x, state.player.y) < (clearanceTiles * TILE_SIZE) ** 2) return false;
   if (isElarisSanctuary(state) && isWithinTownSafeZoneWorldPosition(x, y)) return false;
@@ -548,7 +553,7 @@ function huntPlayer(
     raider.targetBuildingId = null;
     if (state.tick < raider.nextAttackTick) return { changed: false };
     raider.nextAttackTick = state.tick + definition.attackCooldownTicks;
-    if (!magicShieldActive(state)) player.hp = Math.max(0, player.hp - Math.max(0, Math.floor(definition.playerDamage)));
+    if (!magicShieldActive(state)) player.hp = Math.max(0, player.hp - Math.max(definition.playerDamage > 0 ? 1 : 0, Math.floor(definition.playerDamage) - equipmentBonuses(state).armour));
     if (player.hp > 0) return { changed: true };
     // Cleared so a stale start tick cannot bill the defeated player for
     // exposure seconds spent on the respawn screen.
@@ -689,6 +694,8 @@ function stepRaider(
 function raidGroundBlocked(state: GameState, x: number, y: number, enteringFromOutside = false): boolean {
   if (x < 0 || y < 0 || x >= WORLD_PX || y >= WORLD_PX) return !enteringFromOutside;
   return isTownPositionBlocked(state, x, y)
+    || wildernessGroundBlocked(state.seed, state.currentArea, x / TILE_SIZE, y / TILE_SIZE)
+    || silverfallGroundBlocked(state.currentArea.key, state.currentArea.landClearingTiles, x / TILE_SIZE, y / TILE_SIZE)
     || (isElarisSanctuary(state) && isWithinTownSafeZoneWorldPosition(x, y))
     || !terrainCapabilities(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings,
       Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))).walkable;

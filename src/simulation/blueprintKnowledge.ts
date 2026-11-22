@@ -26,8 +26,9 @@ export type ConsumableBlueprintId =
 
 export type BlueprintItemId =
   | Exclude<BuildingDefinitionId, 'environment-marker'>
-  // The Magic Staff is bought at the Magic Shop, never learned, so it stays out.
-  | Exclude<ToolDefinitionId, 'magic-staff'>
+  // The Magic Staff and the Willow Rod are bought from a keeper, never learned,
+  // so they stay out.
+  | Exclude<ToolDefinitionId, 'magic-staff' | 'willow-rod'>
   | ConsumableBlueprintId;
 
 /**

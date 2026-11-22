@@ -15,6 +15,9 @@ import { awardCreatureDefeat } from './creatureDefeat';
 import type { GameState } from './state';
 import { stunTempleAdd, templeAimAssist, templeProjectileHit } from './temples';
 import { isMagicUnlocked, selectedMagic } from './magicStatus';
+import { livingNpcsInArea, nearestHostileNpc } from './npcPresence';
+import { npcIsHostile } from './npcConsequences';
+import { damageNpc } from './npcCombat';
 
 export interface PlayerArrow {
   id: number;
@@ -38,7 +41,7 @@ export interface PlayerArrow {
 
 export interface PlayerArrowHit {
   /** 'temple': a temple part, a temple wall or the temple boss (see simulation/temples.ts). */
-  kind: 'raider' | 'creature' | 'resource' | 'structure' | 'temple';
+  kind: 'raider' | 'creature' | 'resource' | 'structure' | 'temple' | 'npc';
   /** Temple hits carry a short HUD message. */
   message?: string;
   projectileKind?: 'lightning' | 'fireball';
@@ -113,6 +116,7 @@ export function autoTargetArrowAim(
   if (templeAim) return { direction: templeAim, pitchDegrees: 0 };
   const target = (inRange ? selected : null)
     ?? nearestRaiderInRange(state, range)
+    ?? nearestHostileNpc(state, range)
     ?? nearestHuntableCreature(state, range);
   if (!target) return { direction: fallback, pitchDegrees };
   const x = target.x - state.player.x; const y = target.y - state.player.y;
@@ -262,6 +266,11 @@ export function advancePlayerArrows(state: GameState): boolean {
         if (entry !== null && (!hit || entry < hit.distance)) hit = { kind: 'structure', id: building.id, distance: entry };
       }
     }
+    for (const npc of livingNpcsInArea(state)) {
+      if (!npcIsHostile(state, npc.id)) continue;
+      const entry = circleEntry(arrow, npc.x, npc.y, TILE_SIZE * .3, before, after);
+      if (entry !== null && (!hit || entry < hit.distance)) hit = { kind: 'npc', id: npc.id, distance: entry };
+    }
     for (const kind of ['raider', 'creature'] as const) {
       const entities = kind === 'raider' ? state.raiders : state.wildCreatures;
       for (const entity of entities) {
@@ -307,6 +316,14 @@ export function advancePlayerArrows(state: GameState): boolean {
         damage: hp - remaining, killed: remaining === 0 });
       changed = true;
       return false;
+    }
+    if (hit?.kind === 'npc') {
+      const npc = livingNpcsInArea(state).find(npc => npc.id === hit!.id)!;
+      const damage = magicProjectile ? spellDamage('creature') : multipliedDamage(arrow.damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget.creature);
+      const result = damageNpc(state, npc.id, damage, arrow.kind ?? 'arrow');
+      const hits = hitEvents.get(state) ?? []; hitEvents.set(state, hits);
+      hits.push({ kind: 'npc', id: npc.id, x: npc.x, y: npc.y, ...result, ...(arrow.kind ? { projectileKind: arrow.kind } : {}) });
+      changed = true; return false;
     }
     if (hit) {
       const entity = hit.kind === 'raider'

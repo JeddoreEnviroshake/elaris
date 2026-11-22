@@ -2,6 +2,35 @@
 
 ## Primary 3D presentation: painted woodland fantasy
 
+### Elaris to Silverfall material study
+
+The north road and Silverfall Heights now use original seamless turf, compacted
+gravel, weathered limestone and paving surfaces, with normal relief and varying
+roughness. Ground shoulders blend earth back into turf. Moss darkens the feet
+of the cliffs; a damp gravel strip, finer reeds and a visible shallow lakebed
+connect dry ground to the lake. These are presentation changes over the existing
+terrain, stairs, jump, water contour and saved construction.
+
+Two shared 512×512 atlases contain colour/occlusion and normal/roughness. Vite
+gives them content-hashed offline URLs. They add approximately 0.87 MiB to the
+download and 2.67 MiB including GPU mipmaps. Run
+`node scripts/generate-route-surfaces.mjs` to regenerate the original maps.
+Atlas sampling uses continuous derivatives; distant relief fades before it
+shimmers. Performance mode keeps the colour detail with simpler lighting.
+
+Original tapered grass and small stones draw in bounded 16-tile patches,
+including the actual neighbouring area at the north border. Planting avoids
+roads, paving, stairs, water, service footprints and saved clearings. Player
+construction suppresses overlapping instances and removing it restores them.
+Wind respects reduced motion. Silverfall's rigid stonework merges by material
+and 24-tile cell; the journal and shortcut bars keep their independent states.
+No new lights, render targets or postprocessing passes are introduced.
+
+The route review and safety checks live in `tests/perf/silverfall-*.perf.ts`;
+the real climb/save walkthrough also runs through
+`tests/perf/playwright.silverfall.config.ts`. Desktop GPU captures with Pixel 7
+dimensions verify layout and rendering budgets, not physical-phone frame rates.
+
 ### Crafted interface
 
 `interface.css` refines the shared woodland controls into carved pine plates,

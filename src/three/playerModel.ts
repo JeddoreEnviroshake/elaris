@@ -51,13 +51,15 @@ export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full
   for(const [x,y,z] of [[-.13,.15,.12],[-.055,.18,.172],[.04,.17,.174],[.15,.13,.10]] as Point[]) {
     face.ellipsoid([x,y,z],[.075,.10,.039],0x72503a,[0,0,-x*2]);
   }
+  const hood = new Sculpt(detail);
   // A deep open hood, with a swept tip and an embroidered face opening.
-  face.add(new THREE.SphereGeometry(1,detail==='compact'?8:16,detail==='compact'?6:10,Math.PI,Math.PI,0,Math.PI*.78),cloakColor,
+  hood.add(new THREE.SphereGeometry(1,detail==='compact'?8:16,detail==='compact'?6:10,Math.PI,Math.PI,0,Math.PI*.78),cloakColor,
     [0,.028,-.035],[.285,.33,.28]);
-  face.tube([[0,.16,-.25],[0,.23,-.35],[0,.26,-.43]], [.13,.08,.001],cloakColor,9,10);
-  face.tube([[-.245,-.12,.035],[-.27,.09,.06],[-.19,.27,.075],[0,.35,.065],[.19,.27,.075],[.27,.09,.06],[.245,-.12,.035]],
+  hood.tube([[0,.16,-.25],[0,.23,-.35],[0,.26,-.43]], [.13,.08,.001],cloakColor,9,10);
+  hood.tube([[-.245,-.12,.035],[-.27,.09,.06],[-.19,.27,.075],[0,.35,.065],[.19,.27,.075],[.27,.09,.06],[.245,-.12,.035]],
     [.028,.028,.031,.031,.031,.028,.028],0xb8bd88,24,6);
-  face.tube([[0,.32,.038],[0,.34,-.10],[0,.27,-.27],[0,.26,-.39]], [.009,.009,.009,.005],brass,10,5);
+  hood.tube([[0,.32,.038],[0,.34,-.10],[0,.27,-.27],[0,.26,-.39]], [.009,.009,.009,.005],brass,10,5);
+  hood.finish(head,'warden.default-hood');
   face.finish(head,'warden.hood-and-face');
   sculptEyes(head,1,.081,.014,.194,.034,0x6f8659,detail);
 

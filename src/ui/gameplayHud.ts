@@ -1,3 +1,4 @@
+import { equipmentDefinition } from '../content/equipment';
 import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, selectedMagic, isLevitating, magicShieldActive } from '../simulation/magicStatus';
 import { lightningDamage } from '../simulation/playerArrows';
 import { CodexPanel } from './codexPanel';
@@ -236,6 +237,8 @@ export interface GameplayHudActions {
   onWithdrawFromCache: (resource: BasicResourceId, cacheId?: string) => void;
   onDepositResourceToCache?: (resource: ResourceId, stackIndex: number, cacheId: string) => void;
   onWithdrawResourceFromCache?: (resource: ResourceId, stackIndex: number, cacheId: string) => void;
+  onDepositEquipmentToCache?: (id: string, cacheId: string) => void;
+  onWithdrawEquipmentFromCache?: (id: string, cacheId: string) => void;
   onDepositToolToCache?: (toolId: string, cacheId: string) => void;
   onWithdrawToolFromCache?: (toolId: string, cacheId: string) => void;
   onSpendAttribute: (attribute: AttributeId) => void;
@@ -1706,6 +1709,16 @@ export class GameplayHud {
       cell.addEventListener('click', () => {
         if (source === 'bag') this.actions.onDepositResourceToCache?.(entry.resource, entry.stackIndex, cache.id);
         else this.actions.onWithdrawResourceFromCache?.(entry.resource, entry.stackIndex, cache.id);
+      });
+      return cell;
+    }
+    if (entry.kind === 'equipment') {
+      const definition = equipmentDefinition(entry.item.definitionId);
+      cell.textContent = definition.name;
+      cell.setAttribute('aria-label', `Move ${definition.name} to ${source === 'bag' ? 'Storage' : 'Bag'}`);
+      cell.addEventListener('click', () => {
+        if (source === 'bag') this.actions.onDepositEquipmentToCache?.(entry.item.instanceId, cache.id);
+        else this.actions.onWithdrawEquipmentFromCache?.(entry.item.instanceId, cache.id);
       });
       return cell;
     }

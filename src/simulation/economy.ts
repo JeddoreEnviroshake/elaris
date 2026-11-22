@@ -29,8 +29,68 @@ import { workbenchMaxTemperRank } from './facilityLevels';
 import { FACILITY_INTERACTION_RANGE_PX, nearestUsableFacility, tryAddResource } from './gameplayCommands';
 import { BAG_ITEM_LABELS } from '../config/balance';
 import type { BuildingState } from './state';
+import { serviceUnavailable } from './npcConsequences';
+import type { NpcService } from '../content/npcs';
+import { BRAM_FISH_PREMIUM_BPS, WILLOW_ROD_COST } from '../content/economy';
+import { isFishId } from '../content/fish';
+
+/**
+ * What Bram pays for one fish: Tavi's price plus the tavern premium, rounded
+ * down, and always at least a coin more so the walk to the tavern pays.
+ */
+export function bramFishPrice(resource: ResourceId): number {
+  return Math.max(SELL_PRICES[resource] + 1, Math.floor((SELL_PRICES[resource] * BRAM_FISH_PREMIUM_BPS) / 10_000));
+}
+
+/** Bram buys fish for his kitchen at a premium. Same rules as Tavi's market otherwise. */
+export function sellFishToBram(state: GameState, resource: ResourceId, amount: number): CommandResult {
+  const closed = serviceUnavailable(state, 'tavern'); if (closed) return { ok: false, message: closed };
+  if (!isFishId(resource)) return { ok: false, message: 'Bram only buys fish' };
+  if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, message: 'Choose a positive whole amount' };
+  if (state.inventory[resource] < amount) return { ok: false, message: `Only ${state.inventory[resource]} ${BAG_ITEM_LABELS[resource]} available` };
+  const proceeds = bramFishPrice(resource) * amount;
+  const transaction = creditCoins(state, proceeds, `Sold ${amount} ${BAG_ITEM_LABELS[resource]} to Bram for ${proceeds} coins`);
+  if (!transaction.ok) return transaction;
+  state.inventory[resource] -= amount;
+  state.resourcesSold += amount;
+  recordResourceSale(state, resource, amount);
+  return transaction;
+}
+
+/** Exact shop gate shared by the command and Tavi's offer row. */
+export function willowRodPurchaseBlockedReason(state: GameState): string | null {
+  const closed = serviceUnavailable(state, 'market'); if (closed) return closed;
+  if (state.coins < WILLOW_ROD_COST) return `Need ${WILLOW_ROD_COST - state.coins} more coins`;
+  const usedSlots = state.tools.length + (Object.entries(state.inventory) as Array<[ResourceId, number]>)
+    .reduce((slots, [resource, amount]) => slots + resourceStacksForAmount(state, resource, amount).length, 0);
+  if (usedSlots >= inventoryCapacity(state)) return 'Inventory full';
+  return null;
+}
+
+/** Buy a Willow Rod from Tavi and put it in hand, ready to cast. */
+export function purchaseWillowRod(state: GameState): CommandResult {
+  const blocked = willowRodPurchaseBlockedReason(state);
+  if (blocked) return { ok: false, message: blocked };
+  const definition = gameToolDefinition(state, 'willow-rod');
+  const transaction = spendCoins(state, WILLOW_ROD_COST, 'Bought a Willow Rod · face the water and Cast');
+  if (!transaction.ok) return transaction;
+  const tool: ToolInstance = {
+    instanceId: `tool-${state.nextEntityId}`,
+    definitionId: 'willow-rod',
+    durability: definition.maxDurability,
+    maxDurability: definition.maxDurability,
+    powerRank: 0,
+    speedRank: 0,
+    durabilityRank: 0,
+  };
+  state.nextEntityId += 1;
+  state.tools.push(tool);
+  state.equippedToolId = tool.instanceId;
+  return transaction;
+}
 
 export function sellResource(state: GameState, resource: ResourceId, amount: number): CommandResult {
+  const closed = serviceUnavailable(state, 'market'); if (closed) return { ok: false, message: closed };
   if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, message: 'Choose a positive whole amount' };
   if (state.inventory[resource] < amount) return { ok: false, message: `Only ${state.inventory[resource]} ${resource} available` };
   // A zero price marks a quest or key item (Sealed Satchel, Vault Key, Recall
@@ -52,6 +112,9 @@ export function sellAllResource(state: GameState, resource: ResourceId): Command
 
 /** Purchase and immediately apply one point to the trainer's named attribute. */
 export function purchaseSkillPoint(state: GameState, attribute: AttributeId): CommandResult {
+  const teachers: Record<AttributeId, NpcService> = { strength: 'weaponsmith', dexterity: 'armoury', carryWeight: 'armoury',
+    magic: 'magic-shop', luck: 'church', health: 'church', healthRegen: 'church', mana: 'tavern', manaRegen: 'tavern', stamina: 'arena', staminaRegen: 'arena', speed: 'arena' };
+  const closed = serviceUnavailable(state, teachers[attribute]); if (closed) return { ok: false, message: closed };
   if (!canIncreaseAttribute(state, attribute)) return { ok: false, message: `${ATTRIBUTE_LABELS[attribute]} cannot be increased further` };
   const transaction = spendCoins(
     state,
@@ -65,6 +128,7 @@ export function purchaseSkillPoint(state: GameState, attribute: AttributeId): Co
 
 /** Exact shop gate shared by the command and Magic Shop presentation. */
 export function magicStaffPurchaseBlockedReason(state: GameState): string | null {
+  const closed = serviceUnavailable(state, 'magic-shop'); if (closed) return closed;
   if (state.coins < MAGIC_STAFF_COST) return `Need ${MAGIC_STAFF_COST - state.coins} more coins`;
   const usedSlots = state.tools.length + (Object.entries(state.inventory) as Array<[ResourceId, number]>)
     .reduce((slots, [resource, amount]) => slots + resourceStacksForAmount(state, resource, amount).length, 0);
@@ -104,6 +168,7 @@ export function toolUpgradeCost(tool: ToolInstance, axis: ToolUpgradeAxis): numb
 }
 
 export function upgradeTool(state: GameState, toolId: string, axis: ToolUpgradeAxis): CommandResult {
+  const closed = serviceUnavailable(state, 'weaponsmith'); if (closed) return { ok: false, message: closed };
   const tool = state.tools.find((candidate) => candidate.instanceId === toolId);
   if (!tool) return { ok: false, message: 'Tool not found' };
   const cost = toolUpgradeCost(tool, axis);
@@ -253,6 +318,7 @@ export function effectiveToolMaxDurability(stateOrTool: GameState | ToolInstance
 }
 
 export function farmOrderBlockedReason(state: GameState, speciesId: SpeciesId): string | null {
+  const closed = serviceUnavailable(state, 'farm'); if (closed) return closed;
   const contract = FARM_ORDER_CONTRACTS.find((candidate) => candidate.speciesId === speciesId)!;
   const locked = unlockBlockedReason(state, contract.requirement);
   if (locked) return locked;

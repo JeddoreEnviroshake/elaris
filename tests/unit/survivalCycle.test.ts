@@ -431,6 +431,8 @@ describe('danger exposure and Bed respawn', () => {
       'masonmole-claw': 0, 'boar-tusk': 0, 'quillfinch-quill': 0, 'mistmoth-scale': 0,
       'slingtail-stone': 0,
       'scrap-iron': 0, 'clockwork': 0, 'lens': 0, 'arcane-dust': 0, 'construct-core': 0, 'ancient-alloy': 0, 'sealed-satchel': 0, 'vault-key': 0, 'recall-flare': 0,
+      'reed-minnow': 0, 'brook-perch': 0, mudgill: 0, stonebass: 0,
+      'thicket-pike': 0, 'silverfall-trout': 0, 'lantern-carp': 0, 'bramble-eel': 0,
     });
     expect(state.inventoryStacks).toEqual({
       wood: [], stone: [], fiber: [], 'iron-ore': [], 'iron-ingot': [],
@@ -440,6 +442,8 @@ describe('danger exposure and Bed respawn', () => {
       'masonmole-claw': [], 'boar-tusk': [], 'quillfinch-quill': [], 'mistmoth-scale': [],
       'slingtail-stone': [],
       'scrap-iron': [], 'clockwork': [], 'lens': [], 'arcane-dust': [], 'construct-core': [], 'ancient-alloy': [], 'sealed-satchel': [], 'vault-key': [], 'recall-flare': [],
+      'reed-minnow': [], 'brook-perch': [], mudgill: [], stonebass: [],
+      'thicket-pike': [], 'silverfall-trout': [], 'lantern-carp': [], 'bramble-eel': [],
     });
     expect(state.tools).toEqual([]);
     expect(state.equippedToolId).toBeNull();

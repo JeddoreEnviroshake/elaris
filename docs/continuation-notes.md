@@ -1,5 +1,291 @@
 # Elaris development checkpoint
 
+## Fishing Phase 1 — November 22, 2026 (local)
+
+Deployed to Firebase Hosting November 22, 2026 from the verified working tree
+(live entry `index-jv0iKTXi.js`, byte-identical to the tested `dist`, and
+precached by the live service worker); **not committed**. Plan and later
+phases: `fishing-and-cooking-plan.md`. Phase 1 is the go/no-go and waits on the
+user's phone playtest before Phase 2 (spots, bait, conditional fish) or 3
+(cooking). Resident questlines are unchanged.
+
+Tavi sells a Willow Rod (60 coins, tool kind `rod`, shop-only like the Magic
+Staff, repairable at Mara's). With it in hand the action button reads Cast:
+the line lands on the first water tile along the aim within 4 tiles, else the
+nearest water within 3. After a 4–12 s wait the bobber dips and a flashing
+Hook button gives a 1 s window. Then hold Reel (button or E) beside a tension
+bar: holding raises tension plus the fish's pull, releasing relaxes it; full
+tension snaps the line, 3 s of slack lets it slip. Patterns gentle / steady /
+darting / surging are fixed per species; skilled fights take 6–9 s.
+Moving, a hit, a crossing or putting the rod away reels in.
+
+Eight fish (`src/content/fish.ts`) by area theme, Silverfall Trout only at
+Silverfall. Species, wait and size are a pure hash of seed, bobber tile and
+`fishing.castIndex`, which advances only when a hooked fish is landed or lost,
+so an early or late hook leaves the same fish waiting. Landing wears the rod 1,
+a snap 2. Fish sell at Tavi's market; Bram buys them at +25% (always at least
++1). Codex has a Fish tab with silhouettes, hints, counts and best sizes. Fish
+are not storable in boxes yet (like trophies). Synthesised cues in
+`src/audio/fishingCues.ts`.
+
+Core: `src/simulation/fishing.ts`, `src/ui/fishingPanel.ts`,
+`src/three/fishingLine.ts`, rod mesh `makeRod` in `characterRigs.ts` plus a
+first-person rod. Save schema 117 / content 89; the 116 migration adds empty
+fish inventory, stacks and weights, the rod's tool balance and a fresh journal.
+Tuning constants live in `fishing.ts`, not yet in an Admin balance section.
+
+Validation: typecheck, production build and all 1,671 unit tests pass (13 new
+in `tests/unit/fishing.test.ts`). `tests/e2e/fishing.spec.ts` passes on desktop
+and Pixel 7 (dev projects): buy, cast, hook, reel, journal, reload. Phone layout
+was reviewed from screenshots; actual phone feel is the user's call.
+
+## Wearable equipment and cache finds — November 21, 2026 (local)
+
+Published to Firebase Hosting November 22, 2026 (local) from the verified
+working tree; **not committed**. Live HTML, the main game bundle
+`index-B6adz0RZ.js`, character bundle `characterRigs-fK705W-z.js` and service
+worker match the tested build byte for byte. Both bundles are precached for
+the phone update. Hosting: https://elaris-abb6d.web.app.
+
+Six equipment slots (head, chest, gloves, legs, boots, cloak) have 18 fixed,
+named pieces, three choices per slot, covering protection, exploration and magic.
+`src/content/equipment.ts` owns the definitions and fixed bonuses;
+`src/simulation/equipment.ts` owns instances, worn slots, swaps and ground finds.
+Menu → Character shows worn slots, total equipment bonuses, spare gear and swap
+comparisons. Bag equipment cells open its corresponding Character slot.
+Worn pieces use their own slots; spare pieces use one Bag/storage slot each.
+Swapping works with a full Bag, removing requires room, and equipping never heals.
+
+All guarded field-site strongboxes guarantee one piece; ordinary crates have a
+25% chance. Independent seed/site/container/restock rolls preserve previous
+resource/blueprint loot and prevent reload rerolls. Farther sites improve rare
+quality odds. Overflow gear stays at the container and can be picked up using
+the context button. Gear drops retain their area through travel and reloads.
+Spare equipment can be stored, salvaged from destroyed storage, or recovered
+from the normal death cache; Safeguard Charms can save it. Worn gear stays on
+through defeat. Physical protection reduces physical hits (at least one damage)
+and does not protect against fog or storms. Permanent attributes stay separate.
+
+`src/three/playerEquipment.ts` dresses the existing animated joints. Equipment
+changes silhouettes, garment colours and cloaks; helmets hide the default hood,
+and chest pieces replace the base coat. First-person gloves and sleeves match
+the worn gear. The journal still deliberately pauses world presentation until
+it closes. No spell unlocks or resident/rebuilding progression were changed.
+
+Save schema 116 / content 88 / world generation 16. Version 115 saves gain empty
+equipment fields without changing deaths, quest stages, player property or stats.
+Validation rejects unknown, duplicated or incorrectly slotted gear, including
+storage, drops and death-cache contents. Equipped maximum vitals survive reload
+without reapplying bonuses.
+
+Validation: all 1,658 unit tests pass, including 24 new equipment/physical-hit
+checks. The final art adjustments additionally pass 41 equipment/animation
+checks. Production typecheck/build and four browser checks pass on desktop and
+Pixel 7 viewports: real strongbox search, Bag-to-Character controls, all 18 pieces,
+three complete outfits, matching first-person hands, full-Bag ground recovery,
+removal and reload. The outfit gallery and phone menu were visually reviewed.
+Physical phone feel and balance remain for the user's playtest.
+
+## Personal missions from ghosts in Elaris — November 21, 2026 (local)
+
+Published to Firebase Hosting from the verified working tree (entry
+`index-Bwdug3-1.js`); **not committed**. Live HTML, the game-file hash and
+the service-worker entry match the tested build.
+
+The user revised permanent personal-quest failure: killed residents disappear
+until Elaris falls, then their ghosts offer their existing missions in Elaris
+instead of at their outlying refuge. If the fall is already recorded, the ghost
+is available immediately. All six rebuilding chapters and Lyra's temple story
+remain playable. Conversation destinations, objectives, journal directions,
+atlas/minimap/compass and command location checks follow the same resolver in
+`src/simulation/npcQuestLocations.ts`. Non-conversation adventures, survivor
+boards, recovery sites, materials and challenges keep their authored locations.
+
+The user explicitly chose **stay in Elaris as a ghost after the mission**.
+Finishing a ghost chapter restores its building through the same gradual steps,
+without resurrection, reopened paid services, forgiveness or duplicate rewards.
+Living residents still start at their refuges and return home normally.
+Ghosts remain intangible and cannot be attacked. Their conversation hotspots
+use the original counter positions, so restored furniture does not block them.
+Long ghost conversations scroll within the phone viewport.
+
+Lyra's ghost stays in the old Elaris magic shop and can teach the quest's free
+Bolt and continue temple objectives/reports. Paid training and wares remain
+closed. A killed Lyra's chapter pauses before the fall; Selene cannot advance
+her story from Sylvaren after her death. Orin/Selene retain their own regional
+roles and current ghosts; their future ally chapters have not been authored.
+Shop-exclusive sales/animal-order milestones still depend on living services.
+
+Save schema 115 / content 87 / world generation 16. The migration only changes
+metadata. Existing deaths, anger, partial chapter stages, keepsakes, paid costs,
+rewards, spells, restored buildings and player property are preserved. Previous
+personal Failed labels were derived, so those chapters resume automatically.
+
+Validation: typecheck, production build and all 1,634 unit tests pass. New checks
+play all six complete ghost chapters, Lyra's temple story, pre-fall waiting,
+changed destinations, closed stores, repeat actions and a killed mid-chapter
+resident migrated from schema 114. Four browser playthroughs pass: the real
+Mara fight/anger/fall/full ghost chapter/reload on desktop and Pixel 7 viewport,
+plus the existing living Mara and Tavi journeys. The completed ghost journal
+and phone presentation were visually checked.
+
+## Killable residents, anger and shop ghosts — November 21, 2026 (local)
+
+Published to Firebase Hosting from the verified working tree (entry
+`index-Cb8PdiCK.js`); **not committed**. Live HTML, the game-file SHA-256,
+and the service-worker entry match the tested build.
+
+All nine named NPCs can be deliberately attacked through their conversation.
+After choosing Attack, ordinary melee, bows and spells can injure that resident;
+neutral NPCs remain protected from incidental input. Residents defend themselves
+within their shop, and a resident-caused defeat uses the normal player recovery.
+Health, hostility and deaths follow unique identities through travel, reloads,
+displacement and restoration. No offscreen hostile or area regeneration kills
+or replaces them. There is no NPC kill loot or XP loop.
+
+Surviving residents become wary after one killing, angry after two and furious
+after three. Their own dialogue and arrival speech change; at three they refuse
+trade and training. Their surviving rebuilding chapters still proceed. Dead
+residents' unfinished chapters and exclusive trading/animal-order milestones
+show Failed and lose their map, pinned-objective and compass markers. Dead
+chapters reject worksite/dialogue commands without charges. Completed history,
+earned magic, restored buildings, shelter and player property remain.
+
+After the recorded fall, the dead haunt their original shops as pale translucent
+ghosts, with quiet room ambience and short conversations. They are intangible,
+cannot be attacked, teach, trade or complete quests, and never appear twice at
+home and refuge. Orin and Selene keep their regional roles and haunt their own
+regional shops. Living Lyra has her own presence beside Selene after the fall,
+so Selene's death does not remove Lyra or her chapter. Dead Lyra cannot teach
+through Selene. Furious residents also refuse first-spell teaching.
+
+Save schema 114 / content 86 / world generation 16. Existing saves initialize
+everyone alive without changing their rebuilding, temple or property progress.
+`npcConsequences` stores health/hostility, each death's tick, place, weapon,
+order and before/after-fall state, and encountered ghosts. These facts are the
+foundation for later scares using in-game history. No outside personal data.
+
+Core modules: `src/simulation/npcConsequences.ts`, `npcCombat.ts`,
+`npcPresence.ts`; the shared roster drives room art, collision, conversations
+and combat. Physical building restoration is separate from keeper availability.
+The agreed behavior is also recorded in `elaris-rebuilding-plan.md`.
+
+Validation: production typecheck/build and all 1,625 unit tests pass; final
+Lyra/dialogue changes additionally pass 44 targeted checks. Four browser
+playthroughs pass: permanent death/anger/fall/ghost/reload on desktop and Pixel 7
+viewport (including first-person combat), plus Mara's and Tavi's complete
+existing restoration journeys. Ghost appearance and phone controls were visually
+checked. Actual phone feel remains for the user's playtest.
+
+Next proposed work: scares that draw on the player's in-game actions, and
+increasingly eerie outer regions. Neither is implemented beyond these ghosts.
+
+## Wilderness geography across the world — November 21, 2026 (local)
+
+Published to Firebase Hosting from the verified working tree (entry
+`index-DctNWoJ0.js`); **not committed**. The live page, game-file hash and
+service-worker entry match the tested build.
+
+The remaining wilderness has continuous world-space hills and ridges,
+broader meandering rivers, additional irregular lakes, smooth water/bank
+meshes, reed patches and optional climbable natural bluffs. Marsh/meadow
+ledges rise 1.1 blocks; forests/thickets have 2.2-block overlooks; highlands
+can have two or three tiers up to 6.6 blocks. Stone steps need no magic.
+Terrain, trails and bluffs are deterministic per seed. Hills and water join
+across borders, and new north/south trails connect the trade roads with
+automatic bridges. Short matching trail mouths link the hero areas and
+temple approaches; authored temple gates, Silverfall and town precincts
+remain authoritative. The atlas and minimap show the cliff contours.
+
+Core files: `src/content/worldGeography.ts`, `wildernessLandforms.ts`,
+`src/three/wildernessArt.ts`, and `src/simulation/wildernessMigration.ts`.
+The shader for each water palette is shared across regions, stone steps
+use one instanced draw, and geometry/height builds yield in row bands.
+The existing gradual resident rebuilding and elemental rewards are unchanged.
+
+Save schema 113 / content 85 / world generation 16 adopt the geography.
+Existing houses, storage and ground salvage retain dry, flat plots. Scattered
+resources, caches and roaming actors move clear of new water/cliffs while
+keeping their IDs, HP, search progress and renewal timers. Player/boat
+positions recover to matching nearby terrain when necessary. Inventory,
+creatures, completed quests, restoration and Silverfall progress remain.
+
+Validation: typecheck, production build and all 1,616 unit tests pass; eight
+desktop/Pixel 7 viewport browser checks pass for Silverfall and the new
+wilderness climb, banks, hills, atlas and actual walking area swap. Multi-seed
+unit checks cover all 49 regions' seams/trails, all five wilderness biomes'
+climbs, world coverage, hill continuity and legacy property preservation.
+Physical phone performance remains for the user's playtest.
+
+## Natural Silverfall cliffs and shoreline — November 21, 2026 (local)
+
+Published to Firebase Hosting (entry `index-CbtALdA1.js`) from the verified
+working tree; **not committed**. Live HTML, the game file's SHA-256 and the
+service worker's entry were verified against `dist` after deployment.
+
+Silverfall's rectangular landforms now have irregular, rounded contours and
+faceted rock strata, with low, walkable scree shelves around their feet.
+The same optional `TemplePlatform.outline` owns caps, footing, side collision
+and embedded-position recovery; rectangular temple floors keep their existing
+behavior. The stair mouths and aqueduct joins stay straight and connected.
+Follow the lower terrace paving north to Y 110 before turning west.
+
+The lake now has one continuous mesh clipped to a signed bank-distance field,
+replacing the overlapping water boxes inside the authored feature. Coves,
+sandy/gravel banks, shallow-to-deep colour, soft foam and reed clusters replace
+the square shoreline and tile seams. The atlas uses the new contours too.
+Geometry helpers are in `src/three/silverfallLandscapeGeometry.ts`.
+
+Save schema 112 / content 84 / world generation 15. The 111 migration preserves
+new shoreline construction as flat, dry cutouts, including fractional scree
+outlines; bridges and landscaping keep their water. It preserves journal and
+shortcut progress, coins, storage and harvested-tree timers. It does not
+repopulate the adventure or change resident rebuilding.
+
+Validation: typecheck, production build and all 1,612 unit tests pass. Desktop
+and Pixel 7 viewport checks pass the full climb, jump, journal, shortcut,
+elevated reload and atlas, plus landscape rendering in both viewports. The
+last additional change fixed clipping at fractional scree bounds; its unit
+coverage and the landscape browser check pass. Real phone feel remains for
+the user's playtest.
+
+## Silverfall Heights surface adventure — November 21, 2026 (local)
+
+Deployed to Firebase Hosting November 21, 2026 (live entry
+`index-P9oagxfx.js`), from the verified working tree; **not committed**.
+The live game file matches the tested artifact byte for byte, and the live
+service worker precaches this entry. One region north of
+Elaris (`0,-1`) is now Silverfall Heights. Follow the road out of Elaris's
+north gate to the trailhead at X 62, Y 135. Three stone staircases climb
+terraces at 2.2, 4.4 and 6.6 blocks. The broken aqueduct has a one-tile jump
+at X 87, Y 50–53 and a genuine passage underneath. Missed jumps return to
+the last footing; a reload in the gap recovers to its west lip. The waterfall
+feeds an authored lake; its flow and spray respect reduced motion. Ruins
+overlook the water, with a journal at X 119, Y 66 (120 coins once). Unbar
+the surveyor's passage at X 124, Y 48 to save a two-way shortcut between
+the ruins and trailhead. This optional route requires no temple spells and
+does not advance resident restoration.
+
+Authored solid data in `src/content/silverfall.ts` drives both movement and
+`src/three/silverfallArt.ts`; `worldPlatforms` combines the surface adventure
+with the existing temple elevation support. Trail guidance works in both
+views, with short touch action labels and discovered atlas geography. Clear
+weather allows a longer first-person view from the upper terraces; danger
+weather retains its usual limits. Ground enemies cannot enter the new solid
+terraces. Twelve harvestable trees frame the lower trail.
+
+Save schema 111 / content 83 / world generation 14. The migration preserves
+legacy building plots as dry, flat cutouts in the new lake and platforms,
+keeps property and storage, and removes generated scenery from the route.
+New construction remains available on the shores, with the climb and ruins
+reserved. Existing temple and resident progress is preserved.
+
+Validation: production build and all 1,607 unit tests pass. The new desktop
+and Pixel 7 viewport browser walkthroughs pass climbing, jumping, journal
+discovery, shortcut opening, elevated reload and both shortcut directions;
+screenshots cover both views and the atlas. This is desktop GPU testing,
+not a physical phone measurement. Browser test: `tests/e2e/silverfall.spec.ts`.
+
 ## Sprint on the stick — November 21, 2026 (local)
 
 Deployed with part B below (commit `6524cd0`, live entry `index-DLSfj9GJ.js`).

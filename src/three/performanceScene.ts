@@ -12,6 +12,8 @@ export class PerformanceScene {
   enabled = true;
   private readonly materials = new Map<THREE.MeshStandardMaterial, { version: number; simple: THREE.MeshLambertMaterial; release: () => void }>();
   private readonly scenery = new Map<THREE.Object3D, SceneryBatch>();
+  private readonly compiling = new Map<THREE.Material, number>();
+  private readonly retired = new Set<THREE.Material>();
   private readonly position = new THREE.Vector3();
 
   /** compileAsync submits compilation synchronously, then waits for readiness.
@@ -21,6 +23,17 @@ export class PerformanceScene {
     const originals: { mesh: THREE.Mesh; material: THREE.Material | THREE.Material[] }[] = [];
     const lights: THREE.Object3D[] = [];
     const environment = scene.environment;
+    const held = new Set<THREE.Material>();
+    const release = (): void => {
+      for (const material of held) {
+        const count = this.compiling.get(material)! - 1;
+        if (count) this.compiling.set(material, count);
+        else {
+          this.compiling.delete(material);
+          if (this.retired.delete(material)) material.dispose();
+        }
+      }
+    };
     try {
       scene.environment = null;
       scene.traverse(object => {
@@ -29,8 +42,14 @@ export class PerformanceScene {
         if (!(object instanceof THREE.Mesh)) return;
         const material = object.material; originals.push({ mesh: object, material });
         object.material = Array.isArray(material) ? material.map(m => this.simple(m)) : this.simple(material);
+        for (const proxy of Array.isArray(object.material) ? object.material : [object.material]) {
+          if (!(proxy instanceof THREE.MeshLambertMaterial) || held.has(proxy)) continue;
+          held.add(proxy); this.compiling.set(proxy, (this.compiling.get(proxy) ?? 0) + 1);
+        }
       });
-      return renderer.compileAsync(scene, camera).then(() => undefined);
+      return renderer.compileAsync(scene, camera).then(() => undefined).finally(release);
+    } catch (error) {
+      release(); throw error;
     } finally {
       for (const { mesh, material } of originals) mesh.material = material;
       for (const light of lights) light.visible = true;
@@ -95,7 +114,7 @@ export class PerformanceScene {
     if (!(source instanceof THREE.MeshStandardMaterial)) return source;
     let cached = this.materials.get(source);
     if (!cached || cached.version !== source.version) {
-      if (cached) { source.removeEventListener('dispose', cached.release); cached.simple.dispose(); }
+      if (cached) { source.removeEventListener('dispose', cached.release); this.retire(cached.simple); }
       const simple = new THREE.MeshLambertMaterial();
       // Keep authored atlas, ground-mask, wind and soft-joint shader hooks.
       simple.onBeforeCompile = (shader, renderer) => source.onBeforeCompile(shader, renderer);
@@ -109,7 +128,7 @@ export class PerformanceScene {
       simple.fog = source.fog; simple.toneMapped = source.toneMapped;
       simple.blending = source.blending; simple.polygonOffset = source.polygonOffset;
       simple.polygonOffsetFactor = source.polygonOffsetFactor; simple.polygonOffsetUnits = source.polygonOffsetUnits;
-      const release = (): void => { source.removeEventListener('dispose', release); simple.dispose(); this.materials.delete(source); };
+      const release = (): void => { source.removeEventListener('dispose', release); this.retire(simple); this.materials.delete(source); };
       source.addEventListener('dispose', release);
       cached = { version: source.version, simple, release }; this.materials.set(source, cached);
     }
@@ -124,6 +143,13 @@ export class PerformanceScene {
     simple.clippingPlanes = source.clippingPlanes;
     simple.clipIntersection = source.clipIntersection; simple.clipShadows = source.clipShadows;
     return simple;
+  }
+
+  /** Three's async compiler polls the material's program later. Retiring a
+   * proxy while that poll runs deletes its program and can strand Loading. */
+  private retire(material: THREE.Material): void {
+    if (this.compiling.has(material)) this.retired.add(material);
+    else material.dispose();
   }
 
   private batch(root: THREE.Object3D): SceneryBatch {
@@ -174,7 +200,7 @@ export class PerformanceScene {
   }
 
   clear(): void {
-    for (const [source, { simple, release }] of this.materials) { source.removeEventListener('dispose', release); simple.dispose(); }
+    for (const [source, { simple, release }] of this.materials) { source.removeEventListener('dispose', release); this.retire(simple); }
     this.materials.clear();
     for (const batch of this.scenery.values()) for (const group of batch.groups) group.mesh.geometry.dispose();
     this.scenery.clear();

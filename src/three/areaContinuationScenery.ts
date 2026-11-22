@@ -4,7 +4,7 @@ import { townBuildingsInArea } from '../content/townBuildings';
 import { TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
 import { previewAreaResourceNodes } from '../simulation/areas';
 import { coordinateHash } from '../simulation/biomes';
-import { isTownBuildingServing } from '../simulation/elarisFall';
+import { isTownBuildingStanding } from '../simulation/elarisFall';
 import type { AreaDescriptor, GameState, ResourceNodeState } from '../simulation/state';
 import { continuationRegions } from './areaContinuation';
 import type { ModelLibrary, ModelPlacement } from './modelLibrary';
@@ -124,7 +124,7 @@ export class ContinuationScenery {
         shell.name = `continuation-town.${building.id}`;
         shell.position.set(cx, 0, cz);
         group.add(shell);
-        void buildStyledSettlement(this.art, shell, building, !isTownBuildingServing(state, building));
+        void buildStyledSettlement(this.art, shell, building, !isTownBuildingStanding(state, building));
         this.stats.buildings++;
       }
       if (area.key === '0,0') {

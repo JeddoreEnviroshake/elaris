@@ -1,12 +1,14 @@
-import { RESIDENT_CHAPTERS, residentChapter, type ResidentId, type RestorationTarget } from '../content/residentRestoration';
+import { RESIDENT_CHAPTERS, residentChapter, type ResidentId, type ResidentStep, type RestorationTarget } from '../content/residentRestoration';
 import { INTERACTION_RANGE_PX } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
-import { MARA_CHAPTER_STEPS, MARA_FITTINGS_ORE, MARA_OLD_FORGE, MARA_REBUILD_STONE, MARA_REBUILD_WOOD, MARA_REFUGE, MARA_STAGES } from '../content/restoration';
+import { MARA_CHAPTER_STEPS, MARA_FITTINGS_ORE, MARA_OLD_FORGE, MARA_REBUILD_STONE, MARA_REBUILD_WOOD, MARA_REFUGE, MARA_STAGES, type MaraStage } from '../content/restoration';
 import { townBuildingsInArea } from '../content/townBuildings';
 import { ELARIS_LAST_SAFE_LEVEL, hasElarisFallen } from './elarisFall';
 import { reconcileResourceStacks } from './inventoryStacks';
 import { effectiveBuildingDimensions } from './buildingGeometry';
 import type { GameState } from './state';
+import { npcIsDead } from './npcConsequences';
+import { npcMissionConversationTarget } from './npcQuestLocations';
 
 export type MaraAction = 'accept' | 'recover-tools' | 'forge-fittings' | 'repair-forge' | 'light-forge';
 export interface RestorationResult { ok: boolean; message: string }
@@ -18,8 +20,18 @@ export function reconcileRestoration(state: GameState): boolean {
 }
 
 export function maraChapterStep(state: GameState) {
-  if (!hasElarisFallen(state)) return null;
-  return MARA_CHAPTER_STEPS.find((step) => step.stage === state.restoration.maraStage) ?? null;
+  return hasElarisFallen(state) ? maraChapterStepAt(state, state.restoration.maraStage) : null;
+}
+
+export function maraChapterStepAt(state: GameState, stage: MaraStage) {
+  const step = MARA_CHAPTER_STEPS.find(step => step.stage === stage);
+  if (!step || !npcIsDead(state, 'mara-smith')) return step ?? null;
+  const destination = stage === 'unmet' || stage === 'fittings'
+    ? npcMissionConversationTarget(state, 'mara-smith', MARA_REFUGE) : step.destination;
+  const objective = stage === 'unmet' ? 'Speak to Mara’s ghost inside her old forge in Elaris. Offer to finish her rebuilding story.'
+    : stage === 'fittings' ? 'Bring the recovered tools and 3 iron ore to Mara’s ghost in Elaris. Help her forge the replacement fittings.'
+      : stage === 'hearth' ? 'At the repaired forge doorway, install the fittings to finish Mara’s story. She remains a ghost; smithing stays closed.' : step.objective;
+  return { ...step, destination, objective };
 }
 
 export function maraChapterTarget(state: GameState) {
@@ -46,7 +58,7 @@ export function performMaraAction(state: GameState, action: MaraAction): Restora
   if (state.pendingRespawn || !hasElarisFallen(state)) return { ok: false, message: 'Mara’s rebuilding chapter begins after the fall of Elaris.' };
   const stages = { accept: 'unmet', 'recover-tools': 'tools', 'forge-fittings': 'fittings', 'repair-forge': 'rebuild', 'light-forge': 'hearth' } as const;
   if (state.restoration.maraStage !== stages[action]) return { ok: false, message: 'That part of Mara’s chapter is already finished or is not ready yet.' };
-  const target = action === 'accept' || action === 'forge-fittings' ? MARA_REFUGE : MARA_OLD_FORGE;
+  const target = action === 'accept' || action === 'forge-fittings' ? npcMissionConversationTarget(state, 'mara-smith', MARA_REFUGE) : MARA_OLD_FORGE;
   if (!withinRestorationTarget(state, target)) return { ok: false, message: `Move closer to ${target.label} (X ${target.tileX}, Y ${target.tileY}).` };
   if (action === 'forge-fittings' && state.inventory['iron-ore'] < MARA_FITTINGS_ORE) return { ok: false, message: 'Bring 3 iron ore to Mara. She supplies the furnace and fuel.' };
   if (action === 'repair-forge' && (state.inventory.wood < MARA_REBUILD_WOOD || state.inventory.stone < MARA_REBUILD_STONE)) return { ok: false, message: 'The forge repairs need 12 wood and 8 stone in your bag.' };
@@ -71,6 +83,13 @@ export function performMaraAction(state: GameState, action: MaraAction): Restora
     reconcileResourceStacks(state, 'wood'); reconcileResourceStacks(state, 'stone');
   }
   state.restoration.maraStage = MARA_STAGES[MARA_STAGES.indexOf(state.restoration.maraStage) + 1]!;
+  if (npcIsDead(state, 'mara-smith')) return { ok: true, message: {
+    accept: 'Mara’s ghost remembers her tool roll beneath the old forge doorway. Her story can still be finished. Rebuild Elaris has the directions.',
+    'recover-tools': 'You recover Mara’s worn hammer and tool roll. Bring them and 3 iron ore to her ghost inside the old forge in Elaris.',
+    'forge-fittings': 'The ghost guides your hands through the remembered work. The replacement fittings are ready; repair the forge with 12 wood and 8 stone.',
+    'repair-forge': 'The frame and hearth are repaired. Install the fittings to finish Mara’s unfinished business.',
+    'light-forge': 'The forge is restored and Mara’s story is complete. She remains a ghost, and her smithing services stay closed. The other districts still need you.',
+  }[action] };
   return { ok: true, message: {
     accept: 'Mara asks you to recover her old tool roll from the forge doorway in Elaris. Rebuild Elaris has the directions.',
     'recover-tools': 'Beneath the ash you find a worn hammer and tool roll. Mara’s initials are stitched inside. Bring them and 3 iron ore to Cinderpost.',
@@ -86,7 +105,22 @@ export function companionVictoryCount(state: GameState): number {
   return Object.values(state.questProgress.companionWins).reduce((sum, wins) => sum + wins, 0);
 }
 export function residentChapterStep(state: GameState, id: ResidentId) {
-  return hasElarisFallen(state) ? residentChapter(id).steps[state.restoration.residents[id].step] ?? null : null;
+  return hasElarisFallen(state) ? residentChapterStepAt(state, id, state.restoration.residents[id].step) : null;
+}
+export function residentChapterStepAt(state: GameState, id: ResidentId, index: number): ResidentStep | null {
+  const chapter = residentChapter(id), step = chapter.steps[index];
+  if (!step || !npcIsDead(state, chapter.npcId)) return step ?? null;
+  if (step.conversation) return { ...step,
+    target: npcMissionConversationTarget(state, chapter.npcId, step.target),
+    objective: `Speak to ${chapter.name}’s ghost in their old shop in Elaris about “${step.title}”.`,
+    text: `${chapter.name}’s ghost waits in Elaris. Their unfinished business remains. ${step.text}`,
+  };
+  if (index === chapter.steps.length - 1) return { ...step,
+    objective: `At the repaired ${chapter.buildingId} in Elaris, finish ${chapter.name}’s story. They remain a ghost; their services stay closed.`,
+    action: `Finish ${chapter.name}’s story`,
+    result: `${chapter.name}’s building is restored and their story is complete. They remain a ghost; their services stay closed.`,
+  };
+  return step;
 }
 export function residentChapterReturned(state: GameState, id: ResidentId): boolean {
   return state.restoration.residents[id].step === residentChapter(id).steps.length;
@@ -116,7 +150,7 @@ export function performResidentAction(state: GameState, action: ResidentAction):
   const chapter = RESIDENT_CHAPTERS.find(candidate => candidate.id === action.resident);
   if (!chapter || state.pendingRespawn || !hasElarisFallen(state)) return { ok: false, message: 'Resident rebuilding chapters begin after the fall of Elaris.' };
   const progress = state.restoration.residents[chapter.id];
-  const step = chapter.steps[progress.step];
+  const step = residentChapterStepAt(state, chapter.id, progress.step);
   if (!step || action.step !== progress.step) return { ok: false, message: 'That part of the chapter is already finished or is not ready yet.' };
   if (!withinRestorationTarget(state, step.target)) return { ok: false, message: `Move closer to ${step.target.label} (region ${step.target.areaKey}, X ${step.target.tileX}, Y ${step.target.tileY}).` };
   if (step.challenge && (progress.challengeWinsAtStart === null || companionVictoryCount(state) <= progress.challengeWinsAtStart))

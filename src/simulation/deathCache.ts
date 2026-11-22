@@ -1,3 +1,5 @@
+import type { EquipmentInstance } from './equipment';
+import { equipmentDefinition } from '../content/equipment';
 import { INTERACTION_RANGE_PX } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
 import { inventoryCapacity } from './characterProgression';
@@ -64,9 +66,10 @@ export function stashDeathCache(
   state: GameState,
   resources: Partial<Record<ResourceId, number>>,
   tools: readonly ToolInstance[],
+  equipment: readonly EquipmentInstance[] = [],
 ): DeathCacheState | null {
   const kept = Object.entries(resources).filter(([, amount]) => (amount ?? 0) > 0) as Array<[ResourceId, number]>;
-  if (kept.length === 0 && tools.length === 0) {
+  if (kept.length === 0 && tools.length === 0 && equipment.length === 0) {
     state.deathCache = null;
     return null;
   }
@@ -81,6 +84,7 @@ export function stashDeathCache(
     y: Math.round(state.player.y),
     resources: Object.fromEntries(kept),
     tools: tools.map((tool) => ({ ...tool })),
+    equipment: equipment.map(item => ({ ...item })),
     createdAtTick: state.tick,
     expiresAtTick: state.tick + DEATH_CACHE_TTL_TICKS,
   };
@@ -91,7 +95,7 @@ export function stashDeathCache(
 
 /** How many things are in the cache: one per tool, one per resource kind. */
 export function deathCacheItemCount(cache: DeathCacheState): number {
-  return cache.tools.length + Object.values(cache.resources).filter((amount) => (amount ?? 0) > 0).length;
+  return (cache.equipment?.length ?? 0) + cache.tools.length + Object.values(cache.resources).filter((amount) => (amount ?? 0) > 0).length;
 }
 
 /** The beacon as the map, the respawn screen, and the HUD all read it. */
@@ -100,6 +104,7 @@ export function deathCacheView(state: GameState): DeathCacheView | null {
   if (!cache) return null;
   const secondsRemaining = Math.max(0, Math.ceil((cache.expiresAtTick - state.tick) / 60));
   const items: DeathCacheItemView[] = [
+    ...(cache.equipment ?? []).map(item => ({ label: equipmentDefinition(item.definitionId).name, amount: 1 })),
     ...cache.tools.map((tool) => ({ label: tool.definitionId.replace(/-/g, ' '), amount: 1 })),
     ...(Object.entries(cache.resources) as Array<[ResourceId, number]>)
       .filter(([, amount]) => amount > 0)
@@ -145,6 +150,9 @@ export function recoverDeathCache(state: GameState, range = INTERACTION_RANGE_PX
   while (cache.tools.length > 0 && usedInventorySlots(state) < inventoryCapacity(state)) {
     state.tools.push(cache.tools.shift()!);
     recovered += 1;
+  }
+  while ((cache.equipment?.length ?? 0) > 0 && usedInventorySlots(state) < inventoryCapacity(state)) {
+    state.equipment.push(cache.equipment!.shift()!); recovered += 1;
   }
   for (const [resource, amount] of Object.entries(cache.resources) as Array<[ResourceId, number]>) {
     if (amount <= 0) {

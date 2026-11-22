@@ -1,11 +1,12 @@
 import type { TownBuildingDefinition } from '../content/townBuildings';
-import { npcDefinition } from '../content/npcs';
+import { npcDefinition, type NpcId } from '../content/npcs';
 import type { GameState } from '../simulation/state';
 import type { CommandResult } from '../simulation/gameplayCommands';
 import { div, uiButton } from './controls';
 import { NpcServiceActions } from './npcServiceActions';
 
 export interface NpcServiceOverlayOpenOptions {
+  readonly npcId?: NpcId;
   readonly closeLabel?: string;
   readonly closeAriaLabel?: string;
   readonly closeHint?: string;
@@ -84,7 +85,7 @@ export class NpcServiceOverlay {
   get isOpen(): boolean { return this.currentBuilding !== null; }
 
   open(building: TownBuildingDefinition, options: NpcServiceOverlayOpenOptions = {}): void {
-    const npc = npcDefinition(building.npcId);
+    const npc = npcDefinition(options.npcId ?? building.npcId);
     if (npc.service !== building.service) throw new Error(`${building.id} service does not match ${npc.id}`);
     this.currentBuilding = building;
     this.previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -105,7 +106,7 @@ export class NpcServiceOverlay {
     this.leaveButton.textContent = options.closeLabel ?? 'Back';
     this.leaveButton.setAttribute('aria-label', options.closeAriaLabel ?? 'Return to room');
     this.hint.textContent = options.closeHint ?? 'Press Escape or choose Back to continue exploring';
-    this.serviceActions.show(npc.service);
+    this.serviceActions.show(npc.service, npc.id);
     this.root.style.display = 'grid';
     this.panel.scrollTop = 0;
     this.leaveButton.focus({ preventScroll: true });

@@ -5,6 +5,7 @@ import {
 } from '../content/townBuildings';
 import { isElaris } from './areas';
 import type { GameState } from './state';
+import { npcIsDead } from './npcConsequences';
 
 /**
  * The last level that still gets a safe town. Elaris exists to carry a new
@@ -47,6 +48,11 @@ export function servingTownBuildings(state: GameState): readonly TownBuildingDef
 
 /** Restoration reopens one district; it never restores municipal immunity. */
 export function isTownBuildingServing(state: GameState, building: TownBuildingDefinition): boolean {
+  return isTownBuildingStanding(state, building) && !npcIsDead(state, building.npcId);
+}
+
+/** Physical restoration survives the keeper's death. An empty shop still has its roof. */
+export function isTownBuildingStanding(state: GameState, building: TownBuildingDefinition): boolean {
   if (building.id === 'weaponsmith') {
     const returned = state.restoration.maraStage === 'returned';
     return building.areaKey === '0,0' ? !hasElarisFallen(state) || returned : hasElarisFallen(state) && !returned;
@@ -60,6 +66,7 @@ export function isTownBuildingServing(state: GameState, building: TownBuildingDe
 }
 
 export function townBuildingStatusLabel(state: GameState, building: TownBuildingDefinition): string {
+  if (npcIsDead(state, building.npcId)) return `${building.displayName} · ${townBuildingHasGhost(state, building) ? 'Haunted' : 'Keeper dead — closed'}`;
   if (building.id === 'weaponsmith') {
     if (building.areaKey !== '0,0' && !isTownBuildingServing(state, building)) return `${building.displayName} · Mara is in Elaris`;
     if (building.areaKey === '0,0' && state.restoration.maraStage === 'hearth') return 'Forge repairs complete · Install the fittings';
@@ -78,5 +85,11 @@ export function townBuildingStatusLabel(state: GameState, building: TownBuilding
 /** Placements in the current area left standing as rubble. */
 export function ruinedTownBuildings(state: GameState): readonly TownBuildingDefinition[] {
   if (!hasElarisFallen(state)) return [];
-  return townBuildingsInArea(state.currentArea.key).filter((building) => building.requiresElarisStanding && !isTownBuildingServing(state, building));
+  return townBuildingsInArea(state.currentArea.key).filter((building) => building.requiresElarisStanding && !isTownBuildingStanding(state, building));
+}
+
+/** Returning residents haunt their original Elaris shop, never a duplicate at their refuge. */
+export function townBuildingHasGhost(state: GameState, building: TownBuildingDefinition): boolean {
+  return hasElarisFallen(state) && npcIsDead(state, building.npcId) && (building.areaKey === '0,0'
+    || building.npcId === 'orin-stockkeeper' || building.npcId === 'selene-arcanist');
 }

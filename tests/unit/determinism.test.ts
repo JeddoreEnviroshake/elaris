@@ -4,6 +4,9 @@ import { createInitialState, type GameState } from '../../src/simulation/state';
 
 function reorderedCopy(state: GameState): GameState {
   return {
+    equipment: structuredClone(state.equipment),
+    equippedEquipment: structuredClone(state.equippedEquipment),
+    equipmentDrops: structuredClone(state.equipmentDrops),
     codex: structuredClone(state.codex),
     playerArrowFlight: structuredClone(state.playerArrowFlight),
     templeInstance: structuredClone(state.templeInstance),
@@ -105,6 +108,10 @@ function reorderedCopy(state: GameState): GameState {
     },
     nextEntityId: state.nextEntityId,
     inventory: {
+      'reed-minnow': state.inventory['reed-minnow'], 'brook-perch': state.inventory['brook-perch'],
+      mudgill: state.inventory.mudgill, stonebass: state.inventory.stonebass,
+      'thicket-pike': state.inventory['thicket-pike'], 'silverfall-trout': state.inventory['silverfall-trout'],
+      'lantern-carp': state.inventory['lantern-carp'], 'bramble-eel': state.inventory['bramble-eel'],
       fiber: state.inventory.fiber, stone: state.inventory.stone, wood: state.inventory.wood,
       'iron-ore': state.inventory['iron-ore'], 'iron-ingot': state.inventory['iron-ingot'],
       'taming-snare': state.inventory['taming-snare'],
@@ -144,6 +151,7 @@ function reorderedCopy(state: GameState): GameState {
     toolDrops: state.toolDrops.map((drop) => ({ ...drop, tool: { ...drop.tool } })),
     blueprintProgress: structuredClone(state.blueprintProgress),
     activeSearch: state.activeSearch ? { ...state.activeSearch } : null,
+    fishing: structuredClone(state.fishing),
     siteProgress: structuredClone(state.siteProgress),
     coins: state.coins,
     resourcesSold: state.resourcesSold,
@@ -159,6 +167,7 @@ function reorderedCopy(state: GameState): GameState {
     repairsMade: state.repairsMade,
     completedQuestIds: [...state.completedQuestIds],
     claimedQuestRewardIds: [...state.claimedQuestRewardIds],
+    npcConsequences: structuredClone(state.npcConsequences),
     npcMemory: {
       visits: { ...state.npcMemory.visits },
       seenMomentIds: [...state.npcMemory.seenMomentIds],

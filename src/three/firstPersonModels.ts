@@ -12,11 +12,11 @@ export interface FirstPersonArm {
 }
 
 /** Close-up, vertex-painted leather gloves; each pose stays a single draw call. */
-export function createFirstPersonArm(side: -1 | 1): FirstPersonArm {
+export function createFirstPersonArm(side: -1 | 1, palette: { cloth?: number; leather?: number; skin?: number; edge?: number } = {}): FirstPersonArm {
   const root = new THREE.Group();
   root.name = side < 0 ? 'first-person.left-hand' : 'first-person.right-hand';
-  const cloth = 0x355f59, leather = 0x73503b, edge = 0x996f4a;
-  const skin = 0xd2a07c, thread = 0xc8ac7c;
+  const cloth = palette.cloth ?? 0x355f59, leather = palette.leather ?? 0x73503b, edge = palette.edge ?? 0x996f4a;
+  const skin = palette.skin ?? 0xd2a07c, thread = 0xc8ac7c;
   // More silhouette resolution than world characters: these live beside the camera.
   const oval = (sculpt: Sculpt, position: readonly [number, number, number],
     radii: readonly [number, number, number], color: number): void => {
@@ -165,6 +165,11 @@ export function createFirstPersonTool(kind: Exclude<FirstPersonTool, 'hands'>, t
     sculpt.tube([[-.13, .12, .012], [0, .14, 0], [.13, .12, .012]], [.018, .022, .018], brass, 10, 7);
     sculpt.loft([[.15, .045, .018], [.20, .045, .018], [.52, .034, .012], [.64, 0, 0]], edge, [0, 0, 0], 'y', 4);
     sculpt.tube([[0, .18, .019], [0, .48, .013], [0, .56, .006]], [.007, .005, .001], core, 8, 5);
+  } else if (kind === 'rod') {
+    // Cork grip, a small reel, then a long pole tapering up and away.
+    sculpt.tube([[0, -.16, 0], [0, .06, 0]], [.026, .024], 0xa77a4c, 6, 7);
+    sculpt.add(new THREE.CylinderGeometry(.04, .04, .03, 10), 0x7d8584, [.035, .0, .0], [1, 1, 1], [0, 0, Math.PI / 2]);
+    sculpt.tube([[0, .06, 0], [0, .40, -.10], [0, .78, -.28]], [.016, .010, .004], wood, 16, 6);
   } else if (kind === 'staff') {
     haft(-.35, .43);
     sculpt.tube([[0, .35, 0], [-.07, .44, 0], [-.06, .53, 0], [0, .57, 0], [.06, .53, 0], [.07, .44, 0], [0, .35, 0]],

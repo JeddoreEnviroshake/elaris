@@ -1,0 +1,46 @@
+import { INTERACTION_RANGE_PX } from '../config/balance';
+import { TILE_SIZE } from '../config/platform';
+import { interiorDefinitionById } from '../content/interiors';
+import { npcDefinition, type NpcId } from '../content/npcs';
+import type { RestorationTarget } from '../content/residentRestoration';
+import { TOWN_BUILDINGS } from '../content/townBuildings';
+import { LYRA_ELARIS, LYRA_SYLVAREN, LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
+import { hasElarisFallen } from './elarisFall';
+import { npcIsDead } from './npcConsequences';
+import type { GameState } from './state';
+
+/** Death pauses a personal story until the fall; the ghost then carries the same progress. */
+export function npcCanGiveMissions(state: GameState, id: NpcId): boolean {
+  return !npcIsDead(state, id) || hasElarisFallen(state);
+}
+
+const GHOST_TARGETS = new Map<NpcId, RestorationTarget>();
+for (const building of TOWN_BUILDINGS) {
+  if (building.areaKey !== '0,0') continue;
+  const interior = interiorDefinitionById(building.interiorId);
+  const hotspot = interior.hotspots.find(point => point.kind === 'service' && point.npcId === building.npcId);
+  if (hotspot) GHOST_TARGETS.set(building.npcId, { areaKey: '0,0',
+    tileX: Math.floor(building.footprint.tileX + hotspot.x), tileY: Math.floor(building.footprint.tileY + hotspot.y),
+    label: `${npcDefinition(building.npcId).name}’s ghost in Elaris` });
+}
+
+/** The living refuge and the ghost's Elaris counter share one destination resolver. */
+export function npcMissionConversationTarget(state: GameState, id: NpcId, living: RestorationTarget): RestorationTarget {
+  return npcIsDead(state, id) ? GHOST_TARGETS.get(id) ?? living : living;
+}
+
+export function nearNpcMissionTarget(state: GameState, target: RestorationTarget): boolean {
+  return state.currentArea.key === target.areaKey
+    && Math.hypot(state.player.x - (target.tileX + .5) * TILE_SIZE, state.player.y - (target.tileY + .5) * TILE_SIZE) <= INTERACTION_RANGE_PX;
+}
+
+export function lyraMissionTarget(state: GameState, index: number): RestorationTarget | null {
+  const step = LYRA_TEMPLE_STEPS[index];
+  if (!step) return null;
+  return step.target === 'lyra' ? npcMissionConversationTarget(state, 'lyra-apprentice', hasElarisFallen(state) ? LYRA_SYLVAREN : LYRA_ELARIS) : step.target;
+}
+export function lyraMissionObjective(state: GameState, index: number): string {
+  const step = LYRA_TEMPLE_STEPS[index];
+  return step?.target === 'lyra' && npcIsDead(state, 'lyra-apprentice')
+    ? `Speak to Lyra’s ghost in the old Elaris magic shop about “${step.title}”.` : step?.objective ?? '';
+}

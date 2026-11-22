@@ -1,4 +1,4 @@
-import type { NpcService } from '../content/npcs';
+import type { NpcId, NpcService } from '../content/npcs';
 import { npcServiceModel, type NpcServiceActionModel, type NpcServiceOfferModel } from '../presentation/npcServiceModel';
 import type { CommandResult } from '../simulation/gameplayCommands';
 import type { GameState } from '../simulation/state';
@@ -14,6 +14,7 @@ export class NpcServiceActions {
   private readonly actions: HTMLDivElement;
   private readonly feedback: HTMLDivElement;
   private service: NpcService = 'market';
+  private npcId: NpcId | undefined;
   private inFlight = false;
 
   constructor(private readonly state: GameState, private readonly onChanged: (result: CommandResult) => void) {
@@ -30,14 +31,15 @@ export class NpcServiceActions {
     this.root.append(this.balance, this.actions, this.feedback);
   }
 
-  show(service: NpcService): void {
+  show(service: NpcService, npcId?: NpcId): void {
     this.service = service;
+    this.npcId = npcId;
     this.feedback.textContent = '';
     this.refresh();
   }
 
   refresh(): void {
-    const model = npcServiceModel(this.state, this.service);
+    const model = npcServiceModel(this.state, this.service, this.npcId);
     this.balance.textContent = model.balance;
     this.actions.replaceChildren();
     for (const offer of model.offers) this.actions.append(this.renderOffer(offer));

@@ -1,4 +1,6 @@
 import { drawAtlasSettlement, drawMapRelief, drawPlayerArrow } from './mapArt';
+import { drawWildernessContours } from './geographyMap';
+import { SILVERFALL, SILVERFALL_PLATFORMS } from '../content/silverfall';
 import { RESIDENT_CHAPTERS } from '../content/residentRestoration';
 import { WORLD_PX, WORLD_TILES } from '../config/platform';
 import {
@@ -12,6 +14,7 @@ import {
 import { describeArea } from '../simulation/areas';
 import { terrainAt } from '../simulation/landscape';
 import { questViews } from '../simulation/progression';
+import { npcIsDead } from '../simulation/npcConsequences';
 import type { BuildingState, GameState } from '../simulation/state';
 import { REGIONAL_IDENTITIES } from '../content/regions';
 import { hasDiscoveredRegionalLandmark, regionalContractView, regionalMasteryView } from '../simulation/regionalProgress';
@@ -316,8 +319,9 @@ export class WorldMapPanel {
     this.drawPaperDetails();
     this.drawElaris(hasElarisFallen(this.state));
     for (const area of AUTHORED_WORLD_AREAS) {
-      if (area.key !== '0,0') this.drawSettlement(area, discovered.has(area.key));
+      if (area.key !== '0,0' && area.settlementName) this.drawSettlement(area, discovered.has(area.key));
     }
+    if (discovered.has(SILVERFALL.areaKey)) this.drawSilverfall();
     for (const region of REGIONAL_IDENTITIES) this.drawRegionalLandmark(region.areaKey, discovered.has(region.areaKey));
     for (const [areaKey, views] of discoveredSitesByArea(this.state)) this.drawSites(areaKey, views);
     const journeys = questViews(this.state).filter(quest => !quest.complete && quest.mapAreaKey);
@@ -369,8 +373,9 @@ export class WorldMapPanel {
       + `${areaDisplayName(this.state)} · ${knownCount}/${WORLD_AREA_COUNT} regions discovered · ${beds.length} bed${beds.length === 1 ? '' : 's'}`
       + (journey?.locationLabel ? ` · Next journey: ${journey.locationLabel}` : '');
     const restoredResidents = RESIDENT_CHAPTERS.filter(chapter => this.state.restoration.residents[chapter.id].step === chapter.steps.length);
-    if (restoredResidents.length) this.summary.textContent += ` · Home: ${restoredResidents.map(chapter => chapter.name).join(', ')}`;
-    if (this.state.restoration.maraStage === 'returned') this.summary.textContent += ' · Elaris: Mara’s forge restored; smith and public workbench open';
+    if (restoredResidents.length) this.summary.textContent += ` · Restored: ${restoredResidents.map(chapter => `${chapter.name}${npcIsDead(this.state, chapter.npcId) ? ' (dead; shop closed)' : ''}`).join(', ')}`;
+    if (this.state.restoration.maraStage === 'returned') this.summary.textContent += npcIsDead(this.state, 'mara-smith')
+      ? ' · Mara’s forge restored; Mara dead, smithing closed' : ' · Elaris: Mara’s forge restored; smith and public workbench open';
     this.summary.style.color = cache ? '#8fd9ff' : '#b9c7ba';
     this.refreshRegionCards(discovered);
     this.refreshWaystonePanel();
@@ -526,6 +531,7 @@ export class WorldMapPanel {
       const context = canvas.getContext('2d')!;
       drawMapRelief(context, canvas.width, TERRAIN_SAMPLE_TILES, descriptor.theme,
         (x, y) => terrainAt(this.state.seed, terrainArea, x, y), true);
+      drawWildernessContours(context, this.state.seed, terrainArea, canvas.width);
       cached = { signature, canvas }; this.terrainLayers.set(descriptor.key, cached);
     }
     ctx.drawImage(cached.canvas, left, top, CELL_WIDTH, CELL_HEIGHT);
@@ -567,6 +573,25 @@ export class WorldMapPanel {
       this.context.textAlign = 'center'; this.context.fillText('?', x, y);
     }
     this.drawMapLabel(area.mapLabel, x, y + 26, !discovered);
+  }
+
+  private drawSilverfall(): void {
+    const ctx = this.context, left = this.areaLeft(0), top = this.areaTop(-1);
+    const point = (x: number, y: number): [number, number] => [left + x / WORLD_TILES * CELL_WIDTH, top + y / WORLD_TILES * CELL_HEIGHT];
+    ctx.save(); ctx.strokeStyle = '#766e50'; ctx.lineWidth = 1.4;
+    for (const p of SILVERFALL_PLATFORMS.filter(p => p.outline && p.id !== 'falls-cliff')) {
+      ctx.beginPath(); p.outline!.forEach((v, i) => { if (i === 0) ctx.moveTo(...point(v.x, v.y)); else ctx.lineTo(...point(v.x, v.y)); });
+      ctx.closePath(); ctx.stroke();
+    }
+    ctx.strokeStyle = '#a28d61'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(...point(74, 52)); ctx.lineTo(...point(104, 52)); ctx.stroke();
+    ctx.strokeStyle = '#7cbdc2'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(...point(95, 58)); ctx.lineTo(...point(95, 74)); ctx.stroke();
+    ctx.fillStyle = this.state.silverfall?.surveyed ? '#e3be65' : '#605c4b';
+    ctx.beginPath(); ctx.arc(...point(SILVERFALL.overlook.x, SILVERFALL.overlook.y), 3.5, 0, Math.PI * 2); ctx.fill();
+    if (this.state.silverfall?.shortcutOpen) {
+      ctx.setLineDash([3, 3]); ctx.strokeStyle = '#786541'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(...point(124, 48)); ctx.lineTo(...point(62, 135)); ctx.stroke();
+    }
+    ctx.restore(); this.drawMapLabel('SILVERFALL', left + CELL_WIDTH / 2, top + 18);
   }
 
   private drawMapLabel(label: string, x: number, y: number, muted = false): void {

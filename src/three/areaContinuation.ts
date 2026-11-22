@@ -44,6 +44,7 @@ function skirtMaterial(theme: AreaThemeId, surface: THREE.Texture, origin: THREE
   material.transparent = true;
   material.depthWrite = false;
   const compile = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>', `
@@ -52,7 +53,7 @@ function skirtMaterial(theme: AreaThemeId, surface: THREE.Texture, origin: THREE
       if(diffuseColor.a<=.001)discard;
       #include <alphatest_fragment>`);
   };
-  material.customProgramCacheKey = () => `border-skirt-v1:${theme}`;
+  material.customProgramCacheKey = () => `border-skirt-v1:${theme}:${key}`;
   return material;
 }
 
@@ -159,7 +160,7 @@ export function* buildAreaContinuationSteps(state: GameState, currentSurface: TH
     add('deep-water', .045, -.035, new THREE.MeshBasicMaterial({ color: water.deep }));
     add('bridge', .16, .035, new THREE.MeshStandardMaterial({ color: 0x8c623d, roughness: .9 }));
     add('rock-wall', .95, .39, new THREE.MeshStandardMaterial({ color: area.theme === 'mountain' ? 0x737e78 : 0x59635e, roughness: 1 }));
-    if (tiles.road.length) add('road', 0, -.025, entranceRoadMaterial(undefined, surface, origin));
+    if (tiles.road.length) add('road', 0, -.025, entranceRoadMaterial(undefined, surface, origin, undefined, area));
     root.add(group);
     yield;
   }

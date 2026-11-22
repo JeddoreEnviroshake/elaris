@@ -6,7 +6,7 @@ import { terrainAt } from '../../src/simulation/landscape';
 import { townPrecinctForArea } from '../../src/content/townBuildings';
 
 describe('regional hills', () => {
-  it('keeps most land flat, water and settlements level, and slopes walkable', () => {
+  it('adds broad rolling country while keeping water and settlements level and slopes walkable', () => {
     const state = createInitialState(42);
     state.currentArea = describeArea(42, -3, 0);
     const before = JSON.stringify(state);
@@ -24,7 +24,8 @@ describe('regional hills', () => {
     }
     expect(peak).toBeGreaterThan(2);
     expect(raised).toBeGreaterThan(300);
-    expect(raised / (160 * 160)).toBeLessThan(.2);
+    expect(raised / (160 * 160)).toBeGreaterThan(.2);
+    expect(raised / (160 * 160)).toBeLessThan(.8);
     expect(steepest).toBeLessThan(.32);
     expect(JSON.stringify(state)).toBe(before);
     relief.dispose();

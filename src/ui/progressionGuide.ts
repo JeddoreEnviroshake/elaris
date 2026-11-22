@@ -106,6 +106,8 @@ export class ProgressionGuide {
       if (claimable) row.classList.add('elaris-quest-ready');
       const mark = document.createElement('span');
       mark.textContent = claimable ? '★' : quest.complete ? '✓' : '○';
+      if (quest.failed) mark.textContent = 'X';
+      if (quest.paused) mark.textContent = '...';
       mark.setAttribute('aria-hidden', 'true');
       Object.assign(mark.style, {
         color: claimable ? '#ffd23f' : quest.complete ? '#b8e6c5' : current ? '#ffe08a' : 'rgba(232,240,234,0.58)',
@@ -115,6 +117,8 @@ export class ProgressionGuide {
       text.style.flex = '1';
       const title = document.createElement('strong');
       title.textContent = `${quest.title} · Tier ${quest.tier}`;
+      if (quest.failed) { title.textContent += ' - Failed'; title.style.color = '#e5a4a0'; }
+      if (quest.paused) title.textContent += ' - Awaiting the fall';
       if (quest.complete) title.style.textDecoration = 'line-through';
       const objective = document.createElement('div');
       Object.assign(objective.style, { marginTop: '3px', fontSize: '12px', opacity: '0.72' });
@@ -124,7 +128,7 @@ export class ProgressionGuide {
       reward.textContent = quest.reward ? `Reward: ${quest.reward}${quest.rewardClaimed ? ' · received' : ''}` : 'No reward';
       text.append(title, objective, reward);
       row.append(mark, text);
-      if (!quest.complete) {
+      if (!quest.complete && !quest.failed && !quest.paused) {
         const pinned = pinnedQuestId() === quest.id;
         const pin = uiButton(pinned ? 'Unpin' : 'Pin', () => {
           pinQuest(pinned ? null : quest.id);

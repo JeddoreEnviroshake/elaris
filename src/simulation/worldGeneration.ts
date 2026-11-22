@@ -19,6 +19,7 @@ import { isWithinTownSafeZoneWorldPosition } from '../content/townDefences';
 import { isTerrainSpawnable, type LandscapeContext } from './landscape';
 import { isRegionalLandmarkTileClear, regionalIdentityForArea } from '../content/regions';
 import { isResourceClearOfRoad } from '../content/roads';
+import { SILVERFALL, silverfallTrees } from '../content/silverfall';
 
 /**
  * Where the starter fixtures sit relative to their anchor. The two nearest
@@ -173,9 +174,10 @@ export function generateAreaResourceNodes(
     Math.floor(node.x / TILE_SIZE),
     Math.floor(node.y / TILE_SIZE),
   ));
-  return landscape
+  const generated = landscape
     ? landmarkFiltered.filter((node) => isTerrainSpawnable(landscapeSeed, landscape, node.x, node.y))
     : landmarkFiltered;
+  return townAreaKey === SILVERFALL.areaKey ? [...generated, ...silverfallTrees(objects, landscape?.landClearingTiles)] : generated;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { isStairs, stairFacingFromPlayer, stairPlacementLevel, strandedStairs } from './verticalMovement';
+import { addEquipmentDrop, nearestEquipmentDrop, recoverEquipmentDrop, spareEquipment } from './equipment';
 import {
   INTERACTION_RANGE_PX,
   TAMING_RANGE_PX,
@@ -12,6 +13,7 @@ import {
   toolDefinition,
   WOODEN_PICK,
 } from '../config/balance';
+import { equipmentDefinition } from '../content/equipment';
 import { PLACEABLES, type PlaceableDefinition } from '../config/areaGates';
 import { BUILDABLES, buildableById, type BuildableDefinition } from '../content/buildingParts';
 import { MAX_ACTIVE_FOLLOWERS, creatureDefinition } from '../content/creatures';
@@ -34,6 +36,8 @@ import { payStrikeCost, strikeCostShortfall, strikeProfile, strikeReachPx } from
 import { doubleDropChanceBps, gatheringPowerBonus, grantXp, inventoryCapacity } from './characterProgression';
 import { boundarySegmentAnchors, boundarySpan, buildingCenterPx, effectiveBoundaryEdge, effectiveBuildingDimensions, effectiveDimensions, placementDimensions } from './buildingGeometry';
 import { terrainAt, terrainAtWithBuildings, terrainCapabilities } from './landscape';
+import { isSilverfallConstructionReserved } from '../content/silverfall';
+import { wildernessReserved } from '../content/wildernessLandforms';
 import { blueprintLockedReason, knowsBlueprint, learnBlueprint } from './blueprintKnowledge';
 import { describeFind, rollNodeBlueprint } from './blueprintFinds';
 import { dropBlueprintAt, nearestBlueprintDrop, recoverBlueprintDrop } from './carriedBlueprints';
@@ -201,6 +205,12 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
   for (let y = tileY; def.layer !== 'ceiling' && !onRoof && y < tileY + dimensions.tilesHigh; y += 1) {
     for (let x = tileX; x < tileX + dimensions.tilesWide; x += 1) {
       const generatedTerrain = terrainAt(state.seed, state.currentArea, x, y);
+      if (wildernessReserved(state.seed, state.currentArea, x, y, 0) && !state.currentArea.landClearingTiles?.includes(`${x},${y}`)) {
+        return blockedPlacement('The natural cliff is in the way', x, y, 'Requires open ground');
+      }
+      if (isSilverfallConstructionReserved(state.currentArea.key, x, y) && !state.currentArea.landClearingTiles?.includes(`${x},${y}`)) {
+        return blockedPlacement('Keep the Silverfall trail and ruins clear', x, y, 'Protected adventure route');
+      }
       const resolvedTerrain = terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, x, y);
       if (def.landscapeKind === 'bridge') {
         if (resolvedTerrain !== 'shallow-water' && resolvedTerrain !== 'deep-water' && resolvedTerrain !== 'bridge') {
@@ -360,6 +370,7 @@ export function undoBuildingPlacement(state: GameState, buildingId: string): Com
   if (index < 0) return { ok: false, message: 'Nothing to undo' };
   const pending = state.buildings[index]!;
   if (ceilingRemovalBlocked(state, pending)) return { ok: false, message: 'Remove the supported ceiling tiles first', targetId: pending.id };
+  if ((pending.storedEquipment?.length ?? 0) > 0) return { ok: false, message: 'Empty the equipment from storage first', targetId: pending.id };
   if ((pending.storedBlueprints?.length ?? 0) > 0) return { ok: false, message: `Empty the ${buildableById(pending.definitionId).displayName} first`, targetId: pending.id };
   const [building] = state.buildings.splice(index, 1);
   if (!building) return { ok: false, message: 'Nothing to undo' };
@@ -594,6 +605,7 @@ function spillStoredContents(state: GameState, building: BuildingState): void {
     if (amount > 0) addGroundDrop(state, resource, amount, centerX, centerY);
   }
   for (const tool of building.storedTools ?? []) state.tools.push(tool);
+  for (const item of building.storedEquipment ?? []) addEquipmentDrop(state, item, centerX, centerY);
   for (const paper of building.storedBlueprints ?? []) dropBlueprintAt(state, paper, centerX, centerY);
   // A Turret's loaded arrows return to the world as well.
   if (building.turret && building.turret.ammo > 0) addGroundDrop(state, 'arrow', building.turret.ammo, centerX, centerY);
@@ -757,7 +769,7 @@ function removalBlockedReason(state: GameState, building: BuildingState, def: Bu
   if (def.footprintKind === 'marker') return null;
   if (isStorageContainer(building) && building.storage) {
     const stored = Object.values(building.storage).reduce((sum, amount) => sum + amount, 0);
-    if (stored > 0 || (building.storedTools?.length ?? 0) > 0 || (building.storedBlueprints?.length ?? 0) > 0) return `Empty the ${def.displayName} first`;
+    if (stored > 0 || (building.storedEquipment?.length ?? 0) > 0 || (building.storedTools?.length ?? 0) > 0 || (building.storedBlueprints?.length ?? 0) > 0) return `Empty the ${def.displayName} first`;
   }
   if (building.definitionId === 'furnace' && (building.furnace?.queue.length ?? 0) > 0) {
     return 'Empty the Furnace queue first';
@@ -1071,6 +1083,28 @@ export function withdrawToolFromFieldCache(state: GameState, toolId: string, cac
   const [tool] = contents.tools.splice(index, 1);
   state.tools.push(tool!);
   return { ok: true, message: `Moved ${toolDefinition(tool!.definitionId).displayName} to Bag` };
+}
+
+export function depositEquipmentInFieldCache(state: GameState, id: string, cacheId: string): CommandResult {
+  const cache = cacheById(state, cacheId);
+  if (!cache) return { ok: false, message: 'Storage not found' };
+  const item = spareEquipment(state).find(candidate => candidate.instanceId === id);
+  if (!item) return { ok: false, message: 'Remove this equipment before storing it' };
+  if (usedStorageBoxSlots(cache) >= storageContainerSlots(cache)) return { ok: false, message: 'Storage is full' };
+  storageBoxContents(cache).equipment.push(item);
+  state.equipment = state.equipment.filter(candidate => candidate !== item);
+  state.questProgress.storageDeposits += 1;
+  return { ok: true, message: `Stored ${equipmentDefinition(item.definitionId).name}`, critical: true };
+}
+export function withdrawEquipmentFromFieldCache(state: GameState, id: string, cacheId: string): CommandResult {
+  const cache = cacheById(state, cacheId);
+  if (!cache) return { ok: false, message: 'Storage not found' };
+  const items = storageBoxContents(cache).equipment;
+  const index = items.findIndex(candidate => candidate.instanceId === id);
+  if (index < 0) return { ok: false, message: 'Equipment not found' };
+  if (usedInventorySlots(state) >= inventoryCapacity(state)) return { ok: false, message: 'Bag is full' };
+  const [item] = items.splice(index, 1); state.equipment.push(item!);
+  return { ok: true, message: `Moved ${equipmentDefinition(item!.definitionId).name} to Bag`, critical: true };
 }
 
 /** Resolve one context-gather command after atomically revalidating state. */
@@ -1392,6 +1426,8 @@ export function collectNearestGroundDrop(state: GameState, range = INTERACTION_R
   // countdown the player cannot restart, and it is what they walked back
   // through a danger phase for.
   if (deathCacheInReach(state, range)) return recoverDeathCache(state, range);
+  const clothing = nearestEquipmentDrop(state, range);
+  if (clothing) return recoverEquipmentDrop(state, clothing.id, range);
   const blueprint = nearestBlueprintDrop(state, range);
   if (blueprint) return recoverBlueprintDrop(state, blueprint.id);
   // A put-down tool outranks loose resources for the same reason: it is the
@@ -1523,13 +1559,13 @@ export function equippedTool(state: GameState): ToolInstance | null {
 export function usedInventorySlots(state: GameState): number {
   // Carried blueprints take one slot each: the space they cost is the pressure
   // to go home and register them.
-  return state.tools.length + state.carriedBlueprints.length + (Object.keys(state.inventory) as ResourceId[]).reduce(
+  return spareEquipment(state).length + state.tools.length + state.carriedBlueprints.length + (Object.keys(state.inventory) as ResourceId[]).reduce(
     (slots, resource) => slots + resourceStacksForAmount(state, resource, state.inventory[resource]).length, 0,
   );
 }
 
 function usedInventorySlotsAfterCost(state: GameState, cost: ResourceAmounts): number {
-  return state.tools.length + state.carriedBlueprints.length + (Object.entries(state.inventory) as Array<[ResourceId, number]>).reduce(
+  return spareEquipment(state).length + state.tools.length + state.carriedBlueprints.length + (Object.entries(state.inventory) as Array<[ResourceId, number]>).reduce(
     (slots, [resource, amount]) => slots + resourceStacksForAmount(
       state, resource, amount - (cost[resource] ?? 0),
     ).length, 0,

@@ -1,6 +1,5 @@
 import { TILE_SIZE } from '../config/platform';
 import {
-  interiorDefinitionById,
   isInsideTownShell,
   shellDoorstep,
   townBuildingShell,
@@ -12,7 +11,8 @@ import {
   type TownBuildingDefinition,
 } from '../content/townBuildings';
 import { isWithinTownSafeZoneWorldPosition, townFenceBlocksWorldMove } from '../content/townDefences';
-import { isTownBuildingServing, isElarisSanctuary } from './elarisFall';
+import { isTownBuildingStanding, isElarisSanctuary } from './elarisFall';
+import { npcTownInterior } from './npcPresence';
 import type { Facing, GameState } from './state';
 
 /*
@@ -67,7 +67,7 @@ export function townBuildingContaining(areaKey: string, x: number, y: number): T
 export function townBuildingAroundPlayer(state: GameState): TownBuildingDefinition | null {
   const building = townBuildingContaining(state.currentArea.key, state.player.x, state.player.y);
   if (!building) return null;
-  return isTownBuildingServing(state, building) ? building : null;
+  return npcTownInterior(state, building) ? building : null;
 }
 
 /**
@@ -76,7 +76,8 @@ export function townBuildingAroundPlayer(state: GameState): TownBuildingDefiniti
  * under a roof. A collapsed ruin offers no cover.
  */
 export function isPlayerInsideTownBuilding(state: GameState): boolean {
-  return townBuildingAroundPlayer(state) !== null;
+  const building = townBuildingContaining(state.currentArea.key, state.player.x, state.player.y);
+  return building !== null && isTownBuildingStanding(state, building);
 }
 
 /**
@@ -89,7 +90,7 @@ export function isTownPositionBlocked(state: GameState, x: number, y: number): b
   if (buildings.length === 0) return false;
   for (const building of buildings) {
     if (!footprintContains(building, x, y)) continue;
-    const interior = isTownBuildingServing(state, building) ? interiorDefinitionById(building.interiorId) : null;
+    const interior = npcTownInterior(state, building);
     const local = localPoint(building, x, y);
     if (townShellBlocks(townShellFor(building), interior, local.x, local.y)) return true;
   }

@@ -36,6 +36,12 @@ export interface AuthoredWorldArea {
  */
 export const AUTHORED_WORLD_AREAS: readonly AuthoredWorldArea[] = [
   {
+    key: '0,-1', x: 0, y: -1, name: 'Silverfall Heights', theme: 'mountain',
+    settlementName: '', mapLabel: 'SILVERFALL', mapColor: '#a7ced0',
+    summary: 'Climb the terraces above Silverfall Lake and reopen the surveyor’s passage home.',
+    signatureResource: 'stone and ore',
+  },
+  {
     key: '0,0',
     x: 0,
     y: 0,

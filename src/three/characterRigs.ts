@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { worldLight } from './pointLightPool';
+import { equipmentAppearance, type EquipmentAppearance } from './playerEquipment';
 import { buildWarden } from './playerModel';
 import { createSculptedCreature } from './creatureModels';
 import { Sculpt, surface, type SculptDetail } from './characterSculpt';
@@ -9,7 +10,7 @@ import type { ResourceNodeKind, SpeciesId } from '../simulation/state';
 
 export type PlayerMotion = 'idle' | 'ready' | 'walk' | 'run' | 'gather' | 'ride' | 'melee' | 'ranged' | 'cast' | 'throw' | 'hit' | 'dodge' | 'defeat' | 'celebrate';
 export type CreatureMotion = 'idle' | 'walk' | 'run' | 'alert' | 'attack' | 'hit' | 'dodge' | 'defeat' | 'capture' | 'assist';
-export type GatherToolKind = 'axe' | 'pickaxe' | 'sickle' | 'staff' | 'bow' | 'hands';
+export type GatherToolKind = 'axe' | 'pickaxe' | 'sickle' | 'staff' | 'bow' | 'rod' | 'hands';
 
 export interface PlayerRig {
   readonly root: THREE.Group;
@@ -24,6 +25,7 @@ export interface PlayerRig {
     hips:THREE.Group;leftElbow:THREE.Group;rightElbow:THREE.Group;
     leftKnee:THREE.Group;rightKnee:THREE.Group;leftAnkle:THREE.Group;rightAnkle:THREE.Group;
   }>;
+  setEquipment(appearance: EquipmentAppearance): void;
   setGatherTool(kind: GatherToolKind): void;
   replaceGatherTool(kind: Exclude<GatherToolKind, 'hands'>, model: THREE.Group): void;
   animate(timeMs: number, motion: PlayerMotion, reducedMotion: boolean, frame?:AnimationFrame): void;
@@ -117,6 +119,27 @@ function makeSickle(): THREE.Group {
   return root;
 }
 
+/** Tavi's Willow Rod: a long tapered pole held out ahead, with a cork grip and reel. */
+export function makeRod(): THREE.Group {
+  const root = new THREE.Group();
+  const pole = new THREE.Group();
+  // The pole leans forward out of the fist so the tip sits ahead of the body.
+  pole.rotation.x = 1.05;
+  const grip = mesh(new THREE.CylinderGeometry(0.03, 0.032, 0.22, 6), standard(0xa77a4c));
+  grip.position.y = 0.02;
+  const shaft = mesh(new THREE.CylinderGeometry(0.008, 0.022, 1.45, 6), standard(0x8a6a3f));
+  shaft.position.y = 0.85;
+  const reel = mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.04, 10), standard(0x7d8584, 0.6));
+  reel.rotation.z = Math.PI / 2;
+  reel.position.set(0.04, 0.16, 0);
+  const tip = new THREE.Group();
+  tip.name = 'rod-tip';
+  tip.position.y = 1.57;
+  pole.add(grip, shaft, reel, tip);
+  root.add(pole);
+  return root;
+}
+
 function makeStaff(): THREE.Group {
   const root = new THREE.Group();
   const shaft = mesh(new THREE.CylinderGeometry(0.028, 0.038, 0.95, 7), standard(0x67412d));
@@ -159,7 +182,7 @@ export function createPlayerRig(palette: PlayerRigPalette = {},detail:SculptDeta
   const leftToolHand=new THREE.Group();leftToolHand.name='left-tool-hand';leftToolHand.position.set(-.03,-.34,0);leftToolHand.rotation.z=.12;
   animator.leftElbow.add(leftToolHand);
   const tools: Record<GatherToolKind, THREE.Group | null> = {
-    axe: makeAxe(), pickaxe: makePickaxe(), sickle: makeSickle(), staff: makeStaff(), bow:null,hands: null,
+    axe: makeAxe(), pickaxe: makePickaxe(), sickle: makeSickle(), staff: makeStaff(), bow:null, rod: makeRod(), hands: null,
   };
   for (const [kind, tool] of Object.entries(tools)) {
     if (!tool) continue;
@@ -186,12 +209,15 @@ export function createPlayerRig(palette: PlayerRigPalette = {},detail:SculptDeta
     setGatherTool(activeTool);
   };
   setGatherTool('hands');
+  const setEquipment = equipmentAppearance({ root, joints: { torso, head, leftArm, rightArm, leftLeg, rightLeg, toolHand,
+    hips: animator.hips, leftElbow: animator.leftElbow, rightElbow: animator.rightElbow, leftKnee: animator.leftKnee, rightKnee: animator.rightKnee, leftAnkle: animator.leftAnkle, rightAnkle: animator.rightAnkle } });
 
   return {
     root,
     joints: { torso, head, leftArm, rightArm, leftLeg, rightLeg, toolHand,
       hips:animator.hips,leftElbow:animator.leftElbow,rightElbow:animator.rightElbow,
       leftKnee:animator.leftKnee,rightKnee:animator.rightKnee,leftAnkle:animator.leftAnkle,rightAnkle:animator.rightAnkle },
+    setEquipment,
     setGatherTool,
     replaceGatherTool,
     animate(timeMs, motion, reducedMotion, frame) {

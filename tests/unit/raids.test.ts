@@ -1,3 +1,4 @@
+import { grantEquipment, equipEquipment } from '../../src/simulation/equipment';
 import { describe, expect, it } from 'vitest';
 import { TILE_SIZE, WORLD_PX } from '../../src/config/platform';
 import {
@@ -323,6 +324,15 @@ describe('hunting the player', () => {
 
     expect(state.player.hp).toBe(hpBefore - definition.playerDamage);
     expect(definition.playerDamage).not.toBe(definition.damage);
+  });
+
+  it('subtracts worn physical protection from a real raider hit without granting immunity', () => {
+    const state = baseState(); spawnTestWave(state);
+    grantEquipment(state, 'raider-breastplate', state.player.x, state.player.y);
+    equipEquipment(state, state.equipment[0]!.instanceId);
+    const raider = state.raiders[0]!; state.player.x = raider.x; state.player.y = raider.y; raider.nextAttackTick = state.tick;
+    const damage = leveledRaiderDefinition(state, raider).playerDamage, before = state.player.hp;
+    advanceRaid(state); expect(state.player.hp).toBe(before - Math.max(1, damage - 4));
   });
 
   it('keeps raider positions whole while chasing a player on fractional pixels', () => {

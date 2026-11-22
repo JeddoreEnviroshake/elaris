@@ -31,6 +31,7 @@ export interface TownRoomFrame {
   readonly reducedMotion: boolean;
   /** Eye-level view: keepers' name plates would fill the screen, so they hide. */
   readonly firstPerson: boolean;
+  readonly hostileNpcIds?: readonly NpcId[];
 }
 
 export interface TownRoomSnapshot {
@@ -40,9 +41,11 @@ export interface TownRoomSnapshot {
   readonly playerInside: boolean;
   readonly propPrefabs: readonly InteriorPropPrefab[];
   readonly npcIds: readonly NpcId[];
+  readonly ghostNpcIds: readonly NpcId[];
 }
 
 interface NpcVisual {
+  readonly ghost: boolean;
   readonly npcId: NpcId;
   readonly activity: InteriorNpcActivity;
   readonly rig: PlayerRig;
@@ -97,9 +100,9 @@ export class TownRoom {
    */
   readonly construction: Generator<void, void>;
 
-  constructor(models: ModelLibrary, readonly building: TownBuildingDefinition, readonly ruined: boolean, deferBuild = false) {
+  constructor(models: ModelLibrary, readonly building: TownBuildingDefinition, readonly ruined: boolean, deferBuild = false, interiorOverride?: InteriorDefinition | null) {
     this.shell = townBuildingShell(building);
-    this.interior = ruined ? null : interiorDefinitionById(building.interiorId);
+    this.interior = interiorOverride === undefined ? ruined ? null : interiorDefinitionById(building.interiorId) : interiorOverride;
     this.root.name = `town-room:${building.id}`;
     this.root.position.set(building.footprint.tileX, 0, building.footprint.tileY);
     this.art = new QuaterniusArt(models, this.root);
@@ -138,14 +141,16 @@ export class TownRoom {
     const focused = this.interior?.hotspots.find((hotspot) => hotspot.id === frame.focusedHotspotId) ?? null;
 
     for (const visual of this.npcVisuals) {
+      const hostile = frame.hostileNpcIds?.includes(visual.npcId) ?? false;
       const acknowledged = focused?.kind === 'service' && focused.npcId === visual.npcId;
       const activeWork = timeMs % 3_800 < 2_450;
       const motion = activeWork
         ? visual.activity === 'arcane-study' ? 'cast'
           : ['hammering', 'armour-drill', 'coaching'].includes(visual.activity) ? 'gather' : 'idle'
         : 'idle';
-      visual.rig.animate(timeMs, acknowledged ? 'idle' : motion, reducedMotion);
-      const desired = acknowledged
+      visual.rig.animate(timeMs, hostile ? 'melee' : acknowledged ? 'idle' : motion, reducedMotion);
+      if (visual.ghost) visual.rig.root.position.y = reducedMotion ? .12 : .12 + Math.sin(timeMs * .0011) * .06;
+      const desired = acknowledged || hostile
         ? Math.atan2(localX - visual.rig.root.position.x, localZ - visual.rig.root.position.z)
         : visual.baseRotation;
       visual.rig.root.rotation.y = reducedMotion ? desired : turnTowards(visual.rig.root.rotation.y, desired, 1 / 30);
@@ -237,7 +242,8 @@ export class TownRoom {
       visible: this.root.visible,
       playerInside: this.playerInside,
       propPrefabs: this.interior?.props.map((prop) => prop.prefab) ?? [],
-      npcIds: this.npcVisuals.map((visual) => visual.npcId),
+      npcIds: this.npcVisuals.filter(visual => !visual.ghost).map((visual) => visual.npcId),
+      ghostNpcIds: this.npcVisuals.filter(visual => visual.ghost).map((visual) => visual.npcId),
     };
   }
 
@@ -297,7 +303,7 @@ export class TownRoom {
     }
     for (const spawn of this.interior.npcSpawns) {
       yield;
-      this.addNpc(spawn.npcId, spawn.activity, spawn.x, spawn.y, spawn.facing);
+      this.addNpc(spawn.npcId, spawn.activity, spawn.x, spawn.y, spawn.facing, spawn.ghost);
     }
     yield;
     for (const [index, patron] of this.interior.patrons.entries()) {
@@ -378,13 +384,13 @@ export class TownRoom {
     this.animatedObjects.push(...buildCraftedFurniture(root, prefab, colors));
   }
 
-  private addNpc(npcId: NpcId, activity: InteriorNpcActivity, x: number, z: number, facing: Facing): void {
+  private addNpc(npcId: NpcId, activity: InteriorNpcActivity, x: number, z: number, facing: Facing, ghost = false): void {
     const npc = npcDefinition(npcId);
     const rig = createPlayerRig({
       cloth: colorOf(npc.appearance.primaryColor, 0x754c3d),
       leather: colorOf(npc.appearance.accentColor, 0x41322a), skin: 0xb97c52, boot: 0x201815, cloak: 0x3b2a25,
     });
-    rig.root.name = `interior-npc:${npcId}`;
+    rig.root.name = `interior-${ghost ? 'ghost' : 'npc'}:${npcId}`;
     rig.root.position.set(x, 0.06, z);
     const rotation = facingRotation(facing);
     rig.root.rotation.y = rotation;
@@ -392,12 +398,21 @@ export class TownRoom {
     else if (activity === 'armour-drill' || activity === 'coaching') rig.setGatherTool('axe');
     else if (activity === 'arcane-study') rig.setGatherTool('staff');
     else rig.setGatherTool('hands');
+    if (ghost) {
+      const material = new THREE.MeshStandardMaterial({ color: 0x96cfda, emissive: 0x28617a, emissiveIntensity: .6,
+        vertexColors: true, roughness: 1, transparent: true, opacity: .48, depthWrite: false });
+      rig.root.traverse(child => {
+        if (child instanceof THREE.Mesh) { child.material = material; child.castShadow = false; child.receiveShadow = false; }
+      });
+      const mist = new THREE.Mesh(new THREE.RingGeometry(.2, .62, 24), new THREE.MeshBasicMaterial({ color: 0x8fbcc7, transparent: true, opacity: .16, depthWrite: false, side: THREE.DoubleSide }));
+      mist.rotation.x = -Math.PI / 2; mist.position.set(x, .05, z); this.root.add(mist);
+    }
     this.root.add(rig.root);
-    const label = createNameLabel(npc.name, npc.appearance.primaryColor, npc.appearance.accentColor);
+    const label = createNameLabel(ghost ? `${npc.name}’s ghost` : npc.name, ghost ? '#244653' : npc.appearance.primaryColor, ghost ? '#b4e6ed' : npc.appearance.accentColor);
     label.position.set(x, 2.05, z);
     label.visible = false;
     this.root.add(label);
-    this.npcVisuals.push({ npcId, activity, rig, label, baseRotation: rotation });
+    this.npcVisuals.push({ npcId, activity, rig, label, baseRotation: rotation, ghost });
   }
 
 

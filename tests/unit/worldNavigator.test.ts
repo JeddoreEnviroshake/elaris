@@ -11,6 +11,8 @@ import * as landscape from '../../src/simulation/landscape';
 
 beforeEach(() => {
   const context = {
+    save: vi.fn(),
+    restore: vi.fn(),
     beginPath: vi.fn(),
     clearRect: vi.fn(),
     drawImage: vi.fn(),

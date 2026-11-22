@@ -18,6 +18,7 @@ import { buildForgeCraft, buildWoodlandGate } from './woodlandLandmarks';
 import { buildUnderstory } from './woodlandUnderstory';
 import { REGIONAL_ART } from './regionalPalette';
 import { paintMeadow } from './meadowTexture';
+import { finishRouteSurface } from './routeSurfaces';
 
 // The legacy hash's last XOR returns a signed 32-bit value. Normalize locally
 // without changing existing world generation or save compatibility.
@@ -116,12 +117,12 @@ export function meadowMaterial(color: number, surface?: THREE.Texture,theme:Area
   };
   material.customProgramCacheKey = () => `woodland-ground-v5:${theme}:${!!surface}`;
   if (surface) material.userData.ownedTextures = [surface];
-  return material;
+  return finishRouteSurface(material, { kind: 'ground', cell, origin, bounded: true });
 }
 
 /** Small repeating dirt/aggregate map; all road tiles share one material. */
 export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture, origin = new THREE.Vector2(),
-  slotOrigin: THREE.Vector2 = areaFrame.origin): THREE.MeshStandardMaterial {
+  slotOrigin: THREE.Vector2 = areaFrame.origin, cell = { x: 0, y: 0 }): THREE.MeshStandardMaterial {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
   const context = canvas.getContext('2d')!;
   context.fillStyle = '#9a805b'; context.fillRect(0, 0, 128, 128);
@@ -161,7 +162,7 @@ export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture,
         'diffuseColor.a *= smoothstep(.24,.82,texture2D(uRoadMask,vRoadWorld/160.).r);\n#include <alphatest_fragment>');}
   };
   material.customProgramCacheKey = () => `painted-road-v2-${!!roadMask}:${!!surface}`;
-  return material;
+  return finishRouteSurface(material, { kind: 'gravel', cell, origin, bounded: true });
 }
 
 export class TownEntrance {

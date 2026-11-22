@@ -5,6 +5,9 @@ import { grantXp } from './characterProgression';
 import { activeOpeningMilestone, OPENING_MILESTONES } from '../content/onboarding';
 import { reconcileOpeningChapter } from './onboarding';
 import { maraChapterStep, reconcileRestoration } from './restoration';
+import { npcIsDead } from './npcConsequences';
+import { npcCanGiveMissions } from './npcQuestLocations';
+import { npcDefinition } from '../content/npcs';
 import { reconcileOpeningShelter } from './openingShelter';
 import { advanceOpeningFog, openingFogGuidance } from './openingFog';
 import { paddockView, reconcileOpeningPaddock } from './openingPaddock';
@@ -12,6 +15,8 @@ import { reconcileOpeningSupplyRun } from './openingSupplyRun';
 import { openingGardenView, openingNextGoal, reconcileOpeningGarden } from './openingGarden';
 
 export interface QuestView {
+  failed?: boolean;
+  paused?: boolean;
   id: QuestId;
   title: string;
   objective: string;
@@ -43,6 +48,7 @@ export function reconcileQuestProgress(state: GameState): boolean {
   if (reconcileOpeningSupplyRun(state)) changed = true;
   if (reconcileOpeningGarden(state)) changed = true;
   for (const quest of QUEST_DEFINITIONS) {
+    if (quest.requiredNpc && npcIsDead(state, quest.requiredNpc) && (!quest.ghostPlayable || !npcCanGiveMissions(state, quest.requiredNpc))) continue;
     if (completed.has(quest.id) || quest.available && !quest.available(state) || !quest.complete(state)) continue;
     state.completedQuestIds.push(quest.id);
     completed.add(quest.id);
@@ -79,18 +85,25 @@ export function pendingQuestRewards(state: GameState): readonly QuestView[] {
 }
 
 function questView(quest: QuestDefinition, state: GameState, complete: boolean, rewardClaimed: boolean): QuestView {
+  const dead = !!quest.requiredNpc && npcIsDead(state, quest.requiredNpc);
+  const failed = !complete && dead && !quest.ghostPlayable;
+  const paused = !complete && dead && !!quest.ghostPlayable && !npcCanGiveMissions(state, quest.requiredNpc!);
+  const destination = quest.destination?.(state);
   return {
     id: quest.id,
     title: quest.title,
-    objective: quest.objective(state),
+    objective: failed ? `Failed — ${npcDefinition(quest.requiredNpc!).name} is dead. This mission can no longer be completed.`
+      : paused ? `${npcDefinition(quest.requiredNpc!).name} is gone until Elaris falls. Continue their story with their ghost afterward.` : quest.objective(state),
+    failed,
+    paused,
     complete,
     rewardClaimed,
     reward: quest.reward ? formatQuestReward(quest.reward) : null,
     category: quest.category,
     categoryLabel: QUEST_CATEGORY_LABELS[quest.category],
     tier: quest.tier,
-    mapAreaKey: quest.mapAreaKey ?? null,
-    locationLabel: quest.locationLabel ?? null,
+    mapAreaKey: failed || paused ? null : destination?.areaKey ?? quest.mapAreaKey ?? null,
+    locationLabel: failed || paused ? null : destination?.label ?? quest.locationLabel ?? null,
   };
 }
 
@@ -123,7 +136,7 @@ export function activeQuest(state: GameState): QuestView | null {
     id: `opening-next-${next.goal}`, title: next.title, objective: next.objective,
     complete: false, rewardClaimed: true, reward: null, category: 'main', categoryLabel: 'Next Direction', tier: 1, mapAreaKey: null, locationLabel: null,
   };
-  return questViews(state).find((quest) => !quest.complete) ?? null;
+  return questViews(state).find((quest) => !quest.complete && !quest.failed && !quest.paused) ?? null;
 }
 
 /** Chapter history shares the quest log without adding synthetic IDs to legacy quest saves. */
@@ -141,7 +154,7 @@ export function openingQuestViews(state: GameState): readonly QuestView[] {
 export function activeQuests(state: GameState): readonly QuestView[] {
   const result = new Map<QuestCategory, QuestView>();
   for (const quest of questViews(state)) {
-    if (!quest.complete && !result.has(quest.category)) result.set(quest.category, quest);
+    if (!quest.complete && !quest.failed && !quest.paused && !result.has(quest.category)) result.set(quest.category, quest);
   }
   return [...result.values()];
 }

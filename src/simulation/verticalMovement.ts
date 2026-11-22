@@ -5,6 +5,7 @@ import { pointInsideWallArt, wallSpriteBounds, type Bounds } from './buildingCol
 import { boundaryEdgeKey } from './environmentProgress';
 import type { BuildingState, GameState, StairFacing } from './state';
 import type { TemplePlatform } from '../content/templeElevation';
+import { platformContains } from '../content/templeElevation';
 
 /**
  * Vertical movement for the main world, using the same rules as The Broken
@@ -209,8 +210,7 @@ export function boundaryStepBlockedAt(
 /** Stairs are solid from the ground up to each tread; climbing is one riser at a time. */
 export function stairStepBlockedAt(index: VerticalIndex, fromX: number, fromY: number, toX: number, toY: number, feet: number, allowance: number): boolean {
   for (const p of index.authored) {
-    const inside = (x: number, y: number) => x >= p.x * TILE_SIZE && x < (p.x + p.w) * TILE_SIZE
-      && y >= p.y * TILE_SIZE && y < (p.y + p.h) * TILE_SIZE;
+    const inside = (x: number, y: number) => platformContains(p, x / TILE_SIZE, y / TILE_SIZE);
     if (inside(toX, toY) && blocksBody(p, feet, allowance) && !inside(fromX, fromY)) return true;
   }
   for (const stairs of index.stairs) {
@@ -231,7 +231,7 @@ export interface SurfaceHit { top: number; building: BuildingState | null }
 export function surfacesAt(index: VerticalIndex, x: number, y: number): Array<SurfaceHit & { bottom: number }> {
   const hits: Array<SurfaceHit & { bottom: number }> = [];
   for (const p of index.authored) {
-    if (x >= p.x * TILE_SIZE && x < (p.x + p.w) * TILE_SIZE && y >= p.y * TILE_SIZE && y < (p.y + p.h) * TILE_SIZE)
+    if (platformContains(p, x / TILE_SIZE, y / TILE_SIZE))
       hits.push({ top: p.top, bottom: p.bottom, building: null });
   }
   const inside = (bounds: Bounds) => x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;

@@ -35,7 +35,10 @@ describe('migrateToCurrent', () => {
       'masonmole-claw': 0, 'boar-tusk': 0, 'quillfinch-quill': 0, 'mistmoth-scale': 0,
       'slingtail-stone': 0,
       'scrap-iron': 0, 'clockwork': 0, 'lens': 0, 'arcane-dust': 0, 'construct-core': 0, 'ancient-alloy': 0, 'sealed-satchel': 0, 'vault-key': 0, 'recall-flare': 0,
+      'reed-minnow': 0, 'brook-perch': 0, mudgill: 0, stonebass: 0,
+      'thicket-pike': 0, 'silverfall-trout': 0, 'lantern-carp': 0, 'bramble-eel': 0,
     });
+    expect(save.state.fishing).toEqual({ castIndex: 0, session: null, journal: {} });
     expect(save.state.groundDrops).toEqual([]);
     expect(save.state.highestAreaTierEver).toBe(0);
     expect(save.state.currentArea.name).toBe('Elaris');
@@ -599,6 +602,8 @@ describe('migrateToCurrent', () => {
         'slingtail-stone': 200,
         'scrap-iron': 200, clockwork: 150, lens: 100, 'arcane-dust': 50, 'construct-core': 400,
         'ancient-alloy': 500, 'sealed-satchel': 300, 'vault-key': 25, 'recall-flare': 100,
+        'reed-minnow': 25, 'brook-perch': 50, mudgill: 75, stonebass: 100,
+        'thicket-pike': 100, 'silverfall-trout': 75, 'lantern-carp': 125, 'bramble-eel': 75,
       },
     });
     expect(migrated.meta).toMatchObject({ saveVersion: SAVE_VERSION, contentVersion: CONTENT_VERSION });

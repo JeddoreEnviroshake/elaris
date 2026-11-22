@@ -1,6 +1,6 @@
 /** Shared local icon set. SVG keeps silhouettes consistent and avoids OS emoji variants. */
 export type UiIconName = 'axe' | 'pick' | 'sickle' | 'sword' | 'bow' | 'staff' | 'bag' | 'gear' | 'craft' | 'build' | 'creature' | 'character' | 'coin' | 'blueprint'
-  | 'crest'|'quest'|'compass'|'shelter'|'garden'|'wood'|'stone'|'fiber'|'berry'|'ore'|'ingot'|'arrow'|'snare'|'mask'|'close'|'heart'|'stamina'|'mana';
+  | 'crest'|'quest'|'compass'|'shelter'|'garden'|'wood'|'stone'|'fiber'|'berry'|'ore'|'ingot'|'arrow'|'snare'|'mask'|'close'|'heart'|'stamina'|'mana'|'rod'|'fish';
 
 const ICON_MARKUP: Readonly<Record<UiIconName, string>> = {
   crest:'<path d="M12 2 21 6v6c0 5-5 8-9 10-4-2-9-5-9-10V6l9-4Z"/><path d="M12 18V8m0 7c-5 0-6-4-6-5 5 0 6 3 6 5Zm0-3c0-4 3-6 6-6 0 4-2 6-6 6Z"/>',
@@ -27,6 +27,9 @@ const ICON_MARKUP: Readonly<Record<UiIconName, string>> = {
   bow: '<path d="M6 3c7 2 11 6 13 13M6 3 4 21M19 16l2 5-5-2M5 5l14 14"/>',
   sword: '<path d="M20 3 10 13M8 15l-3 3 1 2 2 1 3-3M6 18l-3 3M14 5l5-2 2 2-2 5"/>',
   staff: '<path d="M9 21 14 7M14 7l-3-3 4-2 3 3-2 4-2-2Z"/><path d="m12 12 3 1M11 16l3 1"/>',
+  // A bent rod with the line dropping to a bobber.
+  rod: '<path d="M3 21C9 13 14 7 21 3"/><path d="M21 3v12"/><circle cx="21" cy="17" r="2"/><path d="M5 18h3"/>',
+  fish: '<path d="M3 12c4-6 11-6 15 0-4 6-11 6-15 0Z"/><path d="m18 12 4-4v8l-4-4ZM8 11h.01"/>',
   bag: '<path d="M6 8h12l2 13H4L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2M8 12h8M12 12v6"/>',
   gear: '<path d="M9 3h6l1 3 3-1 3 5-2 2 2 2-3 5-3-1-1 3H9l-1-3-3 1-3-5 2-2-2-2 3-5 3 1 1-3Z"/><circle cx="12" cy="12" r="3"/>',
   craft: '<path d="m5 20 9-9M13 5l3-3 6 6-3 3-6-6ZM3 15l6 6M15 13l6 6"/>',

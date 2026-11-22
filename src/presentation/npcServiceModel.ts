@@ -7,7 +7,8 @@ import {
   SKILL_POINT_COST,
   type ToolUpgradeAxis,
 } from '../content/economy';
-import type { NpcService } from '../content/npcs';
+import { NPC_DEFINITIONS, type NpcId, type NpcService } from '../content/npcs';
+import { npcServiceBlockedReason } from '../simulation/npcConsequences';
 import { ATTRIBUTE_DESCRIPTIONS, ATTRIBUTE_LABELS } from '../simulation/characterProgression';
 import {
   effectiveToolActionTicks,
@@ -22,7 +23,13 @@ import {
   toolUpgradeCost,
   toolUpgradeRank,
   upgradeTool,
+  bramFishPrice,
+  purchaseWillowRod,
+  sellFishToBram,
+  willowRodPurchaseBlockedReason,
 } from '../simulation/economy';
+import { WILLOW_ROD_COST } from '../content/economy';
+import { FISH_IDS } from '../content/fish';
 import type { CommandResult } from '../simulation/gameplayCommands';
 import { repairTool, repairToolBlockedReason } from '../simulation/gameplayCommands';
 import {
@@ -91,17 +98,23 @@ export interface NpcServiceModel {
 }
 
 /** Build a fresh view over mutable state whenever a service surface refreshes. */
-export function npcServiceModel(state: GameState, service: NpcService): NpcServiceModel {
+export function npcServiceModel(state: GameState, service: NpcService, npcId: NpcId = NPC_DEFINITIONS.find(npc => npc.service === service)!.id): NpcServiceModel {
+  const blocked = npcServiceBlockedReason(state, npcId);
   return {
     service,
     balance: `Coin purse: ${state.coins} · Overall score: ${state.coins} · Spending coins lowers your score.`,
-    offers: serviceOffers(state, service),
+    offers: blocked ? [offer('shop-closed', 'Services unavailable', blocked)] : serviceOffers(state, service).map(offer => ({ ...offer,
+      actions: offer.actions.map(action => ({ ...action, execute: () => {
+        const reason = npcServiceBlockedReason(state, npcId);
+        return reason ? { ok: false, message: reason } : action.execute();
+      } })),
+    })),
   };
 }
 
 function serviceOffers(state: GameState, service: NpcService): readonly NpcServiceOfferModel[] {
   switch (service) {
-    case 'market': return [...blueprintSaleOffers(state), ...marketOffers(state), ...restockOffers(state)];
+    case 'market': return [...blueprintSaleOffers(state), willowRodOffer(state), ...marketOffers(state), ...restockOffers(state)];
     case 'weaponsmith': return weaponsmithOffers(state);
     case 'farm': return [...farmOffers(state), ...expeditionOffers(state)];
     case 'church': return [...skillOffers(state, ['luck', 'health', 'healthRegen']), safeguardCharmOffer(state)];
@@ -109,9 +122,47 @@ function serviceOffers(state: GameState, service: NpcService): readonly NpcServi
     // sit at the same counter.
     case 'armoury': return [...skillOffers(state, ['dexterity', 'carryWeight']), reinforcedPackOffer(state)];
     case 'magic-shop': return [...magicShopOffers(state), arcaneStudyOffer(state)];
-    case 'tavern': return [...skillOffers(state, ['mana', 'manaRegen']), rumourOffer(state)];
+    case 'tavern': return [...bramFishOffers(state), ...skillOffers(state, ['mana', 'manaRegen']), rumourOffer(state)];
     case 'arena': return skillOffers(state, ['stamina', 'staminaRegen', 'speed']);
   }
+}
+
+/** Tavi's fishing rod: cheap, repairable at Mara's, and the way into fishing. */
+function willowRodOffer(state: GameState): NpcServiceOfferModel {
+  const unavailable = willowRodPurchaseBlockedReason(state);
+  const owned = state.tools.filter((tool) => tool.definitionId === 'willow-rod').length;
+  return offer(
+    'willow-rod',
+    `Willow Rod · ${WILLOW_ROD_COST} coins`,
+    `Owned ${owned} · Equip it, face water and Cast. Fish sell here and at Bram's tavern.`,
+    [action(
+      'purchase-willow-rod',
+      `Purchase${unavailable === null ? ` · score → ${state.coins - WILLOW_ROD_COST}` : ''}`,
+      'Purchase Willow Rod',
+      unavailable,
+      unavailable ?? `Score after purchase: ${state.coins - WILLOW_ROD_COST}`,
+      () => purchaseWillowRod(state),
+    )],
+  );
+}
+
+/** Bram's kitchen buys fish at a premium; one row per species carried. */
+function bramFishOffers(state: GameState): readonly NpcServiceOfferModel[] {
+  return FISH_IDS.filter((id) => state.inventory[id] > 0).map((id) => {
+    const label = BAG_ITEM_LABELS[id];
+    const price = bramFishPrice(id);
+    return offer(
+      `bram-fish-${id}`,
+      `${label} · ${price} coins each`,
+      `Owned ${state.inventory[id]} · Bram pays more than the market for his kitchen`,
+      [
+        action(`bram-sell-one-${id}`, 'Sell 1', `Sell 1 ${label} to Bram`, null, `Sell one ${label}`, () => sellFishToBram(state, id, 1)),
+        action(`bram-sell-all-${id}`, 'Sell all', `Sell all ${label} to Bram`, null, `Sell all ${state.inventory[id]} ${label}`,
+          () => sellFishToBram(state, id, state.inventory[id])),
+      ],
+      `${label} tavern row`,
+    );
+  });
 }
 
 /**

@@ -13,11 +13,12 @@ export class TempleObjectivePanel {
   private readonly status: HTMLElement;
   private signature = '';
 
-  constructor(parent: HTMLElement) {
+  constructor(parent: HTMLElement, kind: 'temple' | 'adventure' = 'temple') {
     this.root = document.createElement('div');
-    this.root.dataset.templeObjective = '';
+    if (kind === 'temple') this.root.dataset.templeObjective = '';
+    else this.root.dataset.adventureObjective = '';
     this.root.setAttribute('role', 'status');
-    this.root.setAttribute('aria-label', 'Temple chamber goal');
+    this.root.setAttribute('aria-label', kind === 'temple' ? 'Temple chamber goal' : 'Adventure trail goal');
     Object.assign(this.root.style, {
       // Left, under the minimap: clear of the area title and quest pop-ups at the top centre.
       position: 'absolute', top: '206px', left: '18px', zIndex: '12',

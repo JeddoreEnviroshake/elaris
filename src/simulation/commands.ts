@@ -1,4 +1,5 @@
 import { advanceMagic, isLevitating } from './magicStatus';
+import { advanceNpcCombat } from './npcCombat';
 import { reconcileCodexDiscoveries } from './codex';
 import { SLOW_WALK_FACTOR, TILE_SIZE, WORLD_PX } from '../config/platform';
 import type { Facing, GameState } from './state';
@@ -31,7 +32,11 @@ import { advanceExpeditions } from './expeditions';
 import { advanceCreatureWorkPassives } from './creatureWorkPassives';
 import { advanceOpeningFog } from './openingFog';
 import { advanceSiteSearch, discoverNearbySites, type SiteSearchResult } from './sites';
-import { advanceTemples, templeJumpNeedsRecovery, templePlatforms, templeRespawnPoint, templeTileBlocked, templeTileBridged, templeTileJumpable, tryTemplePush } from './temples';
+import { advanceFishing, type FishingEvent } from './fishing';
+import { advanceTemples, templeJumpNeedsRecovery, templeRespawnPoint, templeTileBlocked, templeTileBridged, templeTileJumpable, tryTemplePush } from './temples';
+import { worldPlatforms, silverfallMissedJump } from './silverfall';
+import { SILVERFALL } from '../content/silverfall';
+import { platformContains } from '../content/templeElevation';
 
 /**
  * Transient per-tick movement intention derived from input. Not part of saved
@@ -210,6 +215,7 @@ export function stepMovement(
   onAbsentBaseRaids?: (reports: readonly AbsentBaseRaidReport[]) => void,
   onPlayerDamaged?: (damage: number) => void,
   onSiteSearch?: (result: SiteSearchResult) => void,
+  onFishing?: (event: FishingEvent) => void,
 ): boolean {
   if (state.pendingRespawn) {
     state.playerArrowFlight = null;
@@ -242,6 +248,9 @@ export function stepMovement(
   hpBeforeHostile = state.player.hp;
   const creatures = advanceWildCreatures(state);
   if (state.player.hp < hpBeforeHostile) onPlayerDamaged?.(hpBeforeHostile - state.player.hp);
+  hpBeforeHostile = state.player.hp;
+  const residents = advanceNpcCombat(state);
+  if (state.player.hp < hpBeforeHostile) onPlayerDamaged?.(hpBeforeHostile - state.player.hp);
   if (raid.absentReports) onAbsentBaseRaids?.(raid.absentReports);
   // A raider's hit can drop the player, and that respawn is reported through the
   // same callback exposure death uses — the player should not have to care which
@@ -251,13 +260,13 @@ export function stepMovement(
   // phase the player is more likely to be in when both could fire.
   // An arcane impact kills exactly as a raider does, and reports through the
   // same callback: the player should not have to care which danger phase it was.
-  const hostileDefeat = storm.defeat ?? raid.defeat ?? roamers.defeat ?? creatures.defeat;
+  const hostileDefeat = storm.defeat ?? raid.defeat ?? roamers.defeat ?? creatures.defeat ?? residents.defeat;
   if (hostileDefeat) {
     resetGridMovement(movement);
     onPlayerDefeated?.(hostileDefeat);
     return true;
   }
-  const raidChanged = magicChanged || arrowsChanged || openingChanged || storm.changed || raid.changed || roamers.changed || creatures.changed;
+  const raidChanged = magicChanged || arrowsChanged || openingChanged || storm.changed || raid.changed || roamers.changed || creatures.changed || residents.changed;
   const workerChanged = advanceTuftleWork(state);
   // Work passives run after production and after the hostiles have moved, so a
   // Masonmole repairs the wall a raider just hit rather than the one it is
@@ -324,6 +333,9 @@ export function stepMovement(
   const search = advanceSiteSearch(state);
   if (search) onSiteSearch?.(search);
   const searchChanged = search !== null || hadSearch !== (state.activeSearch !== null);
+  // Fishing is judged at the same point as a search, for the same reason.
+  const fishing = advanceFishing(state);
+  if (fishing) onFishing?.(fishing);
   if (defeat) {
     resetGridMovement(movement);
     onPlayerDefeated?.(defeat);
@@ -331,7 +343,7 @@ export function stepMovement(
   const codexChanged = reconcileCodexDiscoveries(state);
   const exposureChanged = exposureStartedAtTick !== state.dangerExposureStartedAtTick;
   const healthChanged = hpBeforeExposure !== state.player.hp;
-  return temple.changed || temple.defeat !== null || codexChanged || protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || landmarkDiscovered || sitesDiscovered || searchChanged;
+  return temple.changed || temple.defeat !== null || codexChanged || protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || landmarkDiscovered || sitesDiscovered || searchChanged || fishing !== null;
 }
 
 interface StepContext {
@@ -420,7 +432,7 @@ function advanceFreeMovement(
 
   const feet = player.elevation ?? 0;
   const context: StepContext = {
-    occupancy: buildOccupancy(state.buildings), vertical: buildVerticalIndex(state.buildings, templePlatforms(state)), tiles: new Map(),
+    occupancy: buildOccupancy(state.buildings), vertical: buildVerticalIndex(state.buildings, worldPlatforms(state)), tiles: new Map(),
     feet, allowance: movement.grounded && !isLevitating(state) ? STEP_UP : 0,
   };
   const areaKey = state.currentArea.key;
@@ -563,14 +575,13 @@ function advanceVertical(state: GameState, movement: GridMovementState): void {
   let feet = player.elevation ?? 0;
   // Old flat-floor saves resume atop new stairs and enclosed gallery decks.
   if (feet === 0 && movement.grounded && !player.verticalVelocity) {
-    const embedded = templePlatforms(state).find(p => (p.stair || p.recoverToTop) && p.top > STEP_UP
-      && player.x >= p.x * TILE_SIZE && player.x < (p.x + p.w) * TILE_SIZE
-      && player.y >= p.y * TILE_SIZE && player.y < (p.y + p.h) * TILE_SIZE);
+    const embedded = worldPlatforms(state).filter(p => (p.stair || p.recoverToTop) && p.top > STEP_UP
+      && platformContains(p, player.x / TILE_SIZE, player.y / TILE_SIZE)).sort((a, b) => b.top - a.top)[0];
     if (embedded) feet = embedded.top;
   }
   if (levitating && player.hoverElevation === undefined) player.hoverElevation = feet + LEVITATION_LIFT;
   if (!levitating && player.hoverElevation !== undefined) delete player.hoverElevation;
-  const index = buildVerticalIndex(state.buildings, templePlatforms(state));
+  const index = buildVerticalIndex(state.buildings, worldPlatforms(state));
   let velocity = player.verticalVelocity ?? 0;
 
   movement.coyote = movement.grounded ? COYOTE_TICKS : Math.max(0, movement.coyote - 1);
@@ -611,7 +622,7 @@ function advanceVertical(state: GameState, movement: GridMovementState): void {
   movement.grounded = grounded;
   writeVertical(state, Math.max(0, next), velocity);
 
-  const missedTempleJump = !levitating && templeJumpNeedsRecovery(state, Math.max(0, next));
+  const missedTempleJump = !levitating && (templeJumpNeedsRecovery(state, Math.max(0, next)) || silverfallMissedJump(state, Math.max(0, next)));
   if (!grounded && !missedTempleJump) return;
   const elevation = Math.max(0, next);
   const tileX = Math.floor(player.x / TILE_SIZE), tileY = Math.floor(player.y / TILE_SIZE);
@@ -637,6 +648,12 @@ function advanceVertical(state: GameState, movement: GridMovementState): void {
       writeVertical(state, 0, 0);
       movement.grounded = true;
       movement.subX = 0; movement.subY = 0;
+      resetGridMovement(movement);
+    } else if (state.currentArea.key === SILVERFALL.areaKey) {
+      // A save reloaded in the aqueduct break has no transient last footing.
+      player.x = 86 * TILE_SIZE; player.y = 52 * TILE_SIZE;
+      writeVertical(state, SILVERFALL.height, 0);
+      movement.grounded = true; movement.subX = 0; movement.subY = 0;
       resetGridMovement(movement);
     }
   }

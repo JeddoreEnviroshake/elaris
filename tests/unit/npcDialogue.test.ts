@@ -39,7 +39,7 @@ describe('NPC dialogue model', () => {
     const first = controller.start(state, 'mara-smith');
     expect(first.nodeId).toBe('first-meeting');
     expect(first.choices.map((choice) => choice.label)).toEqual([
-      'Let me see your tools', 'Train me', 'What are you working on?', 'Goodbye',
+      'Let me see your tools', 'Train me', 'What are you working on?', 'Goodbye', 'Attack Mara — death is permanent',
     ]);
     expect(state.npcMemory).toEqual({ visits: { 'mara-smith': 1 }, seenMomentIds: ['mara:introduction'] });
 

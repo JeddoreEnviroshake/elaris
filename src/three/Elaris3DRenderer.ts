@@ -1,6 +1,13 @@
 import { buildVerticalIndex, floorAt, isStairs, stairFacingFromPlayer, stairPlacementLevel, STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
 import { areaFrame } from './areaFrame';
-import { templePlatforms } from '../simulation/temples';
+import { worldPlatforms } from '../simulation/silverfall';
+import { SILVERFALL, isSilverfallReserved } from '../content/silverfall';
+import { SilverfallArt } from './silverfallArt';
+import { RouteScenery } from './routeScenery';
+import { disposeRouteSurfaces } from './routeSurfaces';
+import { buildWildernessSteps } from './wildernessArt';
+import { isWildernessArea } from '../content/worldGeography';
+import { wildernessBluffs } from '../content/wildernessLandforms';
 import { RaidEmergenceArt } from './raidEmergenceArt';
 import { RAID_RISE_TICKS } from '../simulation/raids';
 import { createWaystoneMonument, animateWaystoneMonument } from './waystoneArt';
@@ -8,6 +15,7 @@ import { RESIDENT_CHAPTERS, RESTORATION_MESSAGE_BOARDS } from '../content/reside
 import { isLevitating, magicShieldActive } from '../simulation/magicStatus';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
+import { EQUIPMENT_SLOTS, equipmentDefinition } from '../content/equipment';
 import { PointLightPool, worldLight } from './pointLightPool';
 
 /**
@@ -42,7 +50,9 @@ import {MotionTracker,turnTowards,playerStride} from './animationMotion';
 import {creatureStride} from './creatureAnimation';
 import { isRoadTile } from '../content/roads';
 import { townBuildingsInArea, type TownBuildingDefinition } from '../content/townBuildings';
-import { hasElarisFallen, isTownBuildingServing, townBuildingStatusLabel } from '../simulation/elarisFall';
+import { hasElarisFallen, isTownBuildingStanding, townBuildingStatusLabel } from '../simulation/elarisFall';
+import { npcTownInterior } from '../simulation/npcPresence';
+import { npcIsHostile } from '../simulation/npcConsequences';
 import { PERMANENT_AIR_PURIFIER, TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
 import { ELARIS_PUBLIC_WORKBENCH_SIZE, ELARIS_PUBLIC_WORKBENCH_TILE } from '../simulation/elarisWorkbench';
 import { ELARIS_WATER_TEMPLE } from '../content/elarisWaters';
@@ -166,6 +176,7 @@ import { TerrainRelief } from './terrainRelief';
 import { earthExteriorSolidTile } from '../content/earthTempleExterior';
 // Elemental temples, grey placeholders (Claude): interior parts, boss, storm rings. See templePlaceholders/shared.ts.
 import { TemplePlaceholderScene } from './templePlaceholders';
+import { FishingLineVisual } from './fishingLine';
 
 const WORLD_UNIT_PX = TILE_SIZE;
 
@@ -421,6 +432,8 @@ class WorldSlot {
   ambientMotes: AmbientMotes | null = null;
   landmarkBeacon: LandmarkBeacon | null = null;
   templeExterior: TempleExterior | null = null;
+  silverfall: SilverfallArt | null = null;
+  routeScenery: RouteScenery | null = null;
   /** Each field-site container's closed and searched meshes, keyed `${siteId}#${index}`. */
   readonly siteCrates = new Map<string, { closed: THREE.Object3D; searched: THREE.Object3D }>();
   siteCrateSignature = '';
@@ -579,6 +592,9 @@ export class Elaris3DRenderer {
    */
   private readonly roomLight = new THREE.PointLight(0xffc98a, 0, 7.5, 2);
   private readonly focusRing: THREE.Mesh;
+  /** The cast line and bobber; hidden while no line is out. */
+  private readonly fishingLine = new FishingLineVisual();
+  private rodTip: THREE.Object3D | null = null;
   private readonly playerRing: THREE.Mesh;
   private readonly magicShield = new THREE.Mesh(new THREE.SphereGeometry(.85, 24, 16),
     new THREE.MeshBasicMaterial({ color: 0x8fcfff, transparent: true, opacity: .23, depthWrite: false, wireframe: true }));
@@ -746,6 +762,7 @@ export class Elaris3DRenderer {
     this.focusRing = this.createFocusRing();
     this.playerRing = this.createPlayerRing();
     this.scene.add(this.focusRing);
+    this.scene.add(this.fishingLine.root);
     this.playerRoot.add(this.playerRing);
     this.magicShield.position.y = .8;
     this.magicShield.visible = false;
@@ -895,6 +912,7 @@ export class Elaris3DRenderer {
     this.finish.dispose();
     this.environmentTarget?.dispose();
     disposePaintedGround();
+    disposeRouteSurfaces();
     this.models.dispose();
     this.regionalTrees.dispose();
     this.renderer.dispose();
@@ -1121,7 +1139,7 @@ export class Elaris3DRenderer {
   }
 
   private currentRestorationSignature(): string {
-    return `${hasElarisFallen(this.liveState)}:${JSON.stringify(this.liveState.restoration)}`;
+    return `${hasElarisFallen(this.liveState)}:${JSON.stringify(this.liveState.restoration)}:${Object.keys(this.liveState.npcConsequences.deaths).sort()}`;
   }
 
   /**
@@ -1338,6 +1356,7 @@ export class Elaris3DRenderer {
     if (!shown) return;
     this.inSlot(shown, () => {
       const player = this.state.player;
+      this.world.routeScenery?.update(this.state, time / 1000, reducedMotion, this.performanceMode);
       this.vegetation?.update(player.x / TILE_SIZE, player.y / TILE_SIZE, this.performanceMode ? 0 : this.firstPersonFrame ? 3 : 1);
       this.streamEntities(time, deadline, true);
     });
@@ -1564,7 +1583,7 @@ export class Elaris3DRenderer {
    */
   private *buildWorldSteps(ahead: boolean): Generator<void, void> {
     this.areaKey = this.state.currentArea.key;
-    this.restorationSignature = `${hasElarisFallen(this.state)}:${JSON.stringify(this.state.restoration)}`;
+    this.restorationSignature = `${hasElarisFallen(this.state)}:${JSON.stringify(this.state.restoration)}:${Object.keys(this.state.npcConsequences.deaths).sort()}`;
     this.worldArt = new QuaterniusArt(this.models, this.worldRoot);
     const palette = this.world.palette = this.areaPalette();
     // The dressed instance owns its visible floor/wall mask, with no hidden meadow or ridge draw.
@@ -1606,6 +1625,8 @@ export class Elaris3DRenderer {
     this.vegetation = new VegetationStream(this.models, this.state, [
       ...settlementBuildings.map((building) => building.footprint), ...siteFootprints,
       ...(TEMPLE_CORNERS[this.state.currentArea.key] ? [{ tileX:12,tileY:12,tilesWide:136,tilesHigh:136 }] : []),
+      ...(this.state.currentArea.key === SILVERFALL.areaKey ? [{ tileX:23,tileY:32,tilesWide:129,tilesHigh:116 }] : []),
+      ...wildernessBluffs(this.state.seed, this.state.currentArea).map(p => ({ tileX: p.x - 2, tileY: p.y - 2, tilesWide: p.w + 4, tilesHigh: p.h + 8 })),
     ]);
     this.worldRoot.add(this.vegetation.root);
     this.vegetation.update(this.state.player.x / TILE_SIZE, this.state.player.y / TILE_SIZE, this.performanceMode ? 0 : 1);
@@ -1631,7 +1652,7 @@ export class Elaris3DRenderer {
     const state = this.state;
     function* buildSettlement(renderer: Elaris3DRenderer, buildings: readonly TownBuildingDefinition[]): Generator<void, void> {
       for (const building of buildings) {
-        yield* renderer.buildTownBuildingSteps(building, !isTownBuildingServing(state, building));
+        yield* renderer.buildTownBuildingSteps(building, !isTownBuildingStanding(state, building));
         yield;
       }
     }
@@ -1659,6 +1680,17 @@ export class Elaris3DRenderer {
     this.buildFieldSites();
     yield;
     yield* this.buildLandscapeTerrainSteps();
+    if (isWildernessArea(this.state.currentArea)) this.worldRoot.add(yield* buildWildernessSteps(this.state, ground.material));
+    if (this.state.currentArea.key === SILVERFALL.areaKey) {
+      this.world.silverfall = new SilverfallArt(this.state);
+      this.worldRoot.add(this.world.silverfall.root);
+    }
+    if (this.state.currentArea.key === '0,0' || this.state.currentArea.key === SILVERFALL.areaKey) {
+      this.world.routeScenery = new RouteScenery(this.state);
+      yield* this.world.routeScenery.build();
+      this.world.routeScenery.update(this.state, 0, true, this.performanceMode);
+      this.worldRoot.add(this.world.routeScenery.root);
+    }
     const templeElement = TEMPLE_CORNERS[this.state.currentArea.key];
     if (templeElement) {
       this.templeExterior = new TempleExterior(templeElement);
@@ -1685,6 +1717,9 @@ export class Elaris3DRenderer {
         // The authored ziggurat already renders these solid tiles; do not add ridge rocks over it.
         if(kind==='rock-wall'&&this.state.currentArea.key==='3,3'&&earthExteriorSolidTile(tileX,tileZ))continue;
         depthMask[tileZ*WORLD_TILES+tileX]=kind==='deep-water'?255:kind==='shallow-water'?128:kind==='bridge'?190:0;
+        // Silverfall has a continuous bank-clipped lake, not overlapping tile boxes.
+        if ((kind === 'shallow-water' || kind === 'deep-water') && isSilverfallReserved(this.state.currentArea.key, tileX, tileZ)) continue;
+        if ((kind === 'shallow-water' || kind === 'deep-water') && isWildernessArea(this.state.currentArea)) continue;
         if (kind !== 'ground') tiles[kind].push({ x: tileX + 0.5, z: tileZ + 0.5 });
       }
     }
@@ -1842,7 +1877,7 @@ export class Elaris3DRenderer {
     const mask=new Uint8Array(WORLD_TILES*WORLD_TILES);
     for(const {x,y} of tiles)mask[y*WORLD_TILES+x]=255;
     const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.005, 1.005).rotateX(-Math.PI / 2),
-      entranceRoadMaterial(mask, surface ?? undefined), tiles.length);
+      entranceRoadMaterial(mask, surface ?? undefined, undefined, undefined, this.state.currentArea), tiles.length);
     mesh.name = 'landscape.road'; mesh.receiveShadow = true;
     const matrix = new THREE.Matrix4();
     tiles.forEach(({ x, y }, index) => { matrix.makeTranslation(x + .5, -.025, y + .5); mesh.setMatrixAt(index, matrix); });
@@ -2282,7 +2317,7 @@ export class Elaris3DRenderer {
   private *addTownRoom(building: TownBuildingDefinition, ruined: boolean, shell: THREE.Group,
     cut: THREE.Plane, label: THREE.Sprite): Generator<void, void> {
     // The interior streams in when the player comes near (streamTownRooms).
-    const room = new TownRoom(this.models, building, ruined, true);
+    const room = new TownRoom(this.models, building, ruined, true, npcTownInterior(this.state, building));
     this.worldRoot.add(room.root);
     this.townRooms.push({ room, shell, cut, label, built: false, ready: false });
     yield;
@@ -2443,7 +2478,8 @@ export class Elaris3DRenderer {
     for (const entry of this.townRooms) {
       const prefix = `${entry.room.building.id}:`;
       const focus = focusedHotspot?.startsWith(prefix) ? focusedHotspot.slice(prefix.length) : null;
-      entry.room.update({ playerX: player.x, playerZ: player.z, focusedHotspotId: focus, timeMs: time, reducedMotion, firstPerson });
+      entry.room.update({ playerX: player.x, playerZ: player.z, focusedHotspotId: focus, timeMs: time, reducedMotion, firstPerson,
+        hostileNpcIds: entry.room.interior?.npcSpawns.filter(spawn => npcIsHostile(this.state, spawn.npcId)).map(spawn => spawn.npcId) ?? [] });
       if (!entry.ready) entry.room.root.visible = false;
       const playerInside = entry.room.isPlayerInside;
       if (playerInside) inside = entry;
@@ -2576,6 +2612,13 @@ export class Elaris3DRenderer {
           container.kind.replaceAll('-', ' '), container.opened);
       }, container.x, container.y);
     }
+    for (const drop of this.state.equipmentDrops) {
+      if (drop.areaKey !== this.state.currentArea.key) continue;
+      sync(`equipment:${drop.id}`, `${drop.item.definitionId}:${drop.x}:${drop.y}`, () => {
+        const definition = equipmentDefinition(drop.item.definitionId);
+        this.buildWorldPickup(drop.id, drop.x, drop.y, definition.color, definition.name);
+      }, drop.x, drop.y);
+    }
     for (const drop of this.state.toolDrops) {
       sync(`tool:${drop.id}`, `${drop.tool.definitionId}:${drop.x}:${drop.y}`, () => {
         this.buildWorldPickup(drop.id, drop.x, drop.y, 0xa6bbc2, 'Dropped tool');
@@ -2670,6 +2713,7 @@ export class Elaris3DRenderer {
     const buildings = this.state.buildings.map((building) => this.buildingVisualSignature(building)).join(',');
     const pickups = JSON.stringify([
       this.state.containers.map(({id, kind, x, y, opened}) => [id, kind, x, y, opened]),
+      this.state.equipmentDrops.filter(drop => drop.areaKey === this.state.currentArea.key).map(({ id, x, y, item }) => [id, x, y, item.definitionId]),
       this.state.toolDrops.map(({id, x, y, tool}) => [id, x, y, tool.definitionId]),
       this.state.blueprintDrops.map(({id, x, y, blueprintId}) => [id, x, y, blueprintId]),
     ]);
@@ -3464,7 +3508,7 @@ export class Elaris3DRenderer {
       : turnTowards(this.followerFormationAngle, this.travelAngle, deltaSeconds, 5);
     const formation = this.followerFormationAngle;
     const placements = followerCreaturePlacements(this.state, { x: Math.sin(formation), y: Math.cos(formation) }, this.firstPersonFrame, pose);
-    const templeSolids = templePlatforms(this.state);
+    const templeSolids = worldPlatforms(this.state);
     const templeFloors = templeSolids.length ? buildVerticalIndex([], templeSolids) : null;
     const party = this.state.pendingRespawn || this.state.player.traversalMode === 'boat' ? new Set<string>()
       : new Set(this.state.ownedCreatures.filter((creature) => creature.role === 'follow').map((creature) => creature.id));
@@ -3812,6 +3856,8 @@ export class Elaris3DRenderer {
     const pose = presentation?.playerPosition ?? this.state.player;
     const player = worldToThree(pose.x, pose.y);
     this.templeExterior?.update(time / 1000, reducedMotion);
+    this.world.silverfall?.update(this.state, time / 1000, reducedMotion, this.firstPersonFrame);
+    this.world.routeScenery?.update(this.state, time / 1000, reducedMotion, this.performanceMode);
     this.templePlaceholders.update(this.state,reducedMotion,this.firstPersonFrame);
     const activeTarget = presentation?.placement ? null : presentation?.target ?? null;
     // Height comes from the simulation (jumps, stairs, roofs and Levitation's hover).
@@ -3821,7 +3867,10 @@ export class Elaris3DRenderer {
     this.magicShield.visible = magicShieldActive(this.state);
     this.updateTravelAngle(player.x, player.z, time);
     const action=presentation?.playerAction;
-    const facingTarget=action??(presentation?.gathering?presentation.target:null);
+    // A cast line turns the angler to face the bobber.
+    const fishingSession=this.state.fishing.session;
+    const facingTarget=action??(presentation?.gathering?presentation.target:null)
+      ??(fishingSession?{x:fishingSession.bobberX,y:fishingSession.bobberY}:null);
     const desiredFacing=facingTarget?Math.atan2(facingTarget.x/TILE_SIZE-player.x,facingTarget.y/TILE_SIZE-player.z):this.facingAngle();
     const playerFrame=this.motionTracker.sample(this.playerRig.root,time,player.x,player.z,desiredFacing,
       playerStride(this.motionTracker.speed(this.playerRig.root)));
@@ -3850,8 +3899,15 @@ export class Elaris3DRenderer {
     if(gatheringNode)this.lastGatherKind=gatheringNode.kind;
     else if(gathering && presentation?.gatherKind)this.lastGatherKind=presentation.gatherKind;
     if(!gathering)this.lastGatherKind=null;
-    this.playerRig.setGatherTool(action?.kind==='ranged'?'bow':action?.kind==='magic'?holdingStaff?'staff':'hands'
+    this.playerRig.setEquipment(Object.fromEntries(EQUIPMENT_SLOTS.flatMap(slot => {
+      const item = this.state.equipment.find(candidate => candidate.instanceId === this.state.equippedEquipment[slot]);
+      return item ? [[slot, item.definitionId]] : [];
+    })));
+    const holdingRod = equipped !== undefined && gameToolDefinition(this.state, equipped.definitionId).kind === 'rod';
+    this.playerRig.setGatherTool(holdingRod&&!action?'rod':action?.kind==='ranged'?'bow':action?.kind==='magic'?holdingStaff?'staff':'hands'
       :holdingStaff?'staff':gatherToolForNode(action?.kind==='melee'?'tree':this.lastGatherKind));
+    this.rodTip ??= this.playerRig.root.getObjectByName('rod-tip') ?? null;
+    this.fishingLine.update(fishingSession, holdingRod ? this.rodTip : null, player, worldToThree, time / 1000, reducedMotion);
     if(Number.isFinite(this.previousPlayerHp)&&this.state.player.hp<this.previousPlayerHp){
       this.playerHurtAt=time;
       const at={x:player.x,y:.85,z:player.z};
@@ -3972,8 +4028,10 @@ export class Elaris3DRenderer {
     if (firstPerson && this.scene.fog instanceof THREE.Fog) {
       // Pulled in so the edge of the loaded area is never visible; a denser
       // danger fog still wins. The clear colour already equals the fog's.
-      this.scene.fog.near = Math.min(this.scene.fog.near, FIRST_PERSON_FOG_NEAR);
-      this.scene.fog.far = Math.min(this.scene.fog.far, FIRST_PERSON_FOG_FAR);
+      const naturalVista = (this.state.currentArea.key === SILVERFALL.areaKey || isWildernessArea(this.state.currentArea)) && elevation >= 4.4
+        && survivalSchedule(this.state).phase === 'safe';
+      this.scene.fog.near = Math.min(this.scene.fog.near, naturalVista ? 28 : FIRST_PERSON_FOG_NEAR);
+      this.scene.fog.far = Math.min(this.scene.fog.far, naturalVista ? 76 : FIRST_PERSON_FOG_FAR);
     }
     this.updateDangerOverlay(time, deltaSeconds, reducedMotion);
     this.updatePurifierProtection(time, presentation);

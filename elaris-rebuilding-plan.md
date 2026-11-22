@@ -20,6 +20,49 @@ a useful service, and a visible piece of the town.
   and services returning as their residents come home.
 - Make restoration lasting progress, saved independently from player level.
 
+## Permanent resident deaths — November 21, 2026
+
+The player may deliberately start a fight through a resident's conversation.
+All nine named NPCs can defend themselves and die permanently in that saved
+world. Death follows their identity through travel, reloads, the fall and
+restoration; neither their refuge nor a restored shop spawns a replacement.
+Ordinary conversation and untargeted combat cannot accidentally harm a resident.
+
+A killed resident disappears until Elaris falls. Their ghost then offers the
+same unfinished chapter in their original Elaris shop, replacing conversations
+at their outlying refuge. If the fall is already recorded, the ghost is available
+in Elaris immediately. Existing stages, keepsakes, challenges, paid costs and
+rewards remain; death does not fail or restart their personal story. Exploration
+and worksite objectives remain in their authored locations. Dialogue, journal,
+atlas, minimap and compass directions all resolve the same conversation target.
+
+Completing a ghost's chapter restores that district gradually, without reviving
+the resident or reopening paid services. The ghost remains in Elaris afterward.
+Completed history, earned spells, restored buildings and player property remain.
+Living residents' rebuilding chapters still proceed independently, beginning
+at their outlying shops as before.
+
+Survivors become wary after one killing, angry after two, and furious after three.
+Their dialogue and incidental speech reflect this; at three they refuse trade
+and training, while their surviving rebuilding stories remain available.
+Assaulted residents defend their own shop and do not pursue the player off-map.
+
+After Elaris falls, the dead appear as intangible, pale ghosts in their original
+shops. Elaris residents haunt their home shop, never a second copy at a refuge.
+Orin and Selene remain regional characters and haunt their own regional shops.
+Ghosts cannot provide paid services or die again. They can start and finish
+personal missions, including Lyra's temple story and its free Bolt teaching.
+Orin and Selene have no authored personal ally chapters yet; this change does
+not add or relocate those future chapters or reopen their regional services.
+
+Save schema 114 records each death's tick, place, weapon, order and whether it
+occurred after the fall, plus which ghosts the player has encountered. These
+facts provide the foundation for later scares based on in-game actions. Existing
+worlds migrate with every resident alive; no personal data outside the game is
+involved. Schema 115 / content 87 enable ghost missions without changing any
+saved deaths, quest stages, rewards or property. Previously failed personal
+chapters become playable through the existing ghosts automatically.
+
 ## Proposed player journey
 
 1. Establish a home, bond with a Tuftle, and get to know Elaris's residents.

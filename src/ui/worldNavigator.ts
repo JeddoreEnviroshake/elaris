@@ -1,4 +1,5 @@
 import { drawMapRelief, drawPlayerArrow } from './mapArt';
+import { drawWildernessContours } from './geographyMap';
 import { WORLD_PX, WORLD_TILES } from '../config/platform';
 import type { GameState, ResourceNodeState } from '../simulation/state';
 import { areaDisplayName } from '../simulation/elarisFall';
@@ -367,6 +368,7 @@ export class WorldNavigator {
     this.terrainSignature = signature;
     drawMapRelief(ctx, MAP_SIZE, 2, area.theme, (x, y) =>
       terrainAtWithBuildings(this.state.seed, area, this.state.buildings, x, y));
+    drawWildernessContours(ctx, this.state.seed, area, MAP_SIZE);
     ctx.fillStyle = '#fff0c1'; ctx.font = 'bold 9px Georgia, serif';
     ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText('N', 4, 3);
 

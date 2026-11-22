@@ -12,5 +12,5 @@ export function pinQuest(id: string | null): void {
 export function pinnedQuest(state: GameState): QuestView | null {
   const id = pinnedQuestId();
   if (!id) return null;
-  return [...openingQuestViews(state), ...questViews(state)].find(quest => quest.id === id && !quest.complete) ?? null;
+  return [...openingQuestViews(state), ...questViews(state)].find(quest => quest.id === id && !quest.complete && !quest.failed && !quest.paused) ?? null;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONTENT_VERSION, SAVE_SCHEMA_VERSION } from '../../src/config/versions';
+import { CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
 import { isResourceClearOfRoad, isRoadPosition, isRoadTile } from '../../src/content/roads';
 import { TILE_SIZE, WORLD_TILES } from '../../src/config/platform';
 import { authoredWorldAreaAt } from '../../src/content/world';
@@ -17,7 +17,7 @@ describe('roads, scenery clearance, and real water crossings', () => {
     state.buildings.push({ id: 'player-road-box', definitionId: 'field-cache', tileX: 30, tileY: 85, storage: { ...state.inventory, wood: 12, fiber: 0, stone: 0 } });
     storageBoxContents(state.buildings[0]!);
     const loaded = migrateToCurrent({ meta: { saveVersion: 88, contentVersion: 66, worldGenVersion: 12, appVersion: 'test', savedAt: 1 }, state }).save;
-    expect(loaded.meta).toMatchObject({ saveVersion: SAVE_SCHEMA_VERSION, contentVersion: CONTENT_VERSION, worldGenVersion: 13 });
+    expect(loaded.meta).toMatchObject({ saveVersion: SAVE_SCHEMA_VERSION, contentVersion: CONTENT_VERSION, worldGenVersion: WORLD_GEN_VERSION });
     expect(loaded.state.inventory.wood).toBe(17); expect(loaded.state.buildings[0]!.storage!.wood).toBe(12);
   });
   it('covers the full four-tile main road and bridges exactly the wet parts across seeds and regions', () => {

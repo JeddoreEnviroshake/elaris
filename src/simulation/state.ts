@@ -5,6 +5,7 @@ import type { AreaTier } from '../config/areaGates';
 import { WORLD_PX } from '../config/platform';
 import type { NpcId } from '../content/npcs';
 import { blueprintsGrantedAtLevel } from '../content/blueprintGates';
+import { fishRecord } from '../content/fish';
 import { createOpeningChapter, type OpeningChapterState } from '../content/onboarding';
 import { createRestorationState, type RestorationState } from '../content/restoration';
 import { generateResourceNodes } from './worldGeneration';
@@ -38,6 +39,24 @@ export function createNpcMemoryState(): NpcMemoryState {
   return { visits: {}, seenMomentIds: [] };
 }
 
+export interface NpcDeathRecord {
+  tick: number;
+  areaKey: string;
+  x: number;
+  y: number;
+  weapon: string;
+  afterFall: boolean;
+  order: number;
+}
+export interface NpcConsequencesState {
+  lives: Partial<Record<NpcId, { hp: number; hostile: boolean; nextAttackTick: number }>>;
+  deaths: Partial<Record<NpcId, NpcDeathRecord>>;
+  seenGhosts: NpcId[];
+}
+export function createNpcConsequencesState(): NpcConsequencesState {
+  return { lives: {}, deaths: {}, seenGhosts: [] };
+}
+
 export interface PlayerState {
   /** World position in source pixels. */
   x: number;
@@ -63,7 +82,7 @@ export interface PlayerState {
   attributes: PlayerAttributes;
 }
 
-export type PlayerDefeatCause = 'exposure' | 'raider' | 'creature' | 'arcane-storm';
+export type PlayerDefeatCause = 'exposure' | 'raider' | 'creature' | 'arcane-storm' | 'npc';
 
 /** Durable defeat state; reloading cannot skip the respawn decision or loss. */
 export interface PendingRespawnState {
@@ -102,6 +121,7 @@ export interface DeathCacheState {
   /** Sparse: only resources actually lost appear, each a positive whole amount. */
   resources: Partial<Record<ResourceId, number>>;
   tools: ToolInstance[];
+  equipment?: import('./equipment').EquipmentInstance[];
   createdAtTick: number;
   /** Absolute tick when the cache is gone for good. Never null: nothing waits forever. */
   expiresAtTick: number;
@@ -139,12 +159,60 @@ export type CreatureTrophyId =
 export type SalvageId =
   | 'scrap-iron' | 'clockwork' | 'lens' | 'arcane-dust' | 'construct-core' | 'ancient-alloy'
   | 'sealed-satchel' | 'vault-key' | 'recall-flare';
-export type ResourceId = GatherableResourceId | CraftedSupplyId | CreatureTrophyId | SalvageId;
+/** Caught with a rod at the water (content/fish.ts, fishing-and-cooking-plan.md). */
+export type FishId =
+  | 'reed-minnow' | 'brook-perch' | 'mudgill' | 'stonebass'
+  | 'thicket-pike' | 'silverfall-trout' | 'lantern-carp' | 'bramble-eel';
+export type ResourceId = GatherableResourceId | CraftedSupplyId | CreatureTrophyId | SalvageId | FishId;
 export type BagItemId = ResourceId;
 export type MaterialId = GatherableResourceId | 'iron';
 export type ResourceNodeKind = 'tree' | 'stone' | 'metal' | 'plant' | 'berry-bush';
 
-export interface InventoryState {
+/** One species' journal line. Sizes are whole millimetres. */
+export interface FishJournalEntry {
+  caught: number;
+  bestMm: number;
+}
+
+/**
+ * An active cast. `waiting` until the bite tick, then `bite` for the hook
+ * window, then `fight` while the player reels. Every number is a whole tick,
+ * pixel or basis point so the session survives canonicalisation and reloads.
+ */
+export interface FishingSession {
+  stage: 'waiting' | 'bite' | 'fight';
+  /** The area cast in; any crossing ends the session. */
+  areaKey: string;
+  /** Where the player stood when casting; moving off it ends the session. */
+  startX: number;
+  startY: number;
+  hpAtStart: number;
+  bobberX: number;
+  bobberY: number;
+  /** Decided at the cast from the place and the cast counter. */
+  fishId: FishId;
+  sizeMm: number;
+  biteAtTick: number;
+  hookUntilTick: number;
+  /** Fight state: 0..10_000 each. */
+  tensionBps: number;
+  progressBps: number;
+  /** Ticks spent at zero tension; the fish slips free at the limit. */
+  slackTicks: number;
+  /** Ticks since the hook set, which drives the species' pull pattern. */
+  fightTicks: number;
+  /** The player's reel button, held or released. */
+  reeling: boolean;
+}
+
+export interface FishingState {
+  /** Fish landed or lost after hooking; the input to every species pick. */
+  castIndex: number;
+  session: FishingSession | null;
+  journal: Partial<Record<FishId, FishJournalEntry>>;
+}
+
+export interface InventoryState extends Record<FishId, number> {
   wood: number;
   stone: number;
   fiber: number;
@@ -185,7 +253,7 @@ export type InventoryStackState = Record<ResourceId, number[]>;
 export type BasicInventoryState = Pick<InventoryState, BasicResourceId>;
 
 /** Save-backed container contents. Optional supply fields read legacy saves safely. */
-export interface StorageInventoryState extends BasicInventoryState {
+export interface StorageInventoryState extends BasicInventoryState, Partial<Record<FishId, number>> {
   'iron-ore'?: number;
   'iron-ingot'?: number;
   'taming-snare'?: number;
@@ -623,6 +691,8 @@ export type ToolDefinitionId =
   | 'iron-axe' | 'iron-pick' | 'iron-sickle'
   | 'wooden-sword' | 'stone-sword' | 'iron-sword'
   | 'bow' | 'magic-staff'
+  /** Bought from Tavi; casts at water instead of striking. */
+  | 'willow-rod'
   | VariantToolDefinitionId;
 
 /**
@@ -1253,6 +1323,7 @@ export interface BuildingState {
   storageStacks?: Partial<InventoryStackState>;
   /** Non-stackable tools stored in this box. */
   storedTools?: ToolInstance[];
+  storedEquipment?: import('./equipment').EquipmentInstance[];
   /** Unregistered blueprints stashed here; each one keeps radiating raider heat. */
   storedBlueprints?: CarriedBlueprint[];
   /** Present only on Garden Beds. Growth state persists on the building. */
@@ -1304,6 +1375,8 @@ export interface BlueprintProgress {
  * tools, and cooldowns live here so gathering is deterministic and reload-safe.
  */
 export interface GameState {
+  /** Optional authored surface-adventure progress; absent means undiscovered. */
+  silverfall?: import('./silverfall').SilverfallProgress;
   /** Permanent field-guide discoveries, independent of current possessions. */
   codex: { resources: ResourceId[]; creatures: SpeciesId[] };
   restoration: RestorationState;
@@ -1384,6 +1457,8 @@ export interface GameState {
   siteProgress: Record<string, SiteProgress>;
   /** The container search under way, or null. Cancelled by movement or damage. */
   activeSearch: ActiveSearch | null;
+  /** Rod fishing: the cast counter, any active session and the fish journal. */
+  fishing: FishingState;
   /** Single fixed-point Phase 1 currency. One integer unit is one coin. */
   coins: number;
   /** Lifetime units sold, used by economy objectives and diagnostics. */
@@ -1400,6 +1475,7 @@ export interface GameState {
   claimedQuestRewardIds: string[];
   /** Minimal durable memory for authored conversations and one-time moments. */
   npcMemory: NpcMemoryState;
+  npcConsequences: NpcConsequencesState;
   /** Non-derivable lifetime counters for optional and mastery quests. */
   questProgress: QuestProgressState;
   /** Landmark discoveries and cycle-scoped regional gathering contracts. */
@@ -1460,6 +1536,9 @@ export interface GameState {
   battleCompanionId: string | null;
   tools: ToolInstance[];
   equippedToolId: string | null;
+  equipment: import('./equipment').EquipmentInstance[];
+  equippedEquipment: import('./equipment').EquippedEquipment;
+  equipmentDrops: import('./equipment').EquipmentDrop[];
   nextEntityId: number;
   actionCooldownUntilTick: number;
   /** Authoritative, per-save gameplay tuning; Admin updates persist here. */
@@ -1492,6 +1571,7 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
       'masonmole-claw': 0, 'boar-tusk': 0, 'quillfinch-quill': 0, 'mistmoth-scale': 0,
       'slingtail-stone': 0,
       'scrap-iron': 0, 'clockwork': 0, 'lens': 0, 'arcane-dust': 0, 'construct-core': 0, 'ancient-alloy': 0, 'sealed-satchel': 0, 'vault-key': 0, 'recall-flare': 0,
+      ...fishRecord(() => 0),
     },
     inventoryStacks: {
       wood: [], stone: [], fiber: [], 'iron-ore': [], 'iron-ingot': [],
@@ -1501,6 +1581,7 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
       'masonmole-claw': [], 'boar-tusk': [], 'quillfinch-quill': [], 'mistmoth-scale': [],
       'slingtail-stone': [],
       'scrap-iron': [], 'clockwork': [], 'lens': [], 'arcane-dust': [], 'construct-core': [], 'ancient-alloy': [], 'sealed-satchel': [], 'vault-key': [], 'recall-flare': [],
+      ...fishRecord((): number[] => []),
     },
     packRanks: 0,
     arcaneStudyPurchases: 0,
@@ -1514,6 +1595,7 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     blueprintProgress: {},
     siteProgress: {},
     activeSearch: null,
+    fishing: { castIndex: 0, session: null, journal: {} },
     coins: 0,
     resourcesSold: 0,
     firstTamedSpeciesIds: [],
@@ -1523,6 +1605,7 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     completedQuestIds: [],
     claimedQuestRewardIds: [],
     npcMemory: createNpcMemoryState(),
+    npcConsequences: createNpcConsequencesState(),
     questProgress: createQuestProgressState(),
     regionalProgress: createRegionalProgressState(),
     workerResourcesProduced: 0,
@@ -1548,6 +1631,9 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     battleCompanionId: null,
     tools: [],
     equippedToolId: null,
+    equipment: [],
+    equippedEquipment: {},
+    equipmentDrops: [],
     nextEntityId: 1,
     actionCooldownUntilTick: 0,
     gameBalance,

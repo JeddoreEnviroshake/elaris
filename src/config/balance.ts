@@ -12,6 +12,7 @@ import type { NonEmptyEfficiencyAxes } from '../content/efficiency';
 import type { BuildingMaterialId } from '../content/buildingParts';
 import { CREATURE_DEFINITIONS, creatureDefinition, type CreatureDefinition } from '../content/creatures';
 import { RAIDER_DEFINITIONS, raiderDefinition, type RaiderDefinition } from '../content/raiders';
+import { FISH_DEFINITIONS, FISH_IDS } from '../content/fish';
 import { ELARIS_CAMERA_DEFAULT_TENTHS } from '../three/cameraControls';
 import {
   FIXED_STEP_MS, PLAYER_SPEED_PX_PER_S, SPRINT_SPEED_TENTHS, SPRINT_STAMINA_PER_SECOND, TILE_SIZE,
@@ -51,6 +52,7 @@ export const BAG_ITEM_IDS: readonly BagItemId[] = [
   'tuftle-down', 'craghopper-shell', 'stag-antler', 'snarlfox-pelt',
   'masonmole-claw', 'boar-tusk', 'quillfinch-quill', 'mistmoth-scale', 'slingtail-stone',
   'scrap-iron', 'clockwork', 'lens', 'arcane-dust', 'construct-core', 'ancient-alloy', 'sealed-satchel', 'vault-key', 'recall-flare',
+  ...FISH_IDS,
 ];
 /** Display names for every Bag item; ids stay kebab-case in the simulation. */
 export const BAG_ITEM_LABELS: Readonly<Record<BagItemId, string>> = {
@@ -66,6 +68,7 @@ export const BAG_ITEM_LABELS: Readonly<Record<BagItemId, string>> = {
   'scrap-iron': 'Scrap Iron', clockwork: 'Clockwork', lens: 'Glass Lens', 'arcane-dust': 'Arcane Dust',
   'construct-core': 'Construct Core', 'ancient-alloy': 'Ancient Alloy',
   'sealed-satchel': 'Sealed Satchel', 'vault-key': 'Vault Key', 'recall-flare': 'Recall Flare',
+  ...Object.fromEntries(FISH_IDS.map((id) => [id, FISH_DEFINITIONS[id].label])) as Record<(typeof FISH_IDS)[number], string>,
 };
 export const DEFAULT_ITEM_WEIGHT_HUNDREDTHS: Readonly<Record<BagItemId, number>> = {
   'taming-snare': 100,
@@ -105,6 +108,8 @@ export const DEFAULT_ITEM_WEIGHT_HUNDREDTHS: Readonly<Record<BagItemId, number>>
   'sealed-satchel': 300,
   'vault-key': 25,
   'recall-flare': 100,
+  // Fish weigh what their table says: a bag of eels is a real haul home.
+  ...Object.fromEntries(FISH_IDS.map((id) => [id, FISH_DEFINITIONS[id].weightHundredths])) as Record<(typeof FISH_IDS)[number], number>,
 };
 
 export const RESOURCE_BALANCE: Readonly<Record<ResourceNodeKind, EditableResourceBalance>> = {
@@ -460,7 +465,7 @@ export const WOODLOT_YIELD_WOOD = 4;
 export const WOODLOT_READY_CAP = 12;
 export const WOODLOT_GROWTH_STEP_TICKS = 60;
 
-export type ToolKind = 'axe' | 'pick' | 'sickle' | 'sword' | 'bow' | 'staff';
+export type ToolKind = 'axe' | 'pick' | 'sickle' | 'sword' | 'bow' | 'staff' | 'rod';
 
 /** Tool material tiers as numeric ranks for minimum-tier gates (hands are 0). */
 export const TOOL_TIER_RANK: Readonly<Record<'wooden' | 'stone' | 'iron', number>> = {
@@ -506,6 +511,9 @@ export const TOOL_USE_COST_BY_KIND: Readonly<Record<ToolKind, ToolUseCost>> = {
   // falls back to the bare-hand stamina cost — see `strikeUseCost`, which is
   // what keeps a player with no arrows left weak rather than unable to act.
   bow: { resource: 'arrow', amount: 1 },
+  // A rod never strikes: casting is free, and a bare-handed shove with it is
+  // billed like any other swing.
+  rod: { resource: 'stamina', amount: 2 },
 };
 
 export interface ToolDefinition {
@@ -513,7 +521,7 @@ export interface ToolDefinition {
   displayName: string;
   kind: ToolKind;
   /** Omitted for ordinary recipes; shop tools can only enter play through their named service. */
-  shopService?: 'magic-shop';
+  shopService?: 'magic-shop' | 'market';
   tier: 'wooden' | 'stone' | 'iron';
   /**
    * Set on the rare above-Wooden recipe that is still made in the hands, so the
@@ -588,6 +596,11 @@ const BASE_TOOL_DEFINITIONS: readonly ToolRow[] = [
   // Selene's shop-exclusive universal weapon. Its material cost is used only
   // for repairs; the staff itself is purchased with coins, never crafted.
   { definitionId: 'magic-staff', displayName: 'Magic Staff', kind: 'staff', shopService: 'magic-shop', tier: 'iron', craftCost: { wood: 2, 'iron-ingot': 5 }, maxDurability: 240, damage: 18, actionTicks: 14, wearPerHit: 1, rangePx: INTERACTION_RANGE_PX, baseDamageByTarget: { tree: 12, stone: 12, metal: 12, plant: 12, 'berry-bush': 12, raider: 18, creature: 18 }, wearMultiplierByTarget: { tree: 2, stone: 2, metal: 2, plant: 2, 'berry-bush': 2, raider: 1, creature: 1 }, repairBasisCost: { wood: 2, 'iron-ingot': 5 }, efficiencyAxes: ['break', 'uptime'] },
+  // Tavi's fishing rod (fishing-and-cooking-plan.md). It strikes nothing: in
+  // hand, the action button casts at water in reach instead. Wear is spent per
+  // fish landed or line snapped, never per cast. Bought, so its material cost
+  // only prices repairs.
+  { definitionId: 'willow-rod', displayName: 'Willow Rod', kind: 'rod', shopService: 'market', tier: 'wooden', craftCost: { wood: 6, fiber: 4 }, maxDurability: 60, damage: 0, actionTicks: 30, wearPerHit: 1, rangePx: TILE_SIZE * 4, baseDamageByTarget: {}, wearMultiplierByTarget: {}, repairBasisCost: { wood: 6, fiber: 4 }, efficiencyAxes: ['uptime'] },
 ];
 
 /**

@@ -8,6 +8,23 @@ function renderer(draw: (scene: THREE.Scene) => void): THREE.WebGLRenderer {
 }
 
 describe('Performance scene rendering', () => {
+  it('keeps a replaced proxy alive until every asynchronous compiler finishes polling it', async () => {
+    const scene = new THREE.Scene(), effects = new PerformanceScene(), source = new THREE.MeshStandardMaterial();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), source); scene.add(mesh);
+    const finishes: Array<() => void> = []; let proxy!: THREE.Material;
+    const device = { compileAsync: () => {
+      proxy = mesh.material;
+      return new Promise<void>(resolve => finishes.push(resolve));
+    } } as unknown as THREE.WebGLRenderer;
+    const first = effects.prepare(device, scene, new THREE.PerspectiveCamera());
+    const second = effects.prepare(device, scene, new THREE.PerspectiveCamera());
+    const dispose = vi.spyOn(proxy, 'dispose');
+    source.needsUpdate = true;
+    effects.render(renderer(() => { expect(mesh.material).not.toBe(proxy); }), scene, new THREE.PerspectiveCamera(), { x: 0, z: 0 });
+    expect(dispose).not.toHaveBeenCalled();
+    finishes[0]!(); await first; expect(dispose).not.toHaveBeenCalled();
+    finishes[1]!(); await second; expect(dispose).toHaveBeenCalledOnce(); effects.clear();
+  });
   it('warms hidden room materials without leaving proxies installed during the asynchronous wait', async () => {
     const scene = new THREE.Scene(), effects = new PerformanceScene(), source = new THREE.MeshStandardMaterial();
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), source); mesh.visible = false; scene.add(mesh);

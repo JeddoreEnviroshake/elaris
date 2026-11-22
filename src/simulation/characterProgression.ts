@@ -6,6 +6,7 @@ import type { AttributeId, GameBalanceState, GameState } from './state';
 import { isBagOverburdened, isBagOverweight } from './bagWeight';
 import { OVERBURDENED_SPEED_PX_PER_S } from '../config/platform';
 import { queueLevelBlueprints } from './blueprintGrants';
+import { equipmentBonuses } from './equipment';
 
 export const ATTRIBUTE_IDS: readonly AttributeId[] = [
   'strength', 'dexterity', 'magic', 'luck', 'speed',
@@ -152,13 +153,13 @@ export function xpToNextLevel(level: number): number {
  * per-point value moves the promise and the hit together.
  */
 export function meleeDamageBonus(state: GameState): number {
-  return state.player.attributes.strength * state.gameBalance.attributeGains.strengthMeleeDamage;
+  return state.player.attributes.strength * state.gameBalance.attributeGains.strengthMeleeDamage + equipmentBonuses(state).melee;
 }
 export function rangedDamageBonus(state: GameState): number {
-  return state.player.attributes.dexterity * state.gameBalance.attributeGains.dexterityRangedDamage;
+  return state.player.attributes.dexterity * state.gameBalance.attributeGains.dexterityRangedDamage + equipmentBonuses(state).ranged;
 }
 export function magicDamageBonus(state: GameState): number {
-  return state.player.attributes.magic * state.gameBalance.attributeGains.magicDamage;
+  return state.player.attributes.magic * state.gameBalance.attributeGains.magicDamage + equipmentBonuses(state).magic;
 }
 
 export function attackPower(state: GameState, style: 'melee' | 'ranged' | 'magic' = 'melee'): number {
@@ -167,7 +168,8 @@ export function attackPower(state: GameState, style: 'melee' | 'ranged' | 'magic
   const perPoint = style === 'melee'
     ? gains.strengthMeleeDamage
     : style === 'ranged' ? gains.dexterityRangedDamage : gains.magicDamage;
-  const base = 10 + state.player.attributes[attribute] * perPoint;
+  const gear = equipmentBonuses(state);
+  const base = 10 + state.player.attributes[attribute] * perPoint + gear[style === 'melee' ? 'melee' : style === 'ranged' ? 'ranged' : 'magic'];
   return style === 'magic' ? base + magicStaffPowerBonus(state) : base;
 }
 
@@ -184,15 +186,15 @@ export function magicStaffPowerBonus(state: GameState): number {
  */
 export function healthRegenerationHundredths(state: GameState): number {
   return state.gameBalance.characterDefaults.hpRegenBaseHundredths
-    + state.player.attributes.healthRegen * state.gameBalance.attributeGains.healthRegenHundredths;
+    + state.player.attributes.healthRegen * state.gameBalance.attributeGains.healthRegenHundredths + equipmentBonuses(state).healthRegen;
 }
 export function staminaRegenerationHundredths(state: GameState): number {
   return state.gameBalance.characterDefaults.staminaRegenBaseHundredths
-    + state.player.attributes.staminaRegen * state.gameBalance.attributeGains.staminaRegenHundredths;
+    + state.player.attributes.staminaRegen * state.gameBalance.attributeGains.staminaRegenHundredths + equipmentBonuses(state).staminaRegen;
 }
 export function manaRegenerationHundredths(state: GameState): number {
   return state.gameBalance.characterDefaults.manaRegenBaseHundredths
-    + state.player.attributes.manaRegen * state.gameBalance.attributeGains.manaRegenHundredths;
+    + state.player.attributes.manaRegen * state.gameBalance.attributeGains.manaRegenHundredths + equipmentBonuses(state).manaRegen;
 }
 
 /** The same rates as the player reads them: points per second, with decimals. */
@@ -220,9 +222,9 @@ export function regenPulseAmount(ratePerSecondHundredths: number, pulseIndex: nu
   const total = (elapsed: number): number => Math.floor(elapsed * ratePerSecondHundredths / ATTRIBUTE_GAIN_SCALE);
   return total(pulseIndex + 1) - total(pulseIndex);
 }
-export function defensePower(_state: GameState): number { return 1; }
+export function defensePower(state: GameState): number { return 1 + equipmentBonuses(state).armour; }
 export function gatheringPowerBonus(state: GameState): number {
-  return state.player.attributes.strength * state.gameBalance.attributeGains.strengthGatherDamage;
+  return state.player.attributes.strength * state.gameBalance.attributeGains.strengthGatherDamage + equipmentBonuses(state).gathering;
 }
 export function movementSpeed(state: GameState, sprinting = false): number {
   // At double the bag limit nothing else matters: no attribute, follower or
@@ -235,6 +237,7 @@ export function movementSpeed(state: GameState, sprinting = false): number {
   return (state.gameBalance.characterDefaults.walkSpeed
     + state.player.attributes.speed * state.gameBalance.attributeGains.speedWalkPxPerSecond)
     * travelMultiplier
+    * Math.max(0.5, 1 + equipmentBonuses(state).speed / 100)
     * (isBagOverweight(state) ? 0.5 : 1)
     * (sprinting ? sprintSpeedMultiplier(state) : 1);
 }
@@ -246,7 +249,8 @@ export function sprintSpeedMultiplier(state: GameState): number {
 
 /** Stamina charged for each full second held at a sprint. */
 export function sprintStaminaPerSecond(state: GameState): number {
-  return state.gameBalance.characterDefaults.sprintStaminaPerSecond;
+  const base = state.gameBalance.characterDefaults.sprintStaminaPerSecond;
+  return base === 0 ? 0 : Math.max(1, Math.ceil(base * (1 - Math.min(75, equipmentBonuses(state).sprintSaving) / 100)));
 }
 
 /**
@@ -282,7 +286,7 @@ export function dodgeChanceBps(state: GameState): number {
 }
 export function tamingChanceBonusBps(state: GameState): number {
   const gains = state.gameBalance.attributeGains;
-  return Math.min(gains.luckTamingChanceMaxBps, state.player.attributes.luck * gains.luckTamingChanceBps);
+  return Math.min(10000, Math.min(gains.luckTamingChanceMaxBps, state.player.attributes.luck * gains.luckTamingChanceBps) + equipmentBonuses(state).taming);
 }
 export function doubleDropChanceBps(state: GameState): number {
   const gains = state.gameBalance.attributeGains;

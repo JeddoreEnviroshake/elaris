@@ -38,7 +38,7 @@ export interface NpcBarkSet {
   afterService: readonly string[];
 }
 
-/** Immutable, friendly world characters. NPCs are content, never combat targets. */
+/** Immutable identities; health, hostility, and permanent deaths live in the saved world. */
 export interface NpcDefinition {
   id: NpcId;
   name: string;

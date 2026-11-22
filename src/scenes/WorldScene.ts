@@ -19,7 +19,7 @@ import {
   stepMovement,
 } from '../simulation/commands';
 import { FixedStepLoop } from '../simulation/fixedStep';
-import { buildableById, FACILITY_INTERACTION_RANGE_PX, attackFacedWall, collectNearestGroundDrop, depositResourceStackInFieldCache, depositToolInFieldCache, dropResourceStack, selectCompanionAbility, setBattleCompanion, setCreatureRole, craftTool, craftRowboat, equipBareHands, equippedBow, equipTool, gatherNearest, isStructureDamaged, structureHp, structureMaxHp, nearestFacedWall, repairStructure, nearestLiveNode, nearestUsableFacility, nearestWildCreature, repairTool, dropTool, splitResourceStack, withdrawFromFieldCache, withdrawResourceStackFromFieldCache, withdrawToolFromFieldCache, removeBuilding, rowboatActionLabel, toggleRowboat, type CommandResult } from '../simulation/gameplayCommands';
+import { buildableById, FACILITY_INTERACTION_RANGE_PX, attackFacedWall, collectNearestGroundDrop, depositEquipmentInFieldCache, withdrawEquipmentFromFieldCache, depositResourceStackInFieldCache, depositToolInFieldCache, dropResourceStack, selectCompanionAbility, setBattleCompanion, setCreatureRole, craftTool, craftRowboat, equipBareHands, equippedBow, equipTool, gatherNearest, isStructureDamaged, structureHp, structureMaxHp, nearestFacedWall, repairStructure, nearestLiveNode, nearestUsableFacility, nearestWildCreature, repairTool, dropTool, splitResourceStack, withdrawFromFieldCache, withdrawResourceStackFromFieldCache, withdrawToolFromFieldCache, removeBuilding, rowboatActionLabel, toggleRowboat, type CommandResult } from '../simulation/gameplayCommands';
 import { craftArrows, craftClothMask, craftReinforcedSnare, craftTamingSnare } from '../simulation/supplyCrafting';
 import { isEating, tameChance } from '../simulation/tameChance';
 import { useHotbarItem } from '../simulation/hotbarItems';
@@ -47,6 +47,8 @@ import type { PlaceResult } from './buildPlacement';
 import { BuildMenu } from '../ui/buildMenu';
 import { GameplayHud } from '../ui/gameplayHud';
 import { Hotbar, HOTBAR_SLOTS } from '../ui/hotbar';
+import { equipEquipment, unequipEquipment, dropEquipment, nearestEquipmentDrop, recoverEquipmentDrop } from '../simulation/equipment';
+import { equipmentDefinition } from '../content/equipment';
 import { InventoryPanel } from '../ui/inventoryPanel';
 import { BlueprintsPanel } from '../ui/blueprintsPanel';
 import {
@@ -55,6 +57,9 @@ import {
 import { TouchJoystick } from '../ui/touchControls';
 import { WorldNavigator } from '../ui/worldNavigator';
 import { RespawnPanel } from '../ui/respawnPanel';
+import { FishingPanel } from '../ui/fishingPanel';
+import { playFishingCue, type FishingCue } from '../audio/fishingCues';
+import { castLine, canCastFrom, equippedRod, hookFish, setReeling, stopFishing, type FishingEvent } from '../simulation/fishing';
 import { travelViaWaystone, type WaystoneTravelResult } from '../simulation/waystones';
 import { OpeningPartnershipPanel } from '../ui/openingPartnershipPanel';
 import { ShelterGuide } from '../ui/shelterGuide';
@@ -63,6 +68,7 @@ import { SupplyRunGuide } from '../ui/supplyRunGuide';
 import { GardenGuide } from '../ui/gardenGuide';
 import { RestorationGuide } from '../ui/restorationGuide';
 import { restorationWaypoint, nearbyRestorationWorksite, performRestorationAction } from '../simulation/restoration';
+import { nearbySilverfallInteraction, performSilverfallInteraction, silverfallGuidance } from '../simulation/silverfall';
 import { acknowledgeOpeningJourney, harvestOpeningGarden, moveOpeningGardenPlan, openingGardenAvailable, registerOpeningDiscovery } from '../simulation/openingGarden';
 import { claimOpeningDiscovery, openOpeningSideCache, recoverOpeningSupplies } from '../simulation/openingSupplyRun';
 import { claimPaddockSupplies, collectOpeningOutput, followOpeningCompanion, movePaddockPlan, startOpeningWork } from '../simulation/openingPaddock';
@@ -146,6 +152,9 @@ import { NpcBarkController } from '../presentation/npcBarks';
 import { NpcDialogue } from '../ui/npcDialogue';
 import { NpcBark } from '../ui/npcBark';
 import { npcDefinition, type NpcId, type NpcService } from '../content/npcs';
+import { npcTownInterior, nearestHostileNpc } from '../simulation/npcPresence';
+import { npcAngerLine, npcIsDead, npcIsHostile, npcServiceBlockedReason } from '../simulation/npcConsequences';
+import { strikeNpc, npcMeleeReach, npcHp, NPC_VITALS } from '../simulation/npcCombat';
 import { InteriorAudioRouter } from '../audio/interiorAudio';
 
 export interface WorldSceneData {
@@ -267,6 +276,7 @@ export class WorldScene extends Phaser.Scene {
   private loop!: FixedStepLoop;
   /** Elemental temples: the chamber goal banner. */
   private templeObjective: TempleObjectivePanel | null = null;
+  private adventureObjective: TempleObjectivePanel | null = null;
 
   private previousPlayerX = 0;
   private previousPlayerY = 0;
@@ -348,6 +358,7 @@ export class WorldScene extends Phaser.Scene {
   private blueprintsPanel!: BlueprintsPanel;
   private navigator!: WorldNavigator;
   private respawnPanel!: RespawnPanel;
+  private fishingPanel!: FishingPanel;
   private openingPanel!: OpeningPartnershipPanel;
   private shelterGuide!: ShelterGuide;
   private paddockGuide!: PaddockGuide;
@@ -566,6 +577,8 @@ export class WorldScene extends Phaser.Scene {
       onWithdrawResourceFromCache: (resource, stackIndex, cacheId) => this.performToolCommand(
         () => withdrawResourceStackFromFieldCache(this.state, resource, stackIndex, cacheId), true,
       ),
+      onDepositEquipmentToCache: (id, cacheId) => this.performToolCommand(() => depositEquipmentInFieldCache(this.state, id, cacheId), true),
+      onWithdrawEquipmentFromCache: (id, cacheId) => this.performToolCommand(() => withdrawEquipmentFromFieldCache(this.state, id, cacheId), true),
       onDepositToolToCache: (toolId, cacheId) => this.performToolCommand(
         () => depositToolInFieldCache(this.state, toolId, cacheId), true,
       ),
@@ -657,6 +670,9 @@ export class WorldScene extends Phaser.Scene {
       onUseItem: (resource) => this.performHotbarItem(resource),
     });
     this.inventoryPanel = new InventoryPanel(parent, this.state, {
+      onEquipEquipment: id => this.performToolCommand(() => equipEquipment(this.state, id), true),
+      onUnequipEquipment: slot => this.performToolCommand(() => unequipEquipment(this.state, slot), true),
+      onDropEquipment: id => this.performToolCommand(() => dropEquipment(this.state, id), true),
       onEquipTool: (toolId) => this.performToolCommand(() => equipTool(this.state, toolId), false),
       onAssignHotbar: (toolId) => this.hotbar.assign(toolId),
       isOnHotbar: (toolId) => this.hotbar.isAssigned(toolId),
@@ -757,6 +773,11 @@ export class WorldScene extends Phaser.Scene {
       (destinationAreaKey) => this.performWaystoneTravel(destinationAreaKey),
     );
     this.respawnPanel = new RespawnPanel(parent, this.state, (destinationId) => this.performRespawn(destinationId));
+    this.fishingPanel = new FishingPanel(parent, {
+      onHook: () => this.performFishingAction(),
+      onReel: (holding) => setReeling(this.state, holding),
+      onStop: () => { if (stopFishing(this.state)) this.hud.showFeedback('Line reeled in', true); this.refreshHudNow(); },
+    });
     this.interiorAudio = new InteriorAudioRouter();
     this.npcDialogue = new NpcDialogue(parent, {
       onChoice: (choiceId) => this.performDialogueChoice(choiceId),
@@ -776,6 +797,7 @@ export class WorldScene extends Phaser.Scene {
     });
     this.showAreaSplash(parent);
     this.templeObjective = new TempleObjectivePanel(parent);
+    this.adventureObjective = new TempleObjectivePanel(parent, 'adventure');
     // Elemental temples: the one-time notice for saves whose extra spells were reset.
     if (this.state.elementalTemples.fadeNoticePending) {
       this.state.elementalTemples.fadeNoticePending = false;
@@ -802,6 +824,7 @@ export class WorldScene extends Phaser.Scene {
         (reports) => this.onAbsentBaseRaids(reports),
         undefined,
         (result) => this.onSiteSearch(result),
+        (event) => this.onFishingEvent(event),
       )) {
         // Wildlife can change every tick. Batch visual work after all catch-up
         // steps and use ordinary autosaves for these ongoing simulation changes.
@@ -837,7 +860,7 @@ export class WorldScene extends Phaser.Scene {
       ? 'Raiders cut you down.'
       : result.cause === 'creature'
         ? 'A wild creature defeated you.'
-        : 'Exposure reduced your health to 0.';
+        : result.cause === 'npc' ? 'A resident defeated you while defending themself.' : 'Exposure reduced your health to 0.';
     this.hud.showFeedback(`${cause} Choose where to awaken.${loss}`, false);
     resetGridMovement(this.gridMovement);
     this.onCriticalChanged();
@@ -920,13 +943,15 @@ export class WorldScene extends Phaser.Scene {
       this.spawnFloatingText(hit.x, hit.y, `−${hit.damage}${hit.killed ? ' · Down!' : ''}`);
       this.hud.showFeedback(hit.killed ? hit.kind === 'resource' ? 'Resource depleted' : hit.kind === 'structure' ? 'Structure destroyed' : 'Target down' : hit.projectileKind === 'fireball' ? 'Fireball hit' : hit.projectileKind === 'lightning' ? 'Bolt hit' : 'Arrow hit', true);
       this.syncGroundDrops();
-      if (hit.kind === 'resource' || hit.kind === 'structure') { this.simulationVisualsDirty = true; this.onCriticalChanged(); }
+      if (hit.kind === 'npc') this.hud.showFeedback(hit.killed ? `${npcDefinition(hit.id as NpcId).name} is dead. The other residents will remember.` : `${npcDefinition(hit.id as NpcId).name} · ${npcHp(this.state, hit.id as NpcId)}/${NPC_VITALS[hit.id as NpcId].hp} HP`, true);
+      if (hit.kind === 'resource' || hit.kind === 'structure' || hit.kind === 'npc') { this.simulationVisualsDirty = true; this.onCriticalChanged(); }
       this.refreshHudNow();
     }
     // Elemental temples: say what changed (a door opens, a sigil fades) after any hit message, so the outcome wins and keep the chamber goal on screen.
     const templeEvents = takeTempleEvents(this.state);
     if (templeEvents.length) { this.hud.showFeedback(templeEvents.join(' · '), true); this.onCriticalChanged(); }
     this.templeObjective?.update(templeGuidance(this.state));
+    this.adventureObjective?.update(silverfallGuidance(this.state));
     if (this.state.currentArea.key !== areaKeyBeforeMovement) {
       if (this.seamlessArea(this.state.currentArea.key)) this.continueAcrossBorder();
       else this.beginAreaTransition();
@@ -978,6 +1003,7 @@ export class WorldScene extends Phaser.Scene {
     this.updateTargetIndicators();
     this.updateCrosshairTarget();
     this.updateSiteHud();
+    this.fishingPanel.update(this.state.pendingRespawn ? null : this.state.fishing.session);
     this.syncFacilityInteraction();
     this.refreshHudIfDue();
   }
@@ -1118,7 +1144,7 @@ export class WorldScene extends Phaser.Scene {
     // Keepers and things to examine, in the building the player stands in.
     const building = townBuildingAroundPlayer(this.state);
     if (building) {
-      for (const hotspot of interiorDefinitionById(building.interiorId).hotspots) {
+      for (const hotspot of npcTownInterior(this.state, building)?.hotspots ?? []) {
         yield {
           kind: 'town-hotspot', id: `${building.id}:${hotspot.id}`,
           x: Math.round((building.footprint.tileX + hotspot.x) * TILE_SIZE),
@@ -1166,6 +1192,62 @@ export class WorldScene extends Phaser.Scene {
     this.hud.showFeedback(result.message, result.ok);
     if (result.ok) this.simulationVisualsDirty = true;
     this.refreshHudNow();
+  }
+
+  /** Where a cast goes: the look direction in first person, else the last way walked. */
+  private fishingAim(): { x: number; y: number } {
+    const forward = firstPersonView.active ? groundForward(firstPersonView.look.yawDegrees) : this.lastAim;
+    // Facing still counts when the player has not walked since loading.
+    const facing = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }[this.state.player.facing];
+    const direction = forward.x === 0 && forward.y === 0 ? facing : forward;
+    return { x: Math.round(direction.x * 100), y: Math.round(direction.y * 100) };
+  }
+
+  /** The action button with a rod in hand: cast, or set the hook on a bite. */
+  private performFishingAction(): void {
+    if (this.state.pendingRespawn || this.openingPanel.isOpen) return;
+    const session = this.state.fishing.session;
+    if (session?.stage === 'fight') return;
+    if (session) {
+      const result = hookFish(this.state);
+      this.hud.showFeedback(result.message, result.ok);
+      if (result.ok) this.playFishingCue('hook');
+    } else {
+      const aim = this.fishingAim();
+      const result = castLine(this.state, aim.x, aim.y);
+      this.hud.showFeedback(result.message, result.ok);
+      if (result.ok) {
+        this.playFishingCue('cast');
+        this.onCriticalChanged();
+      }
+    }
+    this.refreshHudNow();
+  }
+
+  /** A bite, a catch or a lost fish this tick. */
+  private onFishingEvent(event: FishingEvent): void {
+    if (event.kind === 'bite') {
+      this.hud.showFeedback('Bite! Tap Hook', true);
+      this.playFishingCue('bite');
+      this.refreshHudNow();
+      return;
+    }
+    if (event.kind === 'landed') {
+      this.hud.showFeedback(event.message, true);
+      if (!event.spilled) {
+        this.hud.showResourceCollection([{ resource: event.fishId, amount: 1, total: this.state.inventory[event.fishId] }]);
+      } else this.syncGroundDrops();
+      this.playFishingCue('landed');
+    } else {
+      this.hud.showFeedback(event.message, false);
+      if (event.reason === 'snapped') this.playFishingCue('snap');
+    }
+    this.onCriticalChanged();
+    this.refreshHudNow();
+  }
+
+  private playFishingCue(cue: FishingCue): void {
+    playFishingCue(cue);
   }
 
   /** A search finished or was cut short this tick. */
@@ -1643,7 +1725,14 @@ export class WorldScene extends Phaser.Scene {
     if (this.buildMenu.isBuildMode) return;
     // Elemental temples: walk-up temple actions come before the bow and the crosshair.
     if (nearbyTempleInteraction(this.state)) { this.performTempleAction(); return; }
+    if (nearbySilverfallInteraction(this.state)) { this.performSilverfallAction(); return; }
+    const clothing = (!firstPersonView.active || this.crosshairTarget?.kind !== 'resource') ? this.nearbyEquipmentPickup() : null;
+    if (clothing) {
+      this.performToolCommand(() => recoverEquipmentDrop(this.state, clothing.id), true); return;
+    }
     if (equippedBow(this.state)) { this.performBowShot(); return; }
+    const hostileNpc = nearestHostileNpc(this.state, npcMeleeReach(this.state));
+    if (hostileNpc) { this.performNpcAttack(hostileNpc.id); return; }
     if (firstPersonView.active && this.crosshairTarget) {
       this.performCrosshairAction(this.crosshairTarget);
       return;
@@ -1760,9 +1849,16 @@ export class WorldScene extends Phaser.Scene {
    * nearby bed's growing/blocked/suspended status.
    */
   private performContextAction(targetResourceId?: string): void {
+    if (!targetResourceId && this.interiorSession.allowsWorldInteraction && !equippedBow(this.state)) {
+      const npc = nearestHostileNpc(this.state, npcMeleeReach(this.state));
+      if (npc) { this.performNpcAttack(npc.id); return; }
+    }
+    if (!targetResourceId && this.interiorSession.allowsWorldInteraction && nearbySilverfallInteraction(this.state)) { this.performSilverfallAction(); return; }
     if (this.openingPanel.isOpen) return;
     if (!targetResourceId && this.interiorSession.allowsWorldInteraction && nearbyTempleInteraction(this.state)) { this.performTempleAction(); return; }
     if (equippedBow(this.state) && this.interiorSession.allowsWorldInteraction) { this.performBowShot(); return; }
+    // A rod in hand makes the button Cast / Hook. Reeling is the panel's hold button.
+    if (equippedRod(this.state) && this.interiorSession.allowsWorldInteraction && !targetResourceId) { this.performFishingAction(); return; }
     const resourceId = targetResourceId ?? (this.stickyTarget?.kind === 'resource' ? this.stickyTarget.id : undefined);
     if (!resourceId && nearbyOpeningTuftle(this.state)) { this.performOpeningTrust(); return; }
     if (!this.interiorSession.allowsWorldInteraction) return;
@@ -1804,6 +1900,11 @@ export class WorldScene extends Phaser.Scene {
     }
     if (townHotspot) {
       this.performTownHotspot(townHotspot);
+      return;
+    }
+    const clothing = resourceId ? null : this.nearbyEquipmentPickup();
+    if (clothing) {
+      this.performToolCommand(() => recoverEquipmentDrop(this.state, clothing.id), true);
       return;
     }
     // A site crate outranks gathering for the same reason a cache does.
@@ -1927,19 +2028,21 @@ export class WorldScene extends Phaser.Scene {
     if (key === this.townVisitKey) return;
     this.townVisitKey = key;
     this.interiorAudio.leave();
+    this.npcBark.hide();
     if (!building) {
       this.npcBark.hide();
       return;
     }
-    this.interiorAudio.enter(interiorDefinitionById(building.interiorId).ambience.soundscape);
-    this.showNpcBark(building.npcId, 'arrival');
+    this.interiorAudio.enter(npcTownInterior(this.state, building)?.ambience.soundscape ?? 'haunted-shop');
+    if (!npcIsDead(this.state, building.npcId)) this.showNpcBark(building.npcId, 'arrival');
   }
 
   /** The nearest hotspot in reach inside the building the player stands in. */
   private nearbyTownHotspot(): TownHotspotTarget | null {
     const building = townBuildingAroundPlayer(this.state);
     if (!building) return null;
-    const interior = interiorDefinitionById(building.interiorId);
+    const interior = npcTownInterior(this.state, building);
+    if (!interior) return null;
     const hotspot = nearestInteriorHotspot(interior,
       this.state.player.x / TILE_SIZE - building.footprint.tileX,
       this.state.player.y / TILE_SIZE - building.footprint.tileY);
@@ -1959,7 +2062,7 @@ export class WorldScene extends Phaser.Scene {
     const building = townBuildingAroundPlayer(this.state);
     if (!building || !id.startsWith(`${building.id}:`)) return null;
     const hotspotId = id.slice(building.id.length + 1);
-    const hotspot = interiorDefinitionById(building.interiorId).hotspots.find((candidate) => candidate.id === hotspotId);
+    const hotspot = npcTownInterior(this.state, building)?.hotspots.find((candidate) => candidate.id === hotspotId);
     return hotspot ? this.townHotspotTarget(building, hotspot) : null;
   }
 
@@ -1967,7 +2070,8 @@ export class WorldScene extends Phaser.Scene {
   private townHotspotAtWorld(worldX: number, worldY: number): TownHotspotTarget | null {
     const building = townBuildingAroundPlayer(this.state);
     if (!building) return null;
-    const interior = interiorDefinitionById(building.interiorId);
+    const interior = npcTownInterior(this.state, building);
+    if (!interior) return null;
     const tapped = nearestInteriorHotspot(interior,
       worldX / TILE_SIZE - building.footprint.tileX,
       worldY / TILE_SIZE - building.footprint.tileY, 0.85);
@@ -1983,10 +2087,16 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     if (target.hotspot.kind === 'examine') {
+      const ghost = npcTownInterior(this.state, target.building)?.npcSpawns.find(spawn => spawn.ghost && target.hotspot.id === `ghost-${spawn.npcId}`);
+      if (ghost) {
+        if (!this.state.npcConsequences.seenGhosts.includes(ghost.npcId)) this.state.npcConsequences.seenGhosts.push(ghost.npcId);
+        this.openNpcDialogue(target.building.id, ghost.npcId); return;
+      }
       this.hud.showFeedback(target.hotspot.text, true);
       return;
     }
-    this.openNpcDialogue(target.building.id, target.hotspot.npcId);
+    if (npcIsHostile(this.state, target.hotspot.npcId)) this.performNpcAttack(target.hotspot.npcId);
+    else this.openNpcDialogue(target.building.id, target.hotspot.npcId);
   }
 
   private openNpcDialogue(buildingId: TownBuildingId, npcId: NpcId): void {
@@ -2013,6 +2123,10 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private handleDialogueResult(result: DialogueChoiceResult): void {
+    if (result.kind === 'fight') {
+      if (result.ok) { this.closeNpcDialogue(); this.onCriticalChanged(); }
+      this.hud.showFeedback(result.message, result.ok); this.refreshHudNow(); return;
+    }
     if (result.kind === 'view') {
       this.npcDialogue.update(result.view);
       this.onCriticalChanged();
@@ -2026,12 +2140,15 @@ export class WorldScene extends Phaser.Scene {
     const buildingId = this.interiorSession.buildingId;
     const building = townBuildingsInArea(this.state.currentArea.key).find((candidate) => candidate.id === buildingId);
     if (!building || building.service !== result.service) return;
+    const blocked = npcServiceBlockedReason(this.state, result.npcId);
+    if (blocked) { this.closeNpcDialogue(); this.hud.showFeedback(blocked, false); return; }
     this.npcDialogue.close();
     this.npcDialogueController.close();
     this.interiorSession.openService(result.npcId);
     const interior = interiorDefinitionById(building.interiorId);
     this.npcBark.hide();
     this.npcServiceOverlay.open(building, {
+      npcId: result.npcId,
       closeLabel: `Back to ${interior.displayName}`,
       closeAriaLabel: `Return to ${interior.displayName}`,
       closeHint: `Press Escape or choose Back to ${interior.displayName} to continue exploring`,
@@ -2047,8 +2164,22 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private showNpcBark(npcId: NpcId, kind: 'arrival' | 'nearby' | 'afterService'): void {
+    if (npcIsDead(this.state, npcId)) return;
     const bark = this.npcBarkController.request(npcId, kind, performance.now());
-    if (bark) this.npcBark.show(bark);
+    if (bark) this.npcBark.show({ ...bark, text: npcAngerLine(this.state, npcId) ?? bark.text });
+  }
+
+  private performNpcAttack(npcId: NpcId): void {
+    if (!this.interiorSession.allowsWorldInteraction) return;
+    if (equippedBow(this.state)) { this.performBowShot(); return; }
+    const result = strikeNpc(this.state, npcId);
+    if (result.ok) {
+      this.playerActionVisual = { kind: this.heldStrikeVisualStyle(), startedAt: this.time.now, x: result.x!, y: result.y!, arrowTracked: false };
+      this.spawnFloatingText(result.x!, result.y!, `−${result.damage}${result.killed ? ' · Down!' : ''}`);
+      this.onCriticalChanged();
+    }
+    if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, result.ok);
+    this.refreshHudNow();
   }
 
   /**
@@ -2456,6 +2587,13 @@ export class WorldScene extends Phaser.Scene {
     this.refreshHudNow();
   }
 
+  private nearbyEquipmentPickup() {
+    if (!this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn
+      || nearestHostileNpc(this.state, npcMeleeReach(this.state)) || nearestRaiderInRange(this.state)
+      || nearestHuntableCreature(this.state, this.playerEngageRangePx())) return null;
+    return nearestEquipmentDrop(this.state);
+  }
+
   private nearestDropInRange(candidates: Iterable<GroundDropState>): GroundDropState | null {
     let nearest: GroundDropState | null = null;
     let nearestDistance = INTERACTION_RANGE_PX;
@@ -2573,6 +2711,14 @@ export class WorldScene extends Phaser.Scene {
       this.hud.setContextActionOverride(null);
       return;
     }
+    const angryNpc = nearestHostileNpc(this.state, npcMeleeReach(this.state));
+    if (angryNpc && !this.buildMenu.isBuildMode) {
+      const label = `Attack ${npcDefinition(angryNpc.id).name}`;
+      this.hud.setContextActionOverride(label, `${npcHp(this.state, angryNpc.id)}/${NPC_VITALS[angryNpc.id].hp} HP · Death is permanent`);
+      this.presentationTarget = { kind: 'town-hotspot', id: `${angryNpc.building.id}:fight-${angryNpc.id}`, x: angryNpc.x, y: angryNpc.y, label,
+        value: npcHp(this.state, angryNpc.id), maxValue: NPC_VITALS[angryNpc.id].hp };
+      return;
+    }
     const hoveredRaider = !firstPersonView.active && !this.buildMenu.isBuildMode && this.hoverWorldPoint
       ? this.raiderAtWorld(this.hoverWorldPoint.x, this.hoverWorldPoint.y) : null;
     if (hoveredRaider && hoveredRaider.hp > 0) {
@@ -2582,6 +2728,12 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     // Elemental temples: a door, shrine, cache, barrier, plate or altar in reach owns the button.
+    const adventureAction = !this.buildMode.placing && !this.buildMode.deleteMode ? nearbySilverfallInteraction(this.state) : null;
+    if (adventureAction) {
+      this.hud.setContextActionOverride(adventureAction.label, adventureAction.hint);
+      this.presentationTarget = { kind: 'restoration', id: adventureAction.id, x: adventureAction.x, y: adventureAction.y, label: adventureAction.label };
+      return;
+    }
     const templeAction = !this.buildMode.placing && !this.buildMode.deleteMode ? nearbyTempleInteraction(this.state) : null;
     if (templeAction) {
       this.hud.setContextActionOverride(templeAction.label, templeAction.hint);
@@ -2590,6 +2742,18 @@ export class WorldScene extends Phaser.Scene {
     }
     if (equippedBow(this.state) && !this.buildMode.placing && !this.buildMode.deleteMode) {
       this.hud.setContextActionOverride(null);
+      this.presentationTarget = null;
+      return;
+    }
+    if (equippedRod(this.state) && !this.buildMenu.isBuildMode) {
+      const session = this.state.fishing.session;
+      const aim = this.fishingAim();
+      const [label, hint] = !session
+        ? canCastFrom(this.state, aim.x, aim.y) ? ['Cast', 'Fishing · E'] : ['Cast', 'Face the water to cast']
+        : session.stage === 'waiting' ? ['Waiting…', 'Hooking early spooks the fish']
+          // The fishing panel carries the instructions; a hint chip here would cover its bar.
+          : session.stage === 'bite' ? ['Hook!', ''] : ['Reel', ''];
+      this.hud.setContextActionOverride(label, hint);
       this.presentationTarget = null;
       return;
     }
@@ -2613,6 +2777,13 @@ export class WorldScene extends Phaser.Scene {
           ? 'A nervous Tuftle waits by the road · E'
           : 'Too nervous for now · bring berries and a snare');
       this.presentationTarget = { kind: 'creature', id: opening.id, x: opening.x, y: opening.y, label: 'Help Tuftle' };
+      return;
+    }
+    const clothing = !aimingAtResource && !this.buildMenu.isBuildMode ? this.nearbyEquipmentPickup() : null;
+    if (clothing) {
+      const label = `Pick up ${equipmentDefinition(clothing.item.definitionId).name}`;
+      this.hud.setContextActionOverride(label, 'Equipment · E');
+      this.presentationTarget = { kind: 'drop', id: clothing.id, x: clothing.x, y: clothing.y, label };
       return;
     }
     const nearby = this.findNearbyTargets();
@@ -2804,6 +2975,18 @@ export class WorldScene extends Phaser.Scene {
     if (this.state.currentArea.key !== areaBefore) this.beginAreaTransition();
   }
 
+  private performSilverfallAction(): void {
+    const result = performSilverfallInteraction(this.state);
+    if (result.moved) {
+      resetGridMovement(this.gridMovement);
+      this.gridMovement.lastSafe = null;
+      this.gridMovement.grounded = true;
+    }
+    this.hud.showFeedback(result.message, result.ok);
+    if (result.ok) { this.simulationVisualsDirty = true; this.onCriticalChanged(); }
+    this.refreshHudNow();
+  }
+
   /**
    * A walking crossing into a neighbour the 3D renderer already built: no
    * travel cover. Area-bound menus close, the Phaser-side indexes rebuild at
@@ -2987,6 +3170,8 @@ export class WorldScene extends Phaser.Scene {
 
   private teardown(): void {
     this.templeObjective?.destroy();
+    this.adventureObjective?.destroy();
+    this.adventureObjective = null;
     this.templeObjective = null;
     this.firstPersonHud?.destroy();
     this.firstPersonHud = null;
@@ -3041,6 +3226,7 @@ export class WorldScene extends Phaser.Scene {
     this.blueprintsPanel.destroy();
     this.navigator.destroy();
     this.respawnPanel.destroy();
+    this.fishingPanel.destroy();
     this.npcServiceOverlay.destroy();
     this.npcDialogue.destroy();
     this.npcBark.destroy();

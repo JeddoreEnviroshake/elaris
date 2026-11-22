@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { equipmentDefinition } from '../content/equipment';
+import { wornEquipment } from '../simulation/equipment';
 import { gameToolDefinition } from '../config/balance';
 import type { GameState, ResourceNodeKind } from '../simulation/state';
 import { ease, envelope } from './animationMotion';
@@ -8,6 +10,8 @@ import type { ThreePresentationState } from './presentationState';
 import { releaseArt } from './quaterniusArt';
 
 export interface FirstPersonHandsFrame {
+  readonly glovesId?: string;
+  readonly chestId?: string;
   readonly tool: FirstPersonTool;
   readonly tier: FirstPersonToolTier;
   readonly motion: 'idle' | 'gather' | 'melee' | 'ranged' | 'magic';
@@ -26,6 +30,8 @@ export function firstPersonHandsFrame(state: GameState, presentation: ThreePrese
     ? gameToolDefinition(state, equipped.definitionId) : null;
   const tool = action?.kind === 'magic' && definition?.kind !== 'staff' ? 'hands' : definition?.kind ?? 'hands';
   return {
+    ...(wornEquipment(state, 'gloves') ? { glovesId: wornEquipment(state, 'gloves')!.definitionId } : {}),
+    ...(wornEquipment(state, 'chest') ? { chestId: wornEquipment(state, 'chest')!.definitionId } : {}),
     tool, tier: definition?.tier ?? 'wooden',
     motion: action?.kind ?? (gathering ? 'gather' : 'idle'),
     progress: action?.progress ?? (gathering ? presentation?.gatherProgress ?? 0 : 0),
@@ -51,6 +57,7 @@ export class FirstPersonHands {
   private selected: FirstPersonToolModel | null = null;
   private readonly rune = new THREE.Mesh(new THREE.TorusGeometry(.065, .004, 5, 28),
     new THREE.MeshBasicMaterial({ color: 0x9fe5d8, transparent: true, opacity: .7, depthWrite: false }));
+  private clothingSignature = '|';
   private readonly inverseLook = new THREE.Quaternion();
 
   constructor() {
@@ -87,6 +94,24 @@ export class FirstPersonHands {
   }
 
   update(frame: FirstPersonHandsFrame): void {
+    const clothing = `${frame.glovesId ?? ''}|${frame.chestId ?? ''}`;
+    if (clothing !== this.clothingSignature) {
+      this.clothingSignature = clothing;
+      const gloves = frame.glovesId ? equipmentDefinition(frame.glovesId) : null;
+      const chest = frame.chestId ? equipmentDefinition(frame.chestId) : null;
+      const palette = { ...(chest ? { cloth: chest.color } : {}), ...(gloves ? { leather: gloves.color, skin: gloves.color, edge: gloves.style === 'armour' ? 0xc1ab77 : 0xdcd1bd } : {}) };
+      for (const [side, arm] of [[-1, this.left], [1, this.right]] as const) {
+        const replacement = createFirstPersonArm(side, palette);
+        for (const name of ['first-person.sleeve-and-bracer', 'first-person.open-palm', 'first-person.tool-grip']) {
+          const old = arm.root.getObjectByName(name) as THREE.Mesh, fresh = replacement.root.getObjectByName(name) as THREE.Mesh;
+          old.geometry.dispose();
+          for (const material of Array.isArray(old.material) ? old.material : [old.material]) material.dispose();
+          old.geometry = fresh.geometry; old.material = fresh.material;
+          if (gloves?.style === 'armour') for (const material of Array.isArray(old.material) ? old.material : [old.material]) if (material instanceof THREE.MeshStandardMaterial) { material.metalness = .35; material.roughness = .5; }
+        }
+      }
+      this.root.userData.equipment = { gloves: frame.glovesId ?? null, chest: frame.chestId ?? null };
+    }
     const { tool, motion, reducedMotion } = frame;
     const p = Number.isFinite(frame.progress) ? THREE.MathUtils.clamp(frame.progress, 0, 1) : 0;
     this.root.userData.tool = tool;

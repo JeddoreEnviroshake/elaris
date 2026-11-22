@@ -463,7 +463,8 @@ describe('gathering and crafting vertical slice', () => {
   });
 
   it('atomically crafts every Wooden and Stone tool definition', () => {
-    for (const definition of TOOL_DEFINITIONS.filter((candidate) => candidate.tier !== 'iron')) {
+    // Shop tools (the Willow Rod) are bought, never crafted.
+    for (const definition of TOOL_DEFINITIONS.filter((candidate) => candidate.tier !== 'iron' && candidate.shopService === undefined)) {
       const state = createInitialState(123);
       state.inventory.wood = 20;
       state.inventory.stone = 20;

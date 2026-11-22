@@ -8,6 +8,9 @@ import { ELARIS_WEST_ENTRANCE, isElarisWaystonePlaza } from '../content/townDefe
 import { coordinateHash } from './biomes';
 import { templeTerrainAt } from './templeTerrain';
 import { earthExteriorSolidTile } from '../content/earthTempleExterior';
+import { isSilverfallReserved, silverfallTerrainAt } from '../content/silverfall';
+import { geographyInfluence, geographyRiver, geographyWaterDistance } from '../content/worldGeography';
+import { wildernessReserved } from '../content/wildernessLandforms';
 import type { AreaDescriptor, AreaThemeId, BuildingState, Facing, TraversalMode } from './state';
 
 export type TerrainKind = 'ground' | 'shallow-water' | 'deep-water' | 'bridge' | 'rock-wall';
@@ -114,6 +117,8 @@ function naturalTerrainAt(worldSeed: number, area: LandscapeContext, tileX: numb
   const temple = templeTerrainAt(areaKey, tileX, tileY);
   if (temple) return temple;
   if (area.landClearingTiles && clearingSet(area.landClearingTiles).has(`${tileX},${tileY}`)) return 'ground';
+  const silverfall = silverfallTerrainAt(areaKey, tileX, tileY);
+  if (silverfall) return silverfall;
   if (isRegionalLandmarkTileClear(areaKey, tileX, tileY)) return 'ground';
   if (areaKey === '0,0' && isElarisWaystonePlaza(tileX, tileY)) return 'ground';
 
@@ -137,6 +142,13 @@ function naturalTerrainAt(worldSeed: number, area: LandscapeContext, tileX: numb
   // Elaris' service precinct and onboarding clearing always remain dry land.
   // The authored river runs just west of this rectangle.
   if (gx >= 63 && gx <= 105 && gy >= 58 && gy <= 109) return 'ground';
+
+  const influence = geographyInfluence(gx + .5, gy + .5);
+  if (influence > 0) {
+    const distance = geographyWaterDistance(worldSeed, gx + .5, gy + .5);
+    if (distance <= 0) return distance < -1.8 ? 'deep-water' : 'shallow-water';
+    return influence < .25 && isRockWall(worldSeed, gx, gy) ? 'rock-wall' : 'ground';
+  }
 
   const river = riverSample(worldSeed, gx, gy);
   if (river.distance <= river.halfWidth) {
@@ -199,6 +211,8 @@ export function terrainAtWorldPosition(
 }
 
 export function isTerrainSpawnable(worldSeed: number, area: LandscapeContext, worldX: number, worldY: number): boolean {
+  if (wildernessReserved(worldSeed, area, worldX / TILE_SIZE, worldY / TILE_SIZE)) return false;
+  if (isSilverfallReserved(`${area.x},${area.y}`, worldX / TILE_SIZE, worldY / TILE_SIZE, 3)) return false;
   if (`${area.x},${area.y}` === '0,0'
     && isElarisWaterTempleReservedTile(Math.floor(worldX / TILE_SIZE), Math.floor(worldY / TILE_SIZE))) return false;
   return terrainCapabilities(terrainAtWorldPosition(worldSeed, area, worldX, worldY)).spawnable;
@@ -224,16 +238,16 @@ export function adjacentTile(
 interface RiverSample { readonly band: number; readonly centerX: number; readonly halfWidth: number; readonly distance: number }
 
 function riverSample(seed: number, gx: number, gy: number): RiverSample {
-  // The first band passes Elaris at x ~= 56. Further bands repeat far enough
-  // apart to create broad land masses between major waterways.
-  const spacing = WORLD_TILES * 3;
-  const band = Math.round((gx - 56) / spacing);
-  const phase = coordinateHash(seed ^ 0x5249_5645, band, 0) * Math.PI * 2;
-  const centerX = 56 + band * spacing
-    + Math.sin(gy / 31 + phase) * 3.1
-    + Math.sin(gy / 73 - phase * 0.6) * 2.2;
-  const halfWidth = 2.25 + coordinateHash(seed ^ 0x5749_4454, band, Math.floor(gy / 48)) * 1.35;
-  return { band, centerX, halfWidth, distance: Math.abs(gx + 0.5 - centerX) };
+  return geographyRiver(seed, gx, gy);
+}
+
+/** Continuous shoreline for wilderness art, with the same authoritative
+ * clearings and settlement reservations as the walk/boat tile mask. */
+export function wildernessWaterDistanceAt(seed: number, area: LandscapeContext, x: number, y: number): number {
+  const distance = geographyWaterDistance(seed, globalTile(area.x, x), globalTile(area.y, y));
+  if (distance >= 0) return distance;
+  const kind = terrainAt(seed, area, Math.floor(x), Math.floor(y));
+  return (kind === 'ground' || kind === 'rock-wall') && distance < 0 ? 1 : distance;
 }
 
 function isBridgeCrossing(

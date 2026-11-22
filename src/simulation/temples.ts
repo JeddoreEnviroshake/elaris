@@ -1,5 +1,8 @@
+import { equipmentBonuses } from './equipment';
 import { INTERACTION_RANGE_PX, CLOTH_MASK_PROTECTION_SECONDS, gameToolDefinition } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
+import { npcIsDead } from './npcConsequences';
+import { npcCanGiveMissions, lyraMissionTarget, nearNpcMissionTarget } from './npcQuestLocations';
 import { LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
 import {
   PUSH_BLOCK_COOLDOWN_TICKS,
@@ -405,7 +408,7 @@ function advanceInstance(state: GameState, temple: TempleDefinition, layout: Tem
       state.wildCreatures.push(add);
     }
     if (step.playerDamage > 0 && !magicShieldActive(state) && !isRespawnProtected(state)) {
-      state.player.hp = Math.max(0, state.player.hp - step.playerDamage);
+      state.player.hp = Math.max(0, state.player.hp - Math.max(1, step.playerDamage - equipmentBonuses(state).armour));
       if (state.player.hp === 0) return { changed: true, defeat: beginPlayerDefeat(state, 'creature') };
     }
     if (boss.phase === 'defeated' && !progress.bossDefeated) {
@@ -830,6 +833,7 @@ export function resetTempleAfterDefeat(state: GameState): void {
 
 /** World steps of Lyra's chapter complete themselves. Returns true on progress. */
 export function reconcileLyraChapter(state: GameState): boolean {
+  if (!npcCanGiveMissions(state, 'lyra-apprentice')) return false;
   const temples = state.elementalTemples;
   let changed = false;
   for (let step = LYRA_TEMPLE_STEPS[temples.lyraStep]; step && step.completeWhen?.(temples); step = LYRA_TEMPLE_STEPS[temples.lyraStep]) {
@@ -838,20 +842,25 @@ export function reconcileLyraChapter(state: GameState): boolean {
   return changed;
 }
 export function lyraTempleStep(state: GameState) {
+  if (!npcCanGiveMissions(state, 'lyra-apprentice')) return null;
   return LYRA_TEMPLE_STEPS[state.elementalTemples.lyraStep] ?? null;
 }
 /** Lyra's conversation steps, from her dialogue. Stale or repeated choices are harmless. */
 export function performLyraTempleAction(state: GameState, step: number): TempleResult {
+  if (!npcCanGiveMissions(state, 'lyra-apprentice')) return { ok: false, message: 'Lyra is gone until Elaris falls. Her ghost will carry on her story in Elaris.' };
   const temples = state.elementalTemples;
   const current = LYRA_TEMPLE_STEPS[temples.lyraStep];
   if (!current || step !== temples.lyraStep || !current.conversation) return { ok: false, message: 'That part of Lyra’s chapter is already finished or is not ready yet.' };
+  const target = lyraMissionTarget(state, step);
+  if (state.pendingRespawn || npcIsDead(state, 'lyra-apprentice') && target && !nearNpcMissionTarget(state, target))
+    return { ok: false, message: 'Speak to Lyra’s ghost inside the old Elaris magic shop.' };
   temples.lyraStep += 1;
   reconcileLyraChapter(state);
   return { ok: true, message: current.conversation.result };
 }
 /** Where Lyra is: her Elaris shop before the fall, Selene's Arcanum after it. */
 export function lyraLocation(state: GameState): 'elaris' | 'sylvaren' {
-  return hasElarisFallen(state) ? 'sylvaren' : 'elaris';
+  return hasElarisFallen(state) && !npcIsDead(state, 'lyra-apprentice') ? 'sylvaren' : 'elaris';
 }
 
 export interface TempleMapMarker {

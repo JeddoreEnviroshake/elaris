@@ -1,4 +1,6 @@
+import { equipmentBonuses } from './equipment';
 import { BAG_ITEM_LABELS } from '../config/balance';
+import { serviceUnavailable } from './npcConsequences';
 import { SELL_PRICES } from '../content/economy';
 import {
   ARCANE_STUDY_BASE_COST,
@@ -36,6 +38,7 @@ export function restockPrice(resource: ResourceId): number {
 
 /** Buy consumables back from the Market rather than crafting them. */
 export function buySupply(state: GameState, resource: ResourceId, amount = 1): CommandResult {
+  const closed = serviceUnavailable(state, 'market'); if (closed) return { ok: false, message: closed };
   if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, message: 'Choose a positive whole amount' };
   const cost = restockPrice(resource) * amount;
   const label = BAG_ITEM_LABELS[resource];
@@ -51,6 +54,7 @@ export function buySupply(state: GameState, resource: ResourceId, amount = 1): C
 }
 
 export function safeguardCharmBlockedReason(state: GameState): string | null {
+  const closed = serviceUnavailable(state, 'church'); if (closed) return closed;
   if (state.coins < SAFEGUARD_CHARM_COST) return `Need ${SAFEGUARD_CHARM_COST - state.coins} more coins`;
   return null;
 }
@@ -72,7 +76,7 @@ export function buySafeguardCharm(state: GameState): CommandResult {
 export function effectiveBagCapacityHundredths(state: GameState): number {
   return state.gameBalance.bagWeight.capacityHundredths
     + (state.packRanks ?? 0) * PACK_RANK_CAPACITY_HUNDREDTHS
-    + state.player.attributes.carryWeight * state.gameBalance.attributeGains.carryWeightHundredths;
+    + state.player.attributes.carryWeight * state.gameBalance.attributeGains.carryWeightHundredths + equipmentBonuses(state).carry;
 }
 
 export function nextPackRankCost(state: GameState): number {
@@ -81,6 +85,7 @@ export function nextPackRankCost(state: GameState): number {
 
 /** Garrick's Reinforced Pack: one permanent, always-available carry upgrade. */
 export function buyReinforcedPack(state: GameState): CommandResult {
+  const closed = serviceUnavailable(state, 'armoury'); if (closed) return { ok: false, message: closed };
   const cost = nextPackRankCost(state);
   const transaction = spendCoins(state, cost, `Reinforced Pack rank ${(state.packRanks ?? 0) + 1} fitted`);
   if (!transaction.ok) return transaction;
@@ -98,6 +103,7 @@ export function nextArcaneStudyCost(state: GameState): number {
  * known quantity, and she has nothing left to sell once you know everything.
  */
 export function buyArcaneStudy(state: GameState): CommandResult {
+  const closed = serviceUnavailable(state, 'magic-shop'); if (closed) return { ok: false, message: closed };
   const [next] = unknownBlueprintIds(state);
   if (!next) return { ok: false, message: 'No further Arcane Study is available' };
   const cost = nextArcaneStudyCost(state);
@@ -112,6 +118,7 @@ export function buyArcaneStudy(state: GameState): CommandResult {
 export { RUMOUR_COST, ARCANE_STUDY_BASE_COST, SAFEGUARD_CHARM_COST };
 
 export function rumourBlockedReason(state: GameState): string | null {
+  const closed = serviceUnavailable(state, 'tavern'); if (closed) return closed;
   if (state.coins < RUMOUR_COST) return `Need ${RUMOUR_COST - state.coins} more coins`;
   if (!state.containers.some((container) => !container.opened) && !sitesWithUnsearched(state).length) {
     return 'Bram knows of nothing left unopened in this region';
@@ -202,6 +209,7 @@ export const BLUEPRINT_SALE_PRICE = 600;
  * yours or becomes parchment, and the market is where it stops being yours.
  */
 export function sellCarriedBlueprint(state: GameState, instanceId: string): CommandResult {
+  const closed = serviceUnavailable(state, 'market'); if (closed) return { ok: false, message: closed };
   if (state.onboarding.supplyRun?.blueprintInstanceId === instanceId && !state.unlockedItemIds.includes('garden-bed')) return { ok: false, message: 'Bring this supply-run discovery to a workbench to register it first' };
   const carried = removeCarriedBlueprint(state, instanceId);
   if (!carried) return { ok: false, message: 'You are not carrying that blueprint' };

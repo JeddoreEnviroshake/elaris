@@ -1,4 +1,5 @@
 import { RESOURCE_STACK_SIZE } from '../config/balance';
+import { fishRecord } from '../content/fish';
 import type { GameState, ResourceId } from './state';
 
 /**
@@ -45,6 +46,7 @@ export function reconcileResourceStacks(state: GameState, resource: ResourceId):
     'masonmole-claw': [], 'boar-tusk': [], 'quillfinch-quill': [], 'mistmoth-scale': [],
     'slingtail-stone': [],
     'scrap-iron': [], 'clockwork': [], 'lens': [], 'arcane-dust': [], 'construct-core': [], 'ancient-alloy': [], 'sealed-satchel': [], 'vault-key': [], 'recall-flare': [],
+    ...fishRecord((): number[] => []),
   };
   state.inventoryStacks[resource] = stacks;
   return stacks;
