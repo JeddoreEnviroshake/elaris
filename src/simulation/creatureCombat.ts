@@ -15,6 +15,7 @@ import { solidBoundaryBetween } from './buildingCollision';
 import { beginPlayerDefeat, type PlayerDefeatResult } from './survivalCycle';
 import type { GameState, WildCreatureState } from './state';
 import { isHeldInPlace } from './tameChance';
+import { isSpellStunned } from './spellStatus';
 
 /**
  * Wild creatures as real-time inhabitants of the overworld.
@@ -117,6 +118,7 @@ export function advanceWildCreatures(state: GameState): CreatureAdvanceResult {
     // Staggered or eating: it neither moves nor bites. That stillness is what
     // the tame bonus for both is paying for.
     if (isHeldInPlace(state, creature)) continue;
+    if (isSpellStunned(state, 'creature', creature.id)) continue;
     const definition = leveledCreatureDefinition(state, creature);
     const step = advanceCreature(state, creature, definition, huntable);
     if (step.changed) changed = true;

@@ -22,6 +22,13 @@ export function mixHexColor(from: number, to: number, amount: number): number {
   );
 }
 
+const mix = (from: number, to: number, amount: number): number => from + (to - from) * amount;
+
+/** Poison-fog haze: begins almost at arm's length and swallows the world by here. */
+export const POISON_FOG_NEAR = 0;
+export const POISON_FOG_FAR = 14;
+const POISON_HAZE_TINT = 0x5a7446;
+
 export interface AtmosphereCue {
   readonly safeProgress: number;
   readonly twilight: number;
@@ -60,7 +67,11 @@ export function atmosphereCue(
   const duskSky = 0xd88b68;
   const nightSky = nightTintFor(timer.threat);
   const twilightSky = mixHexColor(daylightSky, duskSky, twilight);
-  const skyTint = mixHexColor(twilightSky, nightSky, night);
+  // Poison fog is a fog you stand in: it closes right around the player and
+  // lifts the murk to a pale, sickly green so the distance reads as haze, not
+  // darkness. Raids and storms keep the open night.
+  const poison = timer.phase === 'danger' && timer.threat === 'fog' ? clamp01(dangerBlend) : 0;
+  const skyTint = mixHexColor(mixHexColor(twilightSky, nightSky, night), POISON_HAZE_TINT, poison * 0.45);
   const sunColor = mixHexColor(
     mixHexColor(0xfff1d0, 0xffa55f, twilight),
     NIGHT_SUN_TINTS[timer.threat],
@@ -75,8 +86,8 @@ export function atmosphereCue(
     hemisphereIntensity: .9 + daylight * .8 + night * .38,
     fillIntensity: .5 + twilight * .34 + night * .3,
     exposure: .98 + daylight * .1 + twilight * .05 + night * .04,
-    fogNear: 34 - twilight * 4 - night * 9,
-    fogFar: 76 - twilight * 8 - night * 24,
+    fogNear: mix(34 - twilight * 4 - night * 9, POISON_FOG_NEAR, poison),
+    fogFar: mix(76 - twilight * 8 - night * 24, POISON_FOG_FAR, poison),
     skyTint,
     sunColor,
     fillColor: mixHexColor(0x7aa6b6, NIGHT_FILL_TINTS[timer.threat], night),

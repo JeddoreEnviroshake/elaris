@@ -98,6 +98,7 @@ describe('selectable magic', () => {
   });
   it('selects runes without spending MP or replacing the equipped tool', () => {
     const state = world();
+    state.equippedMagic = ['lightning', 'levitation', 'fireball', 'shield'];
     const hotbar = new Hotbar(document.body, state, {
       onEquipTool: () => {}, onEquipBareHands: () => {},
       onSelectMagic: ability => { state.selectedMagic = ability; },

@@ -43,6 +43,8 @@ import { reconcileWildernessGeography } from '../simulation/wildernessMigration'
 import { createNpcConsequencesState } from '../simulation/state';
 import { NPC_VITALS } from '../simulation/npcCombat';
 import { FISH_DEFINITIONS, FISH_IDS } from '../content/fish';
+import { MAGIC_ABILITY_IDS, MAGIC_LOADOUT_SLOTS } from '../simulation/magicStatus';
+import { isAreaSpell } from '../content/spells';
 
 /**
  * Save migrations. Each entry upgrades a save from version N to N+1. The chain
@@ -55,6 +57,14 @@ import { FISH_DEFINITIONS, FISH_IDS } from '../content/fish';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Spellbook (magic-and-tools-plan.md, Phase 1): every earned rune starts on
+  // the four-slot bar in its old order, and no area spell is in flight yet.
+  117: raw => {
+    const state = asRecord(raw['state']);
+    const unlocked = Array.isArray(state['unlockedMagic']) ? state['unlockedMagic'] as string[] : [];
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 118, contentVersion: 90 },
+      state: { ...state, equippedMagic: unlocked.slice(0, 4), spellField: null } };
+  },
   // Fishing Phase 1: empty fish inventory, stacks and weights, the Willow Rod's
   // tool balance, and a fresh journal. Nothing already in the save changes.
   116: raw => {
@@ -3066,7 +3076,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       throw new SaveValidationError('creature hp exceeds maxHp');
     }
   }
-  if (state['selectedMagic'] !== undefined && !['lightning', 'levitation', 'fireball', 'shield'].includes(state['selectedMagic'] as string)) {
+  if (state['selectedMagic'] !== undefined && !MAGIC_IDS.has(state['selectedMagic'] as string)) {
     throw new SaveValidationError('invalid selected magic');
   }
   for (const field of ['levitationPaidUntilTick', 'magicShieldUntilTick']) {
@@ -3901,14 +3911,36 @@ function validateResourceCounter(value: unknown, label: string): void {
   }
 }
 
-const MAGIC_IDS: ReadonlySet<string> = new Set(['lightning', 'levitation', 'fireball', 'shield']);
+const MAGIC_IDS: ReadonlySet<string> = new Set(MAGIC_ABILITY_IDS);
 const TEMPLE_ID_SET: ReadonlySet<string> = new Set(TEMPLE_IDS);
+
+/** Burns, stuns and pending ground spells: bounded lists of whole numbers. */
+function validateSpellField(field: unknown): void {
+  if (field === null) return;
+  if (!isRecord(field) || typeof field['area'] !== 'string' || !Array.isArray(field['effects']) || !Array.isArray(field['impacts'])
+    || field['effects'].length > 256 || field['impacts'].length > 64) throw new SaveValidationError('invalid spell field');
+  requireNonNegativeInteger(field, 'nextId');
+  for (const effect of field['effects'] as unknown[]) {
+    if (!isRecord(effect) || (effect['target'] !== 'raider' && effect['target'] !== 'creature')
+      || (effect['kind'] !== 'burn' && effect['kind'] !== 'stun') || typeof effect['id'] !== 'string') throw new SaveValidationError('invalid spell effect');
+    for (const key of ['untilTick', 'nextTick', 'damage']) requireNonNegativeInteger(effect, key);
+  }
+  for (const impact of field['impacts'] as unknown[]) {
+    if (!isRecord(impact) || typeof impact['spell'] !== 'string' || !isAreaSpell(impact['spell'])) throw new SaveValidationError('invalid spell impact');
+    for (const key of ['id', 'x', 'y', 'castAtTick', 'landsAtTick', 'radiusPx', 'damage']) requireNonNegativeInteger(impact, key);
+  }
+}
 
 /** Spell unlocks, per-player temple progress, and the temple instance (if any). */
 function validateElementalTemples(state: Record<string, unknown>): void {
   const unlocked = state['unlockedMagic'];
   if (!Array.isArray(unlocked) || unlocked.some(id => typeof id !== 'string' || !MAGIC_IDS.has(id))
     || new Set(unlocked).size !== unlocked.length) throw new SaveValidationError('invalid unlocked magic');
+  const equipped = state['equippedMagic'];
+  if (!Array.isArray(equipped) || equipped.length > MAGIC_LOADOUT_SLOTS
+    || equipped.some(id => typeof id !== 'string' || !unlocked.includes(id))
+    || new Set(equipped).size !== equipped.length) throw new SaveValidationError('invalid equipped magic');
+  validateSpellField(state['spellField']);
   const temples = state['elementalTemples'];
   if (!isRecord(temples) || typeof temples['fadeNoticePending'] !== 'boolean') throw new SaveValidationError('invalid elemental temples');
   requireNonNegativeInteger(temples, 'lyraStep');

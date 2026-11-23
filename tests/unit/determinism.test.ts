@@ -12,6 +12,8 @@ function reorderedCopy(state: GameState): GameState {
     templeInstance: structuredClone(state.templeInstance),
     elementalTemples: structuredClone(state.elementalTemples),
     unlockedMagic: [...state.unlockedMagic],
+    equippedMagic: [...state.equippedMagic],
+    spellField: structuredClone(state.spellField),
     onboarding: structuredClone(state.onboarding),
     restoration: structuredClone(state.restoration),
     tools: state.tools.map((tool) => ({

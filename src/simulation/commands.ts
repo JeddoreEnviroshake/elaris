@@ -23,6 +23,7 @@ import { advanceArcaneStorm } from './arcaneStorm';
 import { advanceRaid, advanceRoamers, type AbsentBaseRaidReport } from './raids';
 import { advanceWildCreatures } from './creatureCombat';
 import { advancePlayerArrows } from './playerArrows';
+import { advanceSpellField } from './spellAreas';
 import { terrainAllows, terrainAtWithBuildings } from './landscape';
 import { canTravelToWorldArea } from '../content/world';
 import { discoverNearbyRegionalLandmark } from './regionalProgress';
@@ -225,6 +226,7 @@ export function stepMovement(
   state.tick += 1;
   const magicChanged = advanceMagic(state);
   const arrowsChanged = advancePlayerArrows(state);
+  const spellsChanged = advanceSpellField(state);
   const openingChanged = advanceOpeningFog(state);
   const protectionExpired = state.respawnProtectionUntilTick !== null
     && state.tick >= state.respawnProtectionUntilTick;
@@ -266,7 +268,7 @@ export function stepMovement(
     onPlayerDefeated?.(hostileDefeat);
     return true;
   }
-  const raidChanged = magicChanged || arrowsChanged || openingChanged || storm.changed || raid.changed || roamers.changed || creatures.changed || residents.changed;
+  const raidChanged = magicChanged || arrowsChanged || spellsChanged || openingChanged || storm.changed || raid.changed || roamers.changed || creatures.changed || residents.changed;
   const workerChanged = advanceTuftleWork(state);
   // Work passives run after production and after the hostiles have moved, so a
   // Masonmole repairs the wall a raider just hit rather than the one it is

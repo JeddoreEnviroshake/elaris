@@ -1,47 +1,110 @@
 import type { GameState } from './state';
+import { survivalSchedule } from './survivalCycle';
+
+export type MagicElement = 'arcane' | 'earth' | 'fire' | 'water' | 'air';
 
 export const MAGIC_ABILITIES = [
-  { id: 'lightning', label: 'Bolt', icon: '⚡', description: 'Bolt · hold to repeat' },
-  { id: 'levitation', label: 'Levitation', icon: '🪶', description: 'Toggle floating about two blocks up · over water, low walls and onto roofs · 5 MP/sec' },
-  { id: 'fireball', label: 'Fireball', icon: '🔥', description: 'Spend all current MP · deal that much damage on impact' },
-  { id: 'shield', label: 'Shield', icon: '🛡', description: 'Invincible for 5 seconds · 10 MP' },
+  { id: 'lightning', label: 'Bolt', icon: '⚡', element: 'arcane', description: 'Bolt · hold to repeat' },
+  { id: 'chain-lightning', label: 'Chain Lightning', icon: '🌩', element: 'arcane', description: 'Arcs from the first enemy hit to up to three more nearby · stuns briefly · 6 MP' },
+  { id: 'levitation', label: 'Levitation', icon: '🪶', element: 'fire', description: 'Toggle floating about two blocks up · over water, low walls and onto roofs · 5 MP/sec' },
+  { id: 'fireball', label: 'Fireball', icon: '🔥', element: 'earth', description: 'Spend all current MP · deal that much damage on impact' },
+  { id: 'flame-nova', label: 'Flame Nova', icon: '💥', element: 'fire', description: 'Burst of fire around you · sets nearby enemies burning · 10 MP' },
+  { id: 'meteor', label: 'Meteor', icon: '☄', element: 'fire', description: 'Call a meteor where you aim · lands after a second · heavy damage and burning · 15 MP' },
+  { id: 'shield', label: 'Shield', icon: '🛡', element: 'water', description: 'Invincible for 5 seconds · 10 MP' },
 ] as const;
 export type MagicAbility = typeof MAGIC_ABILITIES[number]['id'];
+export const MAGIC_ABILITY_IDS: readonly MagicAbility[] = MAGIC_ABILITIES.map(ability => ability.id);
+/** Runes on the bar at once; the rest wait in the spellbook. */
+export const MAGIC_LOADOUT_SLOTS = 4;
 /** Players learn their first spell from Lyra; other runes come from temples. */
 export const STARTER_MAGIC: readonly MagicAbility[] = [];
 /** Shown on a locked rune; the temple order is Earth → Fire → Water → Air. */
 export const MAGIC_UNLOCK_SOURCE: Readonly<Record<MagicAbility, string | null>> = {
   lightning: 'Learned by talking to Lyra', fireball: 'Earned at the Earth Temple', levitation: 'Earned at the Fire Temple', shield: 'Earned at the Water Temple',
+  'chain-lightning': 'Found as a spell scroll (not yet in the world)',
+  'flame-nova': 'Found as a spell scroll (not yet in the world)',
+  meteor: 'Found as a spell scroll (not yet in the world)',
 };
+export function magicAbility(id: MagicAbility): typeof MAGIC_ABILITIES[number] {
+  return MAGIC_ABILITIES.find(entry => entry.id === id)!;
+}
 export function isMagicUnlocked(state: GameState, ability: MagicAbility): boolean {
   return (state.unlockedMagic ?? STARTER_MAGIC).includes(ability);
+}
+/** The rune bar: earned spells the player chose to carry, at most four. */
+export function equippedMagic(state: GameState): readonly MagicAbility[] {
+  return (state.equippedMagic ?? []).filter(id => isMagicUnlocked(state, id)).slice(0, MAGIC_LOADOUT_SLOTS);
+}
+export function isMagicEquipped(state: GameState, ability: MagicAbility): boolean {
+  return equippedMagic(state).includes(ability);
 }
 /** Prefer an earned rune; the Bolt placeholder stays locked when no runes are earned. */
 export function selectedMagic(state: GameState): MagicAbility {
   const selected = state.selectedMagic ?? 'lightning';
-  return isMagicUnlocked(state, selected) ? selected : state.unlockedMagic?.[0] ?? 'lightning';
+  return isMagicUnlocked(state, selected) ? selected : equippedMagic(state)[0] ?? state.unlockedMagic?.[0] ?? 'lightning';
 }
-/** The rune a 6–9 key press means: keys count unlocked runes only, in bar order. */
+/** The rune a 6–9 key press means: keys count loadout slots, in bar order. */
 export function magicForRuneKey(state: GameState, keyIndex: number): MagicAbility | null {
-  return MAGIC_ABILITIES.map(ability => ability.id).filter(id => isMagicUnlocked(state, id))[keyIndex] ?? null;
+  return equippedMagic(state)[keyIndex] ?? null;
 }
 export function runeKeyForMagic(state: GameState, ability: MagicAbility): number | null {
-  const index = MAGIC_ABILITIES.map(entry => entry.id).filter(id => isMagicUnlocked(state, id)).indexOf(ability);
+  const index = equippedMagic(state).indexOf(ability);
   return index < 0 ? null : index;
 }
 export function selectMagic(state: GameState, ability: MagicAbility): { ok: boolean; message: string } {
   if (!isMagicUnlocked(state, ability)) {
-    const label = MAGIC_ABILITIES.find(entry => entry.id === ability)!.label;
-    return { ok: false, message: `${label} is locked · ${MAGIC_UNLOCK_SOURCE[ability] ?? 'not yet earned'}` };
+    return { ok: false, message: `${magicAbility(ability).label} is locked · ${MAGIC_UNLOCK_SOURCE[ability] ?? 'not yet earned'}` };
   }
   state.selectedMagic = ability;
-  return { ok: true, message: `${MAGIC_ABILITIES.find(entry => entry.id === ability)!.label} selected` };
+  return { ok: true, message: `${magicAbility(ability).label} selected` };
 }
-/** Idempotent: a replayed temple reward never duplicates the rune. */
+
+/**
+ * Why the loadout cannot change right now, or null. Swapping is a choice made
+ * before a fight, never a way to carry every spell into one.
+ */
+export function loadoutLockedReason(state: GameState): string | null {
+  if (state.pendingRespawn) return 'Cannot change spells while defeated';
+  if (survivalSchedule(state).phase === 'danger') return 'Spells cannot be changed during a danger phase';
+  if (state.raiders.some(raider => raider.chasingPlayer)
+    || state.wildCreatures.some(creature => creature.aggroUntilTick > state.tick)) return 'Spells cannot be changed in combat';
+  return null;
+}
+
+/** Put an earned spell on the bar; slot defaults to the first free one. */
+export function equipMagic(state: GameState, ability: MagicAbility, slot?: number): { ok: boolean; message: string } {
+  if (!isMagicUnlocked(state, ability)) return { ok: false, message: `${magicAbility(ability).label} has not been earned yet` };
+  const locked = loadoutLockedReason(state);
+  if (locked) return { ok: false, message: locked };
+  const loadout = [...equippedMagic(state)];
+  if (loadout.includes(ability)) {
+    if (slot === undefined) return { ok: true, message: `${magicAbility(ability).label} is already on the bar` };
+    loadout.splice(loadout.indexOf(ability), 1);
+  }
+  const target = slot === undefined ? loadout.length : Math.max(0, Math.min(MAGIC_LOADOUT_SLOTS - 1, Math.floor(slot)));
+  if (slot === undefined && loadout.length >= MAGIC_LOADOUT_SLOTS) return { ok: false, message: 'The rune bar is full · remove a spell first' };
+  if (target < loadout.length) loadout[target] = ability; else loadout.push(ability);
+  state.equippedMagic = loadout.slice(0, MAGIC_LOADOUT_SLOTS);
+  if (!isMagicEquipped(state, selectedMagic(state))) state.selectedMagic = ability;
+  return { ok: true, message: `${magicAbility(ability).label} added to the rune bar` };
+}
+
+export function unequipMagic(state: GameState, ability: MagicAbility): { ok: boolean; message: string } {
+  const locked = loadoutLockedReason(state);
+  if (locked) return { ok: false, message: locked };
+  if (!isMagicEquipped(state, ability)) return { ok: false, message: `${magicAbility(ability).label} is not on the bar` };
+  state.equippedMagic = equippedMagic(state).filter(id => id !== ability);
+  if (state.selectedMagic === ability) state.selectedMagic = state.equippedMagic[0] ?? ability;
+  return { ok: true, message: `${magicAbility(ability).label} returned to the spellbook` };
+}
+
+/** Idempotent: a replayed temple reward never duplicates the rune. A free bar slot takes it at once. */
 export function unlockMagic(state: GameState, ability: MagicAbility): boolean {
   if (isMagicUnlocked(state, ability)) return false;
-  const order = MAGIC_ABILITIES.map(entry => entry.id);
+  const order = MAGIC_ABILITY_IDS;
   state.unlockedMagic = [...state.unlockedMagic, ability].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const loadout = equippedMagic(state);
+  if (loadout.length < MAGIC_LOADOUT_SLOTS) state.equippedMagic = [...loadout, ability];
   return true;
 }
 export function isLevitating(state: GameState): boolean {

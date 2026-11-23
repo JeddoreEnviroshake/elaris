@@ -1,5 +1,6 @@
 import { castSelectedMagic } from '../simulation/magicAbilities';
-import { isLevitating, selectedMagic, selectMagic } from '../simulation/magicStatus';
+import { isLevitating, magicAbility, selectedMagic, selectMagic } from '../simulation/magicStatus';
+import { takeSpellHits } from '../simulation/spellAreas';
 import { LabStepSmoother } from '../three/movementLabMotion';
 import { MILLIBLOCKS } from '../simulation/verticalMovement';
 import { MAGIC_FADE_NOTICE, nearbyTempleInteraction, performTempleInteraction, takeTempleEvents, templeAimAssist, templeGuidance } from '../simulation/temples';
@@ -553,6 +554,12 @@ export class WorldScene extends Phaser.Scene {
       onDraftBlueprint: () => this.performToolCommand(
         () => draftBlueprintFromParchment(this.state), true,
       ),
+      onRegisterBlueprint: (instanceId) => this.performToolCommand(
+        () => registerCarriedBlueprint(this.state, instanceId), true,
+      ),
+      onScrapBlueprint: (instanceId) => this.performToolCommand(
+        () => scrapCarriedBlueprint(this.state, instanceId), true,
+      ),
       onCraftSnare: () => this.performToolCommand(() => craftTamingSnare(this.state), true),
       onCraftArrows: () => this.performToolCommand(() => craftArrows(this.state), true),
       onCraftReinforcedSnare: () => this.performToolCommand(() => craftReinforcedSnare(this.state), true),
@@ -671,6 +678,11 @@ export class WorldScene extends Phaser.Scene {
       onEquipTool: (toolId) => this.performToolCommand(() => equipTool(this.state, toolId), false),
       onEquipBareHands: () => this.performToolCommand(() => equipBareHands(this.state), false),
       onUseItem: (resource) => this.performHotbarItem(resource),
+      onLoadoutChanged: (message, ok) => {
+        this.hud.showFeedback(message, ok);
+        if (ok) this.onCriticalChanged();
+        this.refreshHudNow();
+      },
     });
     this.inventoryPanel = new InventoryPanel(parent, this.state, {
       onEquipEquipment: id => this.performToolCommand(() => equipEquipment(this.state, id), true),
@@ -689,14 +701,8 @@ export class WorldScene extends Phaser.Scene {
       ),
       onRepairTool: (toolId) => this.performToolCommand(() => repairTool(this.state, toolId), true),
       onDropTool: (toolId) => this.performToolCommand(() => dropTool(this.state, toolId), true),
-      onRegisterBlueprint: (instanceId) => this.performToolCommand(
-        () => registerCarriedBlueprint(this.state, instanceId), true,
-      ),
       onDropBlueprint: (instanceId) => this.performToolCommand(
         () => dropCarriedBlueprint(this.state, instanceId), true,
-      ),
-      onScrapBlueprint: (instanceId) => this.performToolCommand(
-        () => scrapCarriedBlueprint(this.state, instanceId), true,
       ),
       onOpened: () => {
         this.buildMenu.close();
@@ -952,6 +958,17 @@ export class WorldScene extends Phaser.Scene {
       this.syncGroundDrops();
       if (hit.kind === 'npc') this.hud.showFeedback(hit.killed ? `${npcDefinition(hit.id as NpcId).name} is dead. The other residents will remember.` : `${npcDefinition(hit.id as NpcId).name} · ${npcHp(this.state, hit.id as NpcId)}/${NPC_VITALS[hit.id as NpcId].hp} HP`, true);
       if (hit.kind === 'resource' || hit.kind === 'structure' || hit.kind === 'npc') { this.simulationVisualsDirty = true; this.onCriticalChanged(); }
+      this.refreshHudNow();
+    }
+    // Area spells (magic-and-tools-plan.md): one number per body touched, one summary line.
+    const spellHits = takeSpellHits(this.state);
+    if (spellHits.length) {
+      for (const hit of spellHits) this.spawnFloatingText(hit.x, hit.y, `−${hit.damage}${hit.burn ? ' 🔥' : ''}${hit.killed ? ' · Down!' : ''}`);
+      const downs = spellHits.filter(hit => hit.killed).length;
+      if (downs) this.hud.showFeedback(downs > 1 ? `${downs} targets down` : 'Target down', true);
+      else if (!spellHits.every(hit => hit.burn)) this.hud.showFeedback(`${magicAbility(spellHits[0]!.spell).label} hit ${new Set(spellHits.map(hit => hit.id)).size}`, true);
+      this.syncGroundDrops();
+      if (downs) this.onCriticalChanged();
       this.refreshHudNow();
     }
     // Elemental temples: say what changed (a door opens, a sigil fades) after any hit message, so the outcome wins and keep the chamber goal on screen.

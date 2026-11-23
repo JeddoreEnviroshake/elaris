@@ -1,5 +1,6 @@
 import { setTempleRuneIcon } from './templeIcons';
-import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, magicForRuneKey, runeKeyForMagic, selectedMagic, type MagicAbility } from '../simulation/magicStatus';
+import { MAGIC_LOADOUT_SLOTS, equippedMagic, magicAbility, magicForRuneKey, selectedMagic, type MagicAbility } from '../simulation/magicStatus';
+import { SpellbookPanel } from './spellbookPanel';
 import { toolDefinition } from '../config/balance';
 import type { GameState, ResourceId } from '../simulation/state';
 import { isHotbarItem } from '../simulation/hotbarItems';
@@ -33,6 +34,8 @@ export interface HotbarActions {
   onUseItem?: (resource: ResourceId) => void;
   /** An empty slot or the dedicated 0 shortcut was selected. */
   onEquipBareHands: () => void;
+  /** The spellbook changed the rune bar (or refused to); save and say so. */
+  onLoadoutChanged?: (message: string, ok: boolean) => void;
 }
 
 /**
@@ -63,6 +66,8 @@ export class Hotbar {
   private readonly quiver: HTMLDivElement;
   private readonly quiverCount: HTMLSpanElement;
   private readonly runes: HTMLButtonElement[] = [];
+  /** Every spell; the rune bar carries four of them. */
+  readonly spellbook: SpellbookPanel;
   private readonly slots: SlotElements[] = [];
   private readonly slotSignatures:string[]=Array(HOTBAR_SLOTS).fill('');
   private quiverSignature='';
@@ -205,17 +210,18 @@ export class Hotbar {
     runeBar.setAttribute('aria-label', 'Magic runes');
     this.runeBar = runeBar;
     Object.assign(runeBar.style, { display: 'none', gap: '6px', padding: '4px', pointerEvents: 'auto', borderRadius: '9px' });
-    for (const [index, ability] of MAGIC_ABILITIES.entries()) {
+    // Four loadout slots. What each holds comes from the saved loadout on every
+    // refresh; an empty slot opens the spellbook instead of selecting.
+    for (let index = 0; index < MAGIC_LOADOUT_SLOTS; index += 1) {
       const rune = document.createElement('button');
       rune.className = 'elaris-button';
-      rune.dataset.magicRune = ability.id;
+      rune.dataset.magicRune = '';
+      rune.dataset.runeSlot = String(index);
       // ChatGPT's rune icon (src/ui/templeIcons.ts) lives in its own span so the key hint survives.
       const icon = document.createElement('span');
       icon.dataset.runeIcon = '';
       Object.assign(icon.style, { display: 'inline-flex', pointerEvents: 'none' });
       rune.appendChild(icon);
-      rune.title = `${index + 6}: ${ability.label} · ${ability.description}`;
-      rune.setAttribute('aria-label', `Select ${ability.label}: ${ability.description}`);
       Object.assign(rune.style, { position: 'relative', flex: '1', minWidth: '0', padding: '2px', fontSize: '18px', touchAction: 'none' });
       const keyHint = document.createElement('small');
       keyHint.dataset.runeKey = '';
@@ -231,6 +237,24 @@ export class Hotbar {
       this.runes.push(rune);
       runeBar.appendChild(rune);
     }
+    const book = document.createElement('button');
+    book.className = 'elaris-button';
+    book.dataset.spellbookOpen = '';
+    book.textContent = '📖';
+    book.title = 'Spellbook · choose the four spells on your rune bar';
+    book.setAttribute('aria-label', 'Open spellbook');
+    Object.assign(book.style, { flex: '0 0 auto', minWidth: '34px', padding: '2px', fontSize: '16px', touchAction: 'none' });
+    book.addEventListener('pointerdown', event => event.stopPropagation());
+    book.addEventListener('click', event => {
+      event.stopPropagation();
+      if (this.suppressClick) { this.suppressClick = false; return; }
+      this.spellbook.toggle();
+    });
+    runeBar.appendChild(book);
+    this.spellbook = new SpellbookPanel(parent, state, (message, ok) => {
+      this.actions.onLoadoutChanged?.(message, ok);
+      this.refresh();
+    });
     const pages = document.createElement('div');
     pages.dataset.hotbarPages = '';
     Object.assign(pages.style, { width: '200px', height: '42px', pointerEvents: 'auto', touchAction: 'none' });
@@ -299,18 +323,17 @@ export class Hotbar {
     window.removeEventListener('blur', this.cancelSwipe);
   };
 
-  /** Keys 6–9: the Nth *unlocked* rune, so locked runes are skipped (simulation/magicStatus). */
+  /** Keys 6–9: the spell in that loadout slot (simulation/magicStatus). */
   selectRuneKey(keyIndex: number): void {
-    const ability = magicForRuneKey(this.state, keyIndex);
-    if (!ability) return;
-    this.selectRune(MAGIC_ABILITIES.findIndex(entry => entry.id === ability));
+    if (magicForRuneKey(this.state, keyIndex)) this.selectRune(keyIndex);
   }
 
-  /** Select one of the four persistent spell runes. */
+  /** Select the spell in a loadout slot; an empty slot opens the spellbook. */
   selectRune(index: number): void {
-    const ability = MAGIC_ABILITIES[index];
-    if (!ability || this.suppressed) return;
-    this.actions.onSelectMagic?.(ability.id);
+    if (this.suppressed) return;
+    const ability = equippedMagic(this.state)[index];
+    if (!ability) { this.spellbook.open(); return; }
+    this.actions.onSelectMagic?.(ability);
     this.refresh();
   }
 
@@ -512,26 +535,26 @@ export class Hotbar {
   }
 
   refresh(): void {
+    const loadout = equippedMagic(this.state);
+    const selected = selectedMagic(this.state);
     this.runes.forEach((rune, index) => {
-      // Elemental temples: a locked rune keeps its place as a dimmed silhouette that
-      // says where it is earned. ChatGPT's rune art replaces this look; keep data-locked.
-      const ability = MAGIC_ABILITIES[index]!;
-      const locked = !isMagicUnlocked(this.state, ability.id);
-      const key = runeKeyForMagic(this.state, ability.id);
-      if (rune.dataset.locked !== String(locked) || rune.dataset.key !== String(key)) {
-        rune.dataset.locked = String(locked); rune.dataset.key = String(key);
-        const hint = rune.querySelector<HTMLElement>('[data-rune-key]');
-        if (hint) hint.textContent = key === null ? '🔒' : String(key + 6);
-        rune.title = locked ? `${ability.label} · ${MAGIC_UNLOCK_SOURCE[ability.id]}` : `${key! + 6}: ${ability.label} · ${ability.description}`;
-        rune.setAttribute('aria-label', locked ? `${ability.label} locked: ${MAGIC_UNLOCK_SOURCE[ability.id]}` : `Select ${ability.label}: ${ability.description}`);
+      const id = loadout[index] ?? null;
+      if (rune.dataset.magicRune !== (id ?? '')) {
+        rune.dataset.magicRune = id ?? '';
+        rune.dataset.locked = 'false';
         const icon = rune.querySelector<HTMLElement>('[data-rune-icon]');
-        if (icon) setTempleRuneIcon(icon, ability.id, locked, 22);
+        if (icon) { if (id) setTempleRuneIcon(icon, id, false, 22); else { icon.replaceChildren(); icon.textContent = '+'; } }
+        const ability = id ? magicAbility(id) : null;
+        rune.title = ability ? `${index + 6}: ${ability.label} · ${ability.description}` : `${index + 6}: empty · open the spellbook`;
+        rune.setAttribute('aria-label', ability ? `Select ${ability.label}: ${ability.description}` : `Empty rune slot ${index + 6}: open the spellbook`);
+        rune.style.opacity = id ? '1' : '.55';
       }
-      const active = ability.id === selectedMagic(this.state);
+      const active = id !== null && id === selected;
       rune.setAttribute('aria-pressed', String(active));
       rune.style.border = active ? '2px solid #b9d9ff' : '1px solid rgba(255,255,255,.2)';
       rune.style.background = active ? '#344b78' : 'rgba(9,20,14,.9)';
     });
+    this.spellbook.render();
     const entries = this.entries();
     this.refreshQuiver();
     for (let index = 0; index < HOTBAR_SLOTS; index += 1) {
@@ -681,6 +704,7 @@ export class Hotbar {
     this.cancelSwipe();
     this.cancelHold();
     this.column.remove();
+    this.spellbook.destroy();
   }
 }
 

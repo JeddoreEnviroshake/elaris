@@ -4,6 +4,7 @@ import { createOrdinaryState as createInitialState } from './helpers/ordinaryWor
 import { InventoryPanel } from '../../src/ui/inventoryPanel';
 import { BlueprintsPanel } from '../../src/ui/blueprintsPanel';
 import { spendAttributePoints } from '../../src/simulation/characterProgression';
+import { tryCarryBlueprint } from '../../src/simulation/carriedBlueprints';
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -204,6 +205,42 @@ describe('click-to-open crafting facility interaction', () => {
     expect(recipe.style.background).toBe('rgba(30, 48, 37, 0.94)');
     expect(emptyNote.style.display).toBe('none');
 
+    hud.destroy();
+  });
+
+  it('lists held blueprints at the Workbench, marked New or Already known, and registers on tap', () => {
+    const state = createInitialState(123);
+    const workbench = { id: 'workbench-near', definitionId: 'workbench' as const, tileX: 1, tileY: 1 };
+    state.buildings.push(workbench);
+    state.player.x = 48; state.player.y = 48;
+    const fresh = tryCarryBlueprint(state, 'furnace')!;
+    state.unlockedItemIds.push('stone-pick');
+    tryCarryBlueprint(state, 'stone-pick');
+    const onRegisterBlueprint = vi.fn();
+    const onScrapBlueprint = vi.fn();
+    const hud = new GameplayHud(document.body, state, actions({ onRegisterBlueprint, onScrapBlueprint }));
+
+    hud.openFacility(workbench);
+    const panel = document.querySelector<HTMLElement>('[aria-label="Facility actions"]')!;
+    const section = panel.querySelector<HTMLElement>('[data-facility-held-blueprints]')!;
+    expect(section.style.display).toBe('block');
+    const furnace = section.querySelector<HTMLButtonElement>('[data-held-blueprint="furnace"]')!;
+    const pick = section.querySelector<HTMLButtonElement>('[data-held-blueprint="stone-pick"]')!;
+    expect(furnace.dataset.blueprintStatus).toBe('new');
+    expect(furnace.textContent).toContain('New');
+    expect(pick.dataset.blueprintStatus).toBe('known');
+    expect(pick.textContent).toContain('Already known');
+    expect(furnace.disabled).toBe(false);
+    furnace.click();
+    expect(onRegisterBlueprint).toHaveBeenCalledWith(fresh.instanceId);
+    const scrap = section.querySelector<HTMLButtonElement>('[data-held-blueprint-scrap="furnace"]')!;
+    expect(scrap.disabled).toBe(false);
+    scrap.click();
+    expect(onScrapBlueprint).toHaveBeenCalledWith(fresh.instanceId);
+
+    state.carriedBlueprints = [];
+    hud.openFacility(workbench);
+    expect(section.style.display).toBe('none');
     hud.destroy();
   });
 });
@@ -776,10 +813,10 @@ describe('blueprint unlock notifications', () => {
 });
 
 describe('drag up from the action button to jump', () => {
-  function pointer(type: string, x: number, y: number): Event {
+  function pointer(type: string, x: number, y: number, pointerId = 7, isPrimary = true): Event {
     const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, detail: 1 });
-    Object.defineProperty(event, 'pointerId', { value: 7 });
-    Object.defineProperty(event, 'isPrimary', { value: true });
+    Object.defineProperty(event, 'pointerId', { value: pointerId });
+    Object.defineProperty(event, 'isPrimary', { value: isPrimary });
     return event;
   }
 
@@ -827,5 +864,13 @@ describe('drag up from the action button to jump', () => {
     button.dispatchEvent(pointer('pointerdown', 100, 100));
     button.dispatchEvent(pointer('pointermove', 140, 85));
     expect(onJump).not.toHaveBeenCalled();
+  });
+
+  it('jumps while running: the action thumb is a second, non-primary touch', () => {
+    const { button, onJump } = setup();
+    // Thumb one is on the movement stick (the primary touch); thumb two swipes.
+    button.dispatchEvent(pointer('pointerdown', 100, 100, 12, false));
+    button.dispatchEvent(pointer('pointermove', 101, 60, 12, false));
+    expect(onJump).toHaveBeenCalledTimes(1);
   });
 });

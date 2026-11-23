@@ -1,6 +1,8 @@
 import type { GameState } from './state';
 import { fireFireball, fireLightningBolt } from './playerArrows';
 import { isLevitating, isMagicUnlocked, magicShieldActive, selectedMagic } from './magicStatus';
+import { castAreaSpell } from './spellAreas';
+import { isAreaSpell } from '../content/spells';
 
 export function castSelectedMagic(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0): { ok: boolean; message: string } {
   if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
@@ -9,6 +11,7 @@ export function castSelectedMagic(state: GameState, aim: { x: number; y: number 
   if (!isMagicUnlocked(state, ability)) return { ok: false, message: 'That spell has not been earned yet' };
   if (ability === 'lightning') return fireLightningBolt(state, aim, pitchDegrees);
   if (ability === 'fireball') return fireFireball(state, aim, pitchDegrees);
+  if (isAreaSpell(ability)) return castAreaSpell(state, ability, aim, pitchDegrees);
   if (ability === 'levitation' && isLevitating(state)) {
     state.levitationPaidUntilTick = 0;
     return { ok: true, message: 'Levitation ended' };

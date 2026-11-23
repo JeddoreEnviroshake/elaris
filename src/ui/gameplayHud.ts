@@ -1,5 +1,6 @@
 import { equipmentDefinition } from '../content/equipment';
 import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, selectedMagic, isLevitating, magicShieldActive } from '../simulation/magicStatus';
+import { AREA_SPELLS, isAreaSpell } from '../content/spells';
 import { lightningDamage } from '../simulation/playerArrows';
 import { CodexPanel } from './codexPanel';
 import { hasStartedTaming } from '../simulation/codex';
@@ -42,7 +43,7 @@ import { BlueprintCelebration } from './blueprintCelebration';
 import { hasPendingBlueprintGrants } from '../simulation/blueprintGrants';
 import type { InventoryPanel } from './inventoryPanel';
 import { knowsBlueprint } from '../simulation/blueprintKnowledge';
-import { BLUEPRINT_DRAFT_COST, draftBlockedReason } from '../simulation/carriedBlueprints';
+import { BLUEPRINT_DRAFT_COST, BLUEPRINT_SCRAP_PARCHMENT, draftBlockedReason, registerBlockedReason, scrapBlockedReason } from '../simulation/carriedBlueprints';
 import { deathCacheInReach, deathCacheView } from '../simulation/deathCache';
 import { effectiveToolActionTicks, effectiveToolDamage, farmOrderBlockedReason } from '../simulation/economy';
 import { FARM_ORDER_COSTS } from '../content/economy';
@@ -222,6 +223,10 @@ export interface GameplayHudActions {
   onCraftRowboat?: () => void;
   /** Spend Draft Parchment at a workbench for a random unowned blueprint. */
   onDraftBlueprint?: () => void;
+  /** File a carried blueprint at the open workbench. */
+  onRegisterBlueprint?: (instanceId: string) => void;
+  /** Break a carried blueprint down for Draft Parchment at the open workbench. */
+  onScrapBlueprint?: (instanceId: string) => void;
   onCraftSnare: () => void;
   onCraftReinforcedSnare: () => void;
   onCraftArrows: () => void;
@@ -330,6 +335,8 @@ export class GameplayHud {
   private readonly facilityRecipeButtons = new Map<ToolDefinitionId, HTMLButtonElement>();
   private readonly facilityRecipesEmpty: HTMLDivElement;
   private readonly facilityDraftButton: HTMLButtonElement;
+  /** Carried blueprints, each marked New or Already known, with Register. */
+  private readonly facilityHeldBlueprints: HTMLDivElement;
   private readonly facilityRowboatButton: HTMLButtonElement;
   private readonly facilityFurnace: HTMLDivElement;
   private readonly facilityDefence: HTMLDivElement;
@@ -915,6 +922,11 @@ export class GameplayHud {
     });
     facilityHeader.append(this.facilityHeading, facilityCloseButton);
     this.facilityRecipes = div({ lineHeight: '1.4' });
+    // Blueprints carried in the bag, filed here and only here: the workbench
+    // is the one place a found blueprint becomes yours.
+    this.facilityHeldBlueprints = div({ display: 'none', marginBottom: '10px' });
+    this.facilityHeldBlueprints.dataset.facilityHeldBlueprints = '';
+    this.facilityRecipes.appendChild(this.facilityHeldBlueprints);
     this.facilityRecipesEmpty = div({ marginTop: '8px', fontSize: '12px', opacity: '0.72', display: 'none' });
     this.facilityRecipesEmpty.dataset.facilityRecipesEmpty = '';
     this.facilityRecipesEmpty.textContent = 'No blueprints for this station yet — level up or find one in the field.';
@@ -1164,7 +1176,10 @@ export class GameplayHud {
   private readonly onActionPressStart = (event: PointerEvent): void => {
     this.actionHeld = true;
     this.actionSwipeConsumed = false;
-    if (event.isPrimary === false) return;
+    // Not gated on isPrimary: while running, the movement thumb is the
+    // primary touch, so the action thumb is always a second pointer and the
+    // drag-up jump has to track it. One press at a time owns the button.
+    if (this.actionPress && this.actionPress.pointerId !== event.pointerId) return;
     this.actionPress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
     try { this.actionButton.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
   };
@@ -1844,6 +1859,7 @@ export class GameplayHud {
       );
       this.facilityRowboatButton.setAttribute('aria-label', 'Craft Rowboat');
     }
+    this.refreshHeldBlueprints(workbenchOpen);
     this.facilityDraftButton.style.display = workbenchOpen ? 'block' : 'none';
     if (workbenchOpen) {
       const held = this.state.inventory['draft-parchment'];
@@ -1856,6 +1872,55 @@ export class GameplayHud {
       );
       this.facilityDraftButton.setAttribute('aria-label', 'Create Blueprint');
     }
+  }
+
+  /**
+   * One card per blueprint in the bag, saying whether filing it teaches
+   * something new or only disposes of a duplicate. Rebuilt only when the
+   * set changes, so a refresh never swaps a button out from under a tap.
+   */
+  private refreshHeldBlueprints(workbenchOpen: boolean): void {
+    const section = this.facilityHeldBlueprints;
+    const held = workbenchOpen ? this.state.carriedBlueprints : [];
+    const rows = held.map((carried) => ({
+      carried,
+      known: knowsBlueprint(this.state, carried.blueprintId),
+      blocked: registerBlockedReason(this.state, carried.instanceId),
+      scrapBlocked: scrapBlockedReason(this.state, carried.instanceId),
+    }));
+    const signature = rows.map((row) => `${row.carried.instanceId}:${row.known ? 1 : 0}:${row.blocked ?? ''}:${row.scrapBlocked ?? ''}`).join('|');
+    if (section.dataset.signature === signature) return;
+    section.dataset.signature = signature;
+    section.style.display = rows.length > 0 ? 'block' : 'none';
+    const cards = rows.map(({ carried, known, blocked, scrapBlocked }) => {
+      const name = carried.blueprintId.replace(/-/g, ' ');
+      const card = paletteCard(uiButton('', () => this.actions.onRegisterBlueprint?.(carried.instanceId)));
+      card.style.minWidth = '0';
+      card.dataset.heldBlueprint = carried.blueprintId;
+      card.dataset.blueprintStatus = known ? 'known' : 'new';
+      card.disabled = blocked !== null;
+      const title = this.cardTitle(name, known ? 'Already known' : 'New');
+      title.style.textTransform = 'capitalize';
+      card.replaceChildren(
+        title,
+        this.cardDetail(blocked ?? (known
+          ? 'You already have this blueprint. Registering files the duplicate so raiders stop tracking it.'
+          : 'Register to learn it for good.')),
+      );
+      card.setAttribute('aria-label', `Register ${name} blueprint, ${known ? 'already known' : 'new'}`);
+      // Scrapping is the other bench-only ending for a blueprint, so it sits
+      // right under the card it destroys.
+      const scrap = uiButton(`Scrap for ${BLUEPRINT_SCRAP_PARCHMENT} Draft Parchment`, () => this.actions.onScrapBlueprint?.(carried.instanceId));
+      Object.assign(scrap.style, { width: '100%', marginTop: '6px', background: '#5a4a2a' });
+      scrap.dataset.heldBlueprintScrap = carried.blueprintId;
+      scrap.disabled = scrapBlocked !== null;
+      if (scrapBlocked) scrap.title = scrapBlocked;
+      scrap.setAttribute('aria-label', `Scrap ${name} blueprint for Draft Parchment`);
+      const row = div({});
+      row.append(card, scrap);
+      return row;
+    });
+    section.replaceChildren(paletteSection('Held blueprints'), ...cards);
   }
 
   closeFacility(): void {
@@ -1989,14 +2054,16 @@ export class GameplayHud {
     const shielded = magicShieldActive(this.state);
     this.magicButton.firstChild!.textContent = `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : ability.label}`;
     this.magicButton.setAttribute('aria-label', ability.id === 'lightning' ? 'Cast Bolt' : `${ability.id === 'levitation' && levitating ? 'End' : 'Cast'} ${ability.label}`);
+    const area = isAreaSpell(ability.id) ? AREA_SPELLS[ability.id] : null;
     this.magicCost.textContent = ability.id === 'lightning' ? `${spell.manaCost} MP`
+      : area ? `${area.manaCost} MP`
       : ability.id === 'fireball' ? `${this.state.player.mana} MP / DMG`
       : ability.id === 'levitation' ? levitating ? 'Active · 5 MP/s' : '5 MP/s'
       : shielded ? `${Math.ceil(((this.state.magicShieldUntilTick ?? 0) - this.state.tick) / 60)}s left` : '10 MP';
     this.magicButton.title = ability.id === 'lightning'
       ? `Bolt · ${lightningDamage(this.state, 'creature')} damage vs creatures · ${spell.manaCost} MP · hold to repeat`
       : ability.description;
-    const cost = ability.id === 'lightning' ? spell.manaCost : ability.id === 'shield' ? 10 : ability.id === 'levitation' && levitating ? 0 : 1;
+    const cost = ability.id === 'lightning' ? spell.manaCost : area ? area.manaCost : ability.id === 'shield' ? 10 : ability.id === 'levitation' && levitating ? 0 : 1;
     this.magicButton.disabled = !isMagicUnlocked(this.state, ability.id);
     if (this.magicButton.disabled) this.magicButton.title = MAGIC_UNLOCK_SOURCE[ability.id] ?? ability.description;
     this.magicButton.style.opacity = !this.magicButton.disabled && this.state.player.mana >= cost ? '1' : '0.55';

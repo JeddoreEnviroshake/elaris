@@ -1,4 +1,5 @@
 import { adminMenuEnabled } from '../config/adminAccess';
+import { MAGIC_ABILITIES } from '../simulation/magicStatus';
 import {
   AREA_THEME_IDS,
   BAG_ITEM_IDS, BAG_ITEM_LABELS, BAG_WEIGHT_SCALE, RESOURCE_NODE_KINDS, STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, TICKS_PER_SECOND,
@@ -504,6 +505,17 @@ export class AdminPanel {
       }));
     }
     this.content.appendChild(unlocks);
+
+    this.content.append(this.heading('Known spells'));
+    const spells = this.grid();
+    for (const ability of MAGIC_ABILITIES) {
+      spells.appendChild(this.checkboxField(ability.label, this.draft.unlockedMagic.includes(ability.id), (checked) => {
+        this.draft.unlockedMagic = checked
+          ? [...new Set([...this.draft.unlockedMagic, ability.id])]
+          : this.draft.unlockedMagic.filter((candidate) => candidate !== ability.id);
+      }));
+    }
+    this.content.appendChild(spells);
 
     this.renderResetGame();
   }

@@ -12,6 +12,7 @@ import { ELARIS_CAMERA_PITCH_TENTHS_RANGE, ELARIS_CAMERA_YAW_TENTHS_RANGE } from
 import { ATTRIBUTE_GAIN_FIELDS, ATTRIBUTE_LABELS } from './characterProgression';
 import { structureMaxHp } from './gameplayCommands';
 import { isBlueprintItemId } from './blueprintKnowledge';
+import { MAGIC_ABILITY_IDS, MAGIC_LOADOUT_SLOTS, type MagicAbility } from './magicStatus';
 import type { GameBalanceState, GameState, InventoryState, PlayerState, WildCreatureState } from './state';
 
 export interface AdminDraft {
@@ -19,6 +20,8 @@ export interface AdminDraft {
   inventory: InventoryState;
   coins: number;
   unlockedItemIds: string[];
+  /** Earned spells; granting one puts it on a free rune-bar slot. */
+  unlockedMagic: MagicAbility[];
   gameBalance: GameBalanceState;
 }
 
@@ -30,6 +33,7 @@ export function createAdminDraft(state: GameState): AdminDraft {
     inventory: state.inventory,
     coins: state.coins,
     unlockedItemIds: state.unlockedItemIds,
+    unlockedMagic: state.unlockedMagic,
     gameBalance: state.gameBalance,
   });
 }
@@ -64,6 +68,12 @@ function commitLocalAdminUpdate(state: GameState, draft: AdminDraft): void {
   state.inventory = structuredClone(draft.inventory);
   state.coins = draft.coins;
   state.unlockedItemIds = [...new Set(draft.unlockedItemIds)].sort();
+  const granted = (draft.unlockedMagic ?? state.unlockedMagic).filter(id => !state.unlockedMagic.includes(id));
+  state.unlockedMagic = MAGIC_ABILITY_IDS.filter(id => (draft.unlockedMagic ?? state.unlockedMagic).includes(id));
+  state.equippedMagic = state.equippedMagic.filter(id => state.unlockedMagic.includes(id));
+  for (const id of MAGIC_ABILITY_IDS) {
+    if (granted.includes(id) && state.equippedMagic.length < MAGIC_LOADOUT_SLOTS) state.equippedMagic.push(id);
+  }
 }
 
 function commitGameBalance(state: GameState, balance: GameBalanceState): void {
@@ -151,6 +161,8 @@ export function validateLocalAdminDraft(draft: AdminDraft): string | null {
   if (player.mana > player.maxMana) return 'Mana cannot exceed Max mana';
   if (new Set(draft.unlockedItemIds).size !== draft.unlockedItemIds.length
     || draft.unlockedItemIds.some((id) => !isBlueprintItemId(id))) return 'Blueprint selection is invalid';
+  if (draft.unlockedMagic && (new Set(draft.unlockedMagic).size !== draft.unlockedMagic.length
+    || draft.unlockedMagic.some(id => !MAGIC_ABILITY_IDS.includes(id)))) return 'Spell selection is invalid';
 
   return null;
 }

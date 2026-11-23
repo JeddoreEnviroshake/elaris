@@ -194,22 +194,26 @@ describe('spell locking', () => {
     expect(state.unlockedMagic).toEqual(['lightning', 'levitation', 'fireball']);
   });
 
-  it('shows locked runes as locked silhouettes and keys skip them', () => {
+  it('keeps locked runes in the spellbook and fills the bar as runes are earned', () => {
     const state = createInitialState(5);
     unlockMagic(state, 'lightning');
     const hotbar = new Hotbar(document.body, state, {
       onEquipTool: () => {}, onEquipBareHands: () => {}, onSelectMagic: ability => { selectMagic(state, ability); },
     });
-    const fireball = document.querySelector<HTMLButtonElement>('[data-magic-rune="fireball"]')!;
-    expect(fireball.dataset.locked).toBe('true');
-    expect(fireball.title).toBe('Fireball · Earned at the Earth Temple');
-    fireball.click();
-    expect(selectedMagic(state)).toBe('lightning');
+    expect(document.querySelector('[data-magic-rune="fireball"]')).toBeNull();
+    const second = document.querySelector<HTMLButtonElement>('[data-rune-slot="1"]')!;
+    expect(second.dataset.magicRune).toBe('');
     hotbar.selectRuneKey(1);
     expect(selectedMagic(state)).toBe('lightning');
+    second.click();
+    expect(hotbar.spellbook.isOpen).toBe(true);
+    const locked = document.querySelector<HTMLElement>('[data-spellbook-spell="fireball"]')!;
+    expect(locked.dataset.locked).toBe('true');
+    expect(locked.textContent).toContain('Earned at the Earth Temple');
     unlockMagic(state, 'fireball'); hotbar.refresh();
-    expect(fireball.dataset.locked).toBe('false');
-    expect(fireball.title.startsWith('7: Fireball')).toBe(true);
+    expect(second.dataset.magicRune).toBe('fireball');
+    expect(second.title.startsWith('7: Fireball')).toBe(true);
+    expect(document.querySelector<HTMLElement>('[data-spellbook-spell="fireball"]')!.dataset.equipped).toBe('true');
     hotbar.selectRuneKey(1);
     expect(selectedMagic(state)).toBe('fireball');
     hotbar.destroy();

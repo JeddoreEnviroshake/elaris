@@ -1,0 +1,66 @@
+import { TILE_SIZE } from '../config/platform';
+
+/**
+ * Area spells (magic-and-tools-plan.md, Phase 1). Each row is pure data; the
+ * shared resolver in simulation/spellAreas.ts reads it by shape. Every number
+ * is an integer — pixels, ticks, whole HP — so saved state stays canonical.
+ *
+ * Damage is `base + magic bonus × bonusScale`, where the magic bonus is the
+ * same Magic stat + gear + staff figure Bolt uses.
+ */
+export type AreaSpellId = 'chain-lightning' | 'flame-nova' | 'meteor';
+export type SpellShape = 'chain' | 'self' | 'ground';
+
+export interface AreaSpellDefinition {
+  readonly id: AreaSpellId;
+  readonly shape: SpellShape;
+  readonly manaCost: number;
+  readonly cooldownTicks: number;
+  /** How far the cast reaches: first chain target, or the ground point. */
+  readonly rangePx: number;
+  /** Blast radius for self and ground spells; hop distance for chains. */
+  readonly radiusPx: number;
+  readonly baseDamage: number;
+  readonly bonusScale: number;
+  /** Most bodies one cast can touch, so a crowded raid stays cheap. */
+  readonly maxTargets: number;
+  /** Ground spells: telegraph ticks between the cast and the impact. */
+  readonly delayTicks?: number;
+  /** Chains: each hop deals this share of the previous hop, in basis points. */
+  readonly hopFalloffBps?: number;
+  /** Burning: HP per pulse, one pulse every SPELL_BURN_PULSE_TICKS. */
+  readonly burn?: { readonly damage: number; readonly pulses: number };
+  readonly stunTicks?: number;
+}
+
+/** Every burn pulses on the same half-second beat. */
+export const SPELL_BURN_PULSE_TICKS = 30;
+
+export const AREA_SPELLS: Readonly<Record<AreaSpellId, AreaSpellDefinition>> = {
+  'chain-lightning': {
+    id: 'chain-lightning', shape: 'chain', manaCost: 6, cooldownTicks: 40,
+    rangePx: TILE_SIZE * 5, radiusPx: TILE_SIZE * 3, baseDamage: 4, bonusScale: 1,
+    maxTargets: 4, hopFalloffBps: 7_500, stunTicks: 30,
+  },
+  'flame-nova': {
+    id: 'flame-nova', shape: 'self', manaCost: 10, cooldownTicks: 90,
+    rangePx: 0, radiusPx: TILE_SIZE * 2, baseDamage: 8, bonusScale: 1,
+    maxTargets: 8, burn: { damage: 2, pulses: 4 },
+  },
+  meteor: {
+    id: 'meteor', shape: 'ground', manaCost: 15, cooldownTicks: 120,
+    rangePx: TILE_SIZE * 8, radiusPx: Math.round(TILE_SIZE * 1.5), baseDamage: 20, bonusScale: 2,
+    maxTargets: 8, delayTicks: 60, burn: { damage: 3, pulses: 3 },
+  },
+};
+
+export function isAreaSpell(id: string): id is AreaSpellId {
+  return Object.prototype.hasOwnProperty.call(AREA_SPELLS, id);
+}
+
+/** Burn and stun stay on screen by colour; ember for fire, arcane teal for lightning. */
+export const SPELL_COLORS: Readonly<Record<AreaSpellId, number>> = {
+  'chain-lightning': 0x6ff3dc,
+  'flame-nova': 0xff8a3d,
+  meteor: 0xff6a2a,
+};

@@ -121,6 +121,9 @@ import {
   type DangerThreat,
 } from '../simulation/survivalCycle';
 import { activeStormStrikes, stormImpactRadiusPx } from '../simulation/arcaneStorm';
+import { pendingSpellImpacts } from '../simulation/spellStatus';
+import { takeSpellVisuals } from '../simulation/spellAreas';
+import { SPELL_COLORS } from '../content/spells';
 import { workerCreaturePlacements, workerCreaturePose } from '../presentation/workerCreatures';
 import { easeFollowerToward, followerCreaturePlacements, followerAssistanceLift, type GatherAssistancePresentation } from '../presentation/followerCreatures';
 import {
@@ -158,6 +161,7 @@ import { siteViewsForArea, type SiteView } from '../presentation/siteViews';
 import { doorSwingSeconds, doorSwingTarget } from './doorPresentation';
 import { ResourceGrounding, ROCK_BASE_Y, TREE_BASE_Y } from './resourceGrounding';
 import { WoodlandSky } from './woodlandSky';
+import { PoisonMist } from './poisonMist';
 import { addGroundedTreeWind, updateTreeWind } from './groundedTreeWind';
 import { FirstPersonHands, firstPersonHandsFrame } from './firstPersonHands';
 import { DurationWindow, type DurationStats } from '../platform/durationWindow';
@@ -542,6 +546,7 @@ export class Elaris3DRenderer {
   private disposed = false;
   private readonly resourceGrounding = new ResourceGrounding();
   private readonly woodlandSky = new WoodlandSky();
+  private readonly poisonMist = new PoisonMist();
   private readonly firstPersonHands = new FirstPersonHands();
   private readonly models = new ModelLibrary();
   /** The area being drawn. Build code reaches its parts through the accessors below. */
@@ -682,6 +687,8 @@ export class Elaris3DRenderer {
   // must survive the entity rebuild that an area change performs.
   private readonly stormRoot = new THREE.Group();
   private readonly stormVisuals = new Map<string, ArcaneStrikeVisual>();
+  /** Player ground spells (Meteor) mid-telegraph, keyed by impact id. */
+  private readonly spellImpactVisuals = new Map<number, ArcaneStrikeVisual>();
   private stormImpactsShown = 0;
   private readonly arrowRoot = new THREE.Group();
   private readonly arrows: FlyingArrow[] = [];
@@ -773,7 +780,7 @@ export class Elaris3DRenderer {
       this.feedbackRoot, this.protectionRoot, this.playerRoot, this.combatEffects.root,
       this.roomLight,
       this.contactShadows.mesh,
-      this.resourceGrounding.root, this.woodlandSky.mesh,
+      this.resourceGrounding.root, this.woodlandSky.mesh, this.poisonMist.mesh,
     );
     this.playerRoot.add(this.actorRoot);
     this.playerRoot.add(this.boatHull);
@@ -945,6 +952,7 @@ export class Elaris3DRenderer {
     this.resourceGrounding.dispose();
     this.terrainRelief.dispose();
     this.woodlandSky.dispose();
+    this.poisonMist.dispose();
     this.firstPersonHands.dispose();
     this.finish.dispose();
     this.environmentTarget?.dispose();
@@ -2187,6 +2195,8 @@ export class Elaris3DRenderer {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      // The way to shelter stays readable through the poison haze.
+      fog: false,
     });
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.48, height, 10, 1, true), beamMaterial);
     beam.position.y = height / 2 + 0.5;
@@ -3533,6 +3543,72 @@ export class Elaris3DRenderer {
   }
 
   /**
+   * Meteor telegraphs: the storm's ring, in ember, read off the saved impact
+   * records. The outer ring is the damage radius; the inner ring counts down.
+   */
+  private syncSpellImpacts(reducedMotion: boolean): void {
+    const impacts = pendingSpellImpacts(this.state);
+    const live = new Set(impacts.map((impact) => impact.id));
+    for (const [id, visual] of this.spellImpactVisuals) {
+      if (live.has(id)) continue;
+      this.stormRoot.remove(visual.root);
+      this.disposeObject(visual.root);
+      this.spellImpactVisuals.delete(id);
+    }
+    for (const impact of impacts) {
+      let visual = this.spellImpactVisuals.get(impact.id);
+      if (!visual) {
+        const color = SPELL_COLORS[impact.spell];
+        visual = createArcaneStrikeVisual(impact.radiusPx / WORLD_UNIT_PX, false, { ring: color, countdown: 0xffd27a, column: color });
+        const position = worldToThree(impact.x, impact.y);
+        visual.root.position.set(position.x, 0, position.z);
+        this.spellImpactVisuals.set(impact.id, visual);
+        this.stormRoot.add(visual.root);
+      }
+      applyArcaneStrikeFrame(visual, arcaneStrikeFrame(
+        { telegraphAtTick: impact.castAtTick, impactAtTick: impact.landsAtTick, resolvedAtTick: null },
+        this.state.tick, reducedMotion));
+    }
+  }
+
+  /** Chain arcs, nova rings, meteor landings and burn sparks from this tick's area spells. */
+  private emitSpellVisuals(time: number): void {
+    const at = (point: { x: number; y: number }, height: number) => {
+      const position = worldToThree(point.x, point.y);
+      return { x: position.x, y: height, z: position.z };
+    };
+    for (const visual of takeSpellVisuals(this.state)) {
+      const color = SPELL_COLORS[visual.spell];
+      const radius = visual.radiusPx / WORLD_UNIT_PX;
+      if (visual.kind === 'chain') {
+        const from = { x: this.playerRoot.position.x, y: 1.05 + this.actorRoot.position.y, z: this.playerRoot.position.z };
+        let previous = from;
+        visual.points.slice(1).forEach((point, index) => {
+          const to = at(point, 0.9);
+          this.combatEffects.emit({ kind: 'bolt', at: time + index * 70, duration: 150, from: previous, to, color });
+          this.combatEffects.emit({ kind: 'impact', at: time + index * 70 + 120, duration: 320, from: to, to, color });
+          previous = to;
+        });
+      } else if (visual.kind === 'nova') {
+        const center = at(visual.points[0]!, 0.9);
+        this.combatEffects.emit({ kind: 'nova', at: time, duration: 520, from: center, to: center, color, radius });
+      } else if (visual.kind === 'meteor-cast') {
+        const from = { x: this.playerRoot.position.x, y: 1.05 + this.actorRoot.position.y, z: this.playerRoot.position.z };
+        this.combatEffects.emit({ kind: 'charge', at: time, duration: 260, from, to: from, color });
+      } else if (visual.kind === 'meteor-land') {
+        const ground = at(visual.points[0]!, 0.4);
+        const sky = { x: ground.x - 1.5, y: 9, z: ground.z - 1.5 };
+        this.combatEffects.emit({ kind: 'bolt', at: time - 120, duration: 140, from: sky, to: ground, color });
+        this.combatEffects.emit({ kind: 'impact', at: time, duration: 480, from: ground, to: ground, color, critical: true });
+        this.combatEffects.emit({ kind: 'nova', at: time, duration: 600, from: ground, to: ground, color, radius });
+      } else {
+        const spark = at(visual.points[0]!, 0.8);
+        this.combatEffects.emit({ kind: 'impact', at: time, duration: 260, from: spark, to: spark, color: COMBAT_PALETTE.ember });
+      }
+    }
+  }
+
+  /**
    * Raid wave, rebuilt only when the roster changes and re-posed every frame.
    * A wave is at most a handful of bodies for one minute, so each raider keeps
    * its own rig rather than sharing an instanced mesh.
@@ -3773,6 +3849,7 @@ export class Elaris3DRenderer {
   }
 
   private updateCombatEffects(presentation:ThreePresentationState|null,time:number,reduced:boolean):void {
+    this.emitSpellVisuals(time);
     // A snare throw: the snare lobs over in a high arc, then either wraps the
     // creature in rising gold rings or bursts into grey shards.
     const tameThrow=presentation?.tameThrow;
@@ -4125,6 +4202,7 @@ export class Elaris3DRenderer {
     this.syncWorkerCreatures(time, reducedMotion);
     this.syncFollowerCreatures(time,deltaSeconds,pose,reducedMotion,presentation?.gatherAssistance);
     this.syncArcaneStrikes(reducedMotion);
+    this.syncSpellImpacts(reducedMotion);
     this.updateArrows(deltaSeconds, reducedMotion);
     this.updateCombatEffects(presentation,time,reducedMotion);
     if (!this.performanceMode) this.updateAmbientMotes(time, reducedMotion);
@@ -4152,13 +4230,18 @@ export class Elaris3DRenderer {
       this.scene.fog.far = Math.min(this.scene.fog.far, naturalVista ? 76 : FIRST_PERSON_FOG_FAR);
     }
     this.updateDangerOverlay(time, deltaSeconds, reducedMotion);
+    // Wisps only for the poison front, outdoors, and not on performance graphics
+    // (the close haze above still carries the look there for free).
+    const mistStrength = this.dangerThreat === 'fog' && !this.performanceMode && !insideRoom && !this.state.templeInstance
+      ? this.dangerFogStrength : 0;
+    this.poisonMist.update(mistStrength, player, PLAYER_Y + elevation, this.activeCamera(), reducedMotion ? 0 : time / 1000);
     this.updatePurifierProtection(time, presentation);
     this.updateParticles(deltaSeconds);
     this.finish.focus.x = player.x; this.finish.focus.z = player.z;
     // Apply relief to world content, while the sky and foreground hands stay
     // in camera space. Newly streamed vegetation is picked up here as well.
     for (const root of this.scene.children) {
-      if (root !== this.woodlandSky.mesh) this.terrainRelief.dress(root);
+      if (root !== this.woodlandSky.mesh && root !== this.poisonMist.mesh) this.terrainRelief.dress(root);
     }
     this.shadowCadence.tick(time);
     this.finish.render();

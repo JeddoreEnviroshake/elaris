@@ -17,7 +17,7 @@ import { saveCurrentArea, restoreVisitedArea } from './areas';
 import { hasElarisFallen } from './elarisFall';
 import { equippedTool } from './gameplayCommands';
 import { reconcileResourceStacks } from './inventoryStacks';
-import { isMagicUnlocked, magicShieldActive, unlockMagic } from './magicStatus';
+import { isMagicUnlocked, magicAbility, magicShieldActive, unlockMagic } from './magicStatus';
 import { advanceStoneWarden, createStoneWarden, hitStoneWarden, WARDEN, wardenFogActive } from './stoneWarden';
 import { beginPlayerDefeat, isRespawnProtected, type PlayerDefeatResult } from './survivalCycle';
 import {
@@ -126,7 +126,7 @@ export function createTempleInstance(state: GameState, temple: TempleDefinition)
 export function templeGateStatus(state: GameState, temple: TempleDefinition): TempleResult {
   const progress = templeProgress(state, temple.id);
   if (temple.requires && !isMagicUnlocked(state, temple.requires)) {
-    const spell = { fireball: 'Fireball', levitation: 'Levitation', shield: 'Shield', lightning: 'Bolt' }[temple.requires];
+    const spell = magicAbility(temple.requires).label;
     return { ok: false, message: `The ${temple.name} answers only to ${spell}. Lyra believes the previous temple holds it.` };
   }
   if (temple.gate === 'fire-seal' && !progress.gateOpen)

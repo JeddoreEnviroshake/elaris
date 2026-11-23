@@ -32,11 +32,8 @@ export interface InventoryPanelActions extends EquipmentPanelActions {
   /** Drop the whole selected resource stack into the world. */
   onDropStack: (resource: ResourceId, stackIndex: number) => void;
   /** File a carried blueprint at a workbench, making it permanent. */
-  onRegisterBlueprint?: (instanceId: string) => void;
   /** Put a carried blueprint on the ground — a trade handoff, or shedding heat. */
   onDropBlueprint?: (instanceId: string) => void;
-  /** Break a carried blueprint down for Draft Parchment, at a workbench. */
-  onScrapBlueprint?: (instanceId: string) => void;
   /** The panel opened; the scene closes competing panels (craft/build). */
   onOpened: () => void;
   /** Save this world and return to the device's world list. */
@@ -600,7 +597,7 @@ export class InventoryPanel {
   }
 
   /**
-   * Register, or put it down. Dropping is a real choice rather than a mistake:
+   * Put it down. Registering and scrapping live in the Workbench menu. Dropping is a real choice rather than a mistake:
    * it is how a trade is handed over, and how a player sheds the raider heat
    * when a run home has stopped being survivable.
    */
@@ -625,18 +622,8 @@ export class InventoryPanel {
     title.style.textTransform = 'capitalize';
     const note = div({ marginTop: '6px', fontSize: '12px', opacity: '0.8' });
     note.textContent = 'Unregistered. Raiders are drawn to it until it is filed at a workbench. '
-      + 'Registering and scrapping both need a workbench; Tavi buys it anywhere.';
+      + 'Open a Workbench to register or scrap it. Tavi buys it anywhere.';
     const actions = div({ display: 'grid', gap: '9px', marginTop: '14px' });
-    const register = uiButton(`Register ${name}`, () => {
-      this.closeItemActions();
-      this.actions.onRegisterBlueprint?.(instanceId);
-    });
-    register.style.background = '#2f5f3f';
-    const scrap = uiButton('Scrap for Draft Parchment', () => {
-      this.closeItemActions();
-      this.actions.onScrapBlueprint?.(instanceId);
-    });
-    scrap.style.background = '#5a4a2a';
     const drop = uiButton('Drop', () => {
       this.closeItemActions();
       this.actions.onDropBlueprint?.(instanceId);
@@ -644,13 +631,13 @@ export class InventoryPanel {
     drop.dataset.tone='danger';
     drop.style.background = '#71392f';
     const cancel = uiButton('Cancel', () => this.closeItemActions());
-    actions.append(register, scrap, drop, cancel);
+    actions.append(drop, cancel);
     card.append(title, note, actions);
     overlay.appendChild(card);
     overlay.addEventListener('click', (event) => { if (event.target === overlay) this.closeItemActions(); });
     this.panel.appendChild(overlay);
     this.actionOverlay = overlay;
-    ([register,scrap,drop].find(button=>!button.disabled)??cancel).focus();
+    drop.focus();
   }
 
   private showSplitPrompt(card: HTMLDivElement, resource: ResourceId, stackIndex: number, amount: number): void {

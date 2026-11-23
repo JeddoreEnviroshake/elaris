@@ -4,6 +4,8 @@ import {
   cameraRevealCue,
   creatureTraceStyle,
   mixHexColor,
+  POISON_FOG_FAR,
+  POISON_FOG_NEAR,
 } from '../../src/three/wowPresentation';
 
 describe('3D wow presentation', () => {
@@ -31,6 +33,20 @@ describe('3D wow presentation', () => {
     expect(arrived.night).toBe(1);
     expect(arrived.fogFar).toBeLessThan(entering.fogFar);
     expect(arrived.exposure).toBeLessThan(entering.exposure);
+  });
+
+  it('closes poison fog around the player but leaves raid nights open', () => {
+    const poison = atmosphereCue({ phase: 'danger', threat: 'fog', secondsRemaining: 40, label: '0:40' }, 600, 1);
+    const raid = atmosphereCue({ phase: 'danger', threat: 'raid', secondsRemaining: 40, label: '0:40' }, 600, 1);
+    const half = atmosphereCue({ phase: 'danger', threat: 'fog', secondsRemaining: 40, label: '0:40' }, 600, 0.5);
+
+    expect(poison.fogNear).toBeCloseTo(POISON_FOG_NEAR);
+    expect(poison.fogFar).toBeCloseTo(POISON_FOG_FAR);
+    expect(raid.fogFar).toBeGreaterThan(40);
+    expect(half.fogFar).toBeGreaterThan(poison.fogFar);
+    expect(half.fogFar).toBeLessThan(raid.fogFar);
+    // Lifted toward haze rather than left as the dark fog-night tint.
+    expect(poison.skyTint).not.toBe(atmosphereCue({ phase: 'danger', threat: 'fog', secondsRemaining: 40, label: '0:40' }, 600, 0).skyTint);
   });
 
   it('settles the establishing camera move and disables it for reduced motion', () => {

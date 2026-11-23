@@ -1505,6 +1505,10 @@ export interface GameState {
    * Fireball, Levitation and Shield are earned at the elemental temples.
    */
   unlockedMagic: import('./magicStatus').MagicAbility[];
+  /** The rune bar: up to four earned spells, in slot order (magic-and-tools-plan.md). */
+  equippedMagic: import('./magicStatus').MagicAbility[];
+  /** Burns, stuns and ground spells mid-telegraph in the current area; null before the first area spell. */
+  spellField: import('./spellStatus').SpellFieldState | null;
   /** Per-player temple progress and Lyra's temple chapter (durable). */
   elementalTemples: import('../content/temples').ElementalTempleState;
   /**
@@ -1619,6 +1623,8 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     raiders: [],
     playerArrowFlight: null,
     unlockedMagic: [],
+    equippedMagic: [],
+    spellField: null,
     elementalTemples: createElementalTempleState(),
     templeInstance: null,
     arcaneStorm: createArcaneStormState(),

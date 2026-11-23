@@ -132,10 +132,10 @@ test('the Earth Temple grey version plays through with real controls', async ({ 
   await action.click();
   await expect.poll(async () => (await saved(page)).unlockedMagic).toContain('fireball');
 
-  // Key 7 now means Fireball (locked runes are skipped); burn the thick bramble on the shortcut.
+  // Fireball takes the second rune slot, so key 7 means Fireball; burn the thick bramble on the shortcut.
   await place(page, 49, 18, state => { state.player.mana = state.player.maxMana; });
-  await expect(page.locator('[data-magic-rune="fireball"]')).toHaveAttribute('data-locked', 'false');
-  await expect(page.locator('[data-magic-rune="shield"]')).toHaveAttribute('data-locked', 'true');
+  await expect(page.locator('[data-rune-slot="1"]')).toHaveAttribute('data-magic-rune', 'fireball');
+  await expect(page.locator('[data-magic-rune="shield"]')).toHaveCount(0);
   await page.keyboard.press('7');
   await expect(page.locator('[data-magic-rune="fireball"]')).toHaveAttribute('aria-pressed', 'true');
   await aim(page, 'ArrowDown');
@@ -176,7 +176,7 @@ test('an old save loses its extra spells once, with the fade notice shown exactl
   const migrated = await saved(page);
   expect(migrated.unlockedMagic).toEqual([]);
   expect(migrated.selectedMagic).toBe('lightning');
-  await expect(page.locator('[data-magic-rune="fireball"]')).toHaveAttribute('data-locked', 'true');
+  await expect(page.locator('[data-magic-rune="fireball"]')).toHaveCount(0);
   await expect.poll(async () => (await saved(page)).elementalTemples?.fadeNoticePending).toBe(false);
   await releaseSaveWriter(page);
   await reloadApp(page, 45_000);

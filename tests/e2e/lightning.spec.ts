@@ -129,6 +129,7 @@ for (const width of [1280, 390]) {
       s.wildCreatures = []; s.raiders = [];
       // Every rune is earned at an elemental temple now; this spec exercises all four.
       s.unlockedMagic = ['lightning', 'levitation', 'fireball', 'shield'];
+      s.equippedMagic = ['lightning', 'levitation', 'fireball', 'shield'];
       scene.refreshHudNow();
     });
     const runes = page.getByRole('toolbar', { name: 'Magic runes', exact: true });

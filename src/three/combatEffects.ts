@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type CombatEffectKind = 'charge'|'bolt'|'arrow'|'slash'|'impact'|'fizzle'|'snare'|'capture'|'guard'|'heal'|'wind'|'stone'|'dodge';
+export type CombatEffectKind = 'charge'|'bolt'|'arrow'|'slash'|'impact'|'fizzle'|'snare'|'capture'|'guard'|'heal'|'wind'|'stone'|'dodge'|'nova';
 export interface EffectPoint {readonly x:number;readonly y:number;readonly z:number}
 export interface CombatEffectCue {
   readonly kind:CombatEffectKind;
@@ -11,8 +11,10 @@ export interface CombatEffectCue {
   readonly color:number;
   readonly critical?:boolean;
   readonly reducedTo?:EffectPoint;
+  /** Area spells: blast radius in tiles, so the burst matches the damage. */
+  readonly radius?:number;
 }
-export const COMBAT_PALETTE={arcane:0x6ff3dc,ivory:0xffefd0,gold:0xffcb70,leaf:0xa5df85,stone:0xd7ad81,enemy:0xf18f70,mist:0xb9b3f2};
+export const COMBAT_PALETTE={arcane:0x6ff3dc,ivory:0xffefd0,gold:0xffcb70,leaf:0xa5df85,stone:0xd7ad81,enemy:0xf18f70,mist:0xb9b3f2,ember:0xff8a3d};
 const clamp=(x:number):number=>Math.max(0,Math.min(1,x));
 const ease=(x:number):number=>{const t=clamp(x);return t*t*(3-2*t);};
 const MAX_CUES=24,MAX_GLYPHS=192,MAX_SHARDS=512;
@@ -156,7 +158,14 @@ export class CombatEffects {
 
   private draw(cue:CombatEffectCue,t:number):void {
     const {from:f,to:p,color,kind}=cue,fade=1-ease(t),wave=Math.sin(t*Math.PI);
-    if(kind==='charge'){
+    if(kind==='nova'){
+      // A ground ring racing out to the blast radius, with embers thrown along it.
+      const r=(cue.radius??2)*(.25+.75*ease(Math.min(1,t*1.6)));
+      this.glyph(p.x,.07,p.z,r,r,color,fade*.85,0,t*.8,true);
+      this.glyph(p.x,.08,p.z,r*.82,r*.82,COMBAT_PALETTE.gold,fade*.45,1,-t*2,true);
+      this.glyph(p.x,p.y,p.z,.5+t*.6,.5+t*.6,COMBAT_PALETTE.ivory,fade*.6,4,t);
+      for(let i=0;i<28;i++){const a=i*Math.PI*2/28+t;this.shard(p.x+Math.cos(a)*r,.2+Math.sin(i*1.7+t*6)*.15+t*.4,p.z+Math.sin(a)*r,.06*fade,i%4?color:COMBAT_PALETTE.gold,a+t*4,1.8);}
+    }else if(kind==='charge'){
       this.glyph(f.x,.055,f.z,.8,.8,COMBAT_PALETTE.gold,wave*.7,0,-t*.5,true);
       this.glyph(f.x,f.y,f.z,.24+t*.15,.24+t*.15,color,wave*.8,3);
       for(let i=0;i<14;i++){const a=i*2.4+t*3,r=.62*(1-t)+.08;

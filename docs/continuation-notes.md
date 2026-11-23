@@ -1,5 +1,25 @@
 # Elaris development checkpoint
 
+## Deployed, not committed — November 22, 2026 (live `index-LUrQCxrr.js`)
+
+Everything uncommitted in the tree went live together (live entry
+`index-LUrQCxrr.js`, byte-identical to `dist`, precached; save schema 118 /
+content 90):
+
+- **Magic Phase 1** (`magic-and-tools-plan.md`, Status section): 4-slot rune
+  bar + spellbook (📖), Chain Lightning, Flame Nova, Meteor, burn/stun. The new
+  spells are granted only through Admin → Known spells until Phase 3 scrolls.
+  Waits on the user's phone test.
+- Other sessions' pending work: poison mist (`src/three/poisonMist.ts`),
+  carried-blueprint register/scrap moved to the workbench path
+  (`WorldScene`, `inventoryPanel`, `gameplayHud`), garden guide and
+  wow-presentation tweaks.
+
+Checks before deploy: `tsc` clean, 1,710 unit tests pass,
+`tests/e2e/area-spells.spec.ts` and `lightning.spec.ts` pass on the GPU
+config (dev-chrome). `earthTemple.spec.ts` was updated for the loadout but not
+re-run (needs a preview build run).
+
 ## Committed and deployed — November 22, 2026
 
 Every "not committed" deploy below (third-person camera, zoom, framing,

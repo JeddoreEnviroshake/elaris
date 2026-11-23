@@ -53,7 +53,7 @@ export class GardenGuide {
     routeCard.textContent = state.currentArea.key !== '0,0' ? 'Return to Elaris to finish your home garden.'
       : !view.known ? chapter.supplyRun?.blueprintDropId ? 'Recover your dropped discovery paper before visiting a workbench.'
         : view.stored ? `Take the discovery paper from your storage at X ${view.stored.tileX}, Y ${view.stored.tileY}, then bring it to a workbench.`
-          : target ? `Bring the Garden Bed paper to ${target.label} at X ${target.tileX}, Y ${target.tileY}. Register it here or from its Bag action card when nearby.`
+          : target ? `Bring the Garden Bed paper to ${target.label} at X ${target.tileX}, Y ${target.tileY}. Register it here or in the Workbench menu when nearby.`
             : 'The public workbench is unavailable. Build your own Workbench and register the paper nearby.'
         : target ? `Return to your garden at X ${target.tileX}, Y ${target.tileY}. The suggested bed leaves the paddock gate clear. Custom gardens in Elaris count equally.`
           : 'Choose a clear two-by-one spot in Elaris through Build. No existing structures or resources will be moved.';

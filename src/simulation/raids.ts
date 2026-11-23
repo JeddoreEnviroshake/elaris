@@ -8,6 +8,7 @@ import { shellDoorstep } from '../content/interiors';
 import { TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
 import { inTempleSanctuary } from './temples';
 import { magicShieldActive } from './magicStatus';
+import { isSpellStunned } from './spellStatus';
 import { prepareCompanionAttack, finishCompanionAttack } from './companionCombat';
 import { INTERACTION_RANGE_PX, TICKS_PER_SECOND, gameRaiderDefinition, gameToolDefinition, leveledRaiderDefinition } from '../config/balance';
 import { scaleByLevel, spawnLevel } from './enemyLevels';
@@ -455,6 +456,8 @@ function advanceRaiders(state: GameState): RaiderAdvance {
   // Iterated over a copy so defeat can stop the wave immediately without
   // continuing through stale combat decisions.
   for (const raider of [...state.raiders]) {
+    // Stunned by a spell: it neither walks nor swings until the stun ends.
+    if (isSpellStunned(state, 'raider', raider.id)) continue;
     // Roamers are advanced by advanceRoamers; a raid never commands them.
     if (raider.roaming) continue;
     const definition = leveledRaiderDefinition(state, raider);
@@ -932,6 +935,7 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
   // through stale combat decisions.
   for (const roamer of [...state.raiders]) {
     if (!roamer.roaming) continue;
+    if (isSpellStunned(state, 'raider', roamer.id)) continue;
     const definition = leveledRaiderDefinition(state, roamer);
     const home = { x: roamer.homeX ?? roamer.x, y: roamer.homeY ?? roamer.y };
     const foreignHome = outsideArea(home.x, home.y);
