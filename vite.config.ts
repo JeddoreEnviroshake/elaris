@@ -58,7 +58,7 @@ export default defineConfig({
       workbox: {
         // Shared GLB textures are WebP (scripts/webp-shared-textures.py); the
         // models reference them by uri, so they must be precached for offline.
-        globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2,glb,txt}', 'assets/3d/**/*.webp'],
+        globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2,glb,txt,hdr}', 'assets/3d/**/*.webp'],
         // Phaser, Three.js, and the renderer-neutral interior presentation ship
         // in the offline game bundle, above Workbox's conservative 2 MiB default.
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,

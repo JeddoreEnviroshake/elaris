@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openApp, reloadApp, waitForDebugHandles } from './app';
+import { openApp, reloadApp, swipeJump, waitForDebugHandles } from './app';
 import { createInitialState } from '../../src/simulation/state';
 import { createOpeningChapter } from '../../src/content/onboarding';
 import { enterWorldArea } from '../../src/simulation/areas';
@@ -47,7 +47,7 @@ test('Silverfall climb, aqueduct jump, lake overlook and saved two-way shortcut'
   await walk(page, 'y', 52); await walk(page, 'x', 85.8);
   await look(page, 'overhead'); await page.screenshot({ path: info.outputPath('silverfall-aqueduct-overhead.png') });
   await look(page, 'first-person');
-  if (isMobile) await page.getByRole('button', { name: 'Jump', exact: true }).tap(); else await page.keyboard.press('Space');
+  if (isMobile) await swipeJump(page); else await page.keyboard.press('Space');
   await walk(page, 'x', 90); await expect.poll(async () => (await player(page)).elevation).toBe(6600);
   await walk(page, 'x', 119); await walk(page, 'y', 66);
   await action(page, isMobile, 'Read journal');

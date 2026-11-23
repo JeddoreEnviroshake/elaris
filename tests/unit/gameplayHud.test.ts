@@ -774,3 +774,58 @@ describe('blueprint unlock notifications', () => {
     hud.destroy();
   });
 });
+
+describe('drag up from the action button to jump', () => {
+  function pointer(type: string, x: number, y: number): Event {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, detail: 1 });
+    Object.defineProperty(event, 'pointerId', { value: 7 });
+    Object.defineProperty(event, 'isPrimary', { value: true });
+    return event;
+  }
+
+  function setup() {
+    const noop = (): void => {};
+    const onAction = vi.fn();
+    const onJump = vi.fn();
+    const actions = {
+      onAction, onJump, onCraftTool: noop, onCraftSnare: noop, onCraftReinforcedSnare: noop,
+      onCraftArrows: noop, onCraftClothMask: noop, onEnqueueIronSmelt: noop, onCollectFurnace: noop,
+      onEquipTool: noop, onSetCreatureRole: noop, onSetBattleCompanion: noop, onSelectCompanionAbility: noop,
+      onWithdrawFromCache: noop, onWithdrawResourceFromCache: noop, onSpendAttribute: noop,
+      onClaimQuestReward: () => false, onCraftOpened: noop,
+    } as GameplayHudActions;
+    const hud = new GameplayHud(document.body, createInitialState(5), actions);
+    const button = document.querySelector<HTMLButtonElement>('[data-action-button]')!;
+    return { hud, button, onAction, onJump };
+  }
+
+  it('has no dedicated Jump button', () => {
+    setup();
+    expect(document.querySelector('[data-jump-button]')).toBeNull();
+    expect(document.querySelector('[aria-label="Jump"]')).toBeNull();
+  });
+
+  it('a drag upward jumps once and the trailing click does not also act', () => {
+    const { button, onAction, onJump } = setup();
+    button.dispatchEvent(pointer('pointerdown', 100, 100));
+    button.dispatchEvent(pointer('pointermove', 102, 80));
+    expect(onJump).not.toHaveBeenCalled();
+    button.dispatchEvent(pointer('pointermove', 103, 60));
+    button.dispatchEvent(pointer('pointermove', 103, 30));
+    expect(onJump).toHaveBeenCalledTimes(1);
+    button.dispatchEvent(pointer('pointerup', 103, 30));
+    button.dispatchEvent(pointer('click', 103, 30));
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it('a plain tap still acts and a sideways slide never jumps', () => {
+    const { button, onAction, onJump } = setup();
+    button.dispatchEvent(pointer('pointerdown', 100, 100));
+    button.dispatchEvent(pointer('pointerup', 100, 100));
+    button.dispatchEvent(pointer('click', 100, 100));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    button.dispatchEvent(pointer('pointerdown', 100, 100));
+    button.dispatchEvent(pointer('pointermove', 140, 85));
+    expect(onJump).not.toHaveBeenCalled();
+  });
+});

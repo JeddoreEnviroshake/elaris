@@ -156,7 +156,7 @@ export class FishingPanel {
     if (signature === this.signature) return;
     this.signature = signature;
     this.root.style.display = 'flex';
-    // Phones stack Bolt, Jump and the action button higher; sit clear above them.
+    // Portrait phones lift the spell and action buttons; sit clear above them.
     this.root.style.bottom = window.matchMedia?.('(max-width: 600px)').matches ? '250px' : '168px';
     const fighting = session.stage === 'fight';
     this.bar.style.display = fighting ? 'block' : 'none';

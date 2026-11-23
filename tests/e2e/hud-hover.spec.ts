@@ -9,7 +9,7 @@ type Debug = { __game: { scene: { getScene(key: string): {
 
 test('raider details appear only while hovered, without the proximity banner', async ({ page }) => {
   test.setTimeout(120_000);
-  await page.addInitScript(() => localStorage.setItem('elaris.viewMode', 'overhead'));
+  await page.addInitScript(() => localStorage.setItem('elaris.adminViewMode', 'overhead'));
   await openApp(page, 'render=3d', 60_000); await waitForDebugHandles(page);
   const pointer = await page.evaluate(async () => {
     const d = globalThis as unknown as Debug, s = d.__game.scene.getScene('world').state;

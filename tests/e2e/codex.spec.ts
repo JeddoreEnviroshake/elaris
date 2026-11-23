@@ -12,7 +12,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844}]) {
     test.setTimeout(120_000);
     const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
     await page.setViewportSize(viewport);
-    await page.addInitScript(()=>localStorage.setItem('elaris.viewMode','overhead'));
+    await page.addInitScript(()=>localStorage.setItem('elaris.adminViewMode','overhead'));
     await openApp(page,'render=3d',60_000);await waitForDebugHandles(page);
     await page.evaluate(async()=>{
       const scene=(globalThis as unknown as Debug).__game.scene.getScene('world'),s=scene.state;

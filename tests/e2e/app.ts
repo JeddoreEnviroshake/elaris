@@ -15,7 +15,7 @@ export async function openApp(page: Page, query = '', loadingTimeout = 15_000): 
   // Existing scenarios start overhead, then toggle where needed. Keep this
   // fixture explicit now that a fresh player's default is first person.
   await page.addInitScript(() => {
-    if (localStorage.getItem('elaris.viewMode') === null) localStorage.setItem('elaris.viewMode', 'overhead');
+    if (localStorage.getItem('elaris.adminViewMode') === null) localStorage.setItem('elaris.adminViewMode', 'overhead');
   });
   await page.goto(query ? `${APP_URL}&${query}` : APP_URL);
   await enterWorld(page, loadingTimeout);
@@ -57,4 +57,16 @@ export async function navigateApp(page: Page, url: string): Promise<void> {
 export async function waitForDebugHandles(page: Page): Promise<void> {
   await page.waitForFunction(() => '__game' in globalThis && '__renderer3d' in globalThis);
   await expect(page.getByRole('button', { name: 'Menu' })).toBeVisible();
+}
+
+/** Touch jump: a quick drag upward that starts on the action button. */
+export async function swipeJump(page: Page): Promise<void> {
+  const box = await page.locator('[data-action-button]').boundingBox();
+  if (!box) throw new Error('Action button is not on screen');
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 60, { steps: 4 });
+  await page.mouse.up();
 }

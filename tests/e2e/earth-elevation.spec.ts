@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openApp, reloadApp, waitForDebugHandles } from './app';
+import { openApp, reloadApp, swipeJump, waitForDebugHandles } from './app';
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { createOpeningChapter } from '../../src/content/onboarding';
 import { enterWorldArea } from '../../src/simulation/areas';
@@ -61,7 +61,7 @@ test('Earth gallery climbing, safe recovery, bidirectional jumping and elevated 
   await page.keyboard.up('a');
   await expect.poll(async () => (await player(page)).elevation).toBe(2200);
   expect((await player(page)).x / 16).toBeGreaterThanOrEqual(63);
-  if (isMobile) await page.getByRole('button', { name: 'Jump', exact: true }).tap();
+  if (isMobile) await swipeJump(page);
   else await page.keyboard.press('Space');
   await walkX(page, 61, 'left');
   await expect.poll(async () => (await player(page)).elevation).toBe(2200);

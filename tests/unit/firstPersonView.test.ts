@@ -7,6 +7,15 @@ import {
   firstPersonBuildPoint,
   headingFromYaw,
   yawForFacing,
+  thirdPersonCameraPosition,
+  THIRD_PERSON_GROUND_CLEARANCE,
+  THIRD_PERSON_FRAMING_DEGREES,
+  THIRD_PERSON_MIN_DISTANCE,
+  thirdPersonPullIn,
+  THIRD_PERSON_ZOOM_MAX,
+  THIRD_PERSON_ZOOM_MIN,
+  pinchZoomDistance,
+  wheelZoomFactor,
 } from '../../src/three/firstPersonView';
 import { screenToCameraWorldIntent } from '../../src/three/cameraControls';
 import { facingFromHeading } from '../../src/simulation/commands';
@@ -20,11 +29,23 @@ describe('view preference', () => {
     expect(new FirstPersonView().requested).toBe('first-person');
   });
 
-  it('remembers an explicit overhead choice and allows switching back', () => {
+  it('ignores and clears the retired player overhead preference', () => {
+    const values = new Map<string, string>([['elaris.viewMode', 'overhead']]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    });
+    expect(new FirstPersonView().requested).toBe('first-person');
+    expect(values.has('elaris.viewMode')).toBe(false);
+  });
+
+  it('remembers the admin overhead choice and allows switching back', () => {
     const values = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => values.get(key) ?? null,
       setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
     });
     const view = new FirstPersonView();
     expect(view.toggle()).toBe('overhead');
@@ -108,5 +129,112 @@ describe('crosshair target', () => {
 
   it('counts a candidate underfoot as in the cone', () => {
     expect(pickCrosshairTarget({ x: 0, y: 0 }, north, [candidate('underfoot', 2, 2)])?.id).toBe('underfoot');
+  });
+});
+
+describe('third person camera', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const flat = () => 0;
+
+  it.each([[0, -20, 3], [70, 30, 1.5], [-120, 0, 9]])(
+    'keeps the head the same angle below the crosshair (yaw %d, pitch %d, zoom %d)', (yaw, pitchDegrees, zoom) => {
+      const pivot = { x: 10, y: 20, z: 10 };
+      const at = thirdPersonCameraPosition(pivot, yaw, pitchDegrees, flat, zoom);
+      const toPivot = { x: pivot.x - at.x, y: pivot.y - at.y, z: pivot.z - at.z };
+      const forward = groundForward(yaw);
+      const pitch = pitchDegrees * Math.PI / 180;
+      const look = { x: forward.x * Math.cos(pitch), y: Math.sin(pitch), z: forward.y * Math.cos(pitch) };
+      const up = { x: -forward.x * Math.sin(pitch), y: Math.cos(pitch), z: -forward.y * Math.sin(pitch) };
+      const along = toPivot.x * look.x + toPivot.y * look.y + toPivot.z * look.z;
+      const above = toPivot.x * up.x + toPivot.y * up.y + toPivot.z * up.z;
+      expect(along).toBeCloseTo(zoom);
+      // Below the crosshair (negative), by exactly the framing angle.
+      expect(Math.atan2(-above, along) * 180 / Math.PI).toBeCloseTo(THIRD_PERSON_FRAMING_DEGREES);
+    });
+
+  it('stands south of and above the player when looking north', () => {
+    const at = thirdPersonCameraPosition({ x: 0, y: 2, z: 0 }, 0, 0, flat, 3);
+    expect(at.z).toBeCloseTo(3);
+    expect(at.x).toBeCloseTo(0);
+    expect(at.y).toBeGreaterThan(2);
+  });
+
+  it('is lifted above the ground instead of sinking when looking up', () => {
+    const at = thirdPersonCameraPosition({ x: 0, y: 2, z: 0 }, 0, 60, () => 1, 3);
+    expect(at.y).toBeCloseTo(1 + THIRD_PERSON_GROUND_CLEARANCE);
+  });
+
+  it('snaps in at a wall but eases back out', () => {
+    expect(thirdPersonPullIn(3.8, 1.5, 1 / 60)).toBeCloseTo(1.25);
+    expect(thirdPersonPullIn(3.8, 0.1, 1 / 60)).toBe(THIRD_PERSON_MIN_DISTANCE);
+    const out = thirdPersonPullIn(1.25, 10, 0.1);
+    expect(out).toBeGreaterThan(1.25);
+    expect(out).toBeLessThan(3.8);
+    expect(thirdPersonPullIn(3.7, 10, 1)).toBe(3.8);
+  });
+
+  it('zooms with pinch and wheel, clamped and remembered', () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    });
+    expect(pinchZoomDistance(4, 100, 200)).toBeCloseTo(2);
+    expect(pinchZoomDistance(4, 200, 100)).toBeCloseTo(8);
+    expect(pinchZoomDistance(4, 10, 1000)).toBeLessThan(THIRD_PERSON_ZOOM_MIN);
+    expect(pinchZoomDistance(4, 1000, 10)).toBe(THIRD_PERSON_ZOOM_MAX);
+    expect(wheelZoomFactor(100)).toBeGreaterThan(1);
+    expect(wheelZoomFactor(-100)).toBeLessThan(1);
+    const view = new FirstPersonView();
+    const heard = vi.fn();
+    view.onZoom(heard);
+    view.zoomBy(100);
+    expect(view.thirdPersonZoom).toBe(THIRD_PERSON_ZOOM_MAX);
+    expect(heard).toHaveBeenCalledWith(THIRD_PERSON_ZOOM_MAX);
+    view.setThirdPersonZoom(5.25);
+    expect(new FirstPersonView().thirdPersonZoom).toBeCloseTo(5.25);
+  });
+
+  it('zooming in to the minimum enters first person, zooming out leaves it', () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    });
+    const view = new FirstPersonView();
+    expect(view.thirdPerson).toBe(false);
+    expect(view.zoomLevel()).toBe(THIRD_PERSON_ZOOM_MIN);
+    // A tremble at the threshold stays in first person.
+    view.requestZoom(THIRD_PERSON_ZOOM_MIN * 1.03);
+    expect(view.thirdPerson).toBe(false);
+    view.zoomBy(1.2);
+    expect(view.thirdPerson).toBe(true);
+    expect(view.thirdPersonZoom).toBeCloseTo(THIRD_PERSON_ZOOM_MIN * 1.2);
+    view.requestZoom(4);
+    expect(view.thirdPersonZoom).toBe(4);
+    view.requestZoom(THIRD_PERSON_ZOOM_MIN);
+    expect(view.thirdPerson).toBe(true);
+    view.zoomBy(0.9);
+    expect(view.thirdPerson).toBe(false);
+    expect(view.requested).toBe('first-person');
+  });
+
+  it('remembers the choice and tells listeners', () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    });
+    const view = new FirstPersonView();
+    expect(view.thirdPerson).toBe(false);
+    const heard = vi.fn();
+    view.onChange(heard);
+    expect(view.toggleThirdPerson()).toBe(true);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(new FirstPersonView().thirdPerson).toBe(true);
+    expect(view.requested).toBe('first-person');
   });
 });

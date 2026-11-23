@@ -41,7 +41,10 @@ export class SceneFinish {
       'gl_FragColor = texture2D( tDiffuse, vUv );', `
           vec4 frame=texture2D(tDiffuse,vUv);
           vec3 c=frame.rgb; float l=dot(c,vec3(.2126,.7152,.0722));
-          c=mix(vec3(l),c,1.065);
+          // AgX desaturates bright colour; restore it, and add a gentle
+          // contrast around mid-grey so the image is not milky.
+          c=mix(vec3(l),c,1.22);
+          c=.18*pow(max(c,vec3(0.))/.18,vec3(1.14));
           c+=vec3(.014,.006,-.006)*smoothstep(.15,.8,l);
           c+=vec3(-.005,.004,.009)*(1.-smoothstep(.0,.4,l));
           vec2 p=(vUv-.5)*vec2(1.,.85);

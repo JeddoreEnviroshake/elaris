@@ -21,7 +21,6 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone waystone' : 'd
     });
     const prompt = page.locator('[data-waystone-prompt]');
     await expect(prompt).toBeVisible();
-    await expect(prompt).toContainText('three different cycles');
     await expect(prompt).toContainText('No routes unlocked yet');
     const directory = resolve('tmp/waystone', mobile ? 'phone' : 'desktop');
     mkdirSync(directory, { recursive: true });

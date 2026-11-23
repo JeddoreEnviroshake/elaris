@@ -3,7 +3,7 @@ import type { AdminPanel } from './adminPanel';
 import { railButton, uiButton } from './controls';
 
 /**
- * The first-person view's own HUD: the rail toggle, a fixed crosshair dot, the
+ * The first-person view's own HUD: the admin-only overhead toggle, a fixed crosshair dot, the
  * name of whatever is under it, and the second action button (inspect/repair
  * a building), which only exists in first person because world long-press does
  * not.
@@ -13,6 +13,11 @@ import { railButton, uiButton } from './controls';
  */
 export class FirstPersonHud {
   private readonly toggleButton: HTMLButtonElement;
+  private readonly zoomReadout: HTMLDivElement;
+  private zoomReadoutTimer = 0;
+  /** The view the readout last knew, so only a real switch is announced. */
+  private shownThirdPerson: boolean | null = null;
+  private readonly unsubscribeZoom: () => void;
   private readonly crosshair: HTMLDivElement;
   private readonly targetLabel: HTMLDivElement;
   private readonly targetName: HTMLDivElement;
@@ -31,6 +36,31 @@ export class FirstPersonHud {
     this.toggleButton.dataset.viewToggle = '';
     this.toggleButton.removeAttribute('data-rail-button');
     Object.assign(this.toggleButton.style, { position: 'static', minHeight: '44px', width: 'auto', transform: 'none' });
+
+    // While pinching or scrolling, the distance shows for a moment so the
+    // player can tell what they settled on.
+    this.zoomReadout = document.createElement('div');
+    this.zoomReadout.dataset.cameraZoomReadout = '';
+    this.zoomReadout.setAttribute('role', 'status');
+    Object.assign(this.zoomReadout.style, {
+      position: 'absolute',
+      left: '50%',
+      top: 'calc(50% - 46px)',
+      transform: 'translateX(-50%)',
+      padding: '3px 10px',
+      borderRadius: '6px',
+      background: 'rgba(20,30,24,0.72)',
+      color: '#f5ecd6',
+      font: '600 12px system-ui, sans-serif',
+      whiteSpace: 'nowrap',
+      pointerEvents: 'none',
+      zIndex: '9',
+      display: 'none',
+    } satisfies Partial<CSSStyleDeclaration>);
+    parent.appendChild(this.zoomReadout);
+    this.unsubscribeZoom = view.onZoom((distance) => {
+      if (view.thirdPerson) this.showReadout(`Camera distance ${distance.toFixed(1)}`);
+    });
 
     this.crosshair = document.createElement('div');
     this.crosshair.dataset.firstPersonCrosshair = '';
@@ -97,9 +127,19 @@ export class FirstPersonHud {
     this.secondaryButton.dataset.firstPersonSecondary = '';
     Object.assign(this.secondaryButton.style, {
       position: 'absolute',
-      right: 'calc(env(safe-area-inset-right) + 96px)',
-      bottom: 'calc(env(safe-area-inset-bottom) + 40px)',
+      // Its own slot directly above the action button: the thumb cluster is
+      // action + spell side by side on the bottom row, this on the row above.
+      // Fixed width so a long label wraps instead of growing sideways.
+      right: 'calc(env(safe-area-inset-right) + 18px)',
+      bottom: 'calc(env(safe-area-inset-bottom) + 94px)',
+      width: '72px',
       minWidth: '72px',
+      height: '48px',
+      padding: '2px 4px',
+      fontSize: '12px',
+      lineHeight: '1.15',
+      whiteSpace: 'normal',
+      overflow: 'hidden',
       zIndex: '11',
       display: 'none',
     } satisfies Partial<CSSStyleDeclaration>);
@@ -140,6 +180,13 @@ export class FirstPersonHud {
     this.secondaryButton.style.display = showSecondary ? 'block' : 'none';
   }
 
+  private showReadout(text: string): void {
+    this.zoomReadout.textContent = text;
+    this.zoomReadout.style.display = 'block';
+    window.clearTimeout(this.zoomReadoutTimer);
+    this.zoomReadoutTimer = window.setTimeout(() => { this.zoomReadout.style.display = 'none'; }, 1400);
+  }
+
   attachToAdmin(admin: AdminPanel): void {
     admin.mountViewControl(this.toggleButton);
   }
@@ -147,13 +194,21 @@ export class FirstPersonHud {
   private syncToggle(): void {
     const firstPerson = this.view.requested === 'first-person';
     this.toggleButton.setAttribute('aria-pressed', String(firstPerson));
-    this.toggleButton.setAttribute('aria-label', firstPerson ? 'Overhead' : 'First person');
+    this.toggleButton.setAttribute('aria-label', firstPerson ? 'Overhead (admin)' : 'First person');
     const text = this.toggleButton.lastElementChild;
-    if (text) text.textContent = firstPerson ? 'Overhead' : 'First person';
+    if (text) text.textContent = firstPerson ? 'Overhead (admin)' : 'First person';
+    // Zoom crosses between first and third person; say which view landed.
+    if (this.shownThirdPerson !== null && this.shownThirdPerson !== this.view.thirdPerson) {
+      this.showReadout(this.view.thirdPerson ? `Third person · ${this.view.thirdPersonZoom.toFixed(1)}` : 'First person');
+    }
+    this.shownThirdPerson = this.view.thirdPerson;
   }
 
   destroy(): void {
     this.unsubscribe();
+    this.unsubscribeZoom();
+    window.clearTimeout(this.zoomReadoutTimer);
+    this.zoomReadout.remove();
     this.toggleButton.remove();
     this.crosshair.remove();
     this.targetLabel.remove();

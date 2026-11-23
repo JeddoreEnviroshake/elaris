@@ -1,5 +1,147 @@
 # Elaris development checkpoint
 
+## Third-person camera — November 22, 2026 (local)
+
+Players can watch their own character (to see outfits and gear): the
+"3rd person" button left of Menu (`[data-camera-view-toggle]`, in
+`firstPersonHud.ts`) or the V key swaps views; the choice is stored under
+`elaris.thirdPerson`. It is a sub-mode of first person: same look drag,
+movement, crosshair targeting and HUD. The camera sits straight back from a
+pivot just above the head along the look ray (`thirdPersonCameraPosition` in
+`firstPersonView.ts`), so the crosshair still runs through the player; it is
+rigid to the look (no lag), lifted off the ground when looking up, and pulled
+in at once by town buildings/rooms and placed structures behind the player,
+easing back out (`thirdPersonClearance` in `Elaris3DRenderer`). Trees fade as
+occluders; rooms cut away as in overhead. A standing character no longer turns
+its drawn body to the look heading in third person, so the camera can orbit to
+the front (sim facing still follows the look). Deployed November 22, 2026
+(live entry `index-BgvpCQZB.js`, byte-identical to `dist`, precached); not
+committed;
+screenshot spec `tmp/fp/bench/third.spec.ts`. Waits on the user's phone test.
+Zoom (deployed November 22, 2026, live entry `index-DxeAAjln.js`, byte-identical
+to `dist`, precached; not committed): pinch with two fingers on the look pad or scroll
+the wheel to set the third-person distance, 1.5–10 tiles (default 3.8),
+stored as `elaris.thirdPersonZoom`; a "Camera distance N" readout shows above
+the crosshair for 1.4 s. Pinching never turns the view; the finger left
+behind resumes the look drag. Zoom applies at once; walls still pull in.
+The user is choosing a default by feel. Spec `tmp/fp/bench/zoom.spec.ts`.
+Framing (deployed November 22, 2026, live entry `index-h6sf9Elt.js`,
+byte-identical to `dist`, precached; not committed): the user asked that the character not cover
+the crosshair. The camera is now raised in its own up direction by
+zoom × tan 12° (`thirdPersonBoom`), so the top of the head
+(`THIRD_PERSON_PIVOT_HEIGHT`, eye + 0.3) always sits 12° below the crosshair
+at any zoom and pitch; the view direction is still exactly the look. The wall
+check casts five rays (to the lens and ±0.35 tile around it) and also counts
+town buildings that are only fading occluders (the Market), since one ray let
+the lens sit just under an eave.
+Zoom switches views (deployed November 22, 2026 in `index-jLODgzAI.js`; user's request after approving the
+framing): the top-right camera button is gone. First person sits at the near
+end of the zoom scale: in third person, zooming below 1.5 enters first person;
+in first person, a pinch-together or wheel-out past 1.5 × 1.08
+(`THIRD_PERSON_ENTER_FACTOR`, no flicker at the threshold) enters third person
+(`FirstPersonView.requestZoom`). Pinch and wheel now work in first person too.
+The readout announces "First person" / "Third person · N" on a switch. V still
+toggles on desktop. Spec `tmp/fp/bench/switch.spec.ts`.
+
+## Third-person targeting by facing — November 22, 2026 (local)
+
+Third person no longer targets through the crosshair. `pickFacingTarget`
+(`presentation/crosshairTarget.ts`) picks the candidate closest to where the
+character faces: the last way walked (the drawn body holds that heading while
+the camera orbits; sim facing before the first step), within a 60° cone,
+scored as angle + 4° per tile so dead-ahead beats a nearer thing off to the
+side. Reach limits are unchanged. Arrows and spells (`WorldScene.projectileAim`):
+first person flies exactly along the look yaw and pitch with no enemy auto-aim
+(temple parts near the aim still catch it); third person flies at the faced
+target when hittable and in range (raider, creature, resource, damageable
+structure), else the nearest threat, else straight ahead of the body. Snare
+and fishing use the body heading in third person too. Unit spec
+`tests/unit/facingTarget.test.ts`. Deployed November 22, 2026 together with
+"Zoom switches views" (live entry `index-jLODgzAI.js`, byte-identical to
+`dist`, precached); not committed. Waits on the user's phone test.
+
+## Phone thumb layout — November 22, 2026 (local)
+
+Portrait: Jump stayed at +114px while Action/spell lifted to +140px, so it sat
+on the spell button. The cluster now lifts together in `hudLayout.css`
+(Action + spell at 140, Jump + first-person Inspect at 220). The Inspect
+button (`firstPersonHud.ts`) has its own slot above Action, beside Jump, with a
+fixed 72px width so long labels wrap; it used to cover the spell button in
+landscape. Landscape touch (`orientation:landscape and pointer:coarse`): the
+movement zone (`[data-move-zone]`, `touchControls.ts`) is the full-height left
+40% at z 9, under the minimap/HUD; the rest of the canvas is the look pad.
+Deployed November 22, 2026 (live entry `index-DCwbVEDn.js`, byte-identical to
+`dist`, precached); not committed. Waits on the user's phone test.
+
+## Wilderness hills drew twice as tall — November 22, 2026 (local)
+
+Players walked "through" hills in every wilderness area with a bluff. The
+bluff caps were built with the ground mesh's own material; the terrain-relief
+patch dressing the caps therefore also bent the ground, whose vertices already
+hold the heights, so hills drew at double height while the camera followed the
+real height (Iron Crags -2,0 at X 129 Y 98: ground 1.46, drawn ≈2.9). Fix: the
+caps get their own `meadowMaterial` (Elaris3DRenderer `buildWorldSteps`), and
+`TerrainRelief.dress` never patches a `reliefGround` mesh's material (DEV warns
+if one was already patched). Diagnostic Playwright specs: `tmp/fp/bench/`
+(hill2, bisect, pick). Deployed November 22, 2026 (live entry
+`index-U9J1k3x4.js`, byte-identical to `dist`, precached); not committed.
+
+## Aerial view retired — November 22, 2026 (local)
+
+Every player plays in first person. The overhead (aerial) view stays only as
+the Admin panel's "Overhead (admin)" toggle, stored under
+`elaris.adminViewMode`; the retired player key `elaris.viewMode` is ignored
+and removed on load, so no device stays overhead. New features do not need an
+overhead design or overhead tests. E2E scenarios that start overhead now seed
+the admin key. Deployed November 22, 2026 (live entry `index-DmVwgtKH.js`,
+byte-identical to `dist`, precached); not committed.
+
+## Centered, tap-through world messages — November 22, 2026 (local)
+
+Deployed to Firebase Hosting November 22, 2026 from the working tree (live
+entry `index-BtXOuHrf.js`, byte-identical to `dist`, precached by the service
+worker); **not committed**, and the deploy also carries the uncommitted realism
+pass below. The waystone prompt and the area-approach cue left the left-hand
+map column (they grew down over the movement pad) and now live in the HUD's
+top-center navigation header via `WorldNavigator.attachPromptsTo`. Cards are
+compact, translucent and `pointer-events: none`, so taps reach controls under
+them; only their buttons catch taps. Each has an × (`data-prompt-dismiss`): the
+waystone one re-arms when the player walks away, the area one when its text
+changes. Narrow portrait pushes the stack below the minimap
+(`[data-world-prompts]` in `hudLayout.css`). Waits on the user's phone test.
+The waystone e2e intermittently ends on an unrelated `reading 'isReady'` page
+error after the first-person switch.
+
+## Cheap realism pass — November 22, 2026 (local)
+
+Deployed to Firebase Hosting November 22, 2026 from the working tree for the
+user's phone test (live entry `index-DSHiPJie.js`, byte-identical to `dist`,
+precached by the service worker); **not committed**. Direction: grounded,
+Arc Raiders-like mood using only near-free changes, because soft shadows
+previously hurt phone performance. `src/three/realismFinish.ts` holds it:
+AgX tone mapping (exposure ×1.25 over the atmosphere cues), sun ×1.18 and sky
+fill ×0.72, aerial fog patched into the shared fog chunks (eases in from
+`Fog.near`, plus low-ground mist; cues still drive near/far), a 30 Hz shadow
+map cadence (every frame at or below 30 fps), and texel-snapped shadow
+frustum. The output-pass grade in `sceneFinish.ts` gained saturation and a
+mid-grey contrast curve to offset AgX. Bench: desktop GPU 1.9–2.2 ms/frame,
+unchanged from before; shadow pass ≈0.4 ms, halved on average at 60 fps.
+Bench script: `tmp/fp/bench.config.ts`. User approved it on the phone.
+Follow-up, deployed in `index-DmVwgtKH.js` with the aerial-view retirement
+(not committed): ground-contact shading rides the
+terrain-relief patch in `terrainRelief.ts` — lit materials darken sideways
+faces within ~1.1 units of local ground (wall bases, posts, trunks, grass,
+feet); unlit materials are skipped (they broke water and rings when not).
+No measurable frame cost. Unchecked: night, danger and temple lighting.
+Photo sky (deployed November 22, 2026 in live entry `index-CMP4ySWb.js`,
+byte-identical to `dist`, sky file precached; not committed): the user approved downloading Poly Haven's
+CC0 "Kloofendal 48d Partly Cloudy" 1k HDR (1.6 MB) to `public/assets/sky/`
+with `CREDITS.txt`. `photoSkyLighting` in `woodlandLighting.ts` loads it after
+boot, prefilters once at the same 256 size (no recompiles), scales it to the
+generated sky's average brightness (≈1.05) and turns it so its sun matches
+`SUN_OFFSET` (≈π). The generated sky stays as the fallback; `.hdr` is now in
+the service-worker precache. Deferred: texture sets.
+
 ## Fishing Phase 1 — November 22, 2026 (local)
 
 Deployed to Firebase Hosting November 22, 2026 from the verified working tree

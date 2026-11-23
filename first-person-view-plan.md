@@ -28,7 +28,7 @@ level.
 | World taps in first person | Off. Everything a tap did is done by the action button |
 | Second action button | Allowed if one button cannot cover the cases (see Phase 4) |
 | View mode storage | Per device, local only. Never written to GameState or published balance |
-| Default | First person (updated 2026-11-17). Honor saved device preferences; keep Overhead available until its eventual retirement. Existing browser scenarios explicitly select their starting view. |
+| Default | First person for every player. **Aerial/overhead view retired 2026-11-22:** it survives only as an admin toggle (Admin panel, `elaris.adminViewMode`); the old player preference `elaris.viewMode` is ignored and cleared. Do not plan new features for the overhead view. Existing browser scenarios select their starting view through the admin key. |
 
 Hard constraint from the user: the existing 20° camera lean already causes
 motion sickness. Any camera motion that the player's thumb did not directly

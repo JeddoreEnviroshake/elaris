@@ -140,6 +140,8 @@ import { townBuildingShell } from '../content/interiors';
 import {
   FIRST_PERSON_EYE_HEIGHT, FIRST_PERSON_FAR, FIRST_PERSON_FOG_FAR, FIRST_PERSON_FOG_NEAR,
   FIRST_PERSON_FOV_DEGREES, FIRST_PERSON_NEAR, firstPersonView,
+  THIRD_PERSON_PIVOT_HEIGHT, thirdPersonBoom, thirdPersonCameraPosition, thirdPersonPullIn,
+  pinchZoomDistance, wheelZoomFactor,
 } from './firstPersonView';
 import {
   composeHeroEnvironment,
@@ -161,7 +163,7 @@ import { FirstPersonHands, firstPersonHandsFrame } from './firstPersonHands';
 import { DurationWindow, type DurationStats } from '../platform/durationWindow';
 import { softenStreet, woodlandSurfaceTextureSteps } from './woodlandSurface';
 import { updateUnderstory } from './woodlandUnderstory';
-import { woodlandLighting } from './woodlandLighting';
+import { photoSkyLighting, woodlandLighting } from './woodlandLighting';
 import { createGroveTree } from './groveTree';
 import { buildSettlementCraft } from './settlementCraft';
 import { RegionalTrees, batchedTreeCutaway } from './regionalTrees';
@@ -177,6 +179,10 @@ import { earthExteriorSolidTile } from '../content/earthTempleExterior';
 // Elemental temples, grey placeholders (Claude): interior parts, boss, storm rings. See templePlaceholders/shared.ts.
 import { TemplePlaceholderScene } from './templePlaceholders';
 import { FishingLineVisual } from './fishingLine';
+import { AGX_EXPOSURE_SCALE, DAYLIGHT_AMBIENT_SCALE, DAYLIGHT_SUN_SCALE, installAerialFog, REALISM_TONE_MAPPING, ShadowCadence, snapSunToTexels } from './realismFinish';
+
+/** Where the sun sits relative to the view focus; its direction never changes. */
+const SUN_OFFSET = new THREE.Vector3(-24, 34, -18);
 
 const WORLD_UNIT_PX = TILE_SIZE;
 
@@ -341,6 +347,20 @@ interface TownRoomEntry {
 
 /** Height the overhead cutaway clips a shell to while the player is inside it. */
 const TOWN_CUTAWAY_HEIGHT = 1.3;
+/** How far around the third-person lens the wall check looks, in tiles. */
+const THIRD_PERSON_LENS_MARGIN = 0.35;
+
+/**
+ * Visible itself and through every ancestor, and not a label. Faded occluders
+ * still count: skipping them would let the camera back in, unfade them and
+ * pull in again every few frames.
+ */
+function isDrawn(object: THREE.Object3D): boolean {
+  for (let node: THREE.Object3D | null = object; node; node = node.parent) {
+    if (!node.visible || node.userData.worldLabel) return false;
+  }
+  return true;
+}
 /** A cut plane parked here clips nothing. */
 const TOWN_CUT_OPEN = 1e4;
 /** Town doors open inward; placed doors keep DOOR_OPEN_ANGLE. */
@@ -498,15 +518,26 @@ export class Elaris3DRenderer {
   );
   /** Whether the last overworld frame was drawn in first person. */
   private firstPersonFrame = false;
+  /** Whether the last first-person frame was drawn from behind the character. */
+  private thirdPersonFrame = false;
+  /** Third person's current boom length: walls pull it in, open ground lets it back out. */
+  private thirdPersonDistance = firstPersonView.thirdPersonZoom;
+  /** The zoom the last frame used, so a zoom gesture moves the camera at once. */
+  private thirdPersonZoomFrame = firstPersonView.thirdPersonZoom;
+  /** A two-finger pinch on the look pad: zooms, and crosses between first and third person. */
+  private pinch: { id: number; x: number; y: number; startSpread: number; startZoom: number } | null = null;
+  private readonly thirdPersonRay = new THREE.Raycaster();
   /** The pointer currently dragging the first-person look, if any. */
   private lookPointer: { id: number; x: number; y: number } | null = null;
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly shadowCadence: ShadowCadence;
   private readonly graphicsDevice: string;
   private performanceMode = false;
   private readonly finish: SceneFinish;
   private readonly contactShadows = new ContactShadows();
   private readonly terrainRelief = new TerrainRelief();
   private environmentTarget: THREE.WebGLRenderTarget | null = null;
+  private environmentScale = 1;
   private readonly regionalTrees=new RegionalTrees();
   private disposed = false;
   private readonly resourceGrounding = new ResourceGrounding();
@@ -704,16 +735,18 @@ export class Elaris3DRenderer {
     this.liveState = state;
     this.state = state;
     // Scene antialiasing belongs to the composer's target; the output is a quad.
+    installAerialFog();
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     const gl = this.renderer.getContext();
     const deviceInfo = gl.getExtension('WEBGL_debug_renderer_info');
     this.graphicsDevice = String(gl.getParameter(deviceInfo ? deviceInfo.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
     this.performanceMode = usePerformanceGraphics(graphicsSettings.preference, this.graphicsDevice);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMapping = REALISM_TONE_MAPPING;
+    this.renderer.toneMappingExposure = 1.04 * AGX_EXPOSURE_SCALE;
     this.renderer.shadowMap.enabled = !this.performanceMode;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.shadowCadence = new ShadowCadence(this.renderer);
     // The overhead cutaway clips a town building's roof and upper walls while
     // the player is inside it.
     this.renderer.localClippingEnabled = true;
@@ -779,6 +812,8 @@ export class Elaris3DRenderer {
     window.addEventListener('pointerdown', this.onWorldPointerDown);
     window.addEventListener('pointermove', this.onWorldPointerMove);
     window.addEventListener('pointerup', this.onWorldPointerUp);
+    window.addEventListener('pointercancel', this.onWorldPointerUp);
+    this.renderer.domElement.addEventListener('wheel', this.onWorldWheel, { passive: false });
     window.addEventListener('pointercancel', this.cancelHeldPointer);
     this.resize();
     this.rebuildWorld();
@@ -890,6 +925,8 @@ export class Elaris3DRenderer {
     window.removeEventListener('pointerdown', this.onWorldPointerDown);
     window.removeEventListener('pointermove', this.onWorldPointerMove);
     window.removeEventListener('pointerup', this.onWorldPointerUp);
+    window.removeEventListener('pointercancel', this.onWorldPointerUp);
+    this.renderer.domElement.removeEventListener('wheel', this.onWorldWheel);
     window.removeEventListener('pointercancel', this.cancelHeldPointer);
     this.cancelHeldPointer();
     this.retireSpare();
@@ -924,6 +961,16 @@ export class Elaris3DRenderer {
     this.environmentTarget = woodlandLighting(this.renderer);
     this.scene.environment = this.environmentTarget.texture;
     this.scene.environmentIntensity = .32;
+    // Swap in the photographed sky once it has loaded; the generated one
+    // stays if it cannot (offline before first cache, or a load failure).
+    void photoSkyLighting(this.renderer, SUN_OFFSET).then(sky => {
+      if (this.disposed) { sky.target.dispose(); return; }
+      this.environmentTarget?.dispose();
+      this.environmentTarget = sky.target;
+      this.scene.environment = sky.target.texture;
+      this.scene.environmentRotation.set(0, sky.rotationY, 0);
+      this.environmentScale = sky.intensityScale;
+    }, error => console.warn('Photo sky unavailable; keeping the generated sky.', error));
     this.scene.background = new THREE.Color(0x9fcbb5);
     this.scene.fog = new THREE.Fog(0x9fcbb5, 32, 72);
 
@@ -986,13 +1033,31 @@ export class Elaris3DRenderer {
     return this.firstPersonFrame ? this.firstPersonCamera : this.camera;
   }
 
+  /** Scroll wheel over the world zooms the third-person camera. */
+  private readonly onWorldWheel = (event: WheelEvent): void => {
+    if (!firstPersonView.active) return;
+    event.preventDefault();
+    firstPersonView.zoomBy(wheelZoomFactor(event.deltaY, event.deltaMode));
+  };
+
   private readonly onWorldPointerDown = (event: PointerEvent): void => {
     if (event.button !== 0 || !this.isWorldCanvas(event.target)) return;
     if (firstPersonView.active) {
       // In first person the canvas is a look pad: drags turn, taps do nothing.
       // HUD buttons and the movement pad sit above it and keep their pointers.
       this.cancelHeldPointer();
-      if (this.lookPointer) return;
+      if (this.lookPointer) {
+        // A second finger on the look pad pinches the third-person zoom.
+        if (!this.pinch && event.pointerId !== this.lookPointer.id) {
+          const spread = Math.hypot(event.clientX - this.lookPointer.x, event.clientY - this.lookPointer.y);
+          if (spread > 8) {
+            this.pinch = { id: event.pointerId, x: event.clientX, y: event.clientY, startSpread: spread, startZoom: firstPersonView.zoomLevel() };
+            try { this.renderer.domElement.setPointerCapture(event.pointerId); } catch { /* capture is optional */ }
+            event.preventDefault();
+          }
+        }
+        return;
+      }
       this.lookPointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
       try { this.renderer.domElement.setPointerCapture(event.pointerId); } catch { /* capture is optional */ }
       event.preventDefault();
@@ -1029,6 +1094,14 @@ export class Elaris3DRenderer {
 
   private readonly onWorldPointerMove = (event: PointerEvent): void => {
     const look = this.lookPointer;
+    const pinch = this.pinch;
+    if (look && pinch && (pinch.id === event.pointerId || look.id === event.pointerId)) {
+      // While pinching, neither finger turns the view: zoom only.
+      if (pinch.id === event.pointerId) { pinch.x = event.clientX; pinch.y = event.clientY; }
+      else { look.x = event.clientX; look.y = event.clientY; }
+      firstPersonView.requestZoom(pinchZoomDistance(pinch.startZoom, pinch.startSpread, Math.hypot(pinch.x - look.x, pinch.y - look.y)));
+      return;
+    }
     if (look && look.id === event.pointerId) {
       // Applied straight from the finger: no smoothing, no inertia.
       if (firstPersonView.active) {
@@ -1061,6 +1134,12 @@ export class Elaris3DRenderer {
   };
 
   private readonly onWorldPointerUp = (event: PointerEvent): void => {
+    if (this.pinch && (this.pinch.id === event.pointerId || this.lookPointer?.id === event.pointerId)) {
+      // The finger left behind carries on as the look drag from where it is.
+      if (this.lookPointer?.id === event.pointerId) this.lookPointer = { id: this.pinch.id, x: this.pinch.x, y: this.pinch.y };
+      this.pinch = null;
+      return;
+    }
     if (this.lookPointer?.id === event.pointerId) {
       this.lookPointer = null;
       return;
@@ -1680,7 +1759,15 @@ export class Elaris3DRenderer {
     this.buildFieldSites();
     yield;
     yield* this.buildLandscapeTerrainSteps();
-    if (isWildernessArea(this.state.currentArea)) this.worldRoot.add(yield* buildWildernessSteps(this.state, ground.material));
+    if (isWildernessArea(this.state.currentArea)) {
+      // Bluff tops need their own copy of the ground material. The relief
+      // patch bends whatever it dresses; on the shared material it would also
+      // bend the ground, whose vertices already hold the hill heights, so
+      // every hill drew twice as tall as the camera walks.
+      const capMaterial = meadowMaterial(palette.ground, this.woodlandSurface, this.state.currentArea.theme, undefined, undefined, this.state.currentArea);
+      delete capMaterial.userData.ownedTextures; // The ground owns the surface texture.
+      this.worldRoot.add(yield* buildWildernessSteps(this.state, capMaterial));
+    }
     if (this.state.currentArea.key === SILVERFALL.areaKey) {
       this.world.silverfall = new SilverfallArt(this.state);
       this.worldRoot.add(this.world.silverfall.root);
@@ -2473,7 +2560,7 @@ export class Elaris3DRenderer {
    * the roof is the ceiling), and move the shared room light into it.
    */
   private updateTownRooms(player: { x: number; z: number }, firstPerson: boolean, focusedHotspot: string | null,
-    time: number, deltaSeconds: number, reducedMotion: boolean): TownRoomEntry | null {
+    time: number, deltaSeconds: number, reducedMotion: boolean, thirdPerson = false): TownRoomEntry | null {
     let inside: TownRoomEntry | null = null;
     for (const entry of this.townRooms) {
       const prefix = `${entry.room.building.id}:`;
@@ -2486,7 +2573,9 @@ export class Elaris3DRenderer {
       // First person hides every world label; overhead, a building's own sign
       // is hidden only while the player is inside it.
       entry.label.visible = !firstPerson && !playerInside;
-      const cutaway = playerInside && !firstPerson && entry.room.shell.kind === 'room';
+      // Third person's camera stands behind the player, often outside the
+      // walls, so the room is cut away as it is overhead.
+      const cutaway = playerInside && (!firstPerson || thirdPerson) && entry.room.shell.kind === 'room';
       const current = entry.cut.constant >= TOWN_CUT_OPEN ? 6 : entry.cut.constant;
       const target = cutaway ? TOWN_CUTAWAY_HEIGHT : 6;
       const next = reducedMotion ? target : current + (target - current) * (1 - Math.pow(0.0005, deltaSeconds));
@@ -3817,6 +3906,7 @@ export class Elaris3DRenderer {
     if (performanceMode !== this.performanceMode) {
       this.performanceMode = performanceMode;
       this.renderer.shadowMap.enabled = !performanceMode;
+      this.shadowCadence.invalidate();
       this.finish.performanceMode = performanceMode;
       this.resize();
       this.renderIntervals = new DurationWindow(240);
@@ -3934,12 +4024,18 @@ export class Elaris3DRenderer {
 
     const firstPerson = firstPersonView.active;
     if (firstPerson !== this.firstPersonFrame) this.setFirstPersonFrame(firstPerson);
+    // Third person shares first person's controls, HUD and targeting; only
+    // the camera steps back and the character's own body is drawn.
+    const thirdPerson = firstPerson && firstPersonView.thirdPerson;
+    if (thirdPerson !== this.thirdPersonFrame) this.setThirdPersonFrame(thirdPerson);
     // The eye is inside the rig, so the local body is hidden; its ground
     // contact shadow is drawn separately and stays.
-    this.actorRoot.visible = !firstPerson;
+    this.actorRoot.visible = !firstPerson || thirdPerson;
     if (firstPerson) {
-      this.mountRoot.visible = false;
-      this.boatHull.visible = false;
+      if (!thirdPerson) {
+        this.mountRoot.visible = false;
+        this.boatHull.visible = false;
+      }
       this.playerRing.visible = false;
     }
 
@@ -3971,17 +4067,37 @@ export class Elaris3DRenderer {
       // rotation is the look state itself, with no easing. The sun and the
       // shadow frustum follow the player through cameraTarget.
       this.cameraTarget.set(player.x, groundHeight, player.z);
-      this.firstPersonCamera.position.set(player.x, groundHeight + FIRST_PERSON_EYE_HEIGHT + elevation, player.z);
+      if (thirdPerson) {
+        // Rigidly behind the head along the look ray: no follow lag either.
+        const pivot = { x: player.x, y: groundHeight + THIRD_PERSON_PIVOT_HEIGHT + elevation, z: player.z };
+        const clear = this.thirdPersonClearance(pivot, firstPersonView.look.yawDegrees, firstPersonView.look.pitchDegrees);
+        const zoom = firstPersonView.thirdPersonZoom;
+        // A zoom the player asked for applies at once; only recovering from
+        // a wall eases out.
+        if (zoom !== this.thirdPersonZoomFrame) {
+          this.thirdPersonZoomFrame = zoom;
+          this.thirdPersonDistance = thirdPersonPullIn(0, clear, Infinity, zoom);
+        }
+        this.thirdPersonDistance = thirdPersonPullIn(this.thirdPersonDistance, clear, deltaSeconds, zoom);
+        const at = thirdPersonCameraPosition(
+          pivot, firstPersonView.look.yawDegrees, firstPersonView.look.pitchDegrees,
+          (x, z) => this.terrainRelief.heightAt(x, z), this.thirdPersonDistance,
+        );
+        this.firstPersonCamera.position.set(at.x, at.y, at.z);
+      } else {
+        this.firstPersonCamera.position.set(player.x, groundHeight + FIRST_PERSON_EYE_HEIGHT + elevation, player.z);
+      }
       this.firstPersonCamera.rotation.set(
         THREE.MathUtils.degToRad(firstPersonView.look.pitchDegrees),
         THREE.MathUtils.degToRad(firstPersonView.look.yawDegrees),
         0,
       );
-      this.firstPersonHands.update(firstPersonHandsFrame(this.state, presentation));
+      if (!thirdPerson) this.firstPersonHands.update(firstPersonHandsFrame(this.state, presentation));
     }
     // Batched neighbour trees thin out between the camera and the player.
     batchedTreeCutaway.player.value.set(player.x, groundHeight + 1, player.z);
-    if (firstPerson) batchedTreeCutaway.camera.value.copy(batchedTreeCutaway.player.value);
+    if (thirdPerson) batchedTreeCutaway.camera.value.copy(this.firstPersonCamera.position);
+    else if (firstPerson) batchedTreeCutaway.camera.value.copy(batchedTreeCutaway.player.value);
     else batchedTreeCutaway.camera.value.copy(this.camera.position);
     this.lightPool.update(this.scene, player);
     this.placementRangeRing.visible = placementActive;
@@ -3996,7 +4112,7 @@ export class Elaris3DRenderer {
     for (const building of this.state.buildings) {
       if (buildableById(building.definitionId).layer !== 'ceiling') continue;
       const root = this.entityVisuals.get(`building:${building.id}`)?.root;
-      if (root) root.visible = firstPerson || placementActive || presentation?.selection != null
+      if (root) root.visible = (firstPerson && !thirdPerson) || placementActive || presentation?.selection != null
         || Math.hypot(root.position.x - player.x, root.position.z - player.z) > 2.5;
     }
     this.updateTargetStatus(activeTarget);
@@ -4004,7 +4120,7 @@ export class Elaris3DRenderer {
     this.updateAmbientMotion(time, reducedMotion, activeTarget,deltaSeconds);
     this.updateDoorSwings(player.x, player.z, deltaSeconds, reducedMotion);
     const insideRoom = this.updateTownRooms(player, firstPerson,
-      activeTarget?.kind === 'town-hotspot' ? activeTarget.id : null, time, deltaSeconds, reducedMotion);
+      activeTarget?.kind === 'town-hotspot' ? activeTarget.id : null, time, deltaSeconds, reducedMotion, thirdPerson);
     this.syncRaiders(time, deltaSeconds, reducedMotion);
     this.syncWorkerCreatures(time, reducedMotion);
     this.syncFollowerCreatures(time,deltaSeconds,pose,reducedMotion,presentation?.gatherAssistance);
@@ -4022,9 +4138,11 @@ export class Elaris3DRenderer {
     updateTreeWind(time, reducedMotion);
     updateUnderstory(time, reducedMotion);
     // Nothing stands between an eye-level camera and the player.
+    // Third person fades buildings and trees between the camera and the player.
     if (!firstPerson) this.updateOccluders(player, deltaSeconds, insideRoom?.shell ?? null);
+    else if (thirdPerson) this.updateOccluders(player, deltaSeconds, insideRoom?.shell ?? null, this.firstPersonCamera.position);
     this.updateAtmosphere(time, reducedMotion);
-    if (firstPerson) this.firstPersonHands.lightFrom(this.hemisphere, this.sun, this.firstPersonCamera);
+    if (firstPerson && !thirdPerson) this.firstPersonHands.lightFrom(this.hemisphere, this.sun, this.firstPersonCamera);
     if (firstPerson && this.scene.fog instanceof THREE.Fog) {
       // Pulled in so the edge of the loaded area is never visible; a denser
       // danger fog still wins. The clear colour already equals the fog's.
@@ -4042,28 +4160,104 @@ export class Elaris3DRenderer {
     for (const root of this.scene.children) {
       if (root !== this.woodlandSky.mesh) this.terrainRelief.dress(root);
     }
+    this.shadowCadence.tick(time);
     this.finish.render();
+  }
+
+  /**
+   * How far the third-person camera can back away from the pivot before a
+   * wall, fence, town building or placed structure would stand between it and
+   * the player. Only nearby solid things are tested, never grass or trees
+   * (trees fade instead), so it stays cheap enough for every frame.
+   */
+  private thirdPersonClearance(pivot: { x: number; y: number; z: number }, yawDegrees: number, pitchDegrees: number): number {
+    const distance = firstPersonView.thirdPersonZoom;
+    const reach = distance + 1;
+    const blockers: THREE.Object3D[] = [];
+    for (const entry of this.townRooms) {
+      const f = entry.room.building.footprint;
+      const dx = Math.max(f.tileX - pivot.x, 0, pivot.x - (f.tileX + f.tilesWide));
+      const dz = Math.max(f.tileY - pivot.z, 0, pivot.z - (f.tileY + f.tilesHigh));
+      if (Math.hypot(dx, dz) > reach) continue;
+      blockers.push(entry.shell);
+      if (entry.ready && entry.room.root.visible) blockers.push(entry.room.root);
+    }
+    for (const building of this.state.buildings) {
+      const root = this.entityVisuals.get(`building:${building.id}`)?.root;
+      if (root?.visible && Math.hypot(root.position.x - pivot.x, root.position.z - pivot.z) < reach + 2) blockers.push(root);
+    }
+    // Town buildings without a walk-in room (the market stalls, say) are
+    // fading occluders; they still stop the camera.
+    const at = new THREE.Vector3();
+    for (const occluder of this.occluders) {
+      if (occluder.scope !== 'world') continue;
+      occluder.object.getWorldPosition(at);
+      if (Math.hypot(at.x - pivot.x, at.z - pivot.z) < reach + occluder.radius) blockers.push(occluder.object);
+    }
+    if (!blockers.length) return distance;
+    // Rays from the pivot to where the camera would be and to four points
+    // around it, so an eave or wall just beside the lens counts as well as
+    // one straight behind. Each hit is turned back into zoom units: the
+    // fraction of the way along its ray times the zoom distance.
+    const boom = thirdPersonBoom(yawDegrees, pitchDegrees);
+    const origin = new THREE.Vector3(pivot.x, pivot.y, pivot.z);
+    const camera = origin.clone().add(new THREE.Vector3(boom.x, boom.y, boom.z).multiplyScalar(distance));
+    const yaw = THREE.MathUtils.degToRad(yawDegrees);
+    const pitch = THREE.MathUtils.degToRad(pitchDegrees);
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const up = new THREE.Vector3(Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), Math.cos(yaw) * Math.sin(pitch));
+    const margin = THIRD_PERSON_LENS_MARGIN;
+    const targets = [camera,
+      camera.clone().addScaledVector(right, margin), camera.clone().addScaledVector(right, -margin),
+      camera.clone().addScaledVector(up, margin), camera.clone().addScaledVector(up, -margin)];
+    this.thirdPersonRay.camera = this.firstPersonCamera;
+    this.thirdPersonRay.near = 0.2;
+    let clear = distance;
+    for (const target of targets) {
+      const span = target.clone().sub(origin);
+      const length = span.length();
+      this.thirdPersonRay.set(origin, span.normalize());
+      this.thirdPersonRay.far = length;
+      for (const hit of this.thirdPersonRay.intersectObjects(blockers, true)) {
+        if (!(hit.object as THREE.Mesh).isMesh || !isDrawn(hit.object)) continue;
+        clear = Math.min(clear, hit.distance / length * distance);
+        break;
+      }
+    }
+    return clear;
+  }
+
+  /** Hands belong to the eye view only; leaving third person clears its occluder fades. */
+  private setThirdPersonFrame(enabled: boolean): void {
+    this.thirdPersonFrame = enabled;
+    const hands = this.firstPersonFrame && !enabled;
+    this.firstPersonHands.setVisible(hands);
+    this.finish.setForegroundEnabled(hands);
+    if (!enabled) this.resetOccluders();
+  }
+
+  private resetOccluders(): void {
+    for (const occluder of this.occluders) {
+      occluder.opacity = 1;
+      occluder.materials.forEach((material, index) => {
+        material.opacity = occluder.baseOpacity[index]!;
+        material.depthWrite = true;
+      });
+    }
   }
 
   /** Swap the composer's camera and undo occluder fades when first person starts or ends. */
   private setFirstPersonFrame(enabled: boolean): void {
     this.firstPersonFrame = enabled;
-    this.firstPersonHands.setVisible(enabled);
-    this.finish.setForegroundEnabled(enabled);
+    const hands = enabled && !this.thirdPersonFrame;
+    this.firstPersonHands.setVisible(hands);
+    this.finish.setForegroundEnabled(hands);
     this.woodlandSky.mesh.visible = enabled;
     // Existing labels and labels created later both follow the active view.
     this.scene.traverse(child => { if (child.userData.worldLabel) child.visible = !enabled; });
     this.lookPointer = null;
     this.finish.setCamera(enabled ? this.firstPersonCamera : this.camera);
-    if (enabled) {
-      for (const occluder of this.occluders) {
-        occluder.opacity = 1;
-        occluder.materials.forEach((material, index) => {
-          material.opacity = occluder.baseOpacity[index]!;
-          material.depthWrite = true;
-        });
-      }
-    }
+    if (enabled) this.resetOccluders();
   }
 
   /** The overworld rig's heading: the direction of travel under free movement. */
@@ -4092,9 +4286,14 @@ export class Elaris3DRenderer {
     }
     // Facing that changes while standing still (pushing into a wall, a d-pad
     // tap that was blocked) still turns the character to that side.
+    // Third person is the exception: the look heading turns the sim facing
+    // while standing, but the drawn body holds still so the camera can orbit
+    // round to the front of the outfit.
     if (facing !== this.travelFacing) {
       this.travelFacing = facing;
-      if (time - this.travelMovedAt > 150) this.travelAngle = this.facingAngleFor(facing);
+      if (time - this.travelMovedAt > 150 && !(firstPersonView.active && firstPersonView.thirdPerson)) {
+        this.travelAngle = this.facingAngleFor(facing);
+      }
     }
   }
 
@@ -4163,8 +4362,9 @@ export class Elaris3DRenderer {
     });
   }
 
-  private updateOccluders(player: { x: number; z: number }, deltaSeconds: number, exempt: THREE.Object3D | null = null): void {
-    const camera = { x: this.camera.position.x, z: this.camera.position.z };
+  private updateOccluders(player: { x: number; z: number }, deltaSeconds: number, exempt: THREE.Object3D | null = null,
+    from: THREE.Vector3 = this.camera.position): void {
+    const camera = { x: from.x, z: from.z };
     const easing = 1 - Math.pow(0.001, deltaSeconds);
     const worldPosition = new THREE.Vector3();
     for (const occluder of this.occluders) {
@@ -4224,23 +4424,17 @@ export class Elaris3DRenderer {
       this.scene.fog.near = cue.fogNear*fogScale;
       this.scene.fog.far = cue.fogFar*fogScale;
     }
-    this.renderer.toneMappingExposure = cue.exposure;
-    this.scene.environmentIntensity = .30 - cue.night * .24;
+    this.renderer.toneMappingExposure = cue.exposure * AGX_EXPOSURE_SCALE;
+    this.scene.environmentIntensity = (.30 - cue.night * .24) * this.environmentScale;
     this.sun.color.setHex(cue.sunColor);
     this.fill.color.setHex(cue.fillColor);
-    this.sun.intensity = cue.sunIntensity + pulse;
-    this.hemisphere.intensity = cue.hemisphereIntensity;
+    this.sun.intensity = (cue.sunIntensity + pulse) * DAYLIGHT_SUN_SCALE;
+    this.hemisphere.intensity = cue.hemisphereIntensity * DAYLIGHT_AMBIENT_SCALE;
     this.hemisphere.color.copy(sky).lerp(new THREE.Color(0xe8f4dc), 0.28);
     this.hemisphere.groundColor.set(palette.ground).multiplyScalar(0.48 + cue.night * 0.16);
     this.fill.intensity = cue.fillIntensity - pulse * 0.35;
     this.playerLight.intensity = 0.28 + cue.twilight * 0.48 + cue.night * 1.08;
-    this.sun.target.position.copy(this.cameraTarget);
-    this.sun.position.set(
-      this.cameraTarget.x - 24,
-      34,
-      this.cameraTarget.z - 18,
-    );
-    this.sun.target.updateMatrixWorld();
+    snapSunToTexels(this.sun, this.cameraTarget, SUN_OFFSET);
     if(this.state.templeInstance) {
       const chamberSky=new THREE.Color(0x263a30);
       this.scene.background=chamberSky;
@@ -4249,7 +4443,7 @@ export class Elaris3DRenderer {
       }
       this.hemisphere.color.setHex(0xc9d8b5);this.hemisphere.groundColor.setHex(0x384b3d);
       this.hemisphere.intensity=1.25;this.sun.intensity=.65;this.fill.intensity=.45;
-      this.sun.color.setHex(0xf0d6a3);this.renderer.toneMappingExposure=1.15;
+      this.sun.color.setHex(0xf0d6a3);this.renderer.toneMappingExposure=1.15*AGX_EXPOSURE_SCALE;
     }
     this.updateLandmarkBeacon(time, reducedMotion, cue.night + cue.twilight * 0.3);
     this.syncFieldSiteCrates();

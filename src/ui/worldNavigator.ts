@@ -33,12 +33,47 @@ export function worldCoordinates(x: number, y: number): { x: number; y: number }
   return { x: toTile(x), y: toTile(y) };
 }
 
+/** A compact, see-through message card that never swallows taps itself. */
+function promptCard(): HTMLDivElement {
+  const card = document.createElement('div');
+  Object.assign(card.style, {
+    display: 'none', alignItems: 'center', gap: '4px 6px', boxSizing: 'border-box',
+    width: 'min(250px, 100%)', padding: '5px 5px 5px 9px', borderRadius: '8px',
+    background: 'rgba(9,24,18,0.72)', border: '1px solid rgba(184,164,115,0.45)',
+    color: '#e8f0ea', font: '11px system-ui, sans-serif', lineHeight: '1.35',
+    pointerEvents: 'none',
+  } satisfies Partial<CSSStyleDeclaration>);
+  return card;
+}
+
+function dismissButton(label: string, onClick: () => void): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = '×';
+  button.dataset.promptDismiss = '';
+  button.setAttribute('aria-label', label);
+  Object.assign(button.style, {
+    flex: '0 0 auto', width: '26px', height: '26px', padding: '0', border: '0',
+    borderRadius: '6px', background: 'rgba(255,255,255,0.08)', color: '#e8d9aa',
+    font: '700 16px/1 system-ui, sans-serif', cursor: 'pointer',
+    pointerEvents: 'auto', touchAction: 'manipulation',
+  } satisfies Partial<CSSStyleDeclaration>);
+  button.addEventListener('click', onClick);
+  return button;
+}
+
 /** Compact, clickable map and live coordinate readout for orientation. */
 export class WorldNavigator {
   private readonly root: HTMLDivElement;
   private readonly waystonePrompt: HTMLDivElement;
   private readonly waystoneStatus: HTMLDivElement;
   private readonly waystoneButton: HTMLButtonElement;
+  private readonly waystoneDismiss: HTMLButtonElement;
+  private readonly prompts: HTMLDivElement;
+  private readonly areaApproachCard: HTMLDivElement;
+  private readonly areaApproachDismiss: HTMLButtonElement;
+  private waystoneDismissed = false;
+  private dismissedApproach = '';
   private readonly mapPanel: HTMLDivElement;
   private readonly coordinates: HTMLDivElement;
   private readonly areaApproach: HTMLDivElement;
@@ -229,39 +264,49 @@ export class WorldNavigator {
     } satisfies Partial<CSSStyleDeclaration>);
     this.questList.append(this.questTitle, this.questObjective);
     this.questPanel.append(this.questButton, this.questList);
+    // Contextual messages sit top-center under the compass, never in the left
+    // column where they used to grow down over the movement pad. The cards are
+    // tap-through (pointer-events none) so a tap meant for a control underneath
+    // still lands; only their own buttons catch taps. Each has an × to dismiss.
+    this.prompts = document.createElement('div');
+    this.prompts.dataset.worldPrompts = '';
+    Object.assign(this.prompts.style, {
+      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px',
+      width: '100%', pointerEvents: 'none', textShadow: 'none',
+    } satisfies Partial<CSSStyleDeclaration>);
+
+    this.areaApproachCard = promptCard();
     this.areaApproach = document.createElement('div');
     this.areaApproach.dataset.areaApproach = '';
     this.areaApproach.setAttribute('role', 'status');
     Object.assign(this.areaApproach.style, {
-      display: 'none', width: '190px', boxSizing: 'border-box',
-      padding: '7px 9px', borderRadius: '7px',
-      background: 'rgba(9,20,14,0.88)', border: '1px solid rgba(232,217,170,0.3)',
-      color: '#e8d9aa', font: '600 12px system-ui, sans-serif',
-      lineHeight: '1.4', whiteSpace: 'pre-line', pointerEvents: 'none',
+      display: 'none', flex: '1', color: '#e8d9aa', font: '600 11px system-ui, sans-serif',
+      lineHeight: '1.35', whiteSpace: 'pre-line', textAlign: 'center',
     } satisfies Partial<CSSStyleDeclaration>);
-    this.root.append(this.mapPanel, this.areaApproach, this.questPanel, this.mapToggleButton);
-    this.waystonePrompt = document.createElement('div');
+    this.areaApproachDismiss = dismissButton('Hide area message', this.dismissAreaApproach);
+    this.areaApproachCard.append(this.areaApproach, this.areaApproachDismiss);
+
+    this.root.append(this.mapPanel, this.questPanel, this.mapToggleButton);
+    this.waystonePrompt = promptCard();
     this.waystonePrompt.dataset.waystonePrompt = '';
-    this.waystonePrompt.classList.add('elaris-panel');
     this.waystonePrompt.setAttribute('aria-label', 'Nearby waystone');
-    Object.assign(this.waystonePrompt.style, { width: '220px', maxWidth: '60vw', padding: '10px',
-      boxSizing: 'border-box', color: '#e0f7ec', background: 'rgba(9,28,23,.94)',
-      border: '1px solid #b8a473', borderRadius: '9px', font: '12px system-ui',
-      lineHeight: '1.4', pointerEvents: 'auto' });
+    Object.assign(this.waystonePrompt.style, { flexWrap: 'wrap', color: '#e0f7ec' });
     const title = document.createElement('strong');
     title.textContent = 'Waystone - Fast travel';
-    const help = document.createElement('div');
-    help.textContent = 'Fast travel to mastered regions. Discover a landmark and complete its contract in three different cycles to unlock its route.';
+    Object.assign(title.style, { flex: '1', color: '#e8d9aa', fontSize: '11px' });
+    this.waystoneDismiss = dismissButton('Hide waystone message', this.dismissWaystone);
     this.waystoneStatus = document.createElement('div');
-    this.waystoneStatus.style.marginTop = '6px';
+    Object.assign(this.waystoneStatus.style, { flexBasis: '100%', fontSize: '11px', opacity: '0.85' });
     this.waystoneButton = document.createElement('button');
     this.waystoneButton.type = 'button';
     this.waystoneButton.classList.add('elaris-button');
     this.waystoneButton.textContent = 'Choose destination';
-    Object.assign(this.waystoneButton.style, { minHeight: '40px', width: '100%', marginTop: '7px' });
+    Object.assign(this.waystoneButton.style, { minHeight: '32px', flexBasis: '100%', marginTop: '2px',
+      pointerEvents: 'auto', touchAction: 'manipulation' });
     this.waystoneButton.addEventListener('click', this.openWaystone);
-    this.waystonePrompt.append(title, help, this.waystoneStatus, this.waystoneButton);
-    this.root.append(this.waystonePrompt);
+    this.waystonePrompt.append(title, this.waystoneDismiss, this.waystoneStatus, this.waystoneButton);
+    this.prompts.append(this.areaApproachCard, this.waystonePrompt);
+    this.root.append(this.prompts);
     parent.appendChild(this.root);
     this.refresh(true);
   }
@@ -284,9 +329,14 @@ export class WorldNavigator {
     this.coordinates.textContent = `${areaDisplayName(this.state)} · X ${x}  Y ${y}`;
     const approach = areaApproachLabels(this.state).join('\n');
     if (this.areaApproach.textContent !== approach) this.areaApproach.textContent = approach;
-    this.areaApproach.style.display = approach ? 'block' : 'none';
+    // A dismissal holds for that exact message; a new edge or leaving re-arms it.
+    if (approach !== this.dismissedApproach) this.dismissedApproach = '';
+    const showApproach = !!approach && !this.dismissedApproach;
+    this.areaApproach.style.display = showApproach ? 'block' : 'none';
+    this.areaApproachCard.style.display = showApproach ? 'flex' : 'none';
     const nearWaystone = isNearWaystone(this.state);
-    this.waystonePrompt.style.display = nearWaystone ? 'block' : 'none';
+    if (!nearWaystone) this.waystoneDismissed = false;
+    this.waystonePrompt.style.display = nearWaystone && !this.waystoneDismissed ? 'flex' : 'none';
     if (nearWaystone) {
       const origin = waystoneOriginView(this.state);
       const count = waystoneDestinations(this.state).length;
@@ -318,9 +368,27 @@ export class WorldNavigator {
     this.mapToggleButton.removeEventListener('click', this.toggleCollapsed);
     this.questButton.removeEventListener('click', this.toggleQuests);
     this.waystoneButton.removeEventListener('click', this.openWaystone);
+    this.waystoneDismiss.removeEventListener('click', this.dismissWaystone);
+    this.areaApproachDismiss.removeEventListener('click', this.dismissAreaApproach);
     this.worldMap.destroy();
+    this.prompts.remove();
     this.root.remove();
   }
+
+  /** Re-home the contextual messages into the top-center navigation header. */
+  attachPromptsTo(host: HTMLElement): void {
+    host.append(this.prompts);
+  }
+
+  private dismissWaystone = (): void => {
+    this.waystoneDismissed = true;
+    this.refresh(true);
+  };
+
+  private dismissAreaApproach = (): void => {
+    this.dismissedApproach = this.areaApproach.textContent ?? '';
+    this.refresh(true);
+  };
 
   private toggleCollapsed = (): void => {
     this.collapsed = !this.collapsed;

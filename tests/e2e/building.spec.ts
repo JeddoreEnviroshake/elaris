@@ -160,9 +160,9 @@ test('placing hides the thumb controls and offers the material family as quick s
   await palette(page).getByRole('button', { name: /Thatch Wall/ }).click();
   await expect(page.getByRole('button', { name: 'Place' })).toBeEnabled();
 
-  // Jump and the thumb action are dead weight while a ghost is out.
+  // The spell and the thumb action (which also carries jump) step aside while a ghost is out.
   await expect(page.locator('[data-action-button]')).toBeHidden();
-  await expect(page.locator('[data-jump-button]')).toBeHidden();
+  await expect(page.locator('[data-magic-attack]')).toBeHidden();
 
   // The row swaps within the material without a trip back to the palette.
   const related = page.getByRole('group', { name: 'Related parts' });

@@ -99,6 +99,10 @@ const FACILITY_RECIPES: Partial<Record<BuildingDefinitionId, readonly ToolDefini
 
 /** Arrows moved per Load/Unload press, so a full turret takes a few taps. */
 const TURRET_AMMO_STEP = 10;
+/** Upward travel from the action button that counts as a jump. */
+const ACTION_JUMP_SWIPE_PX = 28;
+/** Any other slide this far lets go of a held action. */
+const ACTION_RELEASE_SLIDE_PX = 48;
 
 /** "15s" / "1m 30s"; assignment cadences are always whole seconds. */
 function durationText(totalSeconds: number): string {
@@ -298,7 +302,6 @@ export class GameplayHud {
   private magicHeld = false;
   private readonly actionButton: HTMLButtonElement;
   private readonly snareButton: HTMLButtonElement;
-  private readonly jumpButton: HTMLButtonElement;
   private battleMode = false;
   private tameTarget: WildCreatureState | null = null;
   private buildMode = false;
@@ -307,6 +310,10 @@ export class GameplayHud {
   private winded = false;
   /** Presentation-only: the scene reads it each frame to repeat the shot. */
   private actionHeld = false;
+  /** The press that may still turn into a drag-up jump. */
+  private actionPress: { pointerId: number; x: number; y: number } | null = null;
+  /** A hop fired this press, so the trailing click must not also act. */
+  private actionSwipeConsumed = false;
   private contextActionOverride: { label: string; hint: string } | null = null;
   private readonly facilityPanel: HTMLDivElement;
   /** Level line and Upgrade button, plus the Workbench's Temper section. */
@@ -603,14 +610,29 @@ export class GameplayHud {
     // button between steps. `pointercancel` and `pointerleave` matter — a thumb
     // that slides off the button must stop the repeat, or the player keeps
     // swinging after letting go.
+    //
+    // Jump has no button of its own: a quick drag upward that starts on the
+    // action button hops instead (Space on a keyboard). The press is captured so
+    // the drag keeps reporting after the thumb leaves the circle, and the click
+    // that follows a hop is swallowed so it never also swings.
+    this.actionButton.title = 'Tap or hold to act · drag up to jump';
     this.actionButton.addEventListener('pointerdown', this.onActionPressStart);
-    for (const event of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
+    this.actionButton.addEventListener('pointermove', this.onActionPressMove);
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
       this.actionButton.addEventListener(event, this.onActionPressEnd);
     }
+    this.actionButton.addEventListener('click', (event) => {
+      if (!this.actionSwipeConsumed) return;
+      this.actionSwipeConsumed = false;
+      if (event.detail === 0) return; // keyboard activation is never a swipe
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
     Object.assign(this.actionButton.style, {
       position: 'absolute',
       right: 'calc(env(safe-area-inset-right) + 18px)',
-      bottom: 'calc(env(safe-area-inset-bottom) + 34px)',
+      bottom: 'calc(env(safe-area-inset-bottom) + 12px)',
+      touchAction: 'none',
       width: '72px',
       height: '72px',
       borderRadius: '50%',
@@ -628,31 +650,13 @@ export class GameplayHud {
     }
     Object.assign(this.magicButton.style, {
       position: 'absolute', right: 'calc(env(safe-area-inset-right) + 98px)',
-      bottom: 'calc(env(safe-area-inset-bottom) + 34px)', width: '68px', height: '68px',
+      bottom: 'calc(env(safe-area-inset-bottom) + 14px)', width: '68px', height: '68px',
       borderRadius: '50%', padding: '4px', fontSize: '12px', fontWeight: '700',
       background: 'rgba(55,73,121,0.95)', lineHeight: '1.3',
     });
     this.magicCost = document.createElement('small');
     this.magicCost.style.display = 'block';
     this.magicButton.append(this.magicCost);
-
-    // Jump sits above the spell button.
-    // pointerdown, not click, so the hop starts the instant the thumb lands.
-    this.jumpButton = uiButton('Jump', () => {});
-    this.jumpButton.dataset.jumpButton = '';
-    this.jumpButton.setAttribute('aria-label', 'Jump');
-    this.jumpButton.title = 'Jump · Space';
-    this.jumpButton.addEventListener('pointerdown', (event) => { event.preventDefault(); this.actions.onJump?.(); });
-    this.jumpButton.addEventListener('click', (event) => { if (event.detail === 0) this.actions.onJump?.(); });
-    Object.assign(this.jumpButton.style, {
-      position: 'absolute',
-      // Centred on the 68px spell button: 98 + (68 - 58) / 2.
-      right: 'calc(env(safe-area-inset-right) + 103px)',
-      bottom: 'calc(env(safe-area-inset-bottom) + 114px)',
-      width: '58px', height: '48px', minHeight: '48px', borderRadius: '24px',
-      padding: '4px', fontSize: '12px', fontWeight: '700', lineHeight: '1.2',
-      touchAction: 'none',
-    });
 
     this.craftButton = railButton('craft', 'Craft', () => this.toggleCraft());
     this.craftButton.style.bottom = RAIL_BOTTOMS.craft;
@@ -1048,7 +1052,7 @@ export class GameplayHud {
       this.blueprintClaim, this.xpBar, this.tameBar,
       this.healthBar, this.staminaBar, this.manaBar, this.resourceFlash,
     );
-    this.root.append(this.navigationHeader, this.statusStack, this.target, this.actionButton, this.magicButton, this.jumpButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
+    this.root.append(this.navigationHeader, this.statusStack, this.target, this.actionButton, this.magicButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
     this.feedback.dataset.buildFeedback = '';
     this.resourceFlash.dataset.buildFeedback = '';
     this.root.append(this.gatherFeedback);
@@ -1112,13 +1116,17 @@ export class GameplayHud {
     if (this.firstPersonLayout === active) return;
     this.firstPersonLayout = active;
     Object.assign(this.target.style, active
-      ? { top: 'calc(50% + 54px)', bottom: '', pointerEvents: 'none', zIndex: '9' }
-      : { top: '', bottom: 'calc(env(safe-area-inset-bottom) + 72px)', pointerEvents: '', zIndex: '' });
+      ? { top: 'calc(50% + 54px)', pointerEvents: 'none', zIndex: '9' }
+      : { top: '', pointerEvents: '', zIndex: '' });
+    // The skin stylesheets pin the hint's `bottom` with !important; with `top`
+    // also set, the box stretched between the two instead of fitting its text.
+    // Only an inline !important outranks them.
+    if (active) this.target.style.setProperty('bottom', 'auto', 'important');
+    else this.target.style.setProperty('bottom', 'calc(env(safe-area-inset-bottom) + 72px)');
   }
 
   private refreshThumbControls(): void {
     const hidden = this.battleMode || this.buildMode;
-    this.jumpButton.style.display = hidden ? 'none' : 'block';
     this.magicButton.style.display = hidden ? 'none' : 'block';
     if (hidden) this.magicHeld = false;
     this.actionButton.style.display = this.buildMode ? 'none' : 'block';
@@ -1153,12 +1161,39 @@ export class GameplayHud {
     return this.actionHeld;
   }
 
-  private readonly onActionPressStart = (): void => {
+  private readonly onActionPressStart = (event: PointerEvent): void => {
     this.actionHeld = true;
+    this.actionSwipeConsumed = false;
+    if (event.isPrimary === false) return;
+    this.actionPress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    try { this.actionButton.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
   };
 
-  private readonly onActionPressEnd = (): void => {
+  /**
+   * Drag up from the action button to jump. Mostly-vertical travel past the
+   * threshold hops once per press and stops the held swing; a long sideways
+   * slide just lets go, as sliding off the button always has.
+   */
+  private readonly onActionPressMove = (event: PointerEvent): void => {
+    const press = this.actionPress;
+    if (!press || event.pointerId !== press.pointerId) return;
+    const dx = event.clientX - press.x;
+    const dy = event.clientY - press.y;
+    if (-dy >= ACTION_JUMP_SWIPE_PX && -dy > Math.abs(dx) * 1.2) {
+      this.actionPress = null;
+      this.actionHeld = false;
+      this.actionSwipeConsumed = true;
+      this.actions.onJump?.();
+    } else if (Math.hypot(dx, dy) > ACTION_RELEASE_SLIDE_PX) {
+      this.actionPress = null;
+      this.actionHeld = false;
+    }
+  };
+
+  private readonly onActionPressEnd = (event: Event): void => {
     this.actionHeld = false;
+    const pointerId = (event as PointerEvent).pointerId;
+    if (this.actionPress && (pointerId === undefined || pointerId === this.actionPress.pointerId)) this.actionPress = null;
   };
 
   /** Move the former standalone panels into the shared gameplay menu. */

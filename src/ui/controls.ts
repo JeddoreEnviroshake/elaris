@@ -8,7 +8,7 @@
 /**
  * Right-edge rail geometry shared by the gameplay menu toggles. The rail starts
  * above the thumb cluster, which is two buttons tall — the action button and
- * the Jump/spell pair beside it — so the lowest rail toggle clears both. Every
+ * the Inspect slot above it — so the lowest rail toggle clears both. Every
  * toggle owns a slot here (Admin included) so none can land on top of another
  * when the rail moves; the step is one button height plus its gap.
  */

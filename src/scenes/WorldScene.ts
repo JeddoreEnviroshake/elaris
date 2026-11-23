@@ -2,7 +2,7 @@ import { castSelectedMagic } from '../simulation/magicAbilities';
 import { isLevitating, selectedMagic, selectMagic } from '../simulation/magicStatus';
 import { LabStepSmoother } from '../three/movementLabMotion';
 import { MILLIBLOCKS } from '../simulation/verticalMovement';
-import { MAGIC_FADE_NOTICE, nearbyTempleInteraction, performTempleInteraction, takeTempleEvents, templeGuidance } from '../simulation/temples';
+import { MAGIC_FADE_NOTICE, nearbyTempleInteraction, performTempleInteraction, takeTempleEvents, templeAimAssist, templeGuidance } from '../simulation/temples';
 import { TempleObjectivePanel } from '../ui/templeObjective';
 import { entityAtWorld } from '../presentation/worldHitTests';
 import Phaser from 'phaser';
@@ -137,7 +137,7 @@ import {
   beginSiteSearch, containerLabelFor, currentSiteProgress, liveAreaSites, nearestSearchableContainer,
   siteSearchProgress, type SiteSearchResult,
 } from '../simulation/sites';
-import { pickCrosshairTarget, type CrosshairCandidate } from '../presentation/crosshairTarget';
+import { pickCrosshairTarget, pickFacingTarget, type CrosshairCandidate } from '../presentation/crosshairTarget';
 import { creatureDefinition } from '../content/creatures';
 
 import { InteriorSessionController, type GameplayMode } from '../presentation/interiorSession';
@@ -335,6 +335,7 @@ export class WorldScene extends Phaser.Scene {
   private craftKey: Phaser.Input.Keyboard.Key | null = null;
   private buildKey: Phaser.Input.Keyboard.Key | null = null;
   private inventoryKey: Phaser.Input.Keyboard.Key | null = null;
+  private cameraViewKey: Phaser.Input.Keyboard.Key | null = null;
   private runeKeys: Phaser.Input.Keyboard.Key[] = [];
   private readonly runeShortcutHandlers = Array.from({ length: 4 }, (_, index) =>
     () => { if (!this.state.pendingRespawn && !this.interiorSession.ownsOverlayInput && this.interiorSession.allowsWorldInteraction) this.hotbar.selectRuneKey(index); });
@@ -410,6 +411,8 @@ export class WorldScene extends Phaser.Scene {
   private tameThrowVisual:{id:number;outcome:'tamed'|'missed';x:number;y:number}|null=null;
   /** Last non-zero movement direction; the aim for a hotbar snare with no lock. */
   private lastAim: { x: number; y: number } = { x: 0, y: 1 };
+  /** Whether lastAim comes from real movement yet; before that the sim facing stands in. */
+  private hasWalked = false;
 
   private lastTargetKey: string | null = null;
   private hoverWorldPoint: { x: number; y: number } | null = null;
@@ -772,6 +775,7 @@ export class WorldScene extends Phaser.Scene {
       this.state,
       (destinationAreaKey) => this.performWaystoneTravel(destinationAreaKey),
     );
+    this.navigator.attachPromptsTo(this.hud.navigationHost);
     this.respawnPanel = new RespawnPanel(parent, this.state, (destinationId) => this.performRespawn(destinationId));
     this.fishingPanel = new FishingPanel(parent, {
       onHook: () => this.performFishingAction(),
@@ -929,7 +933,10 @@ export class WorldScene extends Phaser.Scene {
         : NO_MOVE;
     // The last direction the player moved is where a snare goes when nothing
     // is locked: "in front of the character" in the free-movement sense.
-    if (this.intent.x !== 0 || this.intent.y !== 0) this.lastAim = { x: this.intent.x, y: this.intent.y };
+    if (this.intent.x !== 0 || this.intent.y !== 0) {
+      this.lastAim = { x: this.intent.x, y: this.intent.y };
+      this.hasWalked = true;
+    }
     const areaKeyBeforeMovement = this.state.currentArea.key;
     const movingBefore = this.gridMovement.moving;
     const poseBefore = this.queuedStepPose();
@@ -1048,11 +1055,15 @@ export class WorldScene extends Phaser.Scene {
       this.firstPersonHud?.update(true, null, null);
       return;
     }
-    const target = pickCrosshairTarget(
-      this.state.player,
-      groundForward(firstPersonView.look.yawDegrees),
-      this.crosshairCandidates(),
-    );
+    // Third person picks by where the character faces, not by the crosshair:
+    // the camera orbits freely, so the crosshair says little about intent.
+    const target = firstPersonView.thirdPerson
+      ? pickFacingTarget(this.state.player, this.bodyFacing(), this.crosshairCandidates(), TILE_SIZE)
+      : pickCrosshairTarget(
+        this.state.player,
+        groundForward(firstPersonView.look.yawDegrees),
+        this.crosshairCandidates(),
+      );
     // The HUD banner follows this through hudTargets(); writing it here as well
     // made two writers disagree every HUD refresh, and the banner flashed.
     this.crosshairTarget = target;
@@ -1194,9 +1205,25 @@ export class WorldScene extends Phaser.Scene {
     this.refreshHudNow();
   }
 
+  /**
+   * The way the drawn character faces: the last way walked (the third-person
+   * body holds that heading while the camera orbits), or the sim facing before
+   * the player has moved at all.
+   */
+  private bodyFacing(): { x: number; y: number } {
+    if (this.hasWalked) return this.lastAim;
+    return { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }[this.state.player.facing];
+  }
+
+  /** "Forward" for aimed actions: the look in first person, the body in third person, else the last way walked. */
+  private aimForward(): { x: number; y: number } {
+    if (!firstPersonView.active) return this.lastAim;
+    return firstPersonView.thirdPerson ? this.bodyFacing() : groundForward(firstPersonView.look.yawDegrees);
+  }
+
   /** Where a cast goes: the look direction in first person, else the last way walked. */
   private fishingAim(): { x: number; y: number } {
-    const forward = firstPersonView.active ? groundForward(firstPersonView.look.yawDegrees) : this.lastAim;
+    const forward = this.aimForward();
     // Facing still counts when the player has not walked since loading.
     const facing = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }[this.state.player.facing];
     const direction = forward.x === 0 && forward.y === 0 ? facing : forward;
@@ -1606,6 +1633,7 @@ export class WorldScene extends Phaser.Scene {
       this.craftKey = kb.addKey(K.C);
       this.buildKey = kb.addKey(K.B);
       this.inventoryKey = kb.addKey(K.I);
+      this.cameraViewKey = kb.addKey(K.V);
       const digits = [K.ONE, K.TWO, K.THREE, K.FOUR, K.FIVE];
       this.hotbarKeys = digits.slice(0, HOTBAR_SLOTS).map((code) => kb.addKey(code));
       this.runeKeys = [K.SIX, K.SEVEN, K.EIGHT, K.NINE].map(code => kb.addKey(code));
@@ -1622,6 +1650,7 @@ export class WorldScene extends Phaser.Scene {
       this.craftKey.on('down', this.onCraftShortcut);
       this.buildKey.on('down', this.onBuildShortcut);
       this.inventoryKey.on('down', this.onInventoryShortcut);
+      this.cameraViewKey.on('down', this.onCameraViewShortcut);
       this.cancelKey.on('down', this.onCancelShortcut);
       this.confirmKey.on('down', this.onConfirmShortcut);
       this.rotateKey.on('down', this.onRotateShortcut);
@@ -2219,7 +2248,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.openingPanel.isOpen || this.state.pendingRespawn || !this.interiorSession.allowsWorldInteraction) return;
     const crosshairCreatureId = firstPersonView.active && this.crosshairTarget?.kind === 'creature' ? this.crosshairTarget.id : null;
     const lockedCreatureId = crosshairCreatureId ?? (this.stickyTarget?.kind === 'creature' ? this.stickyTarget.id : null);
-    const forward = firstPersonView.active ? groundForward(firstPersonView.look.yawDegrees) : this.lastAim;
+    const forward = this.aimForward();
     const inventoryBefore = { ...this.state.inventory };
     const wasBefriended = this.state.onboarding.completedMilestoneIds.includes('befriend-tuftle');
     const result = useHotbarItem(this.state, resource, {
@@ -2295,10 +2324,9 @@ export class WorldScene extends Phaser.Scene {
     if (this.openingPanel.isOpen || this.adminPanel.open || this.navigator.largeMapOpen
       || this.buildMenu.isBuildMode || this.interiorSession.ownsOverlayInput
       || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
-    const forward = firstPersonView.active ? groundForward(firstPersonView.look.yawDegrees) : this.lastAim;
-    const selected = (firstPersonView.active ? this.crosshairTarget : null) ?? this.stickyTarget;
-    const aim = autoTargetLightningAim(this.state, forward, firstPersonView.active ? firstPersonView.look.pitchDegrees : 0, selected);
     const range = this.state.gameBalance.lightning.rangePx;
+    const aim = this.projectileAim(range, selectedMagic(this.state) === 'fireball' ? 'fireball' : 'lightning',
+      (forward, pitch, selected) => autoTargetLightningAim(this.state, forward, pitch, selected));
     const result = castSelectedMagic(this.state, aim.direction, aim.pitchDegrees);
     if (!result.ok) {
       if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, false);
@@ -2311,12 +2339,58 @@ export class WorldScene extends Phaser.Scene {
     this.refreshHudNow();
   }
 
+  /**
+   * Where an arrow or spell flies. First person: exactly along the look, yaw
+   * and pitch, with no auto-aim at enemies (temple parts near the aim still
+   * catch it). Third person: at the faced target when it is in range, else
+   * the nearest threat, else straight ahead of the character. Overhead (admin):
+   * the lock, else the nearest threat, else the last way walked.
+   */
+  private projectileAim(
+    range: number,
+    projectile: 'arrow' | 'lightning' | 'fireball',
+    autoAim: (forward: { x: number; y: number }, pitchDegrees: number, selected: { kind: string; id: string } | null) =>
+      { direction: { x: number; y: number }; pitchDegrees: number },
+    explicit?: CombatTarget,
+  ): { direction: { x: number; y: number }; pitchDegrees: number } {
+    if (firstPersonView.active && !firstPersonView.thirdPerson && !explicit) {
+      const forward = groundForward(firstPersonView.look.yawDegrees);
+      const temple = templeAimAssist(this.state, forward, projectile, range);
+      return { direction: temple ?? forward, pitchDegrees: temple ? 0 : firstPersonView.look.pitchDegrees };
+    }
+    const forward = this.aimForward();
+    const selected = explicit ?? (firstPersonView.active ? this.crosshairTarget : null) ?? this.stickyTarget;
+    if (firstPersonView.active && selected) {
+      const point = this.aimAtTarget(selected, range);
+      if (point) return point;
+    }
+    return autoAim(forward, 0, selected);
+  }
+
+  /** A shot straight at a hittable target in range, dropped from a raised launch point; else null. */
+  private aimAtTarget(target: { kind: string; id: string }, range: number): { direction: { x: number; y: number }; pitchDegrees: number } | null {
+    let point: { x: number; y: number } | null = null;
+    if (target.kind === 'raider') point = this.state.raiders.find((raider) => raider.id === target.id && raider.hp > 0) ?? null;
+    else if (target.kind === 'creature') point = this.creaturesById.get(target.id) ?? null;
+    else if (target.kind === 'resource') point = this.resourceNodesById.get(target.id) ?? null;
+    else if (['building', 'facility', 'garden', 'woodlot'].includes(target.kind)) {
+      const building = this.buildingsById.get(target.id);
+      point = building && structureMaxHp(building, this.state.gameBalance) !== null ? buildingCenterPx(building) : null;
+    }
+    if (!point || ('hp' in point && typeof point.hp === 'number' && point.hp <= 0)) return null;
+    const x = point.x - this.state.player.x;
+    const y = point.y - this.state.player.y;
+    const length = Math.hypot(x, y);
+    if (!(length > 0) || length > range) return null;
+    const elevation = this.state.player.elevation ?? 0;
+    const pitchDegrees = elevation > 0 ? Math.atan2(-elevation / 1000, length / TILE_SIZE) * 180 / Math.PI : 0;
+    return { direction: { x: x / length, y: y / length }, pitchDegrees };
+  }
+
   private performBowShot(target?: CombatTarget): void {
     if (this.openingPanel.isOpen || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
-    const forward = firstPersonView.active ? groundForward(firstPersonView.look.yawDegrees) : this.lastAim;
-    const selected = target ?? (firstPersonView.active ? this.crosshairTarget : null) ?? this.stickyTarget;
-    const preferred = selected?.kind === 'raider' || selected?.kind === 'creature' ? { kind: selected.kind, id: selected.id } : null;
-    const aim = autoTargetArrowAim(this.state, forward, firstPersonView.active ? firstPersonView.look.pitchDegrees : 0, preferred);
+    const aim = this.projectileAim(playerShotRangePx(this.state), 'arrow', (forward, pitch, selected) => autoTargetArrowAim(this.state, forward, pitch,
+      selected?.kind === 'raider' || selected?.kind === 'creature' ? { kind: selected.kind, id: selected.id } : null), target);
     const result = fireDirectionalArrow(this.state, aim.direction, aim.pitchDegrees);
     if (!result.ok) {
       if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, false);
@@ -3140,6 +3214,8 @@ export class WorldScene extends Phaser.Scene {
   private onCraftShortcut = (): void => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggleTab('craft'); };
   private onBuildShortcut = (): void => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggleTab('build'); };
   private onInventoryShortcut = (): void => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggle(); };
+  /** V swaps first and third person; it is presentation only, so it works anywhere. */
+  private onCameraViewShortcut = (): void => { firstPersonView.toggleThirdPerson(); };
   private onConfirmShortcut = (): void => {
     if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction && this.buildMode.placing) this.buildMode.confirm(!firstPersonView.active);
   };
@@ -3206,6 +3282,7 @@ export class WorldScene extends Phaser.Scene {
     this.craftKey?.off('down', this.onCraftShortcut);
     this.buildKey?.off('down', this.onBuildShortcut);
     this.inventoryKey?.off('down', this.onInventoryShortcut);
+    this.cameraViewKey?.off('down', this.onCameraViewShortcut);
     this.cancelKey?.off('down', this.onCancelShortcut);
     this.confirmKey?.off('down', this.onConfirmShortcut);
     this.rotateKey?.off('down', this.onRotateShortcut);

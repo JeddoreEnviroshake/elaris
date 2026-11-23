@@ -232,15 +232,36 @@ describe('quest disclosure', () => {
     state.player.y = (ELARIS_SANCTUARY_TILE.y + .5) * TILE_SIZE;
     const navigator = new WorldNavigator(document.body, state);
     const prompt = document.querySelector<HTMLElement>('[data-waystone-prompt]')!;
-    expect(prompt.style.display).toBe('block');
+    expect(prompt.style.display).toBe('flex');
     expect(prompt.textContent).toContain('No routes unlocked yet');
-    prompt.querySelector<HTMLButtonElement>('button')!.click();
+    prompt.querySelector<HTMLButtonElement>('button:not([data-prompt-dismiss])')!.click();
     expect(document.querySelector<HTMLElement>('[data-world-map-overlay]')!.style.display).toBe('flex');
     expect(document.querySelector('[aria-label="Waystone network"]')!.textContent).toContain('three different cycles');
     state.player.x = 72 * TILE_SIZE;
     navigator.refresh(true);
     expect(prompt.style.display).toBe('none');
     navigator.destroy();
+  });
+
+  it('lets the player hide the waystone message and taps pass through the card', () => {
+    const state = createInitialState(789);
+    state.player.x = (ELARIS_SANCTUARY_TILE.x + .5) * TILE_SIZE;
+    state.player.y = (ELARIS_SANCTUARY_TILE.y + .5) * TILE_SIZE;
+    const navigator = new WorldNavigator(document.body, state);
+    const host = document.createElement('div');
+    document.body.append(host);
+    navigator.attachPromptsTo(host);
+    const prompt = host.querySelector<HTMLElement>('[data-waystone-prompt]')!;
+    expect(prompt.style.pointerEvents).toBe('none');
+    prompt.querySelector<HTMLButtonElement>('[data-prompt-dismiss]')!.click();
+    expect(prompt.style.display).toBe('none');
+    state.player.x = 72 * TILE_SIZE;
+    navigator.refresh(true);
+    state.player.x = (ELARIS_SANCTUARY_TILE.x + .5) * TILE_SIZE;
+    navigator.refresh(true);
+    expect(prompt.style.display).toBe('flex');
+    navigator.destroy();
+    expect(host.querySelector('[data-world-prompts]')).toBeNull();
   });
 
   it('keeps waystone help available when travel sleeps during danger', () => {
@@ -251,9 +272,9 @@ describe('quest disclosure', () => {
     state.tick = state.gameBalance.raid.safePhaseSeconds * TICKS_PER_SECOND;
     const navigator = new WorldNavigator(document.body, state);
     const prompt = document.querySelector<HTMLElement>('[data-waystone-prompt]')!;
-    expect(prompt.style.display).toBe('block');
+    expect(prompt.style.display).toBe('flex');
     expect(prompt.textContent).toContain('Waystones sleep during the danger phase');
-    prompt.querySelector<HTMLButtonElement>('button')!.click();
+    prompt.querySelector<HTMLButtonElement>('button:not([data-prompt-dismiss])')!.click();
     const network = document.querySelector<HTMLElement>('[aria-label="Waystone network"]')!;
     expect(network.textContent).toContain('Travel pauses during danger phases');
     network.querySelector<HTMLButtonElement>('button')!.click();

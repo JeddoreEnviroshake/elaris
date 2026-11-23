@@ -345,7 +345,7 @@ export class BuildMenu {
 
     /**
      * One thumb per job. The d-pad owns the bottom-left, so the placement
-     * controls take the bottom-right — the exact circles Gather and Jump
+     * controls take the bottom-right — the exact circles Gather and the spell
      * vacate on entering build mode, so Place lands under the thumb that was
      * already there.
      */

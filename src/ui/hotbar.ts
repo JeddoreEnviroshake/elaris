@@ -92,7 +92,7 @@ export class Hotbar {
     Object.assign(this.column.style, {
       position: 'absolute',
       left: '50%',
-      bottom: 'calc(env(safe-area-inset-bottom) + 12px)',
+      bottom: 'calc(env(safe-area-inset-bottom) + 6px)',
       transform: 'translateX(-50%)',
       display: 'flex',
       flexDirection: 'column',
@@ -233,7 +233,7 @@ export class Hotbar {
     }
     const pages = document.createElement('div');
     pages.dataset.hotbarPages = '';
-    Object.assign(pages.style, { width: '300px', height: '68px', pointerEvents: 'auto', touchAction: 'none' });
+    Object.assign(pages.style, { width: '200px', height: '42px', pointerEvents: 'auto', touchAction: 'none' });
     this.root.style.height = runeBar.style.height = '100%';
     this.root.style.boxSizing = runeBar.style.boxSizing = 'border-box';
     pages.append(this.root, runeBar);
@@ -241,11 +241,20 @@ export class Hotbar {
     pages.addEventListener('pointerdown', event => event.stopPropagation());
     this.pageToggle = document.createElement('button');
     this.pageToggle.className = 'elaris-button';
-    Object.assign(this.pageToggle.style, { pointerEvents: 'auto', padding: '2px 10px', fontSize: '10px', touchAction: 'none' });
+    this.pageToggle.dataset.hotbarPageToggle = '';
+    // Beside the strip, not under it, so the whole bar hugs the bottom edge.
+    Object.assign(this.pageToggle.style, {
+      pointerEvents: 'auto', padding: '0 6px', minWidth: '34px', minHeight: '0', alignSelf: 'stretch',
+      fontSize: '10px', lineHeight: '1.1', touchAction: 'none', whiteSpace: 'normal',
+    });
     this.pageToggle.addEventListener('pointerdown', event => event.stopPropagation());
     this.pageToggle.addEventListener('click', event => { event.stopPropagation(); this.showPage(!this.magicPage); });
     this.showPage(false);
-    this.column.append(pages, this.pageToggle);
+    const strip = document.createElement('div');
+    strip.dataset.hotbarStrip = '';
+    Object.assign(strip.style, { display: 'flex', alignItems: 'stretch', gap: '4px', pointerEvents: 'none' });
+    strip.append(pages, this.pageToggle);
+    this.column.append(strip);
     parent.appendChild(this.column);
     this.refresh();
   }
@@ -254,7 +263,7 @@ export class Hotbar {
     this.magicPage = magic;
     this.root.style.display = magic ? 'none' : 'flex';
     this.runeBar.style.display = magic ? 'flex' : 'none';
-    this.pageToggle.textContent = magic ? '‹ Magic · 2/2 ›' : '‹ Tools · 1/2 ›';
+    this.pageToggle.textContent = magic ? 'Magic 2/2' : 'Tools 1/2';
     this.pageToggle.setAttribute('aria-label', `Show ${magic ? 'tools' : 'magic'} hotbar`);
     this.pageToggle.title = 'Swipe left or right on the hotbar to switch';
   }

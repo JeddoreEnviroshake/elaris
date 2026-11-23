@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GROUND_CONTACT_FRAGMENT, GROUND_CONTACT_VARYING } from './realismFinish';
 import { WORLD_TILES } from '../config/platform';
 import { describeArea } from '../simulation/areas';
 import { terrainAt } from '../simulation/landscape';
@@ -37,6 +38,8 @@ export class TerrainRelief {
   sampling: Uint8Array = this.data;
   private readonly uniform = { value: this.texture };
   private readonly patched = new WeakSet<THREE.Material>();
+  /** Materials of ground meshes, whose geometry already holds the heights. */
+  private readonly fixed = new WeakSet<THREE.Material>();
   private readonly meshes = new WeakSet<THREE.Object3D>();
   private readonly bounded = new WeakSet<THREE.BufferGeometry>();
 
@@ -184,7 +187,17 @@ export class TerrainRelief {
    * instanced grass, animated actors, placement ghosts and their shadows. */
   dress(root: THREE.Object3D): void {
     root.traverse(child => {
-      if (child.userData.reliefGround) return;
+      if (child.userData.reliefGround) {
+        // Ground geometry already holds the heights, so its material must
+        // never be bent too. Sharing it with a dressed mesh doubles every hill.
+        const ground = (child as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        for (const material of Array.isArray(ground) ? ground : [ground]) {
+          if (!material || this.fixed.has(material)) continue;
+          this.fixed.add(material);
+          if (import.meta.env.DEV && this.patched.has(material)) console.warn('Terrain relief: a ground material is shared with a dressed mesh; hills draw twice as tall.', child);
+        }
+        return;
+      }
       if (!(child instanceof THREE.Mesh || child instanceof THREE.Sprite || child instanceof THREE.Points || child instanceof THREE.Line)) return;
       const materials = Array.isArray(child.material) ? child.material : [child.material];
       materials.forEach(material => this.patch(material));
@@ -205,15 +218,25 @@ export class TerrainRelief {
   }
 
   private patch(material: THREE.Material): void {
-    if (this.patched.has(material)) return;
+    if (this.patched.has(material) || this.fixed.has(material)) return;
     this.patched.add(material);
     const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
     material.onBeforeCompile = (shader, renderer) => {
       previous.call(material, shader, renderer);
       shader.uniforms.uTerrainRelief = this.uniform;
       shader.vertexShader = `uniform sampler2D uTerrainRelief;
+        ${GROUND_CONTACT_VARYING}
         float reliefAt(vec2 p) { return texture2D(uTerrainRelief,(p+vec2(${BORDER}.5))/${SIZE}.).r*${HEIGHT_RANGE}.; }
         ${shader.vertexShader}`;
+      // Lit materials darken toward the ground; the height is free here.
+      // Unlit ones (water, rings, decals) also carry the AO hook but no
+      // surface normal or lighting, so they are left alone.
+      if (shader.vertexShader.includes('#include <project_vertex>') && shader.fragmentShader.includes('#include <aomap_fragment>')
+        && shader.fragmentShader.includes('#include <lights_fragment_begin>') && shader.fragmentShader.includes('#include <normal_fragment_begin>')) {
+        shader.fragmentShader = `${GROUND_CONTACT_VARYING}
+${shader.fragmentShader}`
+          .replace('#include <aomap_fragment>', GROUND_CONTACT_FRAGMENT);
+      }
       if (shader.vertexShader.includes('#include <project_vertex>')) {
         shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
           vec4 reliefPosition=vec4(transformed,1.);
@@ -225,6 +248,7 @@ export class TerrainRelief {
           #endif
           reliefPosition=modelMatrix*reliefPosition;
           float reliefHeight=reliefAt(reliefPosition.xz);
+          vGroundContactHeight=reliefPosition.y;
           mvPosition+=viewMatrix*vec4(0.,reliefHeight,0.,0.);
           gl_Position=projectionMatrix*mvPosition;`)
           .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined(USE_ENVMAP) || defined(DISTANCE) || defined(USE_SHADOWMAP) || defined(USE_TRANSMISSION) || NUM_SPOT_LIGHT_COORDS > 0\nworldPosition.y+=reliefHeight;\n#endif');
@@ -234,7 +258,7 @@ export class TerrainRelief {
           'mvPosition += viewMatrix * vec4(0.,reliefAt(modelMatrix[3].xz),0.,0.);\ngl_Position = projectionMatrix * mvPosition;');
       }
     };
-    material.customProgramCacheKey = () => `${key}:terrain-relief-v1`;
+    material.customProgramCacheKey = () => `${key}:terrain-relief-v2`;
     material.needsUpdate = true;
   }
 

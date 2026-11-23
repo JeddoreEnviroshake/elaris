@@ -102,7 +102,7 @@ test('the first-person action opens Mara’s worksite without gathering a resour
   await openApp(page, '', 45_000);
   const state = createInitialState(415); state.onboarding = createOpeningChapter(415, true);
   state.player.level = 8; state.restoration = { ...state.restoration, fallenAtTick: 0, maraStage: 'tools' };
-  await page.evaluate(() => localStorage.setItem('elaris.viewMode', 'first-person'));
+  await page.evaluate(() => localStorage.setItem('elaris.adminViewMode', 'first-person'));
   state.player.x = 76.5 * 16; state.player.y = 80.5 * 16;
   state.wildCreatures = []; state.raiders = [];
   await loadState(page, state);

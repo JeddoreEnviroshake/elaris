@@ -62,3 +62,46 @@ export function pickCrosshairTarget<T extends CrosshairCandidate>(
   }
   return best;
 }
+
+/** Half-angle of the third-person facing cone, in degrees. */
+export const FACING_CONE_DEGREES = 60;
+/** How much one tile of distance counts against a candidate, in degrees of turn. */
+export const FACING_DEGREES_PER_TILE = 4;
+
+/**
+ * Third-person targeting: the candidate closest to where the character is
+ * facing. No crosshair aim is needed; the score is the angle off `forward`
+ * plus a small per-tile distance cost, so a thing dead ahead wins over a
+ * nearer one off to the side, but a far one barely ahead does not beat a near
+ * one right in front. Reach still limits every candidate.
+ */
+export function pickFacingTarget<T extends CrosshairCandidate>(
+  origin: { x: number; y: number },
+  forward: { x: number; y: number },
+  candidates: Iterable<T>,
+  tileSizePx: number,
+  coneDegrees = FACING_CONE_DEGREES,
+  degreesPerTile = FACING_DEGREES_PER_TILE,
+): T | null {
+  const length = Math.hypot(forward.x, forward.y);
+  if (!(length > 0)) return null;
+  const fx = forward.x / length;
+  const fy = forward.y / length;
+  let best: T | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const candidate of candidates) {
+    const dx = candidate.x - origin.x;
+    const dy = candidate.y - origin.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > candidate.reachPx) continue;
+    const angle = distance > 4
+      ? Math.acos(Math.max(-1, Math.min(1, (dx * fx + dy * fy) / distance))) * 180 / Math.PI
+      : 0;
+    if (angle > coneDegrees) continue;
+    const score = angle + degreesPerTile * distance / tileSizePx;
+    if (score >= bestScore) continue;
+    best = candidate;
+    bestScore = score;
+  }
+  return best;
+}

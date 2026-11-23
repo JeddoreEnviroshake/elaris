@@ -1,5 +1,8 @@
 /**
- * First-person view: the default, per-device presentation of the overworld.
+ * First-person view: how every player sees the overworld.
+ *
+ * The aerial (overhead) view is retired for players. It survives only as an
+ * admin/debug toggle in the Admin panel; new features need not plan for it.
  *
  * Nothing here is game state. The view mode, look angles and sensitivity live
  * in this module and in localStorage only; they never reach GameState or the
@@ -36,15 +39,49 @@ export const FIRST_PERSON_PITCH_LIMIT_DEGREES = 60;
 export const DEFAULT_LOOK_SENSITIVITY = 0.3;
 /** Q/E keyboard fallback turn rate, degrees per second. */
 export const KEYBOARD_TURN_DEGREES_PER_SECOND = 110;
+/** Third person: default distance behind the pivot, in tiles. Pinch or scroll changes it. */
+export const THIRD_PERSON_DISTANCE = 3.8;
+/** The zoom range the pinch and scroll wheel move between, in tiles. */
+export const THIRD_PERSON_ZOOM_MIN = 1.5;
+export const THIRD_PERSON_ZOOM_MAX = 10;
+/**
+ * Leaving first person needs a zoom-out past MIN by this factor, so a
+ * trembling pinch at the threshold does not flicker between views.
+ */
+export const THIRD_PERSON_ENTER_FACTOR = 1.08;
+/** Third person frames from the top of the head. */
+export const THIRD_PERSON_PIVOT_HEIGHT = FIRST_PERSON_EYE_HEIGHT + 0.3;
+/**
+ * How far below the crosshair the top of the head sits, in degrees. The camera
+ * is raised in proportion to its distance, so this holds at every zoom and
+ * the character never covers what the player is aiming at.
+ */
+export const THIRD_PERSON_FRAMING_DEGREES = 12;
+/** The camera never dips closer than this to the ground under it. */
+export const THIRD_PERSON_GROUND_CLEARANCE = 0.35;
 
-const VIEW_MODE_KEY = 'elaris.viewMode';
+/** Admin-only overhead choice. Players never see the toggle. */
+const VIEW_MODE_KEY = 'elaris.adminViewMode';
+/** The retired player preference: ignored and cleared so nobody stays overhead. */
+const LEGACY_VIEW_MODE_KEY = 'elaris.viewMode';
 const SENSITIVITY_KEY = 'elaris.lookSensitivity';
+/** The player's own choice to watch their character from behind. */
+const THIRD_PERSON_KEY = 'elaris.thirdPerson';
+const THIRD_PERSON_ZOOM_KEY = 'elaris.thirdPersonZoom';
 
 function readStorage(key: string): string | null {
   try {
     return globalThis.localStorage?.getItem(key) ?? null;
   } catch {
     return null;
+  }
+}
+
+function removeStorage(key: string): void {
+  try {
+    globalThis.localStorage?.removeItem(key);
+  } catch {
+    // Nothing to clear when storage is blocked.
   }
 }
 
@@ -124,13 +161,86 @@ export function firstPersonBuildPoint(
   return { x: player.x + forward.x * distance, y: player.y + forward.y * distance };
 }
 
+/**
+ * Third-person camera position: straight back from the pivot along the look
+ * direction, so the crosshair ray from the camera runs through the pivot and
+ * targeting stays the same as in first person. It is rigidly attached to the
+ * look angles: no lag, spring or easing. Looking up would put the camera in
+ * the ground, so it is lifted to `groundY + clearance` instead (it never moves
+ * on its own otherwise). Coordinates are three.js world units (y up).
+ */
+export function thirdPersonCameraPosition(
+  pivot: { x: number; y: number; z: number },
+  yawDegrees: number,
+  pitchDegrees: number,
+  groundY: (x: number, z: number) => number,
+  distance = THIRD_PERSON_DISTANCE,
+): { x: number; y: number; z: number } {
+  const boom = thirdPersonBoom(yawDegrees, pitchDegrees);
+  const x = pivot.x + boom.x * distance;
+  const z = pivot.z + boom.z * distance;
+  const y = Math.max(pivot.y + boom.y * distance, groundY(x, z) + THIRD_PERSON_GROUND_CLEARANCE);
+  return { x, y, z };
+}
+
+/**
+ * Offset from the pivot to the camera per tile of zoom distance: straight
+ * back along the look, plus straight up in the camera's own frame by
+ * tan(framing), so the pivot shows THIRD_PERSON_FRAMING_DEGREES below the
+ * crosshair whatever the pitch. Its length is 1 / cos(framing), not 1.
+ */
+export function thirdPersonBoom(yawDegrees: number, pitchDegrees: number): { x: number; y: number; z: number } {
+  const forward = groundForward(yawDegrees);
+  const pitch = pitchDegrees * Math.PI / 180;
+  const lift = Math.tan(THIRD_PERSON_FRAMING_DEGREES * Math.PI / 180);
+  // Look direction and the camera's up vector (look rotated up by 90 degrees).
+  const look = { x: forward.x * Math.cos(pitch), y: Math.sin(pitch), z: forward.y * Math.cos(pitch) };
+  const up = { x: -forward.x * Math.sin(pitch), y: Math.cos(pitch), z: -forward.y * Math.sin(pitch) };
+  return { x: -look.x + up.x * lift, y: -look.y + up.y * lift, z: -look.z + up.z * lift };
+}
+
+/** Closest the camera comes to the pivot when a wall is right behind the player. */
+export const THIRD_PERSON_MIN_DISTANCE = 0.7;
+/** Tiles per second the camera eases back out once the wall behind is gone. */
+export const THIRD_PERSON_RECOVER_SPEED = 6;
+
+/**
+ * Next boom length. A wall behind the player pulls the camera in at once (it
+ * must never show the far side of a wall); open space lets it back out at a
+ * steady rate rather than a jump. `clearance` is the free distance behind.
+ */
+export function thirdPersonPullIn(current: number, clearance: number, deltaSeconds: number, max = THIRD_PERSON_DISTANCE): number {
+  const target = Math.max(THIRD_PERSON_MIN_DISTANCE, Math.min(max, clearance - 0.25));
+  if (target <= current) return target;
+  return Math.min(target, current + THIRD_PERSON_RECOVER_SPEED * Math.max(0, deltaSeconds));
+}
+
+function clampZoom(distance: number): number {
+  return Math.max(THIRD_PERSON_ZOOM_MIN, Math.min(THIRD_PERSON_ZOOM_MAX, distance));
+}
+
+/** Scroll-wheel zoom factor for one wheel event: a normal notch is about 10%. */
+export function wheelZoomFactor(deltaY: number, deltaMode = 0): number {
+  const pixels = deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 400 : deltaY;
+  return Math.exp(Math.max(-300, Math.min(300, pixels)) * 0.001);
+}
+
+/**
+ * Pinch zoom: spreading the fingers apart brings the camera in. Not clamped
+ * at the near end, because going past it is how first person is reached.
+ */
+export function pinchZoomDistance(startZoom: number, startSpreadPx: number, spreadPx: number): number {
+  if (!(startSpreadPx > 0) || !(spreadPx > 0)) return startZoom;
+  return Math.min(THIRD_PERSON_ZOOM_MAX, startZoom * startSpreadPx / spreadPx);
+}
+
 function wrapDegrees(degrees: number): number {
   const wrapped = ((degrees + 180) % 360 + 360) % 360 - 180;
   return wrapped === -180 ? 180 : wrapped;
 }
 
 /**
- * The per-device view preference plus the live look angles. One instance is
+ * The view mode (first person unless an admin chose overhead) plus the live look angles. One instance is
  * shared by WorldScene (movement mapping, targeting) and the renderer (camera).
  */
 export class FirstPersonView {
@@ -140,10 +250,23 @@ export class FirstPersonView {
   sensitivity: number;
   /** Set by WorldScene each frame: requested first person and nothing forcing overhead. */
   active = false;
+  /**
+   * Over-the-shoulder camera on the same look controls, so the player can see
+   * their own character. Purely presentation: movement, targeting and the HUD
+   * are identical to first person.
+   */
+  thirdPerson: boolean;
+  /** How far back the third-person camera sits, in tiles, before walls pull it in. */
+  thirdPersonZoom: number;
+  private readonly zoomListeners = new Set<(distance: number) => void>();
   private readonly listeners = new Set<(mode: ViewMode) => void>();
 
   constructor() {
+    removeStorage(LEGACY_VIEW_MODE_KEY);
     this.requested = readStorage(VIEW_MODE_KEY) === 'overhead' ? 'overhead' : 'first-person';
+    this.thirdPerson = readStorage(THIRD_PERSON_KEY) === '1';
+    const zoom = Number(readStorage(THIRD_PERSON_ZOOM_KEY) ?? NaN);
+    this.thirdPersonZoom = Number.isFinite(zoom) ? clampZoom(zoom) : THIRD_PERSON_DISTANCE;
     const stored = Number(readStorage(SENSITIVITY_KEY));
     this.sensitivity = Number.isFinite(stored) && stored > 0.02 && stored < 3 ? stored : DEFAULT_LOOK_SENSITIVITY;
   }
@@ -158,6 +281,67 @@ export class FirstPersonView {
   toggle(): ViewMode {
     this.setRequested(this.requested === 'first-person' ? 'overhead' : 'first-person');
     return this.requested;
+  }
+
+  setThirdPerson(enabled: boolean): void {
+    if (this.thirdPerson === enabled) return;
+    this.thirdPerson = enabled;
+    writeStorage(THIRD_PERSON_KEY, enabled ? '1' : '0');
+    for (const listener of this.listeners) listener(this.requested);
+  }
+
+  toggleThirdPerson(): boolean {
+    this.setThirdPerson(!this.thirdPerson);
+    return this.thirdPerson;
+  }
+
+  /** Set the third-person distance (clamped); saved and announced only when it changes. */
+  setThirdPersonZoom(distance: number): void {
+    if (!Number.isFinite(distance)) return;
+    const next = clampZoom(distance);
+    if (Math.abs(next - this.thirdPersonZoom) < 1e-4) return;
+    this.thirdPersonZoom = next;
+    writeStorage(THIRD_PERSON_ZOOM_KEY, next.toFixed(2));
+    for (const listener of this.zoomListeners) listener(next);
+  }
+
+  /**
+   * The zoom a gesture starts from. First person sits at the near end of the
+   * same scale, so one control covers both views.
+   */
+  zoomLevel(): number {
+    return this.thirdPerson ? this.thirdPersonZoom : THIRD_PERSON_ZOOM_MIN;
+  }
+
+  /**
+   * Ask for a camera distance. Zooming in to the minimum enters first person;
+   * zooming out from first person enters third person. Admin overhead is
+   * left alone.
+   */
+  requestZoom(distance: number): void {
+    if (!Number.isFinite(distance)) return;
+    if (this.thirdPerson) {
+      if (distance < THIRD_PERSON_ZOOM_MIN) {
+        this.setThirdPersonZoom(THIRD_PERSON_ZOOM_MIN);
+        this.setThirdPerson(false);
+        return;
+      }
+      this.setThirdPersonZoom(distance);
+      return;
+    }
+    if (distance <= THIRD_PERSON_ZOOM_MIN * THIRD_PERSON_ENTER_FACTOR) return;
+    this.setThirdPersonZoom(distance);
+    this.setThirdPerson(true);
+  }
+
+  /** Multiply the distance: above 1 pulls back, below 1 moves in. */
+  zoomBy(factor: number): void {
+    if (factor > 0) this.requestZoom(this.zoomLevel() * factor);
+  }
+
+  onZoom(listener: (distance: number) => void): () => void {
+    this.zoomListeners.add(listener);
+    return () => this.zoomListeners.delete(listener);
   }
 
   setSensitivity(value: number): void {
