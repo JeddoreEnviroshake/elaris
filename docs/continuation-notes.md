@@ -1,5 +1,17 @@
 # Elaris development checkpoint
 
+## Committed and deployed — November 22, 2026
+
+Every "not committed" deploy below (third-person camera, zoom, framing,
+facing target, aerial view retired, hill height fix, centered world
+messages, realism pass, photo sky, fishing Phase 1) is now in commit
+`0c83e4a` on `elemental-temples-earth`. That commit also fixes the
+first-person target hint (`[data-target-hint]`), which stretched between its
+inline `top` and the skins' `!important` `bottom`; `setFirstPersonLayout`
+now sets `bottom: auto !important` inline so the box fits its text. Live
+entry `index-DUKAU03E.js`, byte-identical to `dist`, precached by the
+service worker.
+
 ## Third-person camera — November 22, 2026 (local)
 
 Players can watch their own character (to see outfits and gear): the
