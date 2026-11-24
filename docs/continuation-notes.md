@@ -1,5 +1,18 @@
 # Elaris development checkpoint
 
+## Committed and deployed — November 24, 2026
+
+Everything below marked "not committed" (charter vote, SP1–SP3, SP5, SP6,
+commissions) plus recorded sound effects is in commit `83cb5a9` on
+`elemental-temples-earth` (not pushed). Live entry `index-CBkDt47R.js`,
+byte-identical to `dist`. Sound effects: Kenney CC0 packs in
+`public/audio/kenney/` (credits in `public/audio/CREDITS.md`), cues in
+`src/audio/sfxCatalog.ts`, played from per-frame state diffs
+(`stateSounds.ts`, `gameSounds.ts`); sourcing shortlist in
+`docs/audio-sourcing.md`. Checks: `tsc` clean, 1,771 unit tests,
+`sound-effects.spec.ts` (desktop + phone) and `holdGather.spec.ts` pass on
+the GPU config. Waiting on the user's phone test.
+
 ## Shared Elaris charter vote — November 23, 2026 (deployed)
 
 Deployed 2026-11-23 to https://elaris-abb6d.web.app (entry index-Wg0Rhz33.js), not committed. Save schema 121 (content 92, world gen 17): the
