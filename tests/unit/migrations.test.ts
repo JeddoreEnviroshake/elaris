@@ -37,6 +37,8 @@ describe('migrateToCurrent', () => {
       'scrap-iron': 0, 'clockwork': 0, 'lens': 0, 'arcane-dust': 0, 'construct-core': 0, 'ancient-alloy': 0, 'sealed-satchel': 0, 'vault-key': 0, 'recall-flare': 0,
       'reed-minnow': 0, 'brook-perch': 0, mudgill: 0, stonebass: 0,
       'thicket-pike': 0, 'silverfall-trout': 0, 'lantern-carp': 0, 'bramble-eel': 0,
+      cornerstone: 0, 'minor-health-potion': 0, 'minor-stamina-potion': 0, 'minor-mana-potion': 0,
+      'greater-health-potion': 0, 'greater-stamina-potion': 0, 'greater-mana-potion': 0,
     });
     expect(save.state.fishing).toEqual({ castIndex: 0, session: null, journal: {} });
     expect(save.state.groundDrops).toEqual([]);
@@ -604,6 +606,8 @@ describe('migrateToCurrent', () => {
         'ancient-alloy': 500, 'sealed-satchel': 300, 'vault-key': 25, 'recall-flare': 100,
         'reed-minnow': 25, 'brook-perch': 50, mudgill: 75, stonebass: 100,
         'thicket-pike': 100, 'silverfall-trout': 75, 'lantern-carp': 125, 'bramble-eel': 75,
+        cornerstone: 300, 'minor-health-potion': 50, 'minor-stamina-potion': 50, 'minor-mana-potion': 50,
+        'greater-health-potion': 60, 'greater-stamina-potion': 60, 'greater-mana-potion': 60,
       },
     });
     expect(migrated.meta).toMatchObject({ saveVersion: SAVE_VERSION, contentVersion: CONTENT_VERSION });

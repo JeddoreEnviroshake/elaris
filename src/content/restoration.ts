@@ -28,7 +28,7 @@ export const MARA_CHAPTER_STEPS = [
   { id: 'mara-fittings', title: 'The Sound of a Hammer', stage: 'fittings', destination: MARA_REFUGE,
     objective: 'Bring Mara’s recovered tools and 3 iron ore to Cinderpost Forge. Ask her to forge replacement fittings; she supplies the furnace and fuel.' },
   { id: 'mara-rebuild', title: 'Raise the Forge', stage: 'rebuild', destination: MARA_OLD_FORGE,
-    objective: 'Bring 12 wood and 8 stone to the old forge, X 76, Y 80. Open Rebuild Elaris to repair its frame and hearth.' },
+    objective: 'Lay a piece of the new forge at X 76, Y 80. Each stage needs its material and a Cornerstone. Open Rebuild Elaris.' },
   { id: 'mara-return', title: 'A Fire for Elaris', stage: 'hearth', destination: MARA_OLD_FORGE,
-    objective: 'At the repaired forge doorway, open Rebuild Elaris and install the fittings. Mara will return and reopen her smithing services.' },
+    objective: 'When the forge is fully rebuilt, open Rebuild Elaris at its doorway and install the fittings. Mara reopens her smithing services there.' },
 ] as const;

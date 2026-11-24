@@ -16,6 +16,20 @@ export const NPC_VITALS: Readonly<Record<NpcId, { hp: number; damage: number }>>
   'garrick-armourer': { hp: 72, damage: 10 }, 'lyra-apprentice': { hp: 40, damage: 6 },
   'selene-arcanist': { hp: 80, damage: 12 }, 'bram-innkeeper': { hp: 52, damage: 6 },
   'kael-arena-master': { hp: 80, damage: 10 },
+  'dorran-forgemaster': { hp: 76, damage: 11 }, 'hesta-drillmaster': { hp: 80, damage: 10 },
+  'brannoc-armourer': { hp: 90, damage: 10 }, 'sefa-quartermaster': { hp: 56, damage: 6 },
+  'maelis-infirmarian': { hp: 48, damage: 4 },
+  'ondine-contemplative': { hp: 44, damage: 4 },
+  'ithren-alchemist': { hp: 44, damage: 7 },
+  'vaela-lector': { hp: 60, damage: 10 },
+  'corvin-champion': { hp: 84, damage: 12 },
+  'isolde-fencer': { hp: 70, damage: 12 },
+  'wren-guildmistress': { hp: 52, damage: 6 },
+  'pell-cartographer': { hp: 40, damage: 4 },
+  'juno-outfitter': { hp: 40, damage: 5 },
+  'marek-caravan-master': { hp: 60, damage: 7 },
+  'hollis-drover': { hp: 56, damage: 6 },
+  'tamsin-trapper': { hp: 48, damage: 6 },
 };
 export function npcHp(state: GameState, id: NpcId): number {
   return npcIsDead(state, id) ? 0 : state.npcConsequences.lives[id]?.hp ?? NPC_VITALS[id].hp;

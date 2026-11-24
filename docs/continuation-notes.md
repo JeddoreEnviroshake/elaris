@@ -1,5 +1,117 @@
 # Elaris development checkpoint
 
+## Shared Elaris charter vote — November 23, 2026 (deployed)
+
+Deployed 2026-11-23 to https://elaris-abb6d.web.app (entry index-Wg0Rhz33.js), not committed. Save schema 121 (content 92, world gen 17): the
+120→121 step adds `civic.charterPledges` and `civic.charterOrder`, chartering
+in the old order every district the fixed order had already opened or that
+holds laid pieces, so nothing built closes. After Ironwatch, districts open
+by vote: six charter stones in the Elaris square (`CHARTER_STONES_SITE`,
+drawn by `buildCharterStones` in `Elaris3DRenderer.ts`), one Cornerstone per
+pledge from the Town view's "Charter vote" section while standing among them
+(`nearbyCharterStones` shares the Rebuild Elaris prompt). The first charter to
+reach 3 (`CHARTER_PLEDGE_TARGET`) opens; others keep their pledges; a charter
+filled while an earlier chartered district is unfinished waits for it.
+`districtOpensWhen` now takes the state. Sim in `src/simulation/civicBuild.ts`
+(`pledgeCharter`, `legacyCharterOrder`) and `elarisFall.ts`
+(`isDistrictOpen`, `isCharterVoteOpen`). Checks: `tsc` clean, 1,758 unit
+tests (`charterVote.test.ts` new); `districts.spec.ts` (new charter test), `civicBuild.spec.ts` and `restoration.spec.ts` pass on desktop and phone (GPU config). Not played on a phone.
+
+## Shared Elaris districts SP6 — November 23, 2026 (local)
+
+Deployed November 23, 2026 (live entry `index-BNVt4fi7.js`, byte-identical to
+`dist`, precached by the service worker); not committed. This deploy also
+carries the SP1–SP3 and SP5 work below, so schema 120 is now live: any further
+save change needs a new 120→121 step. Save schema 120 / content 92 / world gen 17
+(the new `townServices` fields `beaconBlessings` and `saddlebagRanks` come from
+`createTownServicesState` in the existing 119→120 migration; validation
+accepts them missing so an earlier local 120 save loads). The six remaining
+districts are built: Stillwater, Sylvaren, Hollowmarch, Fallowmere, Kestrel
+Crossing, Verdant Reach, opening in that order after Ironwatch. Each has a
+waystone and two placeholder-named keepers (see the plan's "SP6 as built"
+table); every attribute is now for sale (Selene keeps Magic). New counters:
+greater stamina and mana potions, Beacon Blessing, Wren's 3-slot guild board,
+Pell's cheaper rumours, Hollis's saddlebags; the rest reuse core rows gated on
+the keeper's own building (`gateOffers` in `npcServiceModel.ts`).
+`WorldScene` now resolves the service overlay's building from the room the
+player stands in, so a district keeper's "Back to …" names their own room.
+The bigger Phase 6 services (scrolls, Gauntlet, treasure maps, caravans,
+expedition slots, lures, Antidote) and the charter vote are not built.
+Side effect: the larger precincts move a live field site in about 2–5% of
+worlds in these six areas (as SP5 did for its two); commissions still resolve
+by site id. Checks: `tsc` clean, 1,752 unit tests (`districts.test.ts` +7),
+`districts.spec.ts`, `civicBuild.spec.ts`, `restoration.spec.ts` (desktop +
+phone), `commissions.spec.ts` (desktop) and `npc-consequences.spec.ts`
+(dev-chrome) pass on the GPU config. Not played on a phone.
+
+## Shared Elaris districts SP5 — November 23, 2026 (local)
+
+Not committed, not deployed. Cinderpost (-3,0, forge) and Ironwatch (0,-3,
+armoury) are built as districts beside their refuges: each opens in order
+(after the whole core, then after Cinderpost), raises its waystone first (it
+then joins waystone travel for everyone), and has two buildings whose new
+keepers arrive when they are complete: Dorran (iron tools, repairs, upgrade
+ranks), Hesta (Strength, Luck), Brannoc (uncommon armour, Reinforce ranks
++1 protection each, Greater Health Potion), Sefa (Reinforced Pack, Health,
+Carry Weight). Unbuilt district buildings are walkable outlines drawn with the
+same rising clip as the core. The four keepers are placeholders the user can
+rename. Checks: `tsc` clean, 1,745 unit tests (new `districts.test.ts`),
+`districts.spec.ts` and `civicBuild.spec.ts` (desktop + phone),
+`restoration.spec.ts` and `commissions.spec.ts` (desktop),
+`npc-consequences.spec.ts` (dev-chrome) pass on the GPU config. See the plan's
+Status for the remaining skill-point gap (SP6).
+
+## Shared Elaris, single player SP1–SP3 — November 23, 2026 (local)
+
+Not committed, not deployed. Plan: `shared-elaris-plan.md` (its Status and
+"Single player first" sections). It answers the open "who owns restoration in
+a shared world" item of `elaris-rebuilding-plan.md`: after the fall, the civic
+ledger (`state.civic`) decides which Elaris buildings stand and where their
+residents are; resident chapters stay personal stories whose rebuild step lays
+one piece and whose homecoming waits for the finished building.
+
+- **Civic build:** seven core buildings, four stages each. A lay costs the
+  stage's material in bulk plus one Cornerstone; 3 lays per survival cycle;
+  a filled stage cures until the next cycle. Cornerstone comes from chapter
+  steps, commissions, strongboxes, temples, Kael's daily trial and every 25
+  raiders. Rising buildings are the restored model clipped by the building's
+  existing cut plane; middle stages never rebuild the area.
+- **Counters (the user's lists):** Elowen stamina potions + charm, Lyra mana
+  potions (Selene keeps Magic, staff, Arcane Study), Garrick common armour +
+  health potions, Mara wooden/stone tools (buy, sell, repair), Tavi adds basic
+  materials, Orin adds snares, Bram commissions + rumours, Kael trials, drills
+  and unlearning. Potions sit on the hotbar.
+- **Gap:** skill points, iron repairs, tool upgrades and the pack now wait for
+  the Cinderpost and Ironwatch districts (SP5). Do not deploy before SP5.
+
+Save schema 120 / content 92. Checks: `tsc` clean, 1,739 unit tests (new
+`civicBuild.test.ts`, `townServices.test.ts`), and on the GPU config
+`civicBuild.spec.ts` (desktop + phone), `restoration.spec.ts`,
+`commissions.spec.ts` (desktop) and `npc-consequences.spec.ts` (dev-chrome)
+pass. Not played on a phone.
+
+## Commissions (Outlands Phase 3) — November 23, 2026 (local)
+
+Deployed November 23, 2026 (live entry `index-H90N6QJe.js`, byte-identical to
+`dist`, precached by the service worker); not committed. Waits on the user's
+phone playtest. `outlands-and-bases-plan.md` now has a Status
+table: Phases 1–2 (sites, salvage, facility levels, tempering, part upgrades)
+were already built; Phase 4 is mostly superseded by wearable equipment.
+
+Phase 3 is built as **Commissions** (section 3.0 of the plan lists every
+change from the original design). Bram's tavern and any War Table show the
+same three offers per site refill: Recover (strongbox → Sealed Satchel →
+hand in), Cull (raiders in a named area), and Deliver or Survey on alternate
+refills. Reporting at a board is the claim: coins, salvage and standing.
+Standing tiers widen the reachable ring. Bram holds 1 active; a War Table
+holds 1–3 by level. Compass pip, world-map marker and a one-time "ready" line.
+
+Save schema 119 / content 91. Checks: `tsc` clean, all 1,723 unit tests
+(13 new in `tests/unit/commissions.test.ts`), production build, and
+`tests/e2e/commissions.spec.ts` (accept and report a Deliver at Bram) passes
+on desktop and phone with the GPU config. Not yet played on a phone; balance
+numbers in `src/content/commissions.ts` are starting values.
+
 ## Deployed, not committed — November 22, 2026 (live `index-LUrQCxrr.js`)
 
 Everything uncommitted in the tree went live together (live entry

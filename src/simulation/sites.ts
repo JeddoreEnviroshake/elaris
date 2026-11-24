@@ -1,4 +1,5 @@
 import { EQUIPMENT, type EquipmentDefinition } from '../content/equipment';
+import { CORNERSTONE_REWARDS } from '../content/civicBuild';
 import { grantEquipment } from './equipment';
 import { BAG_ITEM_LABELS, INTERACTION_RANGE_PX, OUTLANDS_BALANCE } from '../config/balance';
 import { TILE_SIZE, WORLD_PX, WORLD_TILES } from '../config/platform';
@@ -376,6 +377,8 @@ export function siteContainerLoot(
   let carriesBlueprint = false;
   if (container.strongbox) {
     kind.strongbox.forEach((entry, draw) => add(entry.resource, between(roll(0x5354_524e, draw), entry.min, entry.max)));
+    // Every strongbox holds a Cornerstone for the rebuild: a rhythm, not a roll.
+    add('cornerstone', CORNERSTONE_REWARDS.strongbox);
     coins = between(roll(0x434f_494e, 0), kind.strongboxCoins.min, kind.strongboxCoins.max);
     carriesBlueprint = roll(0x424c_5052, 0) * 10_000 < outlands.strongboxBlueprintBps;
     // Far sites hand over one rare piece on every third refill, staggered by

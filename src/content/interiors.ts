@@ -27,7 +27,24 @@ export type InteriorId =
   | 'elaris-magic-shop'
   | 'sylvaren-arcanum'
   | 'elaris-tavern'
-  | 'elaris-arena';
+  | 'elaris-arena'
+  // District rooms: an existing room's layout with its own keeper.
+  | 'cinderpost-forgeworks'
+  | 'cinderpost-proving-hall'
+  | 'ironwatch-armour-hall'
+  | 'ironwatch-quartermaster'
+  | 'stillwater-infirmary'
+  | 'stillwater-cloister'
+  | 'sylvaren-apothecary'
+  | 'sylvaren-lyceum'
+  | 'hollowmarch-training-yard'
+  | 'hollowmarch-fencing-hall'
+  | 'fallowmere-guild-hall'
+  | 'fallowmere-map-room'
+  | 'kestrel-outfitters'
+  | 'kestrel-caravanserai'
+  | 'verdant-stockyards'
+  | 'verdant-feed-barn';
 
 export type InteriorPropPrefab =
   | 'forge' | 'anvil' | 'workbench' | 'tool-rack'
@@ -159,7 +176,7 @@ export const INTERIOR_PROP_FOOTPRINTS: Readonly<Record<InteriorPropPrefab, { wid
 /** Keepers and patrons are as solid as the counter they stand behind. */
 export const INTERIOR_PERSON_SIZE = 0.5;
 
-export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
+const BASE_INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
   {
     id: 'weaponsmith-forge', buildingId: 'weaponsmith', displayName: "Mara's Forge",
     props: [
@@ -315,8 +332,45 @@ export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
   },
 ] as const;
 
+/**
+ * A district room reuses an Elaris room's furniture and walls (the footprints
+ * match) with its own keeper at the counter.
+ */
+function districtRoom(baseId: InteriorId, id: InteriorId, displayName: string, npcId: NpcId,
+  activity: InteriorNpcActivity, serviceLabel: string, service?: NpcService, buildingId?: TownBuildingId): InteriorDefinition {
+  const base = BASE_INTERIOR_DEFINITIONS.find((interior) => interior.id === baseId)!;
+  const keeper = base.npcSpawns[0]!;
+  return {
+    ...base, id, displayName, buildingId: buildingId ?? base.buildingId,
+    hotspots: base.hotspots.map((hotspot) => hotspot.kind === 'service'
+      ? { ...hotspot, id: `${npcId}-service`, npcId, label: serviceLabel, service: service ?? hotspot.service } : hotspot),
+    npcSpawns: [{ ...keeper, npcId, activity }],
+  };
+}
+
+export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
+  ...BASE_INTERIOR_DEFINITIONS,
+  districtRoom('weaponsmith-forge', 'cinderpost-forgeworks', 'Cinderpost Forgeworks', 'dorran-forgemaster', 'hammering', 'Present a tool to Dorran'),
+  districtRoom('elaris-armoury', 'cinderpost-proving-hall', 'Cinderpost Proving Hall', 'hesta-drillmaster', 'armour-drill', 'Train with Hesta'),
+  districtRoom('elaris-armoury', 'ironwatch-armour-hall', 'Ironwatch Armour Hall', 'brannoc-armourer', 'armour-drill', 'Be fitted by Brannoc'),
+  districtRoom('verdant-reach-farm', 'ironwatch-quartermaster', 'Ironwatch Quartermaster', 'sefa-quartermaster', 'checking-ledger', 'Sign Sefa’s ledger', 'armoury', 'armoury'),
+  districtRoom('elaris-church', 'stillwater-infirmary', 'Stillwater Infirmary', 'maelis-infirmarian', 'quiet-reflection', 'Ask Maelis for a remedy'),
+  districtRoom('elaris-church', 'stillwater-cloister', 'Stillwater Cloister', 'ondine-contemplative', 'quiet-reflection', 'Sit with Ondine'),
+  districtRoom('elaris-magic-shop', 'sylvaren-apothecary', 'Sylvaren Apothecary', 'ithren-alchemist', 'arcane-study', 'Browse Ithren’s shelves'),
+  districtRoom('sylvaren-arcanum', 'sylvaren-lyceum', 'Sylvaren Lyceum', 'vaela-lector', 'arcane-study', 'Study with Vaela'),
+  districtRoom('elaris-armoury', 'hollowmarch-training-yard', 'Hollowmarch Training Yard', 'corvin-champion', 'coaching', 'Drill with Corvin'),
+  districtRoom('elaris-armoury', 'hollowmarch-fencing-hall', 'Hollowmarch Fencing Hall', 'isolde-fencer', 'armour-drill', 'Fence with Isolde'),
+  districtRoom('elaris-tavern', 'fallowmere-guild-hall', 'Fallowmere Guild Hall', 'wren-guildmistress', 'checking-ledger', 'Read Wren’s board'),
+  districtRoom('verdant-reach-farm', 'fallowmere-map-room', 'Fallowmere Map Room', 'pell-cartographer', 'checking-ledger', 'Study Pell’s charts', 'tavern', 'tavern'),
+  districtRoom('elaris-market', 'kestrel-outfitters', 'Kestrel Outfitters', 'juno-outfitter', 'arranging-stock', 'Browse Juno’s wall'),
+  districtRoom('elaris-market', 'kestrel-caravanserai', 'Kestrel Caravanserai', 'marek-caravan-master', 'checking-ledger', 'Trade with Marek'),
+  districtRoom('verdant-reach-farm', 'verdant-stockyards', 'Verdant Stockyards', 'hollis-drover', 'arranging-stock', 'Ask Hollis for a fitting'),
+  districtRoom('verdant-reach-farm', 'verdant-feed-barn', 'Verdant Feed Barn', 'tamsin-trapper', 'arranging-stock', 'Buy from Tamsin'),
+];
+
 const INTERIORS_BY_ID = new Map(INTERIOR_DEFINITIONS.map((interior) => [interior.id, interior]));
-const INTERIORS_BY_BUILDING = new Map(INTERIOR_DEFINITIONS.map((interior) => [interior.buildingId, interior]));
+// The building's own room: district rooms share a blueprint but never replace it.
+const INTERIORS_BY_BUILDING = new Map(BASE_INTERIOR_DEFINITIONS.map((interior) => [interior.buildingId, interior]));
 
 export function interiorDefinitionById(id: InteriorId): InteriorDefinition {
   const interior = INTERIORS_BY_ID.get(id);

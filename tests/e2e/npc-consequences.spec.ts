@@ -22,7 +22,7 @@ test('a real NPC fight persists, angers survivors, and lets the Elaris ghost fin
   const fixture = createInitialState(731); fixture.onboarding = createOpeningChapter(fixture.seed, true);
   fixture.raiders = []; fixture.wildCreatures = []; fixture.gameBalance.defense.roamersPerArea = 0;
   fixture.gameBalance.hands.damageByTarget.creature = 25;
-  fixture.inventory.wood = 12; fixture.inventory.stone = 8; fixture.inventory['iron-ore'] = 3;
+  fixture.inventory.fiber = 30; fixture.inventory['iron-ore'] = 3;
   fixture.player.x = Math.round(75.6 * 16); fixture.player.y = Math.round(77.3 * 16);
   await page.evaluate(fixture => {
     const scene = (globalThis as any).__game.scene.getScene('world'); Object.assign(scene.state, fixture);
@@ -89,7 +89,11 @@ test('a real NPC fight persists, angers survivors, and lets the Elaris ghost fin
   await expect.poll(async () => (await readSavedState(page) as unknown as GameState).restoration.maraStage).toBe('rebuild');
   await page.keyboard.press('Escape');
   await position(page, 76.5, 80.5); await expect(action).toHaveText('Rebuild Elaris'); await action.click();
-  await guide.getByRole('button', { name: /Repair frame and hearth/ }).click();
+  await guide.getByRole('button', { name: 'Lay a piece of the forge', exact: true }).click();
+  await expect.poll(async () => (await readSavedState(page) as unknown as GameState).restoration.maraStage).toBe('hearth');
+  // The chapter laid the first stage; the rest of the town finishes the forge.
+  await page.evaluate(() => { const scene = (globalThis as any).__game.scene.getScene('world'); scene.state.civic.lays.weaponsmith = 4; scene.onCriticalChanged(); });
+  await page.keyboard.press('Escape'); await action.click();
   await guide.getByRole('button', { name: 'Install fittings and finish Mara’s story', exact: true }).click();
   await expect.poll(async () => (await readSavedState(page) as unknown as GameState).restoration.maraStage).toBe('returned');
   await expect(guide).toContainText('her story is complete');
@@ -107,6 +111,6 @@ test('a real NPC fight persists, angers survivors, and lets the Elaris ghost fin
   expect((await readSavedState(page) as unknown as GameState).npcConsequences.seenGhosts).toContain('mara-smith');
   const saved = await readSavedState(page) as unknown as GameState;
   expect(saved.restoration.maraStage).toBe('returned');
-  expect(saved.inventory.wood).toBe(0); expect(saved.inventory.stone).toBe(0); expect(saved.inventory['iron-ore']).toBe(0);
+  expect(saved.inventory.fiber).toBe(0); expect(saved.inventory['iron-ore']).toBe(0); expect(saved.inventory.cornerstone).toBe(3);
   expect(errors).toEqual([]);
 });

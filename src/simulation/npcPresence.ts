@@ -2,7 +2,7 @@ import { interiorDefinitionById, isInsideTownShell, townBuildingShell, type Inte
 import { npcDefinition, type NpcId } from '../content/npcs';
 import { townBuildingsInArea, type TownBuildingDefinition } from '../content/townBuildings';
 import { TILE_SIZE } from '../config/platform';
-import { hasElarisFallen, isTownBuildingStanding, townBuildingHasGhost } from './elarisFall';
+import { hasElarisFallen, isCivicRebuilt, isTownBuildingStanding, townBuildingHasGhost } from './elarisFall';
 import { ghostLine, npcIsDead, npcIsHostile } from './npcConsequences';
 import type { GameState } from './state';
 
@@ -13,7 +13,9 @@ export function npcTownInterior(state: GameState, building: TownBuildingDefiniti
   const base = interiorDefinitionById(building.interiorId);
   const standing = isTownBuildingStanding(state, building);
   const fallen = hasElarisFallen(state);
-  const signature = `${standing}:${fallen}:${Object.keys(state.npcConsequences?.deaths ?? {}).sort().join(',')}`;
+  // Lyra leaves Sylvaren once the Elaris magic shop is rebuilt.
+  const lyraHome = isCivicRebuilt(state, 'magic-shop');
+  const signature = `${standing}:${fallen}:${lyraHome}:${Object.keys(state.npcConsequences?.deaths ?? {}).sort().join(',')}`;
   let cache = interiors.get(state);
   if (!cache) { cache = new Map(); interiors.set(state, cache); }
   const cached = cache.get(building);
@@ -28,7 +30,7 @@ export function npcTownInterior(state: GameState, building: TownBuildingDefiniti
       label: `${npcDefinition(spawn.npcId).name}’s ghost`, text: ghostLine(state, spawn.npcId) });
   }
   // Lyra accompanies Selene after the fall, but remains her own person even if Selene dies.
-  if (building.interiorId === 'sylvaren-arcanum' && fallen && !npcIsDead(state, 'lyra-apprentice')) {
+  if (building.interiorId === 'sylvaren-arcanum' && fallen && !lyraHome && !npcIsDead(state, 'lyra-apprentice')) {
     spawns.push({ npcId: 'lyra-apprentice', activity: 'arcane-study', x: 2, y: 2, facing: 'down', ghost: false });
     hotspots.push({ id: 'lyra-refuge', kind: 'service', npcId: 'lyra-apprentice', service: 'magic-shop', label: 'Talk to Lyra', x: 2, y: 3 });
   }

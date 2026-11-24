@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { CIVIC_BUILDINGS } from '../../src/content/civicBuild';
+const DISTRICT_KEEPERS = new Set(CIVIC_BUILDINGS.filter(building => building.district && building.npcId).map(building => building.npcId!));
 import { NPC_DEFINITIONS, type NpcId } from '../../src/content/npcs';
 import { TOWN_BUILDINGS } from '../../src/content/townBuildings';
 import { RESIDENT_CHAPTERS } from '../../src/content/residentRestoration';
@@ -10,7 +12,7 @@ import { npcServiceModel } from '../../src/presentation/npcServiceModel';
 import { enterWorldArea } from '../../src/simulation/areas';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
 import { isTownBuildingServing, isTownBuildingStanding, townBuildingStatusLabel } from '../../src/simulation/elarisFall';
-import { sellResource, purchaseSkillPoint } from '../../src/simulation/economy';
+import { sellResource } from '../../src/simulation/economy';
 import { beginNpcFight, damageNpc, advanceNpcCombat, npcHp, NPC_VITALS, strikeNpc } from '../../src/simulation/npcCombat';
 import { npcIsDead, npcAngerLine, npcServiceBlockedReason, residentAnger } from '../../src/simulation/npcConsequences';
 import { livingNpcsInArea, npcTownInterior } from '../../src/simulation/npcPresence';
@@ -45,7 +47,8 @@ function kill(state: GameState, id: NpcId) {
 describe('permanent residents, anger, and ghosts', () => {
   it('keeps every named death through travel, the fall and save reload; each ghost has one original shop', () => {
     const state = createInitialState(731);
-    for (const npc of NPC_DEFINITIONS) kill(state, npc.id);
+    // The nine original residents; district keepers arrive only with their buildings.
+    for (const npc of NPC_DEFINITIONS.filter(npc => !DISTRICT_KEEPERS.has(npc.id))) kill(state, npc.id);
     expect(residentAnger(state)).toBe(3);
     expect(Object.keys(state.npcConsequences.deaths)).toHaveLength(9);
     expect(TOWN_BUILDINGS.flatMap(b => npcTownInterior(state, b)?.npcSpawns.filter(n => n.ghost) ?? [])).toHaveLength(0);
@@ -92,7 +95,8 @@ describe('permanent residents, anger, and ghosts', () => {
     const offer = npcServiceModel(state, 'market').offers.flatMap(offer => offer.actions).find(action => action.id === 'sell-one-wood')!;
     kill(state, 'mara-smith'); expect(residentAnger(state)).toBe(1);
     expect(npcAngerLine(state, 'bram-innkeeper')).toContain('Mara');
-    expect(purchaseSkillPoint(state, 'strength').ok).toBe(false);
+    // Mara's counter closes with her; Strength now trains in Cinderpost.
+    expect(npcServiceModel(state, 'weaponsmith', 'mara-smith').offers[0]?.id).toBe('shop-closed');
     kill(state, 'garrick-armourer'); expect(residentAnger(state)).toBe(2);
     expect(npcAngerLine(state, 'bram-innkeeper')).toContain('quiet');
     kill(state, 'kael-arena-master'); expect(residentAnger(state)).toBe(3);

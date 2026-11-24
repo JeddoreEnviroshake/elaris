@@ -43,6 +43,12 @@ import { reconcileWildernessGeography } from '../simulation/wildernessMigration'
 import { createNpcConsequencesState } from '../simulation/state';
 import { NPC_VITALS } from '../simulation/npcCombat';
 import { FISH_DEFINITIONS, FISH_IDS } from '../content/fish';
+import { TOWN_SUPPLY_IDS } from '../content/townSupplies';
+import {
+  CHARTER_DISTRICT_IDS, CHARTER_PLEDGE_TARGET, CIVIC_BUILDINGS, CIVIC_BUILDING_IDS, civicBuildingTotalLays, createCivicProgressState,
+} from '../content/civicBuild';
+import { createTownServicesState, KAEL_TRIALS } from '../content/townServices';
+import { legacyCharterOrder, reconcileDistrictGround } from '../simulation/civicBuild';
 import { MAGIC_ABILITY_IDS, MAGIC_LOADOUT_SLOTS } from '../simulation/magicStatus';
 import { isAreaSpell } from '../content/spells';
 
@@ -57,6 +63,60 @@ import { isAreaSpell } from '../content/spells';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Charter vote (shared-elaris-plan.md, Phase 6): districts after Ironwatch
+  // open in the order their charters fill. Districts the old fixed order had
+  // already opened, or that hold laid pieces, start chartered in that order.
+  120: raw => {
+    const state = asRecord(raw['state']);
+    const civic = { ...asRecord(state['civic']) };
+    if (!Array.isArray(civic['charterOrder']) || !isRecord(civic['charterPledges'])) {
+      const order = legacyCharterOrder({ ...state, civic } as unknown as GameState);
+      civic['charterOrder'] = order;
+      civic['charterPledges'] = Object.fromEntries(CHARTER_DISTRICT_IDS.map(id => [id, order.includes(id) ? CHARTER_PLEDGE_TARGET : 0]));
+    }
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 121 }, state: { ...state, civic } };
+  },
+  // Civic rebuild (shared-elaris-plan.md, single player first): Cornerstone and
+  // potions join the bag empty, and the civic ledger starts. A building whose
+  // resident already came home, or whose chapter already paid the old one-step
+  // repair, starts complete so no restored shop turns back into a ruin.
+  119: raw => {
+    const state = asRecord(raw['state']);
+    const inventory = { ...asRecord(state['inventory']) };
+    const inventoryStacks = { ...asRecord(state['inventoryStacks']) };
+    const balance = asRecord(state['gameBalance']);
+    const bagWeight = asRecord(balance['bagWeight']);
+    const itemHundredths = { ...asRecord(bagWeight['itemHundredths']) };
+    const defaults = createDefaultGameBalance();
+    for (const id of TOWN_SUPPLY_IDS) {
+      if (typeof inventory[id] !== 'number') inventory[id] = 0;
+      if (!Array.isArray(inventoryStacks[id])) inventoryStacks[id] = [];
+      if (typeof itemHundredths[id] !== 'number') itemHundredths[id] = defaults.bagWeight.itemHundredths[id];
+    }
+    const restoration = asRecord(state['restoration']);
+    const residents = asRecord(restoration['residents']);
+    const civic = createCivicProgressState();
+    for (const building of CIVIC_BUILDINGS) {
+      let repaired = false;
+      if (building.chapter === 'mara') repaired = restoration['maraStage'] === 'hearth' || restoration['maraStage'] === 'returned';
+      else if (building.chapter) {
+        const chapter = RESIDENT_CHAPTERS.find(candidate => candidate.id === building.chapter)!;
+        repaired = Number(asRecord(residents[building.chapter])['step'] ?? 0) >= chapter.steps.length - 1;
+      }
+      if (repaired) civic.lays[building.id] = civic.yourLays[building.id] = civicBuildingTotalLays(building);
+    }
+    const next = { ...state, inventory, inventoryStacks, civic, townServices: createTownServicesState(),
+      gameBalance: { ...balance, bagWeight: { ...bagWeight, itemHundredths } } } as unknown as GameState;
+    // District buildings now stand in Cinderpost and Ironwatch: clear their ground.
+    reconcileDistrictGround(next);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 120, contentVersion: 92, worldGenVersion: 17 },
+      state: next as unknown as Record<string, unknown> };
+  },
+  // Commissions (outlands-and-bases-plan.md, Phase 3): no standing, nothing
+  // accepted. Offers are derived, so nothing else needs seeding.
+  118: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 119, contentVersion: 91 },
+    state: { ...asRecord(raw['state']),
+      commissions: { standing: 0, rotationIndex: 0, resolvedOfferKeys: [], active: [], completed: 0 } } }),
   // Spellbook (magic-and-tools-plan.md, Phase 1): every earned rune starts on
   // the four-slot bar in its old order, and no area spell is in flight yet.
   117: raw => {
@@ -2585,7 +2645,7 @@ const SALVAGE_IDS = [
   'sealed-satchel', 'vault-key', 'recall-flare',
 ] as const;
 const BAG_ITEM_ID_SET: ReadonlySet<string> = new Set<string>([
-  ...GATHERABLE_RESOURCE_IDS, ...CRAFTED_SUPPLY_IDS, ...CREATURE_TROPHY_IDS, ...SALVAGE_IDS, ...FISH_IDS,
+  ...GATHERABLE_RESOURCE_IDS, ...CRAFTED_SUPPLY_IDS, ...CREATURE_TROPHY_IDS, ...SALVAGE_IDS, ...FISH_IDS, ...TOWN_SUPPLY_IDS,
 ]);
 const OUTLANDS_POSITIVE_FIELDS = ['restockCycles', 'searchTicks', 'strongboxSearchTicks', 'guardLeashTiles'] as const;
 const OUTLANDS_NON_NEGATIVE_FIELDS = ['sitesPerArea', 'guardsPerSite', 'strongboxBlueprintBps', 'dangerBonusRolls'] as const;
@@ -2714,9 +2774,10 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   for (const item of CRAFTED_SUPPLY_IDS) requireNonNegativeInteger(inventory, item);
   for (const item of SALVAGE_IDS) requireNonNegativeInteger(inventory, item);
   for (const item of FISH_IDS) requireNonNegativeInteger(inventory, item);
+  for (const item of TOWN_SUPPLY_IDS) requireNonNegativeInteger(inventory, item);
   const inventoryStacks = state['inventoryStacks'];
   if (!isRecord(inventoryStacks)) throw new SaveValidationError('missing inventoryStacks');
-  for (const resource of [...GATHERABLE_RESOURCE_IDS, ...CRAFTED_SUPPLY_IDS, ...SALVAGE_IDS, ...FISH_IDS]) {
+  for (const resource of [...GATHERABLE_RESOURCE_IDS, ...CRAFTED_SUPPLY_IDS, ...SALVAGE_IDS, ...FISH_IDS, ...TOWN_SUPPLY_IDS]) {
     const stacks = inventoryStacks[resource];
     if (!Array.isArray(stacks) || stacks.some((amount) => !Number.isInteger(amount) || amount <= 0 || amount > RESOURCE_STACK_SIZE)) {
       throw new SaveValidationError('invalid inventory stack');
@@ -2784,6 +2845,9 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     throw new SaveValidationError('invalid pendingBlueprintGrantIds');
   }
   validateSiteState(state);
+  validateCommissions(state['commissions']);
+  validateCivic(state['civic']);
+  validateTownServices(state['townServices']);
   requireNonNegativeInteger(state, 'resourcesSold');
   const firstTamedSpeciesIds = state['firstTamedSpeciesIds'];
   if (!Array.isArray(firstTamedSpeciesIds) || firstTamedSpeciesIds.some((id) => !isSpeciesId(id)) || new Set(firstTamedSpeciesIds).size !== firstTamedSpeciesIds.length) {
@@ -3561,6 +3625,81 @@ function validateSiteState(state: Record<string, unknown>): void {
   }
 }
 
+/** Board commissions (Phase 3): standing, the rotation and accepted commissions. */
+function validateCommissions(raw: unknown): void {
+  if (!isRecord(raw)) throw new SaveValidationError('missing commissions');
+  for (const key of ['standing', 'rotationIndex', 'completed']) requireNonNegativeInteger(raw, key);
+  const resolved = raw['resolvedOfferKeys'];
+  if (!Array.isArray(resolved) || resolved.some((key) => typeof key !== 'string') || new Set(resolved).size !== resolved.length) {
+    throw new SaveValidationError('invalid commissions resolvedOfferKeys');
+  }
+  const active = raw['active'];
+  if (!Array.isArray(active)) throw new SaveValidationError('invalid commissions active');
+  const keys = new Set<string>();
+  for (const commission of active) {
+    if (!isRecord(commission) || typeof commission['key'] !== 'string' || keys.has(commission['key'])
+      || !['recover', 'cull', 'deliver', 'survey'].includes(commission['type'] as string)
+      || typeof commission['areaKey'] !== 'string'
+      || (commission['siteId'] !== null && typeof commission['siteId'] !== 'string')) {
+      throw new SaveValidationError('invalid commission');
+    }
+    keys.add(commission['key']);
+    for (const field of ['resource', 'rewardResource']) {
+      const value = commission[field];
+      if (value !== null && !(BAG_ITEM_IDS as readonly unknown[]).includes(value)) throw new SaveValidationError(`invalid commission ${field}`);
+    }
+    for (const field of ['target', 'progress', 'rewardCoins', 'rewardStanding', 'rewardAmount']) requireNonNegativeInteger(commission, field);
+    if ((commission['progress'] as number) > (commission['target'] as number)) throw new SaveValidationError('invalid commission progress');
+  }
+}
+
+/** The civic rebuild's ledger (shared-elaris-plan.md). */
+function validateCivic(raw: unknown): void {
+  if (!isRecord(raw)) throw new SaveValidationError('missing civic');
+  for (const key of ['day', 'laysToday', 'raiderKills']) requireNonNegativeInteger(raw, key);
+  const lays = raw['lays'], yourLays = raw['yourLays'], filledOnDay = raw['filledOnDay'];
+  if (!isRecord(lays) || !isRecord(yourLays) || !isRecord(filledOnDay)) throw new SaveValidationError('invalid civic records');
+  for (const building of CIVIC_BUILDINGS) {
+    requireNonNegativeInteger(lays, building.id);
+    requireNonNegativeInteger(yourLays, building.id);
+    if ((lays[building.id] as number) > civicBuildingTotalLays(building) || (yourLays[building.id] as number) > (lays[building.id] as number))
+      throw new SaveValidationError('invalid civic lays');
+    const filled = filledOnDay[building.id];
+    if (filled !== null && (!Number.isInteger(filled) || (filled as number) < 0)) throw new SaveValidationError('invalid civic filledOnDay');
+  }
+  for (const record of [lays, yourLays, filledOnDay]) {
+    if (Object.keys(record).some((id) => !(CIVIC_BUILDING_IDS as readonly string[]).includes(id))) throw new SaveValidationError('unknown civic building');
+  }
+  // The charter vote: pledges up to the target, and the fill order lists
+  // exactly the filled charters, once each.
+  const pledges = raw['charterPledges'], order = raw['charterOrder'];
+  if (!isRecord(pledges) || !Array.isArray(order)) throw new SaveValidationError('invalid civic charter');
+  if (Object.keys(pledges).some((id) => !(CHARTER_DISTRICT_IDS as readonly string[]).includes(id))) throw new SaveValidationError('unknown charter district');
+  if (new Set(order).size !== order.length || order.some((id) => !(CHARTER_DISTRICT_IDS as readonly string[]).includes(id as string)))
+    throw new SaveValidationError('invalid charter order');
+  for (const id of CHARTER_DISTRICT_IDS) {
+    requireNonNegativeInteger(pledges, id);
+    const filled = (pledges[id] as number) >= CHARTER_PLEDGE_TARGET;
+    if ((pledges[id] as number) > CHARTER_PLEDGE_TARGET || filled !== order.includes(id)) throw new SaveValidationError('invalid charter pledges');
+  }
+}
+
+/** Potion cooldown and Kael's records (shared-elaris-plan.md, Phase 3). */
+function validateTownServices(raw: unknown): void {
+  if (!isRecord(raw)) throw new SaveValidationError('missing townServices');
+  for (const key of ['potionReadyTick', 'unlearned', 'raidersDefeated', 'trialsWon']) requireNonNegativeInteger(raw, key);
+  // District services (SP6). Optional so a local save from before SP6 still loads.
+  for (const key of ['beaconBlessings', 'saddlebagRanks']) if (raw[key] !== undefined) requireNonNegativeInteger(raw, key);
+  const day = raw['trialCornerstoneDay'];
+  if (day !== null && (!Number.isInteger(day) || (day as number) < 0)) throw new SaveValidationError('invalid trialCornerstoneDay');
+  const trial = raw['trial'];
+  if (trial !== null) {
+    if (!isRecord(trial) || !KAEL_TRIALS.some(definition => definition.tier === trial['tier'])) throw new SaveValidationError('invalid Kael trial');
+    requireNonNegativeInteger(trial, 'baseline'); requireNonNegativeInteger(trial, 'deadlineDay');
+    if ((trial['baseline'] as number) > (raw['raidersDefeated'] as number)) throw new SaveValidationError('invalid Kael trial baseline');
+  }
+}
+
 /** Fishing Phase 1: the cast counter, the active cast and the journal. */
 function validateFishing(raw: unknown): void {
   const fishing = asRecord(raw);
@@ -3999,6 +4138,8 @@ function validateEquipment(state: Record<string, unknown>): void {
   const validateItem = (item: unknown): Record<string, unknown> => {
     if (!isRecord(item) || typeof item['instanceId'] !== 'string' || !item['instanceId']
       || !EQUIPMENT.some(def => def.id === item['definitionId']) || ids.has(item['instanceId'])) throw new SaveValidationError('invalid equipment instance');
+    if (item['reinforced'] !== undefined && (!Number.isInteger(item['reinforced']) || (item['reinforced'] as number) < 0 || (item['reinforced'] as number) > 3))
+      throw new SaveValidationError('invalid equipment reinforcement');
     ids.add(item['instanceId']); return item;
   };
   for (const item of owned) validateItem(item);

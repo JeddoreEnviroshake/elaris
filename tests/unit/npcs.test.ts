@@ -12,6 +12,11 @@ describe('town services', () => {
   it('keeps NPC identity content without overworld positions', () => {
     expect(NPC_DEFINITIONS.map((npc) => npc.service)).toEqual([
       'weaponsmith', 'farm', 'market', 'church', 'armoury', 'magic-shop', 'magic-shop', 'tavern', 'arena',
+      // District keepers (shared-elaris-plan.md).
+      'weaponsmith', 'armoury', 'armoury', 'armoury',
+      // SP6: Stillwater, Sylvaren, Hollowmarch, Fallowmere, Kestrel Crossing, Verdant Reach.
+      'church', 'church', 'magic-shop', 'magic-shop', 'armoury', 'armoury',
+      'tavern', 'tavern', 'market', 'market', 'farm', 'farm',
     ]);
     expect(new Set(NPC_DEFINITIONS.map((npc) => npc.id)).size).toBe(NPC_DEFINITIONS.length);
     expect(NPC_DEFINITIONS.every((npc) => !('x' in npc) && !('y' in npc))).toBe(true);
@@ -25,17 +30,20 @@ describe('town services', () => {
     const state = createInitialState(789);
     state.coins = 800;
     const interior = new NpcServiceOverlay(document.body, state, () => {}, () => {});
+    // Skill points moved to the residents' districts (shared-elaris-plan.md);
+    // only Selene, at Sylvaren, still teaches one in the field: Magic.
     const expectations = [
-      ['weaponsmith', ['Strength']],
-      ['church', ['Luck', 'Health', 'Health Regeneration']],
-      ['armoury', ['Dexterity', 'Carry Weight']],
-      ['magic-shop', ['Magic']],
-      ['tavern', ['Mana', 'Mana Regeneration']],
-      ['arena', ['Stamina', 'Stamina Regeneration', 'Speed']],
+      ['weaponsmith', '0,0', []],
+      ['church', '0,0', []],
+      ['armoury', '0,0', []],
+      ['magic-shop', '0,0', []],
+      ['magic-shop', '2,0', ['Magic']],
+      ['tavern', '0,0', []],
+      ['arena', '0,0', []],
     ] as const;
 
-    for (const [buildingId, attributes] of expectations) {
-      interior.open(TOWN_BUILDINGS.find((building) => building.id === buildingId)!);
+    for (const [buildingId, areaKey, attributes] of expectations) {
+      interior.open(TOWN_BUILDINGS.find((building) => building.id === buildingId && building.areaKey === areaKey)!);
       const buttons = [...document.querySelectorAll<HTMLButtonElement>('[aria-label^="Purchase "][aria-label$=" skill point"]')];
       expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(
         attributes.map((attribute) => `Purchase ${attribute} skill point`),
@@ -44,10 +52,9 @@ describe('town services', () => {
 
     const church = TOWN_BUILDINGS.find((building) => building.id === 'church')!;
     interior.open(church);
-    document.querySelector<HTMLButtonElement>('[aria-label="Purchase Health skill point"]')!.click();
-    expect(state.coins).toBe(700);
-    expect(state.player.attributes.health).toBe(1);
-    expect(state.player.maxHp).toBe(110);
+    document.querySelector<HTMLButtonElement>('[aria-label="Buy 1 Minor Stamina Potion"]')!.click();
+    expect(state.coins).toBe(770);
+    expect(state.inventory['minor-stamina-potion']).toBe(1);
     interior.destroy();
   });
 
@@ -56,7 +63,7 @@ describe('town services', () => {
     state.coins = 3_000;
     let changed = 0;
     const interior = new NpcServiceOverlay(document.body, state, () => { changed += 1; }, () => {});
-    interior.open(TOWN_BUILDINGS.find((building) => building.id === 'magic-shop')!);
+    interior.open(TOWN_BUILDINGS.find((building) => building.id === 'magic-shop' && building.areaKey === '2,0')!);
 
     expect(document.body.textContent).toContain('Magic Staff · 3000 coins');
     const purchase = document.querySelector<HTMLButtonElement>('[aria-label="Purchase Magic Staff"]')!;

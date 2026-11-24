@@ -16,6 +16,8 @@ function reorderedCopy(state: GameState): GameState {
     spellField: structuredClone(state.spellField),
     onboarding: structuredClone(state.onboarding),
     restoration: structuredClone(state.restoration),
+    civic: structuredClone(state.civic),
+    townServices: structuredClone(state.townServices),
     tools: state.tools.map((tool) => ({
       maxDurability: tool.maxDurability,
       durability: tool.durability,
@@ -134,6 +136,10 @@ function reorderedCopy(state: GameState): GameState {
       'sealed-satchel': state.inventory['sealed-satchel'], 'ancient-alloy': state.inventory['ancient-alloy'],
       'construct-core': state.inventory['construct-core'], 'arcane-dust': state.inventory['arcane-dust'],
       lens: state.inventory.lens, clockwork: state.inventory.clockwork, 'scrap-iron': state.inventory['scrap-iron'],
+      'greater-mana-potion': state.inventory['greater-mana-potion'], 'greater-stamina-potion': state.inventory['greater-stamina-potion'],
+      'greater-health-potion': state.inventory['greater-health-potion'], 'minor-mana-potion': state.inventory['minor-mana-potion'],
+      'minor-stamina-potion': state.inventory['minor-stamina-potion'], 'minor-health-potion': state.inventory['minor-health-potion'],
+      cornerstone: state.inventory.cornerstone,
     },
     inventoryStacks: structuredClone(state.inventoryStacks),
     expeditions: state.expeditions.map((expedition) => ({
@@ -155,6 +161,7 @@ function reorderedCopy(state: GameState): GameState {
     activeSearch: state.activeSearch ? { ...state.activeSearch } : null,
     fishing: structuredClone(state.fishing),
     siteProgress: structuredClone(state.siteProgress),
+    commissions: structuredClone(state.commissions),
     coins: state.coins,
     resourcesSold: state.resourcesSold,
     firstTamedSpeciesIds: [...state.firstTamedSpeciesIds],

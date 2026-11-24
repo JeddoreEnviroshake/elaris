@@ -1,3 +1,5 @@
+import { CIVIC_BUILDINGS, DISTRICTS } from '../content/civicBuild';
+import { isCivicRebuilt, isDistrictOpen } from '../simulation/elarisFall';
 import { drawAtlasSettlement, drawMapRelief, drawPlayerArrow } from './mapArt';
 import { drawWildernessContours } from './geographyMap';
 import { SILVERFALL, SILVERFALL_PLATFORMS } from '../content/silverfall';
@@ -22,7 +24,7 @@ import { waystoneDestinations, waystoneOriginView, type WaystoneTravelResult } f
 import { areaDisplayName, hasElarisFallen } from '../simulation/elarisFall';
 import { deathCacheView, type DeathCacheView } from '../simulation/deathCache';
 import { BEACON_COLOR, drawBeaconMarker, drawSiteMarker } from './mapMarkers';
-import { discoveredSitesByArea, type SiteView } from '../presentation/siteViews';
+import { commissionSiteTargets, discoveredSitesByArea, type SiteView } from '../presentation/siteViews';
 
 const CANVAS_SIZE = 1000;
 const MAP_INSET = 64;
@@ -30,6 +32,7 @@ const GRID_WIDTH = CANVAS_SIZE - MAP_INSET * 2;
 const CELL_WIDTH = GRID_WIDTH / WORLD_AREA_COLUMNS;
 const CELL_HEIGHT = GRID_WIDTH / WORLD_AREA_ROWS;
 const TERRAIN_SAMPLE_TILES = 4;
+const MAX_ZOOM = 5;
 
 interface BedMarker {
   readonly areaX: number;
@@ -51,6 +54,11 @@ export class WorldMapPanel {
   private readonly closeButton: HTMLButtonElement;
   private readonly terrainLayers = new Map<string, { signature: string; canvas: HTMLCanvasElement }>();
   private returnFocus: HTMLElement | null = null;
+  private readonly viewport: HTMLDivElement;
+  private zoom = 1;
+  private panX = 0;
+  private panY = 0;
+  private readonly pointers = new Map<number, { x: number; y: number }>();
 
   constructor(
     parent: HTMLElement,
@@ -153,7 +161,20 @@ export class WorldMapPanel {
     const context = this.canvas.getContext('2d');
     if (!context) throw new Error('Large world map canvas is unavailable');
     this.context = context;
-    mapFrame.append(this.canvas);
+    // Zoom is a CSS transform on the already-drawn canvas, so pinching and
+    // scrolling never redraw the atlas (no-lag rule).
+    this.canvas.style.transformOrigin = '0 0';
+    this.canvas.style.willChange = 'transform';
+    this.viewport = document.createElement('div');
+    this.viewport.dataset.worldMapViewport = '';
+    Object.assign(this.viewport.style, {
+      position: 'relative',
+      overflow: 'hidden',
+      touchAction: 'none',
+      cursor: 'grab',
+    } satisfies Partial<CSSStyleDeclaration>);
+    this.viewport.append(this.canvas);
+    mapFrame.append(this.viewport);
 
     const legend = document.createElement('div');
     legend.setAttribute('aria-label', 'World map legend');
@@ -227,6 +248,11 @@ export class WorldMapPanel {
     this.closeButton.addEventListener('click', this.close);
     this.overlay.addEventListener('pointerdown', this.onBackdropPointerDown);
     document.addEventListener('keydown', this.onDocumentKeyDown);
+    this.viewport.addEventListener('wheel', this.onMapWheel, { passive: false });
+    this.viewport.addEventListener('pointerdown', this.onMapPointerDown);
+    this.viewport.addEventListener('pointermove', this.onMapPointerMove);
+    this.viewport.addEventListener('pointerup', this.onMapPointerUp);
+    this.viewport.addEventListener('pointercancel', this.onMapPointerUp);
   }
 
   get open(): boolean {
@@ -236,6 +262,8 @@ export class WorldMapPanel {
   show = (returnFocus?: HTMLElement): void => {
     this.returnFocus = returnFocus ?? null;
     this.refresh(true);
+    this.pointers.clear();
+    this.setView(1, 0, 0);
     this.overlay.style.display = 'flex';
     this.closeButton.focus();
   };
@@ -261,8 +289,73 @@ export class WorldMapPanel {
     this.closeButton.removeEventListener('click', this.close);
     this.overlay.removeEventListener('pointerdown', this.onBackdropPointerDown);
     document.removeEventListener('keydown', this.onDocumentKeyDown);
+    this.viewport.removeEventListener('wheel', this.onMapWheel);
+    this.viewport.removeEventListener('pointerdown', this.onMapPointerDown);
+    this.viewport.removeEventListener('pointermove', this.onMapPointerMove);
+    this.viewport.removeEventListener('pointerup', this.onMapPointerUp);
+    this.viewport.removeEventListener('pointercancel', this.onMapPointerUp);
     this.overlay.remove();
   }
+
+  /** Applies a zoom and pan, clamped so the map always fills its frame. */
+  private setView(zoom: number, panX: number, panY: number): void {
+    const size = this.viewport.clientWidth;
+    this.zoom = Math.min(MAX_ZOOM, Math.max(1, zoom));
+    const min = size - size * this.zoom;
+    this.panX = Math.min(0, Math.max(min, panX));
+    this.panY = Math.min(0, Math.max(min, panY));
+    this.canvas.style.transform = this.zoom === 1
+      ? ''
+      : `translate(${this.panX}px, ${this.panY}px) scale(${this.zoom})`;
+    this.viewport.style.cursor = this.zoom > 1 ? 'grab' : 'zoom-in';
+  }
+
+  /** Zooms by `factor`, keeping the map point under (clientX, clientY) fixed. */
+  private zoomAt(clientX: number, clientY: number, factor: number): void {
+    const rect = this.viewport.getBoundingClientRect();
+    const localX = clientX - rect.left;
+    const localY = clientY - rect.top;
+    const next = Math.min(MAX_ZOOM, Math.max(1, this.zoom * factor));
+    const ratio = next / this.zoom;
+    this.setView(next, localX - (localX - this.panX) * ratio, localY - (localY - this.panY) * ratio);
+  }
+
+  private onMapWheel = (event: WheelEvent): void => {
+    event.preventDefault();
+    // Line-mode wheels report ~3 per notch; pixel-mode ~100.
+    const delta = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+    this.zoomAt(event.clientX, event.clientY, Math.exp(-delta * 0.0015));
+  };
+
+  private onMapPointerDown = (event: PointerEvent): void => {
+    this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    this.viewport.setPointerCapture?.(event.pointerId);
+  };
+
+  private onMapPointerMove = (event: PointerEvent): void => {
+    const previous = this.pointers.get(event.pointerId);
+    if (!previous) return;
+    const current = { x: event.clientX, y: event.clientY };
+    if (this.pointers.size === 1) {
+      // One finger or the mouse drags the zoomed map.
+      this.pointers.set(event.pointerId, current);
+      if (this.zoom > 1) this.setView(this.zoom, this.panX + current.x - previous.x, this.panY + current.y - previous.y);
+      return;
+    }
+    // Two fingers: pinch to zoom about their midpoint, and pan with it.
+    const other = [...this.pointers].find(([id]) => id !== event.pointerId)?.[1];
+    this.pointers.set(event.pointerId, current);
+    if (!other) return;
+    const before = Math.hypot(previous.x - other.x, previous.y - other.y);
+    const after = Math.hypot(current.x - other.x, current.y - other.y);
+    if (before < 1) return;
+    this.zoomAt((current.x + other.x) / 2, (current.y + other.y) / 2, after / before);
+    this.setView(this.zoom, this.panX + (current.x - previous.x) / 2, this.panY + (current.y - previous.y) / 2);
+  };
+
+  private onMapPointerUp = (event: PointerEvent): void => {
+    this.pointers.delete(event.pointerId);
+  };
 
   private onBackdropPointerDown = (event: PointerEvent): void => {
     if (event.target === this.overlay) this.close();
@@ -333,6 +426,10 @@ export class WorldMapPanel {
     }
     const beds = this.bedMarkers();
     for (const bed of beds) this.drawBed(bed);
+    for (const target of commissionSiteTargets(this.state)) this.drawCommissionTarget(target);
+    for (const commission of this.state.commissions.active) {
+      if (commission.type === 'cull' && commission.progress < commission.target) this.drawQuestDestination(commission.areaKey);
+    }
     // The beacon is drawn after the beds and before the player: it must never
     // be hidden under a shelter marker, and the player dot on top of it is how
     // "you are standing on your cache" reads.
@@ -372,10 +469,16 @@ export class WorldMapPanel {
       : '')
       + `${areaDisplayName(this.state)} · ${knownCount}/${WORLD_AREA_COUNT} regions discovered · ${beds.length} bed${beds.length === 1 ? '' : 's'}`
       + (journey?.locationLabel ? ` · Next journey: ${journey.locationLabel}` : '');
-    const restoredResidents = RESIDENT_CHAPTERS.filter(chapter => this.state.restoration.residents[chapter.id].step === chapter.steps.length);
-    if (restoredResidents.length) this.summary.textContent += ` · Restored: ${restoredResidents.map(chapter => `${chapter.name}${npcIsDead(this.state, chapter.npcId) ? ' (dead; shop closed)' : ''}`).join(', ')}`;
-    if (this.state.restoration.maraStage === 'returned') this.summary.textContent += npcIsDead(this.state, 'mara-smith')
-      ? ' · Mara’s forge restored; Mara dead, smithing closed' : ' · Elaris: Mara’s forge restored; smith and public workbench open';
+    // The civic rebuild decides which buildings stand (shared-elaris-plan.md).
+    const core = CIVIC_BUILDINGS.filter(building => building.district === null);
+    const rebuilt = core.filter(building => isCivicRebuilt(this.state, building.id));
+    if (rebuilt.length) this.summary.textContent += ` · Elaris rebuilt ${rebuilt.length}/${core.length}: ${rebuilt.map(building =>
+      `${building.name}${building.npcId && npcIsDead(this.state, building.npcId) ? ' (keeper dead; closed)' : ''}`).join(', ')}`;
+    for (const district of DISTRICTS) {
+      const buildings = CIVIC_BUILDINGS.filter(building => building.district === district.id);
+      const done = buildings.filter(building => isCivicRebuilt(this.state, building.id)).length;
+      if (done > 0 || isDistrictOpen(this.state, district.id)) this.summary.textContent += ` · ${district.name} district ${done}/${buildings.length}`;
+    }
     this.summary.style.color = cache ? '#8fd9ff' : '#b9c7ba';
     this.refreshRegionCards(discovered);
     this.refreshWaystonePanel();
@@ -555,12 +658,12 @@ export class WorldMapPanel {
     const ctx = this.context;
     const x = this.areaLeft(0) + CELL_WIDTH / 2;
     const y = this.areaTop(0) + CELL_HEIGHT / 2;
-    const forgeRestored = this.state.restoration.maraStage === 'returned';
-    const restoredCount = Number(forgeRestored) + RESIDENT_CHAPTERS.filter(chapter => this.state.restoration.residents[chapter.id].step === chapter.steps.length).length;
-    const restored = [forgeRestored, ...RESIDENT_CHAPTERS.map(chapter =>
-      this.state.restoration.residents[chapter.id].step === chapter.steps.length)];
+    // The atlas glyph has six lots: the forge and the five resident shops.
+    const restored = ['weaponsmith', ...RESIDENT_CHAPTERS.map(chapter => chapter.buildingId)].map(id => isCivicRebuilt(this.state, id));
+    const core = CIVIC_BUILDINGS.filter(building => building.district === null);
+    const restoredCount = core.filter(building => isCivicRebuilt(this.state, building.id)).length;
     drawAtlasSettlement(ctx, x, y, 'Elaris', fallen ? restored : undefined);
-    this.drawMapLabel(restoredCount > 0 ? `ELARIS (${restoredCount}/6)` : fallen ? 'ELARIS · RUINS' : 'ELARIS', x, y + 26);
+    this.drawMapLabel(restoredCount > 0 ? `ELARIS (${restoredCount}/${core.length})` : fallen ? 'ELARIS · RUINS' : 'ELARIS', x, y + 26);
   }
 
   private drawSettlement(area: AuthoredWorldArea, discovered: boolean): void {
@@ -628,6 +731,26 @@ export class WorldMapPanel {
     ctx.font = 'bold 11px Georgia, serif'; ctx.fillText('N', x, y - 20);
   }
 
+  /** An accepted commission's site: a gold diamond with its label, in any area. */
+  private drawCommissionTarget(target: { areaKey: string; label: string; x: number; y: number }): void {
+    const [areaX, areaY] = target.areaKey.split(',').map((part) => Number.parseInt(part, 10));
+    if (!Number.isFinite(areaX) || !Number.isFinite(areaY)) return;
+    const ctx = this.context;
+    const x = this.areaLeft(areaX!) + target.x / WORLD_PX * CELL_WIDTH;
+    const y = this.areaTop(areaY!) + target.y / WORLD_PX * CELL_HEIGHT;
+    ctx.fillStyle = '#e0a526';
+    ctx.strokeStyle = '#5a3c10';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 9); ctx.lineTo(x + 7, y); ctx.lineTo(x, y + 9); ctx.lineTo(x - 7, y); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#5a3c10';
+    ctx.font = '800 9px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(target.label, x, y + 11);
+  }
+
   private drawQuestDestination(areaKey: string): void {
     const area = AUTHORED_WORLD_AREAS.find((candidate) => candidate.key === areaKey);
     if (!area) return;
@@ -652,7 +775,28 @@ export class WorldMapPanel {
       + this.state.player.x / WORLD_PX * CELL_WIDTH;
     const y = this.areaTop(this.state.currentArea.y)
       + this.state.player.y / WORLD_PX * CELL_HEIGHT;
-    drawPlayerArrow(ctx, x, y, this.state.player.facing, 8);
+    // A large haloed arrow with a "YOU" tag, so the player is the first thing
+    // the eye finds on the atlas.
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 236, 140, 0.35)';
+    ctx.strokeStyle = '#c2401c';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(x, y, 30, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#fff5cc';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 34, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    drawPlayerArrow(ctx, x, y, this.state.player.facing, 22);
+    ctx.save();
+    ctx.font = '900 16px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#26372c';
+    ctx.fillStyle = '#fff5cc';
+    ctx.strokeText('YOU', x, y - 38);
+    ctx.fillText('YOU', x, y - 38);
+    ctx.restore();
   }
 
   /** Discovered field sites in one area, each labelled with its refill state. */

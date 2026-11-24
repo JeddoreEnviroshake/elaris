@@ -1,5 +1,5 @@
 import { TILE_SIZE } from '../config/platform';
-import { hasElarisFallen } from './elarisFall';
+import { hasElarisFallen, isCivicRebuilt } from './elarisFall';
 import type { BuildingState, GameState } from './state';
 
 /**
@@ -53,7 +53,8 @@ export function areaHasElarisPublicWorkbench(areaKey: string): boolean {
 
 /** Whether the bench is still in service, rather than standing as rubble. */
 export function isElarisPublicWorkbenchServing(state: GameState): boolean {
-  return areaHasElarisPublicWorkbench(state.currentArea.key) && (!hasElarisFallen(state) || state.restoration.maraStage === 'returned');
+  // The bench reopens with the rebuilt forge (the civic build), not Mara's chapter.
+  return areaHasElarisPublicWorkbench(state.currentArea.key) && (!hasElarisFallen(state) || isCivicRebuilt(state, 'weaponsmith'));
 }
 
 /**

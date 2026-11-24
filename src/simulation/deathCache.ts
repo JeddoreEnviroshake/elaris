@@ -68,6 +68,8 @@ export function stashDeathCache(
   tools: readonly ToolInstance[],
   equipment: readonly EquipmentInstance[] = [],
 ): DeathCacheState | null {
+  const blessed = (state.townServices.beaconBlessings ?? 0) > 0;
+  if (blessed) state.townServices.beaconBlessings -= 1;
   const kept = Object.entries(resources).filter(([, amount]) => (amount ?? 0) > 0) as Array<[ResourceId, number]>;
   if (kept.length === 0 && tools.length === 0 && equipment.length === 0) {
     state.deathCache = null;
@@ -86,7 +88,8 @@ export function stashDeathCache(
     tools: tools.map((tool) => ({ ...tool })),
     equipment: equipment.map(item => ({ ...item })),
     createdAtTick: state.tick,
-    expiresAtTick: state.tick + DEATH_CACHE_TTL_TICKS,
+    // A Beacon Blessing from Stillwater doubles the time to recover it, once.
+    expiresAtTick: state.tick + DEATH_CACHE_TTL_TICKS * (blessed ? 2 : 1),
   };
   state.nextEntityId += 1;
   state.deathCache = cache;

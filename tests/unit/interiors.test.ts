@@ -44,7 +44,8 @@ function worldPoint(building: typeof weaponsmith, local: { x: number; y: number 
 describe('walk-in town interiors', () => {
   it('defines one valid, linked room for every town building', () => {
     // The Elaris magic branch has its own keeper; other field copies share rooms.
-    expect(INTERIOR_DEFINITIONS).toHaveLength(TOWN_BUILDING_BLUEPRINTS.length + 1);
+    // The sixteen district buildings each have a keeper and a room of their own.
+    expect(INTERIOR_DEFINITIONS).toHaveLength(TOWN_BUILDING_BLUEPRINTS.length + 1 + 16);
     expect(interiorContentValidationErrors()).toEqual([]);
     for (const building of TOWN_BUILDINGS) {
       const interior = interiorDefinitionById(building.interiorId);

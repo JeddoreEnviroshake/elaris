@@ -117,11 +117,15 @@ export function buyArcaneStudy(state: GameState): CommandResult {
 
 export { RUMOUR_COST, ARCANE_STUDY_BASE_COST, SAFEGUARD_CHARM_COST };
 
-export function rumourBlockedReason(state: GameState): string | null {
+/** Who sells a rumour: Bram at his tavern, or Pell's map room at Fallowmere for less. */
+export interface RumourTeller { readonly name: string; readonly cost: number }
+export const BRAM_RUMOURS: RumourTeller = { name: 'Bram', cost: RUMOUR_COST };
+
+export function rumourBlockedReason(state: GameState, teller: RumourTeller = BRAM_RUMOURS): string | null {
   const closed = serviceUnavailable(state, 'tavern'); if (closed) return closed;
-  if (state.coins < RUMOUR_COST) return `Need ${RUMOUR_COST - state.coins} more coins`;
+  if (state.coins < teller.cost) return `Need ${teller.cost - state.coins} more coins`;
   if (!state.containers.some((container) => !container.opened) && !sitesWithUnsearched(state).length) {
-    return 'Bram knows of nothing left unopened in this region';
+    return `${teller.name} knows of nothing left unopened in this region`;
   }
   return null;
 }
@@ -154,8 +158,8 @@ function sitesWithUnsearched(state: GameState): Array<{ x: number; y: number; la
  * Deliberately a direction and distance rather than a map pin — it should send
  * the player looking, not walk them there.
  */
-export function buyRumour(state: GameState): CommandResult {
-  const blocked = rumourBlockedReason(state);
+export function buyRumour(state: GameState, teller: RumourTeller = BRAM_RUMOURS): CommandResult {
+  const blocked = rumourBlockedReason(state, teller);
   if (blocked) return { ok: false, message: blocked };
 
   // The nearest of either kind of find: a one-shot cache, or a field site
@@ -167,14 +171,14 @@ export function buyRumour(state: GameState): CommandResult {
   };
   for (const container of state.containers) {
     if (container.opened) continue;
-    consider(container.x, container.y, (bearing, paces) => `Bram leans in: a ${containerLabel(container.kind)} lies ${bearing}, about ${paces} paces off.`);
+    consider(container.x, container.y, (bearing, paces) => `${teller.name} leans in: a ${containerLabel(container.kind)} lies ${bearing}, about ${paces} paces off.`);
   }
   for (const site of sitesWithUnsearched(state)) {
-    consider(site.x, site.y, (bearing, paces) => `Bram leans in: there's a ${site.label} ${bearing}, about ${paces} paces off, with ${site.sealed} ${site.sealed === 1 ? 'crate' : 'crates'} still sealed. Mind the guards.`);
+    consider(site.x, site.y, (bearing, paces) => `${teller.name} leans in: there's a ${site.label} ${bearing}, about ${paces} paces off, with ${site.sealed} ${site.sealed === 1 ? 'crate' : 'crates'} still sealed. Mind the guards.`);
   }
-  if (!nearest) return { ok: false, message: 'Bram knows of nothing left unopened in this region' };
+  if (!nearest) return { ok: false, message: `${teller.name} knows of nothing left unopened in this region` };
 
-  const transaction = spendCoins(state, RUMOUR_COST, '');
+  const transaction = spendCoins(state, teller.cost, '');
   if (!transaction.ok) return transaction;
   const found = nearest as { x: number; y: number; distance: number; describe: (bearing: string, paces: number) => string };
   const bearing = compassBearing(found.x - state.player.x, found.y - state.player.y);

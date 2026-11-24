@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { completeAllCivic } from './civicHelpers';
 import { TILE_SIZE } from '../../src/config/platform';
 import { CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
 import { RESIDENT_CHAPTERS } from '../../src/content/residentRestoration';
@@ -128,6 +129,7 @@ describe('pursuit and permanent Elaris rebuilding', () => {
     const state = night(); state.restoration.fallenAtTick = 1; state.player.level = 8;
     state.restoration.maraStage = 'returned';
     for (const chapter of RESIDENT_CHAPTERS) { state.restoration.residents[chapter.id].step = chapter.steps.length; state.restoration.residents[chapter.id].challengeWinsAtStart = 0; }
+    completeAllCivic(state);
     const forge = townBuildingsInArea('0,0').find(building => building.id === 'weaponsmith')!;
     let indoor: { x: number; y: number } | undefined;
     for (let y = forge.footprint.tileY; y < forge.footprint.tileY + forge.footprint.tilesHigh; y++)

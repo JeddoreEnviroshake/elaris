@@ -14,12 +14,13 @@ import { beginNpcFight, damageNpc } from '../../src/simulation/npcCombat';
 import { npcTownInterior } from '../../src/simulation/npcPresence';
 import { npcIsDead } from '../../src/simulation/npcConsequences';
 import { npcMissionConversationTarget, lyraMissionTarget } from '../../src/simulation/npcQuestLocations';
-import { maraChapterStep, performMaraAction, performResidentAction, residentChapterStep, restorationWaypoints } from '../../src/simulation/restoration';
+import { maraChapterStep, performMaraAction, performResidentAction, performRestorationAction, residentChapterStep, restorationWaypoints } from '../../src/simulation/restoration';
 import { questViews } from '../../src/simulation/progression';
 import { isTownBuildingStanding, isTownBuildingServing } from '../../src/simulation/elarisFall';
 import { lyraLocation, performLyraTempleAction, reconcileLyraChapter } from '../../src/simulation/temples';
 import { RestorationGuide } from '../../src/ui/restorationGuide';
 import type { InventoryPanel } from '../../src/ui/inventoryPanel';
+import { completeCivic } from './civicHelpers';
 
 function travel(state: GameState, target: RestorationTarget) {
   const [x, y] = target.areaKey.split(',').map(Number); enterWorldArea(state, x!, y!);
@@ -56,6 +57,8 @@ describe('personal missions from the ghosts in Elaris', () => {
     expect(view.choices.some(c => c.id === 'mara-forge-fittings')).toBe(true);
     controller.choose('mara-forge-fittings'); expect(state.inventory['iron-ore']).toBe(7);
     travel(state, MARA_OLD_FORGE); expect(performMaraAction(state, 'repair-forge').ok).toBe(true);
+    expect(performMaraAction(state, 'light-forge').ok).toBe(false);
+    completeCivic(state, 'weaponsmith');
     expect(performMaraAction(state, 'light-forge').ok).toBe(true);
     const unchanged = canonicalizeGameState(state); expect(performMaraAction(state, 'light-forge').ok).toBe(false);
     expect(canonicalizeGameState(state)).toBe(unchanged);
@@ -79,6 +82,7 @@ describe('personal missions from the ghosts in Elaris', () => {
       expect(marker.failed).toBe(false); expect(marker.mapAreaKey).toBe(step.target.areaKey);
       expect(restorationWaypoints(state)).toContainEqual(step.target);
       if (step.challenge) state.questProgress.companionWins.tuftle += 1;
+      if (step.id === 'return') completeCivic(state, chapter.buildingId);
       if (step.conversation) {
         const dialogue = new NpcDialogueController(); const view = dialogue.start(state, chapter.npcId);
         expect(view.choices.map(c => c.id)).toEqual(['resident-progress', 'goodbye']); dialogue.choose('resident-progress');
@@ -127,9 +131,11 @@ describe('personal missions from the ghosts in Elaris', () => {
 
   it('shows a playable ghost story in the rebuilding journal rather than a failed chapter', () => {
     const state = ghostWorld('mara-smith'); let panel!: HTMLElement;
-    const guide = new RestorationGuide(state, action => typeof action === 'string' ? performMaraAction(state, action) : performResidentAction(state, action));
+    const guide = new RestorationGuide(state, action => performRestorationAction(state, action));
     guide.attachToMenu({ registerTab: (_id: string, _title: string, root: HTMLElement) => { panel = root; } } as unknown as InventoryPanel);
-    guide.refresh(); expect(panel.textContent).toContain('Mara’s ghost waits in her old Elaris forge');
+    guide.refresh(); expect(panel.textContent).toContain('Rebuild the town');
+    Array.from(panel.querySelectorAll('button')).find(button => button.textContent === 'Mara')!.click();
+    expect(panel.textContent).toContain('Mara’s ghost waits in her old Elaris forge');
     expect(panel.textContent).not.toContain('Chapter failed'); guide.destroy();
   });
 });

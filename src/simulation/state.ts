@@ -6,6 +6,9 @@ import { WORLD_PX } from '../config/platform';
 import type { NpcId } from '../content/npcs';
 import { blueprintsGrantedAtLevel } from '../content/blueprintGates';
 import { fishRecord } from '../content/fish';
+import { townSupplyRecord, type TownSupplyId } from '../content/townSupplies';
+import { createCivicProgressState, type CivicProgressState } from '../content/civicBuild';
+import { createTownServicesState, type TownServicesState } from '../content/townServices';
 import { createOpeningChapter, type OpeningChapterState } from '../content/onboarding';
 import { createRestorationState, type RestorationState } from '../content/restoration';
 import { generateResourceNodes } from './worldGeneration';
@@ -163,7 +166,9 @@ export type SalvageId =
 export type FishId =
   | 'reed-minnow' | 'brook-perch' | 'mudgill' | 'stonebass'
   | 'thicket-pike' | 'silverfall-trout' | 'lantern-carp' | 'bramble-eel';
-export type ResourceId = GatherableResourceId | CraftedSupplyId | CreatureTrophyId | SalvageId | FishId;
+/** Cornerstone and potions (content/townSupplies.ts, shared-elaris-plan.md). */
+export type { TownSupplyId } from '../content/townSupplies';
+export type ResourceId = GatherableResourceId | CraftedSupplyId | CreatureTrophyId | SalvageId | FishId | TownSupplyId;
 export type BagItemId = ResourceId;
 export type MaterialId = GatherableResourceId | 'iron';
 export type ResourceNodeKind = 'tree' | 'stone' | 'metal' | 'plant' | 'berry-bush';
@@ -212,7 +217,7 @@ export interface FishingState {
   journal: Partial<Record<FishId, FishJournalEntry>>;
 }
 
-export interface InventoryState extends Record<FishId, number> {
+export interface InventoryState extends Record<FishId, number>, Record<TownSupplyId, number> {
   wood: number;
   stone: number;
   fiber: number;
@@ -253,7 +258,7 @@ export type InventoryStackState = Record<ResourceId, number[]>;
 export type BasicInventoryState = Pick<InventoryState, BasicResourceId>;
 
 /** Save-backed container contents. Optional supply fields read legacy saves safely. */
-export interface StorageInventoryState extends BasicInventoryState, Partial<Record<FishId, number>> {
+export interface StorageInventoryState extends BasicInventoryState, Partial<Record<FishId, number>>, Partial<Record<TownSupplyId, number>> {
   'iron-ore'?: number;
   'iron-ingot'?: number;
   'taming-snare'?: number;
@@ -1081,6 +1086,35 @@ export interface ActiveSearch {
   completesAtTick: number;
 }
 
+/** A commission taken from a board. Parameters are fixed at accept time. */
+export interface ActiveCommission {
+  /** `${restockIndex}:${slot}`, unique per offer. */
+  key: string;
+  type: 'recover' | 'cull' | 'deliver' | 'survey';
+  areaKey: string;
+  siteId: string | null;
+  /** Deliver only: what to hand in. */
+  resource: ResourceId | null;
+  target: number;
+  progress: number;
+  rewardCoins: number;
+  rewardStanding: number;
+  rewardResource: ResourceId | null;
+  rewardAmount: number;
+}
+
+/** Board commissions and the reputation they earn. See simulation/commissions. */
+export interface CommissionsState {
+  standing: number;
+  /** The refill `resolvedOfferKeys` belongs to; an older one reads as empty. */
+  rotationIndex: number;
+  /** Offers accepted, reported or abandoned this rotation, so they leave the board. */
+  resolvedOfferKeys: string[];
+  active: ActiveCommission[];
+  /** Lifetime commissions reported. */
+  completed: number;
+}
+
 export interface EditableBlueprintBalance {
   /**
    * Nodes of each kind depleted per blueprint, before jitter. The counter is
@@ -1380,6 +1414,10 @@ export interface GameState {
   /** Permanent field-guide discoveries, independent of current possessions. */
   codex: { resources: ResourceId[]; creatures: SpeciesId[] };
   restoration: RestorationState;
+  /** The civic rebuild's ledger: lays per building, cure days, today's count. */
+  civic: CivicProgressState;
+  /** Potion cooldown and Kael's records (shared-elaris-plan.md, Phase 3). */
+  townServices: TownServicesState;
   onboarding: OpeningChapterState;
   seed: number;
   rngState: number;
@@ -1457,6 +1495,8 @@ export interface GameState {
   siteProgress: Record<string, SiteProgress>;
   /** The container search under way, or null. Cancelled by movement or damage. */
   activeSearch: ActiveSearch | null;
+  /** Board commissions, standing and the current rotation. */
+  commissions: CommissionsState;
   /** Rod fishing: the cast counter, any active session and the fish journal. */
   fishing: FishingState;
   /** Single fixed-point Phase 1 currency. One integer unit is one coin. */
@@ -1555,6 +1595,8 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     codex: { resources: [], creatures: [] },
     onboarding: createOpeningChapter(seed),
     restoration: createRestorationState(),
+    civic: createCivicProgressState(),
+    townServices: createTownServicesState(),
     seed,
     rngState: seed >>> 0,
     tick: 0,
@@ -1576,6 +1618,7 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
       'slingtail-stone': 0,
       'scrap-iron': 0, 'clockwork': 0, 'lens': 0, 'arcane-dust': 0, 'construct-core': 0, 'ancient-alloy': 0, 'sealed-satchel': 0, 'vault-key': 0, 'recall-flare': 0,
       ...fishRecord(() => 0),
+      ...townSupplyRecord(() => 0),
     },
     inventoryStacks: {
       wood: [], stone: [], fiber: [], 'iron-ore': [], 'iron-ingot': [],
@@ -1586,6 +1629,7 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
       'slingtail-stone': [],
       'scrap-iron': [], 'clockwork': [], 'lens': [], 'arcane-dust': [], 'construct-core': [], 'ancient-alloy': [], 'sealed-satchel': [], 'vault-key': [], 'recall-flare': [],
       ...fishRecord((): number[] => []),
+      ...townSupplyRecord((): number[] => []),
     },
     packRanks: 0,
     arcaneStudyPurchases: 0,
@@ -1599,6 +1643,7 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     blueprintProgress: {},
     siteProgress: {},
     activeSearch: null,
+    commissions: { standing: 0, rotationIndex: 0, resolvedOfferKeys: [], active: [], completed: 0 },
     fishing: { castIndex: 0, session: null, journal: {} },
     coins: 0,
     resourcesSold: 0,

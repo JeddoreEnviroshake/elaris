@@ -3,7 +3,8 @@ import { INTERACTION_RANGE_PX, INVENTORY_SLOTS } from '../config/balance';
 import { usedInventorySlots, type CommandResult } from './gameplayCommands';
 import type { GameState } from './state';
 
-export interface EquipmentInstance { instanceId: string; definitionId: string }
+/** `reinforced`: Brannoc's ranks, +1 physical protection each (shared-elaris-plan.md). */
+export interface EquipmentInstance { instanceId: string; definitionId: string; reinforced?: number }
 export interface EquipmentDrop { id: string; item: EquipmentInstance; areaKey: string; x: number; y: number }
 export type EquippedEquipment = Partial<Record<EquipmentSlot, string>>;
 export function wornEquipment(state: GameState, slot: EquipmentSlot): EquipmentInstance | null {
@@ -16,6 +17,7 @@ export function equipmentBonuses(state: GameState): EquipmentBonuses {
     const item = wornEquipment(state, slot);
     if (!item) continue;
     for (const [key, value] of Object.entries(equipmentDefinition(item.definitionId).bonuses)) total[key as keyof EquipmentBonuses] += value;
+    total.armour += item.reinforced ?? 0;
   }
   return total;
 }

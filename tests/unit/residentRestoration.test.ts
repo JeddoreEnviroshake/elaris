@@ -13,6 +13,8 @@ import { companionVictoryCount, nearbyRestorationWorksite, performResidentAction
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { beginPlayerDefeat } from '../../src/simulation/survivalCycle';
 import { reconcileQuestProgress } from '../../src/simulation/progression';
+import { layCivicPiece } from '../../src/simulation/civicBuild';
+import { civicOneLayShort, completeCivic } from './civicHelpers';
 
 function travel(state: GameState, target: RestorationTarget) {
   const [x, y] = target.areaKey.split(',').map(Number); expect(enterWorldArea(state, x!, y!)).toBe(true);
@@ -47,6 +49,11 @@ describe('the other Elaris residents', () => {
         expect(performResidentAction(state, { resident: chapter.id, step: index }).ok).toBe(false);
         state.questProgress.companionWins.tuftle++;
       }
+      if (step.id === 'return') {
+        // The homecoming waits for the whole civic building; the town finishes it.
+        expect(performResidentAction(state, { resident: chapter.id, step: index }).ok).toBe(false);
+        completeCivic(state, chapter.buildingId);
+      }
       if (step.conversation) {
         const dialogue = new NpcDialogueController(); expect(dialogue.start(state, chapter.npcId).nodeId).toBe(`restoration-${index}`);
         expect(dialogue.choose('resident-progress').kind).toBe('view');
@@ -80,11 +87,15 @@ describe('the other Elaris residents', () => {
     expect(state.restoration.residents[chapter.id].step).toBe(repairIndex);
     state.restoration.residents[chapter.id].step = chapter.steps.length - 1; travel(state, chapter.home);
     const home = townBuildingsInArea('0,0').find(b => b.id === chapter.buildingId)!;
+    expect(performResidentAction(state, { ...action, step: chapter.steps.length - 1 }).ok).toBe(false);
+    civicOneLayShort(state, chapter.buildingId);
+    state.inventory.wood = 30; state.inventory.fiber = 30; state.inventory.stone = 40; state.inventory['iron-ingot'] = 15; state.inventory.cornerstone = 1;
     state.buildings.push({ id: 'kept-cache', definitionId: 'field-cache', tileX: home.footprint.tileX + 1, tileY: home.footprint.tileY + 1, storage: { wood: 7, stone: 0, fiber: 0, 'iron-ore': 0, 'iron-ingot': 0 } });
     const property = structuredClone(state.buildings);
-    expect(performResidentAction(state, { ...action, step: chapter.steps.length - 1 }).ok).toBe(false);
-    expect(state.buildings).toEqual(property);
+    expect(layCivicPiece(state, chapter.buildingId as Parameters<typeof layCivicPiece>[1]).ok).toBe(false);
+    expect(state.buildings).toEqual(property); expect(state.inventory.cornerstone).toBe(1);
     state.buildings[0]!.tileX = 120;
+    expect(layCivicPiece(state, chapter.buildingId as Parameters<typeof layCivicPiece>[1]).ok).toBe(true);
     expect(performResidentAction(state, { ...action, step: chapter.steps.length - 1 }).ok).toBe(true);
     expect(state.buildings[0]!.storage?.wood).toBe(7);
   });

@@ -1,5 +1,5 @@
 import type { NpcId, NpcService } from '../content/npcs';
-import { npcServiceModel, type NpcServiceActionModel, type NpcServiceOfferModel } from '../presentation/npcServiceModel';
+import { npcServiceModel, type NpcServiceActionModel, type NpcServiceModel, type NpcServiceOfferModel } from '../presentation/npcServiceModel';
 import type { CommandResult } from '../simulation/gameplayCommands';
 import type { GameState } from '../simulation/state';
 import { div, uiButton } from './controls';
@@ -16,6 +16,8 @@ export class NpcServiceActions {
   private service: NpcService = 'market';
   private npcId: NpcId | undefined;
   private inFlight = false;
+  /** Set by `showModel`: a board that is not an NPC service (the War Table). */
+  private modelProvider: (() => Pick<NpcServiceModel, 'balance' | 'offers'>) | null = null;
 
   constructor(private readonly state: GameState, private readonly onChanged: (result: CommandResult) => void) {
     this.root = div({ minWidth: '0' });
@@ -34,13 +36,22 @@ export class NpcServiceActions {
   show(service: NpcService, npcId?: NpcId): void {
     this.service = service;
     this.npcId = npcId;
+    this.modelProvider = null;
+    this.feedback.textContent = '';
+    this.refresh();
+  }
+
+  /** Render offers from any source with the same rows and buttons as a service. */
+  showModel(provider: () => Pick<NpcServiceModel, 'balance' | 'offers'>): void {
+    this.modelProvider = provider;
     this.feedback.textContent = '';
     this.refresh();
   }
 
   refresh(): void {
-    const model = npcServiceModel(this.state, this.service, this.npcId);
+    const model = this.modelProvider ? this.modelProvider() : npcServiceModel(this.state, this.service, this.npcId);
     this.balance.textContent = model.balance;
+    this.balance.style.display = model.balance ? '' : 'none';
     this.actions.replaceChildren();
     for (const offer of model.offers) this.actions.append(this.renderOffer(offer));
   }

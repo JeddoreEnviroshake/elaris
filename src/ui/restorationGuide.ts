@@ -1,6 +1,15 @@
 import { RESIDENT_CHAPTERS, type ResidentId } from '../content/residentRestoration';
-import { MARA_CHAPTER_STEPS, MARA_OLD_FORGE, MARA_REBUILD_STONE, MARA_REBUILD_WOOD, MARA_STAGES } from '../content/restoration';
-import { hasElarisFallen } from '../simulation/elarisFall';
+import { MARA_CHAPTER_STEPS, MARA_OLD_FORGE, MARA_STAGES } from '../content/restoration';
+import {
+  CHARTER_PLEDGE_TARGET, CIVIC_LAYS_PER_DAY, FIXED_DISTRICT_IDS, civicBuildingForChapter, civicBuildingsInDistrict, districtDefinition,
+  type CivicBuildingDefinition, type CivicBuildingId, type DistrictId,
+} from '../content/civicBuild';
+import { districtOpensWhen, hasElarisFallen, isCharterVoteOpen, isCivicRebuilt, isDistrictOpen } from '../simulation/elarisFall';
+import {
+  charterPledgeBlockedReason, civicDay, civicLayBlockedReason, civicLayCostAmounts, civicLaysLeftToday, civicProgress,
+  nearbyCharterStones, nearbyCivicBuilding, nearbyCivicWorksite, openCharters,
+} from '../simulation/civicBuild';
+import { stockedCostText } from './costs';
 import { maraChapterStep, residentChapterStepAt, withinRestorationTarget, companionVictoryCount, nearbyRestorationWorksite, type RestorationAction, type RestorationResult } from '../simulation/restoration';
 import type { GameState } from '../simulation/state';
 import type { InventoryPanel } from './inventoryPanel';
@@ -12,7 +21,7 @@ export class RestorationGuide {
   private readonly panel = div({ color: '#e8f0ea', font: '14px system-ui,sans-serif', lineHeight: '1.5' });
   private signature = '';
   private message = '';
-  private selected: 'mara' | ResidentId = 'mara';
+  private selected: 'town' | 'mara' | ResidentId = 'town';
   private lastWorksite = '';
 
   constructor(private readonly state: GameState, private readonly onAction: (action: RestorationAction) => RestorationResult) {
@@ -28,15 +37,21 @@ export class RestorationGuide {
     const state = this.state;
     const worksite = nearbyRestorationWorksite(state);
     const worksiteKey = worksite ? JSON.stringify(worksite) : '';
+    // A chapter worksite opens that resident. Arriving at an unfinished civic
+    // building (from nowhere in particular) opens the Town view; finishing a
+    // chapter step beside one keeps the chapter on screen.
+    const civicNear = nearbyCivicWorksite(state) ?? nearbyCharterStones(state);
+    const civicKey = civicNear ? `civic:${civicNear.id}` : '';
     if (worksiteKey && worksiteKey !== this.lastWorksite) {
       const resident = RESIDENT_CHAPTERS.find(chapter => chapter.steps[state.restoration.residents[chapter.id].step]?.target === worksite);
       this.selected = resident?.id ?? 'mara';
-    }
-    this.lastWorksite = worksiteKey;
+    } else if (!worksiteKey && civicKey && this.lastWorksite === '') this.selected = 'town';
+    this.lastWorksite = worksiteKey || civicKey;
     const atForge = withinRestorationTarget(state, MARA_OLD_FORGE);
     const signature = JSON.stringify([hasElarisFallen(state), state.restoration, state.npcConsequences, atForge, state.inventory.wood,
       state.inventory.stone, state.inventory.fiber, state.inventory['iron-ore'], !!state.pendingRespawn, this.message, this.selected, state.currentArea.key, worksiteKey,
-      RESIDENT_CHAPTERS.map(chapter => { const step = chapter.steps[state.restoration.residents[chapter.id].step]; return step && withinRestorationTarget(state, step.target); }), companionVictoryCount(state)]);
+      RESIDENT_CHAPTERS.map(chapter => { const step = chapter.steps[state.restoration.residents[chapter.id].step]; return step && withinRestorationTarget(state, step.target); }), companionVictoryCount(state),
+      state.civic, state.inventory.cornerstone, state.inventory['iron-ingot'], civicNear?.id ?? null, civicDay(state)]);
     if (signature === this.signature) return;
     this.signature = signature;
     this.panel.replaceChildren();
@@ -49,11 +64,12 @@ export class RestorationGuide {
     }
     if (hasElarisFallen(state)) {
       const picker = div({ display: 'flex', flexWrap: 'wrap', gap: '6px' });
-      for (const [id, name] of [['mara', 'Mara'], ...RESIDENT_CHAPTERS.map(chapter => [chapter.id, chapter.name])] as const) {
-        const button = uiButton(name!, () => { this.selected = id as 'mara' | ResidentId; this.message = ''; this.signature = ''; this.refresh(); });
+      for (const [id, name] of [['town', 'Town'], ['mara', 'Mara'], ...RESIDENT_CHAPTERS.map(chapter => [chapter.id, chapter.name])] as const) {
+        const button = uiButton(name!, () => { this.selected = id as 'town' | 'mara' | ResidentId; this.message = ''; this.signature = ''; this.refresh(); });
         button.setAttribute('aria-pressed', String(this.selected === id)); button.style.minHeight = '44px'; picker.append(button);
       }
       this.panel.append(picker);
+      if (this.selected === 'town') { this.renderTown(); return; }
       if (this.selected !== 'mara') { this.renderResident(this.selected); return; }
     }
     const heading = document.createElement('h2'); heading.textContent = 'A Fire for Elaris'; this.panel.append(heading);
@@ -100,9 +116,10 @@ export class RestorationGuide {
     const action = { tools: 'recover-tools', rebuild: 'repair-forge', hearth: 'light-forge' } as const;
     const stage = state.restoration.maraStage;
     if (stage === 'tools' || stage === 'rebuild' || stage === 'hearth') {
+      const forgeStands = isCivicRebuilt(state, 'weaponsmith');
       const label = {
         tools: 'Recover Mara’s tool roll',
-        rebuild: 'Repair frame and hearth · 12 wood + 8 stone',
+        rebuild: forgeStands ? 'The forge already stands · continue' : 'Lay a piece of the forge',
         hearth: ghost ? 'Install fittings and finish Mara’s story' : 'Install fittings and welcome Mara home',
       }[stage];
       const button = uiButton(label, () => {
@@ -110,12 +127,14 @@ export class RestorationGuide {
         this.message = result.message; this.refresh();
         (this.panel.querySelector('button') ?? this.panel).focus({ preventScroll: true });
       });
-      button.disabled = !atForge || !!state.pendingRespawn || stage === 'rebuild' && (state.inventory.wood < MARA_REBUILD_WOOD || state.inventory.stone < MARA_REBUILD_STONE);
+      button.disabled = !atForge || !!state.pendingRespawn || stage === 'rebuild' && !forgeStands && civicLayBlockedReason(state, 'weaponsmith') !== null
+        || stage === 'hearth' && !forgeStands;
       button.style.minHeight = '44px'; button.style.whiteSpace = 'normal';
       this.panel.append(button);
       const supplies = document.createElement('p'); supplies.textContent = !atForge ? 'Move to the old forge doorway to work.'
-        : stage === 'rebuild' ? `In your bag: ${state.inventory.wood}/12 wood · ${state.inventory.stone}/8 stone. Materials are spent only when you choose Repair.`
-          : stage === 'hearth' ? 'The fittings are already secured. Installing them costs no further materials.' : 'No bag space or tools are required to recover the roll.';
+        : stage === 'rebuild' ? this.civicCostLine('weaponsmith')
+          : stage === 'hearth' ? forgeStands ? 'The fittings are already secured. Installing them costs no further materials.' : this.civicUnfinishedLine('weaponsmith', 'Mara')
+            : 'No bag space or tools are required to recover the roll.';
       this.panel.append(supplies);
     }
     const status = document.createElement('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
@@ -142,14 +161,20 @@ export class RestorationGuide {
       const directions = document.createElement('p'); directions.textContent = `Region ${step.target.areaKey} · X ${step.target.tileX}, Y ${step.target.tileY}. ${step.conversation ? `Speak to ${chapter.name}${ghost ? '’s ghost in Elaris' : ' inside'}.` : 'Stand nearby and use Rebuild Elaris.'}`; this.panel.append(directions);
       if (!step.conversation) {
         const costs = Object.entries(step.cost ?? {});
+        const civic = civicBuildingForChapter(id);
+        const civicLay = civic && step.id === 'rebuild' && !isCivicRebuilt(this.state, civic.id);
+        const civicWaiting = civic && step.id === 'return' && !isCivicRebuilt(this.state, civic.id);
         const button = uiButton(step.action, () => {
           const result = this.onAction({ resident: id, step: expectedStep }); this.message = result.message; this.refresh();
           (this.panel.querySelector('button[aria-pressed="true"]') as HTMLElement | null)?.focus({ preventScroll: true });
         });
         button.disabled = !withinRestorationTarget(this.state, step.target) || !!this.state.pendingRespawn
-          || costs.some(([resource, amount]) => this.state.inventory[resource as 'wood' | 'stone' | 'fiber' | 'iron-ore'] < amount);
+          || costs.some(([resource, amount]) => this.state.inventory[resource as 'wood' | 'stone' | 'fiber' | 'iron-ore'] < amount)
+          || !!civicLay && civicLayBlockedReason(this.state, civic.id) !== null || !!civicWaiting;
         button.style.minHeight = '44px'; button.style.whiteSpace = 'normal'; this.panel.append(button);
-        const supplies = document.createElement('p'); supplies.textContent = costs.length
+        const supplies = document.createElement('p'); supplies.textContent = civicLay ? this.civicCostLine(civic.id)
+          : civicWaiting ? this.civicUnfinishedLine(civic.id, chapter.name)
+          : costs.length
           ? costs.map(([resource, amount]) => `${this.state.inventory[resource as 'wood' | 'stone' | 'fiber' | 'iron-ore']}/${amount} ${resource}`).join(' · ') + '. Spent only when you choose Repair.'
           : 'This action needs no materials or bag space.'; this.panel.append(supplies);
       }
@@ -159,6 +184,132 @@ export class RestorationGuide {
       const keepsakes = document.createElement('p'); keepsakes.textContent = 'Quest records and keepsakes stay safe through defeat and full bags. Each resident can return independently. Your home, creatures, and stored supplies remain yours.'; this.panel.append(keepsakes);
     }
     const status = document.createElement('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.textContent = this.message; this.panel.append(status);
+  }
+
+  /** Carried-over-required copy for a building's next stage, or why it cannot take one now. */
+  private civicCostLine(id: CivicBuildingId): string {
+    const progress = civicProgress(this.state, id);
+    if (!progress.nextStage) return `The ${progress.building.name} is complete.`;
+    const blocked = civicLayBlockedReason(this.state, id);
+    const cost = `${progress.nextStage.label}: ${stockedCostText(this.state, civicLayCostAmounts(progress.nextStage))}.`;
+    return blocked && !blocked.startsWith('Needs') ? `${cost} ${blocked}` : `${cost} Spent only when you lay it.`;
+  }
+
+  private civicUnfinishedLine(id: CivicBuildingId, keeper: string): string {
+    const progress = civicProgress(this.state, id);
+    return `The ${progress.building.name} is ${progress.stagesDone}/${progress.building.stages.length} rebuilt. ${keeper} comes home when every stage stands. Use the Town tab to lay the rest.`;
+  }
+
+  /** Every civic building at once: its stages, the next cost, and a Lay button where you stand. */
+  private renderTown(): void {
+    const state = this.state;
+    const heading = document.createElement('h2'); heading.textContent = 'Rebuild the town'; this.panel.append(heading);
+    const intro = document.createElement('p');
+    intro.textContent = `Each building rises in four stages. A stage needs its material and one Cornerstone, then the mortar sets until after the next danger phase. `
+      + `Cornerstone comes from commissions, strongboxes, temples, resident chapters and every 25 raiders. `
+      + `In your bag: ${state.inventory.cornerstone} Cornerstone. Pieces left today: ${civicLaysLeftToday(state)}/${CIVIC_LAYS_PER_DAY}.`;
+    this.panel.append(intro);
+    this.renderCharterVote();
+    const near = nearbyCivicBuilding(state);
+    const list = div({ display: 'grid', gap: '8px' }); list.dataset.civicBuildings = '';
+    // Elaris first, then each district in opening order: the fixed two, the
+    // chartered ones in the order they filled, then the rest. A locked district shows one line.
+    const order: DistrictId[] = [...FIXED_DISTRICT_IDS, ...state.civic.charterOrder, ...openCharters(state)];
+    const groups: { title: string; district: DistrictId | null }[] = [
+      { title: 'Elaris', district: null }, ...order.map(id => ({ title: `${districtDefinition(id).name} · ${districtDefinition(id).craft}`, district: id })),
+    ];
+    for (const group of groups) {
+      const header = document.createElement('h3'); header.textContent = group.title; header.style.margin = '10px 0 2px';
+      list.append(header);
+      if (group.district && !isDistrictOpen(state, group.district)) {
+        const locked = document.createElement('div'); locked.dataset.civicDistrictLocked = group.district;
+        locked.style.color = '#a9b5ac'; locked.textContent = `Opens when ${districtOpensWhen(state, group.district)}. Travel to ${districtDefinition(group.district).name} to see its outlines.`;
+        list.append(locked);
+        continue;
+      }
+      for (const building of civicBuildingsInDistrict(group.district)) this.renderCivicRow(list, building, near);
+    }
+    this.panel.append(list);
+    const status = document.createElement('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.textContent = this.message; this.panel.append(status);
+  }
+
+  /**
+   * The charter vote (shared-elaris-plan.md, Phase 6): one row per unchartered
+   * district with its pledges, and a Pledge button while the player stands
+   * among the charter stones in the Elaris square.
+   */
+  private renderCharterVote(): void {
+    const state = this.state;
+    if (!isCharterVoteOpen(state)) return;
+    const open = openCharters(state);
+    if (open.length === 0) return;
+    const section = div({ display: 'grid', gap: '8px', margin: '8px 0' }); section.dataset.charterVote = '';
+    const heading = document.createElement('h3'); heading.textContent = 'Charter vote'; heading.style.margin = '6px 0 0';
+    const intro = document.createElement('p'); intro.style.margin = '0';
+    const at = nearbyCharterStones(state);
+    intro.textContent = `Choose which district opens next. Pledge Cornerstone at its charter stone; the first charter to reach ${CHARTER_PLEDGE_TARGET} opens, and pledges at the others stay.`
+      + (at ? '' : ' Stand among the charter stones in the Elaris square to pledge.');
+    section.append(heading, intro);
+    for (const id of open) {
+      const district = districtDefinition(id);
+      const pledged = state.civic.charterPledges[id];
+      const row = div({ border: '1px solid rgba(255,255,255,.16)', borderRadius: '8px', padding: '8px 10px' });
+      row.dataset.charter = id;
+      const title = document.createElement('strong'); title.textContent = `${district.name} · ${pledged}/${CHARTER_PLEDGE_TARGET} pledged`;
+      const craft = document.createElement('div'); craft.textContent = district.craft; craft.style.color = '#a9b5ac'; craft.style.fontSize = '13px';
+      row.append(title, craft);
+      if (at) {
+        const button = uiButton(`Pledge 1 Cornerstone (${state.inventory.cornerstone} carried)`, () => {
+          const result = this.onAction({ charter: id }); this.message = result.message; this.refresh();
+          (this.panel.querySelector(`[data-charter-pledge="${id}"]`) as HTMLElement | null ?? this.panel.querySelector('[data-charter-vote] button') as HTMLElement | null ?? this.panel).focus({ preventScroll: true });
+        });
+        button.dataset.charterPledge = id;
+        button.setAttribute('aria-label', `Pledge 1 Cornerstone to ${district.name}`);
+        button.disabled = charterPledgeBlockedReason(state, id) !== null;
+        button.style.minHeight = '44px'; button.style.whiteSpace = 'normal'; button.style.marginTop = '6px';
+        row.append(button);
+      }
+      section.append(row);
+    }
+    this.panel.append(section);
+  }
+
+  private renderCivicRow(list: HTMLElement, building: CivicBuildingDefinition, near: CivicBuildingDefinition | null): void {
+    const state = this.state;
+    {
+      const progress = civicProgress(state, building.id);
+      const row = div({ border: '1px solid rgba(255,255,255,.16)', borderRadius: '8px', padding: '8px 10px' });
+      row.dataset.civicBuilding = building.id;
+      const title = document.createElement('strong');
+      const keeper = building.npcId ? npcDefinition(building.npcId).name : null;
+      title.textContent = keeper ? `${building.name} · ${keeper}` : building.name;
+      const stages = document.createElement('div');
+      stages.textContent = building.stages.map((stage, index) => `${index < progress.stagesDone ? '✓' : '○'} ${stage.label}`).join('  ');
+      stages.style.color = '#a9b5ac'; stages.style.fontSize = '13px';
+      const status = document.createElement('div');
+      status.textContent = progress.complete
+        ? !building.npcId ? 'Standing · linked to the waystone network'
+          : building.district ? npcIsDead(state, building.npcId) ? `Built · ${keeper} is dead; closed` : `Built · ${keeper} is at the counter`
+            : `Restored · ${npcIsDead(state, building.npcId) ? `${keeper}’s ghost keeps it` : `${keeper} is home`}`
+        : progress.curesOnDay !== null ? `${progress.stagesDone}/${building.stages.length} · Mortar setting until after the next danger phase`
+          : `${progress.stagesDone}/${building.stages.length} · ${this.civicCostLine(building.id)}`;
+      status.style.color = progress.complete ? '#b8e6c5' : '#ffe08a';
+      row.append(title, stages, status);
+      if (!progress.complete && near?.id === building.id) {
+        const button = uiButton(`Lay: ${progress.nextStage!.label}`, () => {
+          const result = this.onAction({ civic: building.id }); this.message = result.message; this.refresh();
+          (this.panel.querySelector('[data-civic-lay]') as HTMLElement | null ?? this.panel).focus({ preventScroll: true });
+        });
+        button.dataset.civicLay = building.id;
+        button.disabled = !!state.pendingRespawn || civicLayBlockedReason(state, building.id) !== null;
+        button.style.minHeight = '44px'; button.style.whiteSpace = 'normal'; button.style.marginTop = '6px';
+        row.append(button);
+      } else if (!progress.complete) {
+        const hint = document.createElement('div'); hint.style.fontSize = '13px'; hint.style.color = '#a9b5ac';
+        hint.textContent = `Stand beside the ${building.name}${building.district ? '' : ' in Elaris'} to lay a piece.`; row.append(hint);
+      }
+      list.append(row);
+    }
   }
 
   private renderWaitingResident(name: string): void {

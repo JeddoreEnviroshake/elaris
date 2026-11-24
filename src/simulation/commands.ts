@@ -32,7 +32,8 @@ import { advanceLogisticsRouting } from './logistics';
 import { advanceExpeditions } from './expeditions';
 import { advanceCreatureWorkPassives } from './creatureWorkPassives';
 import { advanceOpeningFog } from './openingFog';
-import { advanceSiteSearch, discoverNearbySites, type SiteSearchResult } from './sites';
+import { advanceSiteSearch, discoverNearbySites, siteById, type SiteSearchResult } from './sites';
+import { advanceCommissions, recordCommissionSearch } from './commissions';
 import { advanceFishing, type FishingEvent } from './fishing';
 import { advanceTemples, templeJumpNeedsRecovery, templeRespawnPoint, templeTileBlocked, templeTileBridged, templeTileJumpable, tryTemplePush } from './temples';
 import { worldPlatforms, silverfallMissedJump } from './silverfall';
@@ -332,8 +333,14 @@ export function stepMovement(
   // Judged after this tick's hostiles, movement and exposure, so a step or a
   // hit on the same tick a search would finish still interrupts it.
   const hadSearch = state.activeSearch !== null;
-  const search = advanceSiteSearch(state);
+  let search = advanceSiteSearch(state);
+  if (search?.kind === 'completed') {
+    const container = siteById(state.seed, search.siteId)?.containers[search.containerIndex];
+    const note = container ? recordCommissionSearch(state, search.siteId, container.strongbox, container.x, container.y) : null;
+    if (note) search = { ...search, message: `${search.message} · ${note}` };
+  }
   if (search) onSiteSearch?.(search);
+  const commissionsChanged = advanceCommissions(state);
   const searchChanged = search !== null || hadSearch !== (state.activeSearch !== null);
   // Fishing is judged at the same point as a search, for the same reason.
   const fishing = advanceFishing(state);
@@ -345,7 +352,7 @@ export function stepMovement(
   const codexChanged = reconcileCodexDiscoveries(state);
   const exposureChanged = exposureStartedAtTick !== state.dangerExposureStartedAtTick;
   const healthChanged = hpBeforeExposure !== state.player.hp;
-  return temple.changed || temple.defeat !== null || codexChanged || protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || landmarkDiscovered || sitesDiscovered || searchChanged || fishing !== null;
+  return temple.changed || temple.defeat !== null || codexChanged || protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || landmarkDiscovered || sitesDiscovered || searchChanged || commissionsChanged || fishing !== null;
 }
 
 interface StepContext {

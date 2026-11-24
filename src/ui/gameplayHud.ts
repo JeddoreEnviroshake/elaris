@@ -1,4 +1,6 @@
 import { equipmentDefinition } from '../content/equipment';
+import { commissionBoardOffers } from '../presentation/commissionBoard';
+import { NpcServiceActions } from './npcServiceActions';
 import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, selectedMagic, isLevitating, magicShieldActive } from '../simulation/magicStatus';
 import { AREA_SPELLS, isAreaSpell } from '../content/spells';
 import { lightningDamage } from '../simulation/playerArrows';
@@ -255,6 +257,8 @@ export interface GameplayHudActions {
   onLoadTurretAmmo?: (turretId: string, amount: number) => void;
   /** Raise a facility one level with salvage. */
   onUpgradeFacility?: (buildingId: string) => void;
+  /** A commission was accepted, reported or abandoned at a War Table board. */
+  onCommissionChanged?: (result: { ok: boolean; message: string }) => void;
   /** Temper one axis of a tool at your own Workbench. */
   onTemperTool?: (toolId: string, axis: ToolUpgradeAxis) => void;
   /** Break a tool down for Scrap Iron at your own Workbench (already confirmed). */
@@ -340,6 +344,9 @@ export class GameplayHud {
   private readonly facilityRowboatButton: HTMLButtonElement;
   private readonly facilityFurnace: HTMLDivElement;
   private readonly facilityDefence: HTMLDivElement;
+  /** The War Table's commission board, rendered with the NPC service rows. */
+  private readonly facilityCommissions: NpcServiceActions;
+  private facilityCommissionsFor: string | null = null;
   private readonly facilityDefenceStatus: HTMLDivElement;
   private readonly facilityLoadAmmoButton: HTMLButtonElement;
   private readonly facilityUnloadAmmoButton: HTMLButtonElement;
@@ -1014,10 +1021,14 @@ export class GameplayHud {
       if (turret) actions.onUnloadTurretAmmo?.(turret.id, TURRET_AMMO_STEP);
     }));
     this.facilityUnloadAmmoButton.setAttribute('aria-label', 'Unload arrows from turret');
+    this.facilityCommissions = new NpcServiceActions(this.state, (result) => this.actions.onCommissionChanged?.(result));
+    this.facilityCommissions.root.dataset.commissionBoard = 'war-table';
+    this.facilityCommissions.root.style.marginTop = '12px';
     this.facilityDefence.append(
       this.facilityDefenceStatus,
       this.facilityLoadAmmoButton,
       this.facilityUnloadAmmoButton,
+      this.facilityCommissions.root,
     );
     this.facilityLevelSection = div({ display: 'none' });
     this.facilityLevelSection.dataset.facilityLevel = '';
@@ -1579,6 +1590,7 @@ export class GameplayHud {
     this.facilityHousing.style.display = housing ? 'block' : 'none';
     this.facilityWorker.style.display = workerFacility || logisticsHub ? 'block' : 'none';
     if (defence) this.refreshDefenceControls(turret);
+    this.refreshCommissionBoard(warTable);
     this.applyFacilityPanelLayout(cache !== null);
     if (cache) this.refreshStorageTransfer(cache);
     if (furnace) this.refreshFurnaceControls(
@@ -1921,6 +1933,22 @@ export class GameplayHud {
       return row;
     });
     section.replaceChildren(paletteSection('Held blueprints'), ...cards);
+  }
+
+  /** The War Table doubles as a commission board; a Turret shows none. */
+  private refreshCommissionBoard(warTable: BuildingState | null): void {
+    this.facilityCommissions.root.style.display = warTable ? 'block' : 'none';
+    if (!warTable) {
+      this.facilityCommissionsFor = null;
+      return;
+    }
+    if (this.facilityCommissionsFor !== warTable.id) {
+      this.facilityCommissionsFor = warTable.id;
+      const board = { kind: 'war-table' as const, buildingId: warTable.id };
+      this.facilityCommissions.showModel(() => ({ balance: '', offers: commissionBoardOffers(this.state, board) }));
+    } else {
+      this.facilityCommissions.refresh();
+    }
   }
 
   closeFacility(): void {

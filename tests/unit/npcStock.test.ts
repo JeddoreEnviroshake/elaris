@@ -324,10 +324,16 @@ describe('master tempering', () => {
 describe('service model exposure', () => {
   const servicesWithNewStock = [
     ['market', 'restock-arrow'],
+    ['market', 'stock-market-wood'],
     ['church', 'safeguard-charm'],
-    ['armoury', 'reinforced-pack'],
-    ['magic-shop', 'arcane-study'],
+    ['church', 'potion-minor-stamina-potion'],
+    ['armoury', 'potion-minor-health-potion'],
+    ['armoury', 'armour-raider-helmet'],
+    ['magic-shop', 'potion-minor-mana-potion'],
     ['tavern', 'tavern-rumour'],
+    ['weaponsmith', 'smith-stock-stone-axe'],
+    ['farm', 'stock-farm-reinforced-snare'],
+    ['arena', 'kael-drill'],
   ] as const;
 
   it('offers the new stock at the right NPC', () => {
@@ -364,8 +370,8 @@ describe('service model exposure', () => {
   it('executes a purchase through the model exactly as the command would', () => {
     const state = rich();
     const armoury = npcServiceModel(state, 'armoury');
-    const pack = armoury.offers.find((o) => o.id === 'reinforced-pack')!;
-    expect(pack.actions[0]!.execute().ok).toBe(true);
-    expect(state.packRanks).toBe(1);
+    const potion = armoury.offers.find((o) => o.id === 'potion-minor-health-potion')!;
+    expect(potion.actions[0]!.execute().ok).toBe(true);
+    expect(state.inventory['minor-health-potion']).toBe(1);
   });
 });

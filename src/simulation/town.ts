@@ -90,6 +90,8 @@ export function isTownPositionBlocked(state: GameState, x: number, y: number): b
   if (buildings.length === 0) return false;
   for (const building of buildings) {
     if (!footprintContains(building, x, y)) continue;
+    // A district building is an outline until the ledger completes it: nothing to bump into.
+    if (building.district && !isTownBuildingStanding(state, building)) continue;
     const interior = npcTownInterior(state, building);
     const local = localPoint(building, x, y);
     if (townShellBlocks(townShellFor(building), interior, local.x, local.y)) return true;

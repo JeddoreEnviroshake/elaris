@@ -1,5 +1,6 @@
 import type { FishId, ResourceId, SpeciesId } from '../simulation/state';
 import { FISH_DEFINITIONS, FISH_IDS } from './fish';
+import { TOWN_SUPPLY_DEFINITIONS, TOWN_SUPPLY_IDS, type TownSupplyId } from './townSupplies';
 import type { NonEmptyEfficiencyAxes } from './efficiency';
 import type { UnlockRequirement } from '../simulation/unlocks';
 
@@ -54,6 +55,8 @@ export const SELL_PRICES: Readonly<Record<ResourceId, number>> = {
   'recall-flare': 0,
   // Tavi's base price; Bram pays BRAM_FISH_PREMIUM_BPS on top.
   ...Object.fromEntries(FISH_IDS.map((id) => [id, FISH_DEFINITIONS[id].sellPrice])) as Record<FishId, number>,
+  // Cornerstone is 0 and refused outright: selling it would turn coins into the town.
+  ...Object.fromEntries(TOWN_SUPPLY_IDS.map((id) => [id, TOWN_SUPPLY_DEFINITIONS[id].sellPrice])) as Record<TownSupplyId, number>,
 };
 
 /** Bram pays this share of Tavi's price for fish, in basis points (+25%). */

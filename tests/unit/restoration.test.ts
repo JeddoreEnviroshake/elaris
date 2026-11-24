@@ -16,6 +16,8 @@ import { createInitialState, type GameState } from '../../src/simulation/state';
 import { isPlayerInsideTownBuilding, townBuildingAroundPlayer } from '../../src/simulation/town';
 import { shellThreshold, townBuildingShell } from '../../src/content/interiors';
 import { beginPlayerDefeat } from '../../src/simulation/survivalCycle';
+import { layCivicPiece } from '../../src/simulation/civicBuild';
+import { civicOneLayShort, completeCivic } from './civicHelpers';
 
 function fallenState() {
   const state = createInitialState(415);
@@ -40,8 +42,12 @@ function prepareHearth() {
   travel(state, MARA_OLD_FORGE); expect(performMaraAction(state, 'recover-tools').ok).toBe(true);
   travel(state, MARA_REFUGE); state.inventory['iron-ore'] = 3;
   expect(performMaraAction(state, 'forge-fittings').ok).toBe(true);
-  travel(state, MARA_OLD_FORGE); state.inventory.wood = 12; state.inventory.stone = 8;
+  // The fittings hand over the Cornerstone; the first lay clears the ash with fiber.
+  expect(state.inventory.cornerstone).toBe(1);
+  travel(state, MARA_OLD_FORGE); state.inventory.fiber = 30;
   expect(performMaraAction(state, 'repair-forge').ok).toBe(true);
+  expect(state.inventory.fiber).toBe(0); expect(state.inventory.cornerstone).toBe(0);
+  expect(state.civic.lays.weaponsmith).toBe(1);
   return state;
 }
 
@@ -81,17 +87,22 @@ describe('Mara’s restoration chapter', () => {
     expect(state.inventory['iron-ore']).toBe(2);
     expect(performMaraAction(state, 'forge-fittings').ok).toBe(false);
     expect(state.inventory['iron-ore']).toBe(2);
-    travel(state, MARA_OLD_FORGE); state.inventory.wood = 12; state.inventory.stone = 7;
+    travel(state, MARA_OLD_FORGE); state.inventory.fiber = 29;
     expect(performMaraAction(state, 'repair-forge').ok).toBe(false);
-    expect(state.inventory.wood).toBe(12);
+    expect(state.inventory.fiber).toBe(29); expect(state.inventory.cornerstone).toBe(1);
     expect(state.restoration.maraStage).toBe('rebuild');
   });
 
-  it('restores only the forge, moves Mara home, and reopens the public workbench', () => {
+  it('the rebuilt forge brings Mara home and reopens the public workbench; the fittings finish her story', () => {
     const state = prepareHearth();
     expect(servingTownBuildings(state)).toEqual([]);
     expect(elarisPublicWorkbenchFacility(state)).toBeNull();
+    // Her homecoming waits for every stage of the civic forge.
+    expect(performMaraAction(state, 'light-forge').ok).toBe(false);
+    completeCivic(state, 'weaponsmith');
+    expect(servingTownBuildings(state).map((building) => building.id)).toEqual(['weaponsmith']);
     expect(performMaraAction(state, 'light-forge').ok).toBe(true);
+    expect(state.inventory.cornerstone).toBe(3);
     expect(servingTownBuildings(state).map((building) => building.id)).toEqual(['weaponsmith']);
     expect(ruinedTownBuildings(state)).toHaveLength(6);
     expect(elarisPublicWorkbenchFacility(state)?.definitionId).toBe('workbench');
@@ -134,14 +145,16 @@ describe('Mara’s restoration chapter', () => {
     expect(performMaraAction(state, 'forge-fittings').ok).toBe(false);
   });
 
-  it('preserves player property and refuses to restore furniture over an overlapping legacy structure', () => {
+  it('preserves player property and refuses to build over an overlapping legacy structure', () => {
     const state = prepareHearth();
+    civicOneLayShort(state, 'weaponsmith');
+    state.inventory['iron-ingot'] = 15; state.inventory.cornerstone = 1;
     state.buildings.push({ id: 'legacy-cache', definitionId: 'field-cache', tileX: 75, tileY: 76, storage: { wood: 7, stone: 0, fiber: 0, 'iron-ore': 0, 'iron-ingot': 0 } });
     const property = structuredClone(state.buildings);
-    expect(performMaraAction(state, 'light-forge').ok).toBe(false);
-    expect(state.buildings).toEqual(property);
-    expect(state.restoration.maraStage).toBe('hearth');
+    expect(layCivicPiece(state, 'weaponsmith').ok).toBe(false);
+    expect(state.buildings).toEqual(property); expect(state.inventory['iron-ingot']).toBe(15);
     state.buildings[0]!.tileX = 110;
+    expect(layCivicPiece(state, 'weaponsmith').ok).toBe(true);
     expect(performMaraAction(state, 'light-forge').ok).toBe(true);
     expect(state.buildings[0]!.storage?.wood).toBe(7);
   });

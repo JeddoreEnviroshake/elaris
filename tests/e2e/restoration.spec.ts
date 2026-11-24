@@ -47,7 +47,7 @@ test('Mara’s quests restore her forge, survive reloads, and bring her home', a
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openApp(page, '', 45_000);
   const state = createInitialState(415); state.onboarding = createOpeningChapter(415, true);
-  state.player.level = 8; state.inventory['iron-ore'] = 3; state.inventory.wood = 12; state.inventory.stone = 8;
+  state.player.level = 8; state.inventory['iron-ore'] = 3; state.inventory.fiber = 30;
   enterWorldArea(state, -3, 0); state.player.x = 79.5 * 16; state.player.y = 73.5 * 16;
   state.wildCreatures = []; state.raiders = [];
   await loadState(page, state);
@@ -68,10 +68,14 @@ test('Mara’s quests restore her forge, survive reloads, and bring her home', a
   await dialogue.getByRole('button', { name: /Forge replacement fittings/ }).click();
   await expectStage(page, 'rebuild'); await page.keyboard.press('Escape');
   await travel(page, MARA_OLD_FORGE); await action.click();
-  await guide.getByRole('button', { name: /Repair frame and hearth/ }).click();
+  await guide.getByRole('button', { name: 'Lay a piece of the forge', exact: true }).click();
   await expectStage(page, 'hearth');
   await page.keyboard.press('Escape');
-  await releaseSaveWriter(page); await reloadApp(page, 45_000);
+  // The chapter laid the first stage; the rest of the town finishes the forge.
+  await releaseSaveWriter(page);
+  const laid = await readSavedState(page) as unknown as GameState;
+  expect(laid.civic.lays.weaponsmith).toBe(1);
+  laid.civic.lays.weaponsmith = 4; await loadState(page, laid);
   await expect(action).toHaveText('Rebuild Elaris'); await action.click();
   await expect(guide).toContainText('costs no further materials');
   await page.screenshot({ path: testInfo.outputPath('forge-repair-journal.png') });
@@ -79,7 +83,9 @@ test('Mara’s quests restore her forge, survive reloads, and bring her home', a
   await expectStage(page, 'returned');
   await expect(guide).toContainText('Mara is home');
   const completed = await readSavedState(page) as unknown as GameState;
-  expect(completed.inventory.wood).toBe(0); expect(completed.inventory.stone).toBe(0); expect(completed.inventory['iron-ore']).toBe(0);
+  expect(completed.inventory.fiber).toBe(0); expect(completed.inventory['iron-ore']).toBe(0);
+  // One Cornerstone from the fittings went into the first stage; finishing the chapter pays three.
+  expect(completed.inventory.cornerstone).toBe(3);
   await page.keyboard.press('Escape');
   await page.screenshot({ path: testInfo.outputPath('forge-restored.png') });
   await releaseSaveWriter(page); await reloadApp(page, 45_000); await expectStage(page, 'returned');
@@ -124,13 +130,20 @@ test('Tavi’s whole road-home chapter uses dialogue, journal worksites, and sav
   const chapter = RESIDENT_CHAPTERS.find(chapter => chapter.id === 'tavi')!;
   const state = createInitialState(415); state.onboarding = createOpeningChapter(state.seed, true);
   state.player.level = 8; state.restoration.fallenAtTick = 0; state.restoration.maraStage = 'returned';
-  state.inventory.wood = 10; state.inventory.fiber = 8;
+  state.inventory.fiber = 30;
   enterWorldArea(state, 2, -2); state.player.x = (chapter.refuge.tileX + .5) * 16; state.player.y = (chapter.refuge.tileY + .5) * 16;
   state.wildCreatures = []; state.raiders = []; await loadState(page, state);
   const action = page.locator('[data-action-button]');
   const guide = page.locator('[aria-label="Rebuilding Elaris"]');
   for (const [index, step] of chapter.steps.entries()) {
     if (index > 0) await travel(page, step.target);
+    if (step.id === 'return') {
+      // The chapter laid the first stage; the rest of the town finishes the market.
+      await releaseSaveWriter(page);
+      const laid = await readSavedState(page) as unknown as GameState;
+      expect(laid.civic.lays.market).toBe(1);
+      laid.civic.lays.market = 4; await loadState(page, laid);
+    }
     if (step.conversation) {
       await expect(action).toHaveText('Talk to Tavi'); await action.click();
       const dialogue = page.getByRole('dialog', { name: 'Conversation with Tavi' });
@@ -150,7 +163,7 @@ test('Tavi’s whole road-home chapter uses dialogue, journal worksites, and sav
     }
   }
   const saved = await readSavedState(page) as unknown as GameState;
-  expect(saved.inventory.wood).toBe(0); expect(saved.inventory.fiber).toBe(0); expect(saved.restoration.maraStage).toBe('returned');
+  expect(saved.inventory.fiber).toBe(0); expect(saved.inventory.cornerstone).toBe(3); expect(saved.restoration.maraStage).toBe('returned');
   saved.player.x = 80.5 * 16; saved.player.y = 89 * 16; await loadState(page, saved);
   await expect(action).toHaveText('Talk to Tavi'); await action.click();
   const dialogue = page.getByRole('dialog', { name: 'Conversation with Tavi' }); await expect(dialogue).toContainText('A market is a promise');
@@ -167,6 +180,8 @@ for (const chapter of RESIDENT_CHAPTERS.filter(chapter => chapter.id !== 'tavi')
     const state = createInitialState(415); state.onboarding = createOpeningChapter(state.seed, true);
     state.player.level = 8; state.restoration.fallenAtTick = 0;
     state.restoration.residents[chapter.id] = { step: chapter.steps.length - 1, challengeWinsAtStart: chapter.id === 'kael' ? 0 : null };
+    // The town has finished the building; the homecoming is the chapter's last step.
+    (state.civic.lays as Record<string, number>)[chapter.buildingId] = 4;
     state.player.x = (chapter.home.tileX + .5) * 16; state.player.y = (chapter.home.tileY + .5) * 16;
     state.wildCreatures = []; state.raiders = []; await loadState(page, state);
     const action = page.locator('[data-action-button]');

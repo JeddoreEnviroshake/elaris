@@ -1,3 +1,4 @@
+import { SADDLEBAG_BONUS_PERCENT } from '../content/townServices';
 import {
   EXPEDITION_ROUTES,
   EXPEDITION_SPECIALTY,
@@ -136,7 +137,9 @@ export function expeditionRewards(
   // fetches, so a Snarlfox's heavy ore and a Tuftle's light fiber are the same
   // size of haul rather than the same number of items.
   const unitWeight = Math.max(1, bagItemWeightHundredths(state, specialty));
-  const primaryUnits = Math.max(1, Math.floor(route.primaryYieldHundredths / unitWeight));
+  // Saddlebags fitted at Verdant Reach raise every route's carry budget.
+  const budget = Math.floor(route.primaryYieldHundredths * (100 + SADDLEBAG_BONUS_PERCENT * (state.townServices.saddlebagRanks ?? 0)) / 100);
+  const primaryUnits = Math.max(1, Math.floor(budget / unitWeight));
 
   return {
     resources: [

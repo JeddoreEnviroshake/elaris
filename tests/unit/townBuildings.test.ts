@@ -26,8 +26,9 @@ function overlaps(a: typeof TOWN_BUILDINGS[number], b: typeof TOWN_BUILDINGS[num
 
 describe('settlement building registry', () => {
   it('defines valid, reachable, non-overlapping footprints', () => {
-    // A service may stand in two places, but never twice in one area.
-    const placementKeys = TOWN_BUILDINGS.map((building) => `${building.id}@${building.areaKey}`);
+    // A service may stand in two places, and a district may reuse a blueprint
+    // beside its refuge, but no placement is ever listed twice.
+    const placementKeys = TOWN_BUILDINGS.map((building) => `${building.id}@${building.areaKey}@${building.displayName}`);
     expect(new Set(placementKeys).size).toBe(TOWN_BUILDINGS.length);
     for (const building of TOWN_BUILDINGS) {
       const footprint = building.footprint;
@@ -64,13 +65,17 @@ describe('settlement building registry', () => {
     }
     expect(townBuildingsInArea('0,0').map((building) => building.id)).not.toContain('farm');
     expect(townBuildingsInArea('0,0').map((building) => building.id)).toContain('magic-shop');
-    expect(townBuildingsInArea('1,0').map((building) => building.id)).toEqual(['farm']);
-    expect(townBuildingsInArea('2,0').map((building) => building.id)).toEqual(['magic-shop']);
+    // Verdant Reach and Sylvaren each gained two district buildings on their own blueprint.
+    expect(townBuildingsInArea('1,0').map((building) => building.id)).toEqual(['farm', 'farm', 'farm']);
+    expect(townBuildingsInArea('1,0').filter((building) => !building.district)).toHaveLength(1);
+    expect(townBuildingsInArea('2,0').map((building) => building.id)).toEqual(['magic-shop', 'magic-shop', 'magic-shop']);
+    expect(townBuildingsInArea('2,0').filter((building) => !building.district)).toHaveLength(1);
     // Every Elaris service has exactly one field copy to fall back on.
     for (const building of townBuildingsInArea('0,0')) {
       expect(building.requiresElarisStanding).toBe(true);
+      // District buildings reuse blueprints but are not field copies.
       const copies = TOWN_BUILDINGS.filter((other) =>
-        other.id === building.id && !other.requiresElarisStanding);
+        other.id === building.id && !other.requiresElarisStanding && !other.district);
       expect(copies).toHaveLength(1);
       expect(copies[0]!.areaKey).not.toBe('0,0');
     }

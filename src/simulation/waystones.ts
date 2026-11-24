@@ -5,6 +5,25 @@ import { enterWorldArea } from './areas';
 import { isRegionalMastered } from './regionalProgress';
 import type { GameState } from './state';
 import { ELARIS_SANCTUARY_TILE, survivalSchedule } from './survivalCycle';
+import { DISTRICTS, districtWaystone } from '../content/civicBuild';
+import { isCivicRebuilt } from './elarisFall';
+
+/**
+ * A district's waystone (shared-elaris-plan.md): once the town raises it, it
+ * joins the network for everyone, no mastery needed.
+ */
+interface DistrictWaystoneSpot { areaKey: string; name: string; settlement: string; tile: { x: number; y: number } }
+function districtWaystoneSpots(state: GameState): DistrictWaystoneSpot[] {
+  return DISTRICTS.flatMap((district) => {
+    const waystone = districtWaystone(district.id);
+    if (!isCivicRebuilt(state, waystone.id) || !waystone.waystone) return [];
+    return [{ areaKey: district.areaKey, name: waystone.name, settlement: district.name,
+      tile: { x: waystone.waystone.tileX, y: waystone.waystone.tileY } }];
+  });
+}
+function districtWaystoneHere(state: GameState): DistrictWaystoneSpot | null {
+  return districtWaystoneSpots(state).find((spot) => spot.areaKey === state.currentArea.key) ?? null;
+}
 
 const WAYSTONE_USE_RADIUS_PX = TILE_SIZE * 4;
 const ELARIS_KEY = '0,0';
@@ -29,8 +48,9 @@ export interface WaystoneTravelResult {
 export function isNearWaystone(state: GameState): boolean {
   if (state.pendingRespawn) return false;
   const landmark = REGIONAL_IDENTITIES.find((entry) => entry.areaKey === state.currentArea.key)?.landmark;
+  const district = districtWaystoneHere(state);
   const tile = state.currentArea.key === ELARIS_KEY ? ELARIS_SANCTUARY_TILE
-    : landmark ? { x: landmark.tileX, y: landmark.tileY } : null;
+    : landmark ? { x: landmark.tileX, y: landmark.tileY } : district ? district.tile : null;
   return tile !== null && Math.hypot(state.player.x - (tile.x + .5) * TILE_SIZE,
     state.player.y - (tile.y + .5) * TILE_SIZE) <= WAYSTONE_USE_RADIUS_PX;
 }
@@ -49,6 +69,14 @@ export function waystoneOriginView(state: GameState): WaystoneOriginView {
       : { active: false, name: 'Elaris Sanctuary', reason: 'Stand near Elaris Sanctuary to use its waystone.' };
   }
 
+  const district = districtWaystoneHere(state);
+  if (district) {
+    const x = (district.tile.x + 0.5) * TILE_SIZE;
+    const y = (district.tile.y + 0.5) * TILE_SIZE;
+    return Math.hypot(state.player.x - x, state.player.y - y) <= WAYSTONE_USE_RADIUS_PX
+      ? { active: true, name: district.name, reason: `${district.name} is linked to the waystone network.` }
+      : { active: false, name: district.name, reason: `Stand near the ${district.name} to use it.` };
+  }
   const definition = REGIONAL_IDENTITIES.find((candidate) => candidate.areaKey === state.currentArea.key);
   if (!definition) return { active: false, name: null, reason: 'There is no waystone in this region.' };
   if (!isRegionalMastered(state, definition.areaKey)) {
@@ -69,6 +97,9 @@ export function waystoneDestinations(state: GameState): WaystoneDestination[] {
     if (definition.areaKey === state.currentArea.key || !isRegionalMastered(state, definition.areaKey)) continue;
     const area = authoredWorldAreaByKey(definition.areaKey);
     if (area) destinations.push({ areaKey: area.key, name: area.name });
+  }
+  for (const spot of districtWaystoneSpots(state)) {
+    if (spot.areaKey !== state.currentArea.key) destinations.push({ areaKey: spot.areaKey, name: spot.settlement });
   }
   return destinations;
 }
@@ -91,6 +122,12 @@ export function travelViaWaystone(state: GameState, destinationAreaKey: string):
   } else if (destinationDefinition) {
     state.player.x = Math.min(WORLD_TILES - 0.5, destinationDefinition.landmark.tileX + 3.5) * TILE_SIZE;
     state.player.y = (destinationDefinition.landmark.tileY + 0.5) * TILE_SIZE;
+  } else {
+    const spot = districtWaystoneSpots(state).find((candidate) => candidate.areaKey === destinationAreaKey);
+    if (spot) {
+      state.player.x = (spot.tile.x - 1.5) * TILE_SIZE;
+      state.player.y = (spot.tile.y + 1) * TILE_SIZE;
+    }
   }
   state.player.facing = 'left';
   state.dangerExposureStartedAtTick = null;

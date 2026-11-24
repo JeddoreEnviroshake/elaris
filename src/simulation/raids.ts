@@ -1,4 +1,7 @@
 import { equipmentBonuses } from './equipment';
+import { recordCommissionKill } from './commissions';
+import { recordCivicRaiderKill } from './civicBuild';
+import { recordTrialRaiderKill } from './townServices';
 import { playerOutOfGroundReach, playerSupport } from './verticalMovement';
 import { silverfallGroundBlocked } from '../content/silverfall';
 import { wildernessGroundBlocked } from '../content/wildernessLandforms';
@@ -1141,6 +1144,9 @@ export function damageRaider(state: GameState, raider: RaiderState, amount: numb
   if (index >= 0) state.raiders.splice(index, 1);
   // A fallen guard stays fallen until the site refills.
   if (raider.siteId) ensureSiteProgress(state, raider.siteId).guardsDefeated += 1;
+  recordCommissionKill(state, state.currentArea.key);
+  recordCivicRaiderKill(state, raider.x, raider.y);
+  recordTrialRaiderKill(state);
   // Loot lands on the ground rather than in the bag: a kill during a fight must
   // never fail because the player was carrying too much to pick it up yet.
   // Loot scales with the level that made the fight longer, the same way the

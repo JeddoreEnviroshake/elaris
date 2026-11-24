@@ -23,6 +23,7 @@ beforeEach(() => {
     closePath: vi.fn(),
     fill: vi.fn(),
     fillText: vi.fn(),
+    strokeText: vi.fn(),
     stroke: vi.fn(),
     strokeRect: vi.fn(),
   } as unknown as CanvasRenderingContext2D;
@@ -169,6 +170,27 @@ describe('quest disclosure', () => {
     navigator.destroy();
   });
 
+  it('zooms the large map with the scroll wheel and resets when reopened', () => {
+    const state = createInitialState(123);
+    const navigator = new WorldNavigator(document.body, state);
+    document.querySelector<HTMLButtonElement>('[aria-label="Open full-screen map"]')!.click();
+    const viewport = document.querySelector<HTMLElement>('[data-world-map-viewport]')!;
+    const canvas = viewport.querySelector('canvas')!;
+    expect(canvas.style.transform).toBe('');
+
+    viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, clientX: 0, clientY: 0, cancelable: true }));
+    expect(canvas.style.transform).toMatch(/scale\(1\.8/);
+    for (let notch = 0; notch < 10; notch += 1) {
+      viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, cancelable: true }));
+    }
+    expect(canvas.style.transform).toContain('scale(5)');
+
+    document.querySelector<HTMLButtonElement>('[aria-label="Close large map"]')!.click();
+    document.querySelector<HTMLButtonElement>('[aria-label="Open full-screen map"]')!.click();
+    expect(canvas.style.transform).toBe('');
+    navigator.destroy();
+  });
+
   it('shows regional identity, landmark discovery, and cycle contract status', () => {
     const state = createInitialState(456);
     enterWorldArea(state, 1, 0);
@@ -202,6 +224,7 @@ describe('quest disclosure', () => {
       closePath: vi.fn(),
       fill: vi.fn(() => { fills.push({ color: recorder.fillStyle, rect: [] }); }),
       fillText: vi.fn(),
+      strokeText: vi.fn(),
       stroke: vi.fn(),
       strokeRect: vi.fn(),
       fillStyle: '',

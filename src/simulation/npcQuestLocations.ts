@@ -5,7 +5,8 @@ import { npcDefinition, type NpcId } from '../content/npcs';
 import type { RestorationTarget } from '../content/residentRestoration';
 import { TOWN_BUILDINGS } from '../content/townBuildings';
 import { LYRA_ELARIS, LYRA_SYLVAREN, LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
-import { hasElarisFallen } from './elarisFall';
+import { CIVIC_BUILDINGS } from '../content/civicBuild';
+import { hasElarisFallen, isCivicRebuilt } from './elarisFall';
 import { npcIsDead } from './npcConsequences';
 import type { GameState } from './state';
 
@@ -15,18 +16,31 @@ export function npcCanGiveMissions(state: GameState, id: NpcId): boolean {
 }
 
 const GHOST_TARGETS = new Map<NpcId, RestorationTarget>();
+const HOME_TARGETS = new Map<NpcId, RestorationTarget>();
 for (const building of TOWN_BUILDINGS) {
   if (building.areaKey !== '0,0') continue;
   const interior = interiorDefinitionById(building.interiorId);
   const hotspot = interior.hotspots.find(point => point.kind === 'service' && point.npcId === building.npcId);
-  if (hotspot) GHOST_TARGETS.set(building.npcId, { areaKey: '0,0',
-    tileX: Math.floor(building.footprint.tileX + hotspot.x), tileY: Math.floor(building.footprint.tileY + hotspot.y),
-    label: `${npcDefinition(building.npcId).name}’s ghost in Elaris` });
+  if (!hotspot) continue;
+  const at = { areaKey: '0,0', tileX: Math.floor(building.footprint.tileX + hotspot.x), tileY: Math.floor(building.footprint.tileY + hotspot.y) };
+  GHOST_TARGETS.set(building.npcId, { ...at, label: `${npcDefinition(building.npcId).name}’s ghost in Elaris` });
+  HOME_TARGETS.set(building.npcId, { ...at, label: `${npcDefinition(building.npcId).name} in Elaris` });
 }
 
-/** The living refuge and the ghost's Elaris counter share one destination resolver. */
+/** Whether a living resident has come home because the town rebuilt their building. */
+export function npcHomeInElaris(state: GameState, id: NpcId): boolean {
+  const civic = CIVIC_BUILDINGS.find(building => building.npcId === id);
+  return !!civic && hasElarisFallen(state) && isCivicRebuilt(state, civic.id) && !npcIsDead(state, id);
+}
+
+/**
+ * One destination resolver for a resident's conversations: the ghost's Elaris
+ * counter, the rebuilt Elaris counter once the town brought them home, or
+ * their living refuge.
+ */
 export function npcMissionConversationTarget(state: GameState, id: NpcId, living: RestorationTarget): RestorationTarget {
-  return npcIsDead(state, id) ? GHOST_TARGETS.get(id) ?? living : living;
+  if (npcIsDead(state, id)) return GHOST_TARGETS.get(id) ?? living;
+  return npcHomeInElaris(state, id) ? HOME_TARGETS.get(id) ?? living : living;
 }
 
 export function nearNpcMissionTarget(state: GameState, target: RestorationTarget): boolean {

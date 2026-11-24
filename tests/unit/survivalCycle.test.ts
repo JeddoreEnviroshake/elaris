@@ -433,6 +433,8 @@ describe('danger exposure and Bed respawn', () => {
       'scrap-iron': 0, 'clockwork': 0, 'lens': 0, 'arcane-dust': 0, 'construct-core': 0, 'ancient-alloy': 0, 'sealed-satchel': 0, 'vault-key': 0, 'recall-flare': 0,
       'reed-minnow': 0, 'brook-perch': 0, mudgill: 0, stonebass: 0,
       'thicket-pike': 0, 'silverfall-trout': 0, 'lantern-carp': 0, 'bramble-eel': 0,
+      cornerstone: 0, 'minor-health-potion': 0, 'minor-stamina-potion': 0, 'minor-mana-potion': 0,
+      'greater-health-potion': 0, 'greater-stamina-potion': 0, 'greater-mana-potion': 0,
     });
     expect(state.inventoryStacks).toEqual({
       wood: [], stone: [], fiber: [], 'iron-ore': [], 'iron-ingot': [],
@@ -444,6 +446,8 @@ describe('danger exposure and Bed respawn', () => {
       'scrap-iron': [], 'clockwork': [], 'lens': [], 'arcane-dust': [], 'construct-core': [], 'ancient-alloy': [], 'sealed-satchel': [], 'vault-key': [], 'recall-flare': [],
       'reed-minnow': [], 'brook-perch': [], mudgill: [], stonebass: [],
       'thicket-pike': [], 'silverfall-trout': [], 'lantern-carp': [], 'bramble-eel': [],
+      cornerstone: [], 'minor-health-potion': [], 'minor-stamina-potion': [], 'minor-mana-potion': [],
+      'greater-health-potion': [], 'greater-stamina-potion': [], 'greater-mana-potion': [],
     });
     expect(state.tools).toEqual([]);
     expect(state.equippedToolId).toBeNull();

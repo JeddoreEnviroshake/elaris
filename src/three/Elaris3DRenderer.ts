@@ -11,7 +11,7 @@ import { wildernessBluffs } from '../content/wildernessLandforms';
 import { RaidEmergenceArt } from './raidEmergenceArt';
 import { RAID_RISE_TICKS } from '../simulation/raids';
 import { createWaystoneMonument, animateWaystoneMonument } from './waystoneArt';
-import { RESIDENT_CHAPTERS, RESTORATION_MESSAGE_BOARDS } from '../content/residentRestoration';
+import { RESTORATION_MESSAGE_BOARDS } from '../content/residentRestoration';
 import { isLevitating, magicShieldActive } from '../simulation/magicStatus';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
@@ -50,7 +50,9 @@ import {MotionTracker,turnTowards,playerStride} from './animationMotion';
 import {creatureStride} from './creatureAnimation';
 import { isRoadTile } from '../content/roads';
 import { townBuildingsInArea, type TownBuildingDefinition } from '../content/townBuildings';
-import { hasElarisFallen, isTownBuildingStanding, townBuildingStatusLabel } from '../simulation/elarisFall';
+import { civicStagesDone, districtOpensWhen, hasElarisFallen, isCharterVoteOpen, isCivicRebuilt, isDistrictOpen, isTownBuildingStanding, townBuildingStatusLabel } from '../simulation/elarisFall';
+import { CHARTER_DISTRICT_IDS, CHARTER_STONES_SITE, CIVIC_BUILDINGS, DISTRICTS, civicBuilding, districtWaystone, type CivicBuildingId } from '../content/civicBuild';
+import { openCharters } from '../simulation/civicBuild';
 import { npcTownInterior } from '../simulation/npcPresence';
 import { npcIsHostile } from '../simulation/npcConsequences';
 import { PERMANENT_AIR_PURIFIER, TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
@@ -422,6 +424,28 @@ type AreaPalette = { sky: number; ground: number; patch: number; accent: number 
  * slot; a walking crossing swaps in a neighbour's slot that was built ahead,
  * hidden, instead of rebuilding (open-world-plan.md, Phase 2 step 2).
  */
+/** A civic building drawn rising: its restored model clipped at a height that follows the ledger. */
+interface CivicRiseEntry { id: CivicBuildingId; cut: THREE.Plane; height: number }
+
+/**
+ * Where a rising building's walls stop, by stages laid (of four). The ruin
+ * shows before the first lay and the whole model after the last; in between
+ * the restored model is clipped by the building's existing horizontal cut
+ * plane, so no new shader variant is ever compiled.
+ */
+const CIVIC_RISE_FRACTIONS = [.04, .14, .42, .78, 1] as const;
+/** 'n' not civic or standing before the fall, 'u' ruin, 'r' rising, 'c' complete. */
+function civicPhase(state: GameState, id: CivicBuildingId): 'n' | 'u' | 'r' | 'c' {
+  // A district building is an outline that rises from nothing; it never was a ruin.
+  if (civicBuilding(id).district) return isCivicRebuilt(state, id) ? 'c' : 'r';
+  if (!hasElarisFallen(state)) return 'n';
+  if (isCivicRebuilt(state, id)) return 'c';
+  return civicStagesDone(state, id) > 0 ? 'r' : 'u';
+}
+function civicRiseHeight(height: number, stagesDone: number): number {
+  return height * CIVIC_RISE_FRACTIONS[Math.max(0, Math.min(CIVIC_RISE_FRACTIONS.length - 1, stagesDone))]!;
+}
+
 class WorldSlot {
   /** The slot's only scene child; holds the world, entity and construction roots. */
   readonly group = new THREE.Group();
@@ -450,6 +474,8 @@ class WorldSlot {
   readonly occluders: SceneOccluder[] = [];
   /** Walk-in rooms of this area's town buildings. */
   readonly townRooms: TownRoomEntry[] = [];
+  /** Civic buildings under construction: their cut plane rises with each lay. */
+  readonly civicRises: CivicRiseEntry[] = [];
   /** Permanent Elaris gates live in the world root, so entity rebuilds do not discard them. */
   readonly townGatePivots = new Map<string, DoorPivot>();
   readonly townGateOpenness = new Map<string, number>();
@@ -583,6 +609,7 @@ export class Elaris3DRenderer {
   private get previousDrops(): WorldSlot['previousDrops'] { return this.world.previousDrops; }
   private get occluders(): WorldSlot['occluders'] { return this.world.occluders; }
   private get townRooms(): WorldSlot['townRooms'] { return this.world.townRooms; }
+  private get civicRises(): WorldSlot['civicRises'] { return this.world.civicRises; }
   private get townGatePivots(): WorldSlot['townGatePivots'] { return this.world.townGatePivots; }
   private get townGateOpenness(): WorldSlot['townGateOpenness'] { return this.world.townGateOpenness; }
   private get ambientMotes(): AmbientMotes | null { return this.world.ambientMotes; }
@@ -1206,6 +1233,17 @@ export class Elaris3DRenderer {
     this.areaRebuildTimes.record(performance.now() - startedAt);
   }
 
+  /**
+   * A lay between the first and last stage raises the building in place: the
+   * cut plane moves, nothing is rebuilt, nothing compiles.
+   */
+  private updateCivicRise(): void {
+    for (const entry of this.civicRises) {
+      const target = civicRiseHeight(entry.height, civicStagesDone(this.liveState, entry.id));
+      if (entry.cut.constant !== target) entry.cut.constant = target;
+    }
+  }
+
   /** The full load: teleports, world loads and restoration changes. */
   private rebuildWorldNow(): void {
     this.finish.performanceScene.clear();
@@ -1226,7 +1264,17 @@ export class Elaris3DRenderer {
   }
 
   private currentRestorationSignature(): string {
-    return `${hasElarisFallen(this.liveState)}:${JSON.stringify(this.liveState.restoration)}:${Object.keys(this.liveState.npcConsequences.deaths).sort()}`;
+    return Elaris3DRenderer.restorationSignatureFor(this.liveState);
+  }
+
+  /**
+   * What the town's built shape depends on. Civic buildings contribute only
+   * their phase (ruin, rising, complete): the height between is moved live by
+   * `updateCivicRise`, so laying a middle stage never rebuilds the area.
+   */
+  private static restorationSignatureFor(state: GameState): string {
+    const civic = CIVIC_BUILDINGS.map((building) => civicPhase(state, building.id)).join('');
+    return `${hasElarisFallen(state)}:${JSON.stringify(state.restoration)}:${civic}:${Object.keys(state.npcConsequences.deaths).sort()}`;
   }
 
   /**
@@ -1670,7 +1718,7 @@ export class Elaris3DRenderer {
    */
   private *buildWorldSteps(ahead: boolean): Generator<void, void> {
     this.areaKey = this.state.currentArea.key;
-    this.restorationSignature = `${hasElarisFallen(this.state)}:${JSON.stringify(this.state.restoration)}:${Object.keys(this.state.npcConsequences.deaths).sort()}`;
+    this.restorationSignature = Elaris3DRenderer.restorationSignatureFor(this.state);
     this.worldArt = new QuaterniusArt(this.models, this.worldRoot);
     const palette = this.world.palette = this.areaPalette();
     // The dressed instance owns its visible floor/wall mask, with no hidden meadow or ridge draw.
@@ -1739,7 +1787,8 @@ export class Elaris3DRenderer {
     const state = this.state;
     function* buildSettlement(renderer: Elaris3DRenderer, buildings: readonly TownBuildingDefinition[]): Generator<void, void> {
       for (const building of buildings) {
-        yield* renderer.buildTownBuildingSteps(building, !isTownBuildingStanding(state, building));
+        const rising = building.civicId !== null && civicPhase(state, building.civicId) === 'r';
+        yield* renderer.buildTownBuildingSteps(building, !rising && !isTownBuildingStanding(state, building), rising);
         yield;
       }
     }
@@ -1764,6 +1813,8 @@ export class Elaris3DRenderer {
     }
     this.buildTownPaths();
     this.buildRegionalLandmark();
+    this.buildDistrictWaystone();
+    this.buildCharterStones();
     this.buildFieldSites();
     yield;
     yield* this.buildLandscapeTerrainSteps();
@@ -2172,6 +2223,70 @@ export class Elaris3DRenderer {
   }
 
   /** Elaris' clean-air sanctuary remains visible through trees and encroaching fog. */
+/**
+   * A district's waystone (shared-elaris-plan.md): the monument once the town
+   * has raised it, a stone footing with a sign while it is being raised, and
+   * nothing but a sign while the district is still locked.
+   */
+  private buildDistrictWaystone(): void {
+    const district = DISTRICTS.find((candidate) => candidate.areaKey === this.state.currentArea.key);
+    if (!district) return;
+    const waystone = districtWaystone(district.id);
+    const site = waystone.waystone!;
+    const root = new THREE.Group();
+    root.name = `district.${waystone.id}`;
+    root.position.set(site.tileX + site.tilesWide / 2, 0.04, site.tileY + site.tilesHigh / 2);
+    let text: string;
+    if (isCivicRebuilt(this.state, waystone.id)) {
+      root.add(createWaystoneMonument());
+      text = `${district.name} Waystone - Fast travel`;
+      this.addLandmarkBeacon(root, 0x9bf5bd, 9.5);
+    } else {
+      const open = isDistrictOpen(this.state, district.id);
+      // Baked once per area build, so the sign names the phase, not the stage count.
+      if (open) {
+        const footing = new THREE.Mesh(new THREE.CylinderGeometry(.95, 1.1, .4, 10),
+          new THREE.MeshStandardMaterial({ color: 0x8d8a82, roughness: .95 }));
+        footing.position.y = .2; footing.castShadow = true; footing.receiveShadow = true;
+        root.add(footing);
+      }
+      text = open ? `${waystone.name} · Being raised` : `${district.name} district · Opens when ${districtOpensWhen(this.state, district.id)}`;
+    }
+    const label = this.createWorldLabel(text);
+    label.position.set(0, 4.4, 0);
+    root.add(label);
+    this.worldRoot.add(root);
+  }
+
+  /**
+   * The charter vote (shared-elaris-plan.md, Phase 6): a ring of six standing
+   * stones in the Elaris square once Ironwatch is complete. A chartered
+   * district's stone is pale. Baked once per area build; no lights, one shared
+   * geometry and two materials.
+   */
+  private buildCharterStones(): void {
+    if (this.state.currentArea.key !== '0,0' || !isCharterVoteOpen(this.state) || openCharters(this.state).length === 0) return;
+    const root = new THREE.Group();
+    root.name = 'landmark.charter-stones';
+    root.position.set(CHARTER_STONES_SITE.x, 0.04, CHARTER_STONES_SITE.y);
+    const geometry = new THREE.BoxGeometry(.5, 1.5, .28);
+    const open = new THREE.MeshStandardMaterial({ color: 0x8f8a7e, roughness: .92 });
+    const chartered = new THREE.MeshStandardMaterial({ color: 0xd8d2bf, roughness: .85 });
+    CHARTER_DISTRICT_IDS.forEach((id, index) => {
+      // Six stones at 30°, 90°, …: the ring stays between the door roads at x 79 and 84.
+      const angle = Math.PI / 6 + index * Math.PI / 3;
+      const stone = new THREE.Mesh(geometry, this.state.civic.charterOrder.includes(id) ? chartered : open);
+      stone.position.set(Math.cos(angle) * CHARTER_STONES_SITE.radius, .75, Math.sin(angle) * CHARTER_STONES_SITE.radius);
+      stone.rotation.y = -angle + Math.PI / 2;
+      stone.castShadow = true; stone.receiveShadow = true;
+      root.add(stone);
+    });
+    const label = this.createWorldLabel('Charter stones · Choose the next district');
+    label.position.set(0, 3.2, 0);
+    root.add(label);
+    this.worldRoot.add(root);
+  }
+
   private buildSanctuaryBeacon(): void {
     const root = new THREE.Group();
     root.name = 'landmark.elaris-waylight';
@@ -2363,9 +2478,10 @@ export class Elaris3DRenderer {
     this.worldRoot.add(root);
   }
 
-  private *buildTownBuildingSteps(building: TownBuildingDefinition, ruined = false): Generator<void, void> {
+  private *buildTownBuildingSteps(building: TownBuildingDefinition, ruined = false, rising = false): Generator<void, void> {
     if (building.id === 'arena') {
-      yield* this.buildArena(building, ruined);
+      // The arena is low and open: it stays a ruin under scaffolding until complete.
+      yield* this.buildArena(building, ruined || rising);
       return;
     }
     const group = new THREE.Group();
@@ -2377,7 +2493,13 @@ export class Elaris3DRenderer {
     const revision = this.worldRevision;
     // The assembly resolves later; its occluder belongs to the slot built now.
     const slot = this.world;
-    if (!ruined) this.hangTownDoor(group, building, cut);
+    if (!ruined && !rising) this.hangTownDoor(group, building, cut);
+    const labelHeight = building.id === 'church' ? 8 : building.id === 'magic-shop' ? 8.7 : 5.5;
+    if (rising && building.civicId) {
+      const height = labelHeight - .4;
+      cut.constant = civicRiseHeight(height, civicStagesDone(this.state, building.civicId));
+      this.civicRises.push({ id: building.civicId, cut, height });
+    }
     const assembly = this.entrance && building.id === 'weaponsmith'
       ? this.entrance.buildForge(group, building, ruined)
       : buildStyledSettlement(this.worldArt!, group, building, ruined);
@@ -2387,18 +2509,21 @@ export class Elaris3DRenderer {
       for (const material of materials) material.clippingPlanes = [cut];
     });
     const label = this.createWorldLabel(townBuildingStatusLabel(this.state, building));
-    label.position.set(0, building.id === 'church' ? 8 : building.id === 'magic-shop' ? 8.7 : 5.5, 0);
+    label.position.set(0, labelHeight, 0);
     group.add(label);
     yield;
-    yield* this.addTownRoom(building, ruined, group, cut, label);
+    // A building site has no room to walk into until its last stage is laid.
+    if (!rising) yield* this.addTownRoom(building, ruined, group, cut, label);
     this.addRestorationScaffolding(group, building);
-    addElarisEntranceArt(group, building, ruined, this.worldArt!);
+    // A site under construction has no shop sign or street props yet.
+    if (!rising) addElarisEntranceArt(group, building, ruined, this.worldArt!);
   }
 
   private addRestorationScaffolding(group: THREE.Group, building: TownBuildingDefinition): void {
-    const resident = RESIDENT_CHAPTERS.find(chapter => chapter.buildingId === building.id);
-    if (building.areaKey === '0,0' && (building.id === 'weaponsmith' && this.state.restoration.maraStage === 'hearth'
-      || resident && this.state.restoration.residents[resident.id].step === resident.steps.length - 1)) {
+    // Scaffolding stands while the town is building this (the civic build). A
+    // locked district's outlines wait without it.
+    if (building.civicId && civicPhase(this.state, building.civicId) === 'r'
+      && (!building.district || isDistrictOpen(this.state, building.district))) {
       const timber = new THREE.MeshStandardMaterial({ color: 0xb18a54, roughness: .94 });
       for (const x of [-2.9, 2.9]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(.18, 3.6, .18), timber);
@@ -4009,6 +4134,7 @@ export class Elaris3DRenderer {
       // happens mid-play and must keep drawing.
       if (areaChanged) this.prepareArea();
     }
+    this.updateCivicRise();
     // While the new area compiles behind the travel cover, keep the last image.
     if (this.areaPreparing) return;
     this.areaFramesDrawn++;

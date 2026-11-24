@@ -8,6 +8,8 @@ import {
   headingFromYaw,
   yawForFacing,
   thirdPersonCameraPosition,
+  thirdPersonAimPitch,
+  thirdPersonBoom,
   THIRD_PERSON_GROUND_CLEARANCE,
   THIRD_PERSON_FRAMING_DEGREES,
   THIRD_PERSON_MIN_DISTANCE,
@@ -236,5 +238,24 @@ describe('third person camera', () => {
     expect(heard).toHaveBeenCalledTimes(1);
     expect(new FirstPersonView().thirdPerson).toBe(true);
     expect(view.requested).toBe('first-person');
+  });
+});
+
+describe('third-person aim pitch', () => {
+  it('meets the crosshair ray at the given range', () => {
+    for (const pitch of [-30, -5, 0, 10, 40]) {
+      const range = 8, distance = 3.8;
+      const aimed = thirdPersonAimPitch(pitch, range, distance);
+      const boom = thirdPersonBoom(0, pitch);
+      const look = { y: Math.sin(pitch * Math.PI / 180), z: -Math.cos(pitch * Math.PI / 180) };
+      // Camera, then the crosshair point `range` past the pivot along the look.
+      const point = { y: boom.y * distance + look.y * (distance + range), z: boom.z * distance + look.z * (distance + range) };
+      expect(aimed).toBeCloseTo(Math.atan2(point.y, -point.z) * 180 / Math.PI, 6);
+    }
+  });
+
+  it('climbs slightly above the look, less at longer range', () => {
+    expect(thirdPersonAimPitch(0, 8, 3.8)).toBeGreaterThan(0);
+    expect(thirdPersonAimPitch(0, 20, 3.8)).toBeLessThan(thirdPersonAimPitch(0, 8, 3.8));
   });
 });

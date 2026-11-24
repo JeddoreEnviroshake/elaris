@@ -199,6 +199,21 @@ export function thirdPersonBoom(yawDegrees: number, pitchDegrees: number): { x: 
   return { x: -look.x + up.x * lift, y: -look.y + up.y * lift, z: -look.z + up.z * lift };
 }
 
+/**
+ * Third person: the pitch a shot leaves the character at so it lands on the
+ * crosshair ray `rangeTiles` out. The camera sits back and above the pivot
+ * (see thirdPersonBoom), so the crosshair ray runs parallel to the look but
+ * above the character; the shot climbs slightly to meet it. Yaw needs no
+ * correction: the boom lies in the look's vertical plane.
+ */
+export function thirdPersonAimPitch(pitchDegrees: number, rangeTiles: number, distanceTiles: number): number {
+  const pitch = pitchDegrees * Math.PI / 180;
+  const raise = Math.tan(THIRD_PERSON_FRAMING_DEGREES * Math.PI / 180) * distanceTiles;
+  const across = Math.cos(pitch) * rangeTiles - Math.sin(pitch) * raise;
+  const up = Math.sin(pitch) * rangeTiles + Math.cos(pitch) * raise;
+  return Math.atan2(up, Math.max(1e-6, across)) * 180 / Math.PI;
+}
+
 /** Closest the camera comes to the pivot when a wall is right behind the player. */
 export const THIRD_PERSON_MIN_DISTANCE = 0.7;
 /** Tiles per second the camera eases back out once the wall behind is gone. */

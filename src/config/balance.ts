@@ -13,6 +13,7 @@ import type { BuildingMaterialId } from '../content/buildingParts';
 import { CREATURE_DEFINITIONS, creatureDefinition, type CreatureDefinition } from '../content/creatures';
 import { RAIDER_DEFINITIONS, raiderDefinition, type RaiderDefinition } from '../content/raiders';
 import { FISH_DEFINITIONS, FISH_IDS } from '../content/fish';
+import { TOWN_SUPPLY_DEFINITIONS, TOWN_SUPPLY_IDS } from '../content/townSupplies';
 import { ELARIS_CAMERA_DEFAULT_TENTHS } from '../three/cameraControls';
 import {
   FIXED_STEP_MS, PLAYER_SPEED_PX_PER_S, SPRINT_SPEED_TENTHS, SPRINT_STAMINA_PER_SECOND, TILE_SIZE,
@@ -53,6 +54,7 @@ export const BAG_ITEM_IDS: readonly BagItemId[] = [
   'masonmole-claw', 'boar-tusk', 'quillfinch-quill', 'mistmoth-scale', 'slingtail-stone',
   'scrap-iron', 'clockwork', 'lens', 'arcane-dust', 'construct-core', 'ancient-alloy', 'sealed-satchel', 'vault-key', 'recall-flare',
   ...FISH_IDS,
+  ...TOWN_SUPPLY_IDS,
 ];
 /** Display names for every Bag item; ids stay kebab-case in the simulation. */
 export const BAG_ITEM_LABELS: Readonly<Record<BagItemId, string>> = {
@@ -69,6 +71,7 @@ export const BAG_ITEM_LABELS: Readonly<Record<BagItemId, string>> = {
   'construct-core': 'Construct Core', 'ancient-alloy': 'Ancient Alloy',
   'sealed-satchel': 'Sealed Satchel', 'vault-key': 'Vault Key', 'recall-flare': 'Recall Flare',
   ...Object.fromEntries(FISH_IDS.map((id) => [id, FISH_DEFINITIONS[id].label])) as Record<(typeof FISH_IDS)[number], string>,
+  ...Object.fromEntries(TOWN_SUPPLY_IDS.map((id) => [id, TOWN_SUPPLY_DEFINITIONS[id].label])) as Record<(typeof TOWN_SUPPLY_IDS)[number], string>,
 };
 export const DEFAULT_ITEM_WEIGHT_HUNDREDTHS: Readonly<Record<BagItemId, number>> = {
   'taming-snare': 100,
@@ -110,6 +113,8 @@ export const DEFAULT_ITEM_WEIGHT_HUNDREDTHS: Readonly<Record<BagItemId, number>>
   'recall-flare': 100,
   // Fish weigh what their table says: a bag of eels is a real haul home.
   ...Object.fromEntries(FISH_IDS.map((id) => [id, FISH_DEFINITIONS[id].weightHundredths])) as Record<(typeof FISH_IDS)[number], number>,
+  // Cornerstone is heavy on purpose: carrying a stack home is a run worth guarding.
+  ...Object.fromEntries(TOWN_SUPPLY_IDS.map((id) => [id, TOWN_SUPPLY_DEFINITIONS[id].weightHundredths])) as Record<(typeof TOWN_SUPPLY_IDS)[number], number>,
 };
 
 export const RESOURCE_BALANCE: Readonly<Record<ResourceNodeKind, EditableResourceBalance>> = {

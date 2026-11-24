@@ -1,14 +1,14 @@
 import { RESIDENT_CHAPTERS, residentChapter, type ResidentId, type ResidentStep, type RestorationTarget } from '../content/residentRestoration';
 import { INTERACTION_RANGE_PX } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
-import { MARA_CHAPTER_STEPS, MARA_FITTINGS_ORE, MARA_OLD_FORGE, MARA_REBUILD_STONE, MARA_REBUILD_WOOD, MARA_REFUGE, MARA_STAGES, type MaraStage } from '../content/restoration';
-import { townBuildingsInArea } from '../content/townBuildings';
-import { ELARIS_LAST_SAFE_LEVEL, hasElarisFallen } from './elarisFall';
+import { MARA_CHAPTER_STEPS, MARA_FITTINGS_ORE, MARA_OLD_FORGE, MARA_REFUGE, MARA_STAGES, type MaraStage } from '../content/restoration';
+import { CORNERSTONE_REWARDS, civicBuilding, civicBuildingForChapter, type CharterDistrictId, type CivicBuildingId } from '../content/civicBuild';
+import { ELARIS_LAST_SAFE_LEVEL, civicStagesDone, hasElarisFallen, isCivicRebuilt } from './elarisFall';
 import { reconcileResourceStacks } from './inventoryStacks';
-import { effectiveBuildingDimensions } from './buildingGeometry';
+import { grantCornerstone, layCivicPiece, nearbyCharterStones, nearbyCivicBuilding, pledgeCharter } from './civicBuild';
 import type { GameState } from './state';
 import { npcIsDead } from './npcConsequences';
-import { npcMissionConversationTarget } from './npcQuestLocations';
+import { npcHomeInElaris, npcMissionConversationTarget } from './npcQuestLocations';
 
 export type MaraAction = 'accept' | 'recover-tools' | 'forge-fittings' | 'repair-forge' | 'light-forge';
 export interface RestorationResult { ok: boolean; message: string }
@@ -25,6 +25,11 @@ export function maraChapterStep(state: GameState) {
 
 export function maraChapterStepAt(state: GameState, stage: MaraStage) {
   const step = MARA_CHAPTER_STEPS.find(step => step.stage === stage);
+  // The town rebuilt the forge first: Mara's conversations move home with her.
+  if (step && npcHomeInElaris(state, 'mara-smith') && (stage === 'unmet' || stage === 'fittings')) return { ...step,
+    destination: npcMissionConversationTarget(state, 'mara-smith', MARA_REFUGE),
+    objective: stage === 'unmet' ? 'Speak to Mara at her rebuilt forge in Elaris and offer to help.'
+      : 'Bring the recovered tools and 3 iron ore to Mara at her rebuilt forge in Elaris.' };
   if (!step || !npcIsDead(state, 'mara-smith')) return step ?? null;
   const destination = stage === 'unmet' || stage === 'fittings'
     ? npcMissionConversationTarget(state, 'mara-smith', MARA_REFUGE) : step.destination;
@@ -61,46 +66,46 @@ export function performMaraAction(state: GameState, action: MaraAction): Restora
   const target = action === 'accept' || action === 'forge-fittings' ? npcMissionConversationTarget(state, 'mara-smith', MARA_REFUGE) : MARA_OLD_FORGE;
   if (!withinRestorationTarget(state, target)) return { ok: false, message: `Move closer to ${target.label} (X ${target.tileX}, Y ${target.tileY}).` };
   if (action === 'forge-fittings' && state.inventory['iron-ore'] < MARA_FITTINGS_ORE) return { ok: false, message: 'Bring 3 iron ore to Mara. She supplies the furnace and fuel.' };
-  if (action === 'repair-forge' && (state.inventory.wood < MARA_REBUILD_WOOD || state.inventory.stone < MARA_REBUILD_STONE)) return { ok: false, message: 'The forge repairs need 12 wood and 8 stone in your bag.' };
-  if (action === 'light-forge') {
-    const forge = townBuildingsInArea('0,0').find((building) => building.id === 'weaponsmith')!;
-    const f = forge.footprint;
-    // Normal construction reserves this footprint. Legacy/imported property
-    // must still never be overwritten by bringing its furniture back.
-    if (state.buildings.some((building) => {
-      const definition = effectiveBuildingDimensions(building);
-      return building.tileX < f.tileX + f.tilesWide && building.tileX + definition.tilesWide > f.tileX
-        && building.tileY < f.tileY + f.tilesHigh && building.tileY + definition.tilesHigh > f.tileY;
-    })) return { ok: false, message: 'Your construction overlaps the old forge. Move it clear before Mara returns; your property has been preserved.' };
+  // The forge itself is a civic building: the chapter asks for one lay, and
+  // Mara's homecoming waits until every stage stands (shared-elaris-plan.md).
+  if (action === 'light-forge' && !isCivicRebuilt(state, 'weaponsmith')) return { ok: false, message: civicUnfinishedMessage(state, 'weaponsmith', 'Mara') };
+  let laid = '';
+  if (action === 'repair-forge' && !isCivicRebuilt(state, 'weaponsmith')) {
+    const result = layCivicPiece(state, 'weaponsmith');
+    if (!result.ok) return result;
+    laid = `${result.message} `;
   }
   reconcileRestoration(state);
   if (action === 'forge-fittings') {
     state.inventory['iron-ore'] -= MARA_FITTINGS_ORE;
     reconcileResourceStacks(state, 'iron-ore');
+    grantCornerstone(state, CORNERSTONE_REWARDS.chapterReport);
   }
-  if (action === 'repair-forge') {
-    state.inventory.wood -= MARA_REBUILD_WOOD; state.inventory.stone -= MARA_REBUILD_STONE;
-    reconcileResourceStacks(state, 'wood'); reconcileResourceStacks(state, 'stone');
-  }
+  if (action === 'light-forge') grantCornerstone(state, CORNERSTONE_REWARDS.chapterComplete);
   state.restoration.maraStage = MARA_STAGES[MARA_STAGES.indexOf(state.restoration.maraStage) + 1]!;
+  if (laid) return { ok: true, message: `${laid}Finish the forge's stages, then install the fittings to welcome Mara home.` };
   if (npcIsDead(state, 'mara-smith')) return { ok: true, message: {
     accept: 'Mara’s ghost remembers her tool roll beneath the old forge doorway. Her story can still be finished. Rebuild Elaris has the directions.',
     'recover-tools': 'You recover Mara’s worn hammer and tool roll. Bring them and 3 iron ore to her ghost inside the old forge in Elaris.',
-    'forge-fittings': 'The ghost guides your hands through the remembered work. The replacement fittings are ready; repair the forge with 12 wood and 8 stone.',
-    'repair-forge': 'The frame and hearth are repaired. Install the fittings to finish Mara’s unfinished business.',
+    'forge-fittings': 'The ghost guides your hands through the remembered work. The replacement fittings are ready, with a Cornerstone for the new forge. Lay its first piece at the old forge.',
+    'repair-forge': 'The forge stands again. Install the fittings to finish Mara’s unfinished business.',
     'light-forge': 'The forge is restored and Mara’s story is complete. She remains a ghost, and her smithing services stay closed. The other districts still need you.',
   }[action] };
   return { ok: true, message: {
     accept: 'Mara asks you to recover her old tool roll from the forge doorway in Elaris. Rebuild Elaris has the directions.',
     'recover-tools': 'Beneath the ash you find a worn hammer and tool roll. Mara’s initials are stitched inside. Bring them and 3 iron ore to Cinderpost.',
-    'forge-fittings': 'Mara unfolds her tools and strikes the first clear note since the fall. Replacement fittings are ready. Take 12 wood and 8 stone to her old forge.',
-    'repair-forge': 'The frame is braced and the hearth repaired. Install the saved fittings to welcome Mara home.',
+    'forge-fittings': 'Mara unfolds her tools and strikes the first clear note since the fall. Replacement fittings are ready, and she presses a Cornerstone into your hand for the new forge.',
+    'repair-forge': 'The forge stands again. Install the saved fittings to welcome Mara home.',
     'light-forge': 'The forge glows again. Mara has returned to Elaris; her smithing services and the public workbench are open. The other districts still need you.',
   }[action] };
 }
 
 export interface ResidentAction { resident: ResidentId; step: number }
-export type RestorationAction = MaraAction | ResidentAction;
+/** Lay one piece into a civic building the player stands beside (shared-elaris-plan.md). */
+export interface CivicAction { civic: CivicBuildingId }
+/** Pledge one Cornerstone at a district's charter stone in the Elaris square. */
+export interface CharterAction { charter: CharterDistrictId }
+export type RestorationAction = MaraAction | ResidentAction | CivicAction | CharterAction;
 export function companionVictoryCount(state: GameState): number {
   return Object.values(state.questProgress.companionWins).reduce((sum, wins) => sum + wins, 0);
 }
@@ -109,6 +114,10 @@ export function residentChapterStep(state: GameState, id: ResidentId) {
 }
 export function residentChapterStepAt(state: GameState, id: ResidentId, index: number): ResidentStep | null {
   const chapter = residentChapter(id), step = chapter.steps[index];
+  // The town rebuilt their building first: conversations move home with them.
+  if (step?.conversation && npcHomeInElaris(state, chapter.npcId)) return { ...step,
+    target: npcMissionConversationTarget(state, chapter.npcId, step.target),
+    objective: `Speak to ${chapter.name} in Elaris about “${step.title}”.` };
   if (!step || !npcIsDead(state, chapter.npcId)) return step ?? null;
   if (step.conversation) return { ...step,
     target: npcMissionConversationTarget(state, chapter.npcId, step.target),
@@ -143,7 +152,16 @@ export function nearbyRestorationWorksite(state: GameState): RestorationTarget |
   return null;
 }
 export function performRestorationAction(state: GameState, action: RestorationAction): RestorationResult {
-  return typeof action === 'string' ? performMaraAction(state, action) : performResidentAction(state, action);
+  if (typeof action === 'string') return performMaraAction(state, action);
+  if ('charter' in action) {
+    if (!nearbyCharterStones(state)) return { ok: false, message: 'Walk to the charter stones in the Elaris square to pledge.' };
+    return pledgeCharter(state, action.charter);
+  }
+  if ('civic' in action) {
+    if (nearbyCivicBuilding(state)?.id !== action.civic) return { ok: false, message: `Walk to the ${civicBuilding(action.civic).name} in Elaris to lay a piece.` };
+    return layCivicPiece(state, action.civic);
+  }
+  return performResidentAction(state, action);
 }
 /** Expected step makes replayed clicks, stale dialogue, and repeated requests harmless. */
 export function performResidentAction(state: GameState, action: ResidentAction): RestorationResult {
@@ -157,17 +175,28 @@ export function performResidentAction(state: GameState, action: ResidentAction):
     return { ok: false, message: 'Earn one new companion battle victory after collecting the trainees’ replies, then return to Kael.' };
   const cost = Object.entries(step.cost ?? {}) as ['wood' | 'stone' | 'fiber' | 'iron-ore', number][];
   if (cost.some(([resource, amount]) => state.inventory[resource] < amount)) return { ok: false, message: `Bring ${cost.map(([resource, amount]) => `${amount} ${resource}`).join(' and ')} in your bag.` };
-  if (progress.step === chapter.steps.length - 1) {
-    const f = townBuildingsInArea('0,0').find(building => building.id === chapter.buildingId)!.footprint;
-    if (state.buildings.some(building => {
-      const d = effectiveBuildingDimensions(building);
-      return building.tileX < f.tileX + f.tilesWide && building.tileX + d.tilesWide > f.tileX
-        && building.tileY < f.tileY + f.tilesHigh && building.tileY + d.tilesHigh > f.tileY;
-    })) return { ok: false, message: `Your construction overlaps the old ${chapter.buildingId}. Move it clear before ${chapter.name} returns; your property has been preserved.` };
+  // The building is civic (shared-elaris-plan.md): the rebuild step lays one
+  // piece, and the homecoming waits until every stage stands.
+  const civic = civicBuildingForChapter(chapter.id);
+  if (civic && step.id === 'return' && !isCivicRebuilt(state, civic.id)) return { ok: false, message: civicUnfinishedMessage(state, civic.id, chapter.name) };
+  let laid = '';
+  if (civic && step.id === 'rebuild' && !isCivicRebuilt(state, civic.id)) {
+    const result = layCivicPiece(state, civic.id);
+    if (!result.ok) return result;
+    laid = `${result.message} `;
   }
   reconcileRestoration(state);
   for (const [resource, amount] of cost) { state.inventory[resource] -= amount; reconcileResourceStacks(state, resource); }
   progress.step++;
   if (chapter.steps[progress.step]?.challenge) progress.challengeWinsAtStart = companionVictoryCount(state);
-  return { ok: true, message: step.result };
+  // The step before the rebuild hands over the Cornerstone its lay needs.
+  if (chapter.steps[progress.step]?.id === 'rebuild') grantCornerstone(state, CORNERSTONE_REWARDS.chapterReport);
+  if (progress.step === chapter.steps.length) grantCornerstone(state, CORNERSTONE_REWARDS.chapterComplete);
+  return { ok: true, message: `${laid}${step.result}` };
+}
+
+/** What still stands between a resident and home. */
+export function civicUnfinishedMessage(state: GameState, id: CivicBuildingId, keeper: string): string {
+  const building = civicBuilding(id);
+  return `The ${building.name} is ${civicStagesDone(state, id)}/${building.stages.length} rebuilt. Lay its remaining stages before ${keeper} can come home.`;
 }

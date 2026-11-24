@@ -17,6 +17,8 @@ import { saveCurrentArea, restoreVisitedArea } from './areas';
 import { hasElarisFallen } from './elarisFall';
 import { equippedTool } from './gameplayCommands';
 import { reconcileResourceStacks } from './inventoryStacks';
+import { CORNERSTONE_REWARDS } from '../content/civicBuild';
+import { grantCornerstone } from './civicBuild';
 import { isMagicUnlocked, magicAbility, magicShieldActive, unlockMagic } from './magicStatus';
 import { advanceStoneWarden, createStoneWarden, hitStoneWarden, WARDEN, wardenFogActive } from './stoneWarden';
 import { beginPlayerDefeat, isRespawnProtected, type PlayerDefeatResult } from './survivalCycle';
@@ -802,8 +804,9 @@ export function claimTempleReward(state: GameState): TempleResult {
   state.player.maxMana += 10;
   state.player.mana = state.player.maxMana;
   for (const altar of defsOf(layout, 'reward-altar')) stateOf(instance, altar).claimed = true;
+  grantCornerstone(state, CORNERSTONE_REWARDS.templeComplete);
   reconcileLyraChapter(state);
-  return { ok: true, message: `You take ${temple.rewardLabel} from the ${partDef(layout, 'molten-heart')?.label ?? 'altar'}. Elemental Heart: +10 max MP. ${temple.sigil} earned.${temple.id === 'earth' ? ' The thick bramble on the shortcut west of the sanctum will burn now.' : ''}` };
+  return { ok: true, message: `You take ${temple.rewardLabel} from the ${partDef(layout, 'molten-heart')?.label ?? 'altar'}. Elemental Heart: +10 max MP. ${temple.sigil} earned. +${CORNERSTONE_REWARDS.templeComplete} Cornerstone.${temple.id === 'earth' ? ' The thick bramble on the shortcut west of the sanctum will burn now.' : ''}` };
 }
 
 // ── Defeat inside: wake at the last Attunement Shrine ───────────────────────

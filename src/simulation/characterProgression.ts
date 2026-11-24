@@ -376,6 +376,22 @@ export function increaseAttribute(state: GameState, attribute: AttributeId): voi
   increaseAttributeBy(state, attribute, 1);
 }
 
+/**
+ * Kael's unlearning (shared-elaris-plan.md): take one point out of an
+ * attribute and return it as a spendable point. An attribute never drops
+ * below one, so no derived maximum can reach zero.
+ */
+export function unlearnAttributePoint(state: GameState, attribute: AttributeId): boolean {
+  if (!ATTRIBUTE_IDS.includes(attribute) || state.player.attributes[attribute] < 2) return false;
+  const gains = state.gameBalance.attributeGains;
+  if (attribute === 'health' && state.player.maxHp - gains.healthMaxHp < 1) return false;
+  if (attribute === 'stamina' && state.player.maxStamina - gains.staminaMaxStamina < 1) return false;
+  if (attribute === 'mana' && state.player.maxMana - gains.manaMaxMana < 1) return false;
+  increaseAttributeBy(state, attribute, -1);
+  state.player.attributePoints += 1;
+  return true;
+}
+
 /** Apply a level-up batch while preserving the refill granted by max-stat gains. */
 function increaseAttributeBy(state: GameState, attribute: AttributeId, amount: number): void {
   if (amount === 0) return;

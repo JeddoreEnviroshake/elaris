@@ -1,4 +1,5 @@
 import { castSelectedMagic } from '../simulation/magicAbilities';
+import { commissionTitle, isCommissionReady } from '../simulation/commissions';
 import { isLevitating, magicAbility, selectedMagic, selectMagic } from '../simulation/magicStatus';
 import { takeSpellHits } from '../simulation/spellAreas';
 import { LabStepSmoother } from '../three/movementLabMotion';
@@ -69,6 +70,8 @@ import { SupplyRunGuide } from '../ui/supplyRunGuide';
 import { GardenGuide } from '../ui/gardenGuide';
 import { RestorationGuide } from '../ui/restorationGuide';
 import { restorationWaypoint, nearbyRestorationWorksite, performRestorationAction } from '../simulation/restoration';
+import { nearbyCharterStones, nearbyCivicWorksite } from '../simulation/civicBuild';
+import { CIVIC_REACH_TILES } from '../content/civicBuild';
 import { nearbySilverfallInteraction, performSilverfallInteraction, silverfallGuidance } from '../simulation/silverfall';
 import { acknowledgeOpeningJourney, harvestOpeningGarden, moveOpeningGardenPlan, openingGardenAvailable, registerOpeningDiscovery } from '../simulation/openingGarden';
 import { claimOpeningDiscovery, openOpeningSideCache, recoverOpeningSupplies } from '../simulation/openingSupplyRun';
@@ -125,7 +128,7 @@ import type {
 } from '../three/presentationState';
 import { cameraOrientationFromTenths, screenToCameraWorldIntent } from '../three/cameraControls';
 import {
-  FIRST_PERSON_VIEW_RADIUS_TILES, KEYBOARD_TURN_DEGREES_PER_SECOND, firstPersonView, groundForward, firstPersonBuildPoint,
+  FIRST_PERSON_VIEW_RADIUS_TILES, KEYBOARD_TURN_DEGREES_PER_SECOND, firstPersonView, groundForward, thirdPersonAimPitch, firstPersonBuildPoint,
 } from '../three/firstPersonView';
 import { FirstPersonHud } from '../ui/firstPersonHud';
 import { CompassStrip, SearchProgressRing } from '../ui/compassStrip';
@@ -138,7 +141,7 @@ import {
   beginSiteSearch, containerLabelFor, currentSiteProgress, liveAreaSites, nearestSearchableContainer,
   siteSearchProgress, type SiteSearchResult,
 } from '../simulation/sites';
-import { pickCrosshairTarget, pickFacingTarget, type CrosshairCandidate } from '../presentation/crosshairTarget';
+import { CROSSHAIR_CONE_DEGREES, pickCrosshairTarget, pickFacingTarget, type CrosshairCandidate } from '../presentation/crosshairTarget';
 import { creatureDefinition } from '../content/creatures';
 
 import { InteriorSessionController, type GameplayMode } from '../presentation/interiorSession';
@@ -157,6 +160,7 @@ import { npcTownInterior, nearestHostileNpc } from '../simulation/npcPresence';
 import { npcAngerLine, npcIsDead, npcIsHostile, npcServiceBlockedReason } from '../simulation/npcConsequences';
 import { strikeNpc, npcMeleeReach, npcHp, NPC_VITALS } from '../simulation/npcCombat';
 import { InteriorAudioRouter } from '../audio/interiorAudio';
+import { GameSoundEffects } from '../audio/gameSounds';
 
 export interface WorldSceneData {
   state?: GameState;
@@ -305,6 +309,8 @@ export class WorldScene extends Phaser.Scene {
   private firstPersonHud: FirstPersonHud | null = null;
   /** First-person bearing strip for discovered sites, the cache and the bed. */
   private compassStrip: CompassStrip | null = null;
+  /** Commissions already announced as ready; null until the first look after load. */
+  private readyCommissionKeys: Set<string> | null = null;
   /** Search progress, at the crosshair or over the character. */
   private searchRing: SearchProgressRing | null = null;
   /** Whether last frame was in first person, to notice the mode starting and ending. */
@@ -371,6 +377,7 @@ export class WorldScene extends Phaser.Scene {
   private npcServiceOverlay!: NpcServiceOverlay;
 
   private interiorAudio!: InteriorAudioRouter;
+  private soundEffects!: GameSoundEffects;
   private npcDialogue!: NpcDialogue;
   private npcBark!: NpcBark;
   private adminPanel!: AdminPanel;
@@ -613,6 +620,7 @@ export class WorldScene extends Phaser.Scene {
       },
       onLoadTurretAmmo: (turretId, amount) => this.performTurretAmmo(loadTurretAmmo(this.state, turretId, amount)),
       onUpgradeFacility: (buildingId) => this.performBaseUpgrade(upgradeFacility(this.state, buildingId)),
+      onCommissionChanged: (result) => this.performBaseUpgrade(result),
       onTemperTool: (toolId, axis) => this.performBaseUpgrade(temperTool(this.state, toolId, axis)),
       onScrapTool: (toolId) => this.performBaseUpgrade(scrapTool(this.state, toolId)),
       onUnloadTurretAmmo: (turretId, amount) => this.performTurretAmmo(unloadTurretAmmo(this.state, turretId, amount)),
@@ -789,6 +797,7 @@ export class WorldScene extends Phaser.Scene {
       onStop: () => { if (stopFishing(this.state)) this.hud.showFeedback('Line reeled in', true); this.refreshHudNow(); },
     });
     this.interiorAudio = new InteriorAudioRouter();
+    this.soundEffects = new GameSoundEffects();
     this.npcDialogue = new NpcDialogue(parent, {
       onChoice: (choiceId) => this.performDialogueChoice(choiceId),
       onClose: () => this.closeNpcDialogue(),
@@ -847,6 +856,7 @@ export class WorldScene extends Phaser.Scene {
         this.queuedStep = null;
         this.intent = { ...NO_MOVE, sprint: this.intent.sprint === true };
       }
+      this.announceReadyCommissions();
       if (this.state.regionalProgress.discoveredLandmarkIds.length > discoveriesBefore) {
         const landmarkId = this.state.regionalProgress.discoveredLandmarkIds.at(-1);
         const definition = landmarkId ? regionalIdentityForLandmark(landmarkId) : null;
@@ -976,6 +986,10 @@ export class WorldScene extends Phaser.Scene {
     if (templeEvents.length) { this.hud.showFeedback(templeEvents.join(' · '), true); this.onCriticalChanged(); }
     this.templeObjective?.update(templeGuidance(this.state));
     this.adventureObjective?.update(silverfallGuidance(this.state));
+    this.soundEffects.observe(this.state, {
+      indoors: this.interiorAudio.getSnapshot().activeSoundscape !== null,
+      strike: this.playerActionVisual ? { id: this.playerActionVisual.startedAt, kind: this.playerActionVisual.kind } : null,
+    });
     if (this.state.currentArea.key !== areaKeyBeforeMovement) {
       if (this.seamlessArea(this.state.currentArea.key)) this.continueAcrossBorder();
       else this.beginAreaTransition();
@@ -1118,6 +1132,12 @@ export class WorldScene extends Phaser.Scene {
     if (worksite) yield {
       kind: 'restoration', id: 'resident-worksite', x: (worksite.tileX + .5) * TILE_SIZE, y: (worksite.tileY + .5) * TILE_SIZE,
       label: 'Rebuild Elaris', reachPx: INTERACTION_RANGE_PX,
+    };
+    // An unfinished civic building's outline (shared-elaris-plan.md).
+    const civic = worksite ? null : this.civicPrompt();
+    if (civic) yield {
+      kind: 'restoration', id: `civic-${civic.id}`, x: civic.x, y: civic.y,
+      label: 'Rebuild Elaris', reachPx: (CIVIC_REACH_TILES + .5) * TILE_SIZE,
     };
     const strikeReach = strikeReachPx(this.state);
     const combatReach = Math.max(strikeReach, TAMING_RANGE_PX, TILE_SIZE * 8);
@@ -1329,7 +1349,7 @@ export class WorldScene extends Phaser.Scene {
   private performCrosshairAction(target: CrosshairCandidate): void {
     switch (target.kind) {
       case 'restoration':
-        if (nearbyRestorationWorksite(this.state)) this.inventoryPanel.openTab('restoration');
+        if (nearbyRestorationWorksite(this.state) || this.civicPrompt()) this.inventoryPanel.openTab('restoration');
         return;
       case 'raider':
         this.stickyTarget = { kind: 'raider', id: target.id };
@@ -1429,6 +1449,22 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** Facility levels, tempering and scrapping: save at once, and redraw the levelled mesh. */
+  /** Say once when a commission becomes ready to report, whatever finished it. */
+  private announceReadyCommissions(): void {
+    if (this.state.commissions.active.length === 0 && (this.readyCommissionKeys?.size ?? 0) === 0) return;
+    const ready = new Set(this.state.commissions.active
+      .filter((commission) => isCommissionReady(this.state, commission))
+      .map((commission) => commission.key));
+    const previous = this.readyCommissionKeys;
+    this.readyCommissionKeys = ready;
+    if (!previous) return;
+    for (const commission of this.state.commissions.active) {
+      if (ready.has(commission.key) && !previous.has(commission.key)) {
+        this.hud.showFeedback(`Commission ready · ${commissionTitle(this.state, commission)} · report to a board`, true);
+      }
+    }
+  }
+
   private performBaseUpgrade(result: { ok: boolean; message: string }): void {
     this.hud.showFeedback(result.message, result.ok);
     if (!result.ok) return;
@@ -1552,7 +1588,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.stickyTarget?.kind === 'creature'
       && this.state.wildCreatures.some((creature) => creature.id === this.stickyTarget!.id)) return null;
     if (nearestHuntableCreature(this.state, this.playerEngageRangePx())) return null;
-    if (nearbyRestorationWorksite(this.state) && this.stickyTarget?.kind !== 'resource') return null;
+    if ((nearbyRestorationWorksite(this.state) || this.civicPrompt()) && this.stickyTarget?.kind !== 'resource') return null;
     if (this.nearbyTownHotspot()) return null;
     if (nearestUnopenedContainer(this.state)) return null;
     if (this.state.activeSearch || nearestSearchableContainer(this.state)) return null;
@@ -1940,7 +1976,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const townHotspot = resourceId ? null : this.nearbyTownHotspot();
-    if (!resourceId && nearbyRestorationWorksite(this.state)) {
+    if (!resourceId && (nearbyRestorationWorksite(this.state) || !townHotspot && this.civicPrompt())) {
       this.inventoryPanel.openTab('restoration');
       return;
     }
@@ -2013,6 +2049,7 @@ export class WorldScene extends Phaser.Scene {
       result = resourceId ? gatherResource(this.state, resourceId) : gatherNearest(this.state);
       if (result.ok) {
         this.stickyTarget = { kind: 'resource', id: result.targetId ?? node.id };
+        this.soundEffects.resourceHit(node.kind);
       }
     } else {
       result = collectNearestGroundDrop(this.state);
@@ -2084,6 +2121,16 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** The nearest hotspot in reach inside the building the player stands in. */
+  /**
+   * An unfinished civic building beside the player, unless someone or
+   * something nearby wants the action button more: a resident, a ghost, or a
+   * town hotspot always wins over laying a piece.
+   */
+  private civicPrompt(): ReturnType<typeof nearbyCivicWorksite> | ReturnType<typeof nearbyCharterStones> {
+    // The charter stones in the Elaris square share the Rebuild Elaris prompt.
+    return this.nearbyTownHotspot() ? null : nearbyCivicWorksite(this.state) ?? nearbyCharterStones(this.state);
+  }
+
   private nearbyTownHotspot(): TownHotspotTarget | null {
     const building = townBuildingAroundPlayer(this.state);
     if (!building) return null;
@@ -2184,7 +2231,11 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const buildingId = this.interiorSession.buildingId;
-    const building = townBuildingsInArea(this.state.currentArea.key).find((candidate) => candidate.id === buildingId);
+    // A district building shares its blueprint with the refuge beside it, so
+    // prefer the placement the player stands in over the first by blueprint.
+    const around = townBuildingAroundPlayer(this.state);
+    const building = around?.id === buildingId ? around
+      : townBuildingsInArea(this.state.currentArea.key).find((candidate) => candidate.id === buildingId);
     if (!building || building.service !== result.service) return;
     const blocked = npcServiceBlockedReason(this.state, result.npcId);
     if (blocked) { this.closeNpcDialogue(); this.hud.showFeedback(blocked, false); return; }
@@ -2359,9 +2410,11 @@ export class WorldScene extends Phaser.Scene {
   /**
    * Where an arrow or spell flies. First person: exactly along the look, yaw
    * and pitch, with no auto-aim at enemies (temple parts near the aim still
-   * catch it). Third person: at the faced target when it is in range, else
-   * the nearest threat, else straight ahead of the character. Overhead (admin):
-   * the lock, else the nearest threat, else the last way walked.
+   * catch it). Third person: at the selected target (tapped, locked, or the
+   * one the HUD names) when it is in range, else exactly where the crosshair
+   * points — behind the character's back is fine; the body does not turn and
+   * nothing auto-aims. Overhead (admin): the lock, else the nearest threat,
+   * else the last way walked.
    */
   private projectileAim(
     range: number,
@@ -2377,9 +2430,20 @@ export class WorldScene extends Phaser.Scene {
     }
     const forward = this.aimForward();
     const selected = explicit ?? (firstPersonView.active ? this.crosshairTarget : null) ?? this.stickyTarget;
+    const thirdPerson = firstPersonView.active && firstPersonView.thirdPerson;
+    const look = groundForward(firstPersonView.look.yawDegrees);
     if (firstPersonView.active && selected) {
       const point = this.aimAtTarget(selected, range);
-      if (point) return point;
+      // Third person: the target is picked by body facing, so it only takes the
+      // shot while the crosshair is on it; aiming elsewhere fires there instead.
+      const onCrosshair = !thirdPerson || !point
+        || point.direction.x * look.x + point.direction.y * look.y >= Math.cos(CROSSHAIR_CONE_DEGREES * Math.PI / 180);
+      if (point && onCrosshair) return point;
+    }
+    if (thirdPerson) {
+      const temple = templeAimAssist(this.state, look, projectile, range);
+      return { direction: temple ?? look, pitchDegrees: temple ? 0
+        : thirdPersonAimPitch(firstPersonView.look.pitchDegrees, range / TILE_SIZE, firstPersonView.thirdPersonZoom) };
     }
     return autoAim(forward, 0, selected);
   }
@@ -2859,6 +2923,14 @@ export class WorldScene extends Phaser.Scene {
       this.presentationTarget = { kind: 'restoration', id: 'resident-worksite', x: (worksite.tileX + .5) * TILE_SIZE, y: (worksite.tileY + .5) * TILE_SIZE, label: worksite.label };
       return;
     }
+    const civicSite = aimingAtResource ? null : this.civicPrompt();
+    if (civicSite && !this.buildMode.placing && !this.buildMode.deleteMode
+      && !nearestRaiderInRange(this.state) && !nearestHuntableCreature(this.state, this.playerEngageRangePx())
+      && this.stickyTarget?.kind !== 'creature' && this.stickyTarget?.kind !== 'raider' && this.stickyTarget?.kind !== 'resource') {
+      this.hud.setContextActionOverride('Rebuild Elaris', `${civicSite.hint} · E`);
+      this.presentationTarget = { kind: 'restoration', id: `civic-${civicSite.id}`, x: civicSite.x, y: civicSite.y, label: civicSite.label };
+      return;
+    }
     const opening = aimingAtResource ? null : nearbyOpeningTuftle(this.state);
     if (opening && !this.buildMode.placing && !this.buildMode.deleteMode) {
       const done = this.state.onboarding.completedMilestoneIds;
@@ -3280,6 +3352,7 @@ export class WorldScene extends Phaser.Scene {
     this.gardenGuide.destroy();
     this.restorationGuide.destroy();
     this.interiorAudio.dispose();
+    this.soundEffects.dispose();
     this.interiorSession.recoverToWorld();
     this.townVisitKey = null;
     if (this.transitionFrameA !== null) cancelAnimationFrame(this.transitionFrameA);
