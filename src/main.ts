@@ -370,10 +370,4 @@ window.addEventListener('pagehide', (event: PageTransitionEvent) => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') void activeController?.flush();
 });
-if (new URLSearchParams(location.search).has('movementLab')) {
-  const { startMovementLab } = await import('./three/movementLab');
-  const disposeLab = startMovementLab(appEl);
-  window.addEventListener('pagehide', () => disposeLab(), { once: true });
-} else {
-  await showMenu();
-}
+await showMenu();
