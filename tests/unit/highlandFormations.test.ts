@@ -91,7 +91,7 @@ describe('Ironwatch mountain trial', () => {
 
   it('finds three plots in a wider seed sample', () => {
     for (let seed = 0; seed < 100; seed++) expect(wildernessBluffs(seed, describeArea(seed, 0, -3)), `seed ${seed}`).toHaveLength(3);
-  });
+  }, 30_000); // ~1.8 s locally; the shared CI runner exceeded the 5 s default.
 
   it('retains the mesa table and much taller crag silhouette with equivalent indexed footing', () => {
     const platforms = wildernessPlatforms(731, describeArea(731, 0, -3));
