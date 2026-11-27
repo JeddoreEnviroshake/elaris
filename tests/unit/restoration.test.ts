@@ -42,7 +42,7 @@ function prepareHearth() {
   travel(state, MARA_OLD_FORGE); expect(performMaraAction(state, 'recover-tools').ok).toBe(true);
   travel(state, MARA_REFUGE); state.inventory['iron-ore'] = 3;
   expect(performMaraAction(state, 'forge-fittings').ok).toBe(true);
-  // The fittings hand over the Cornerstone; the first lay clears the ash with fiber.
+  // The fittings hand over the Elarium; the first lay clears the ash with fiber.
   expect(state.inventory.cornerstone).toBe(1);
   travel(state, MARA_OLD_FORGE); state.inventory.fiber = 30;
   expect(performMaraAction(state, 'repair-forge').ok).toBe(true);

@@ -13,7 +13,7 @@ import { describeArea, enterAdjacentArea } from './areas';
 import { resolveTownMovement } from './town';
 import { advanceFurnaces } from './processing';
 import {
-  boundaryStepBlockedAt, buildVerticalIndex, floorAt, stairStepBlockedAt, surfacesAt,
+  authoredPlatformsAt, boundaryStepBlockedAt, buildVerticalIndex, floorAt, stairStepBlockedAt, surfacesAt,
   BODY_HEIGHT, COYOTE_TICKS, GRAVITY, JUMP_BUFFER_TICKS, JUMP_VELOCITY, LEVITATION_LIFT, MAX_FALL_SPEED, STEP_UP,
   type VerticalIndex,
 } from './verticalMovement';
@@ -38,7 +38,7 @@ import { advanceFishing, type FishingEvent } from './fishing';
 import { advanceTemples, templeJumpNeedsRecovery, templeRespawnPoint, templeTileBlocked, templeTileBridged, templeTileJumpable, tryTemplePush } from './temples';
 import { worldPlatforms, silverfallMissedJump } from './silverfall';
 import { SILVERFALL } from '../content/silverfall';
-import { platformContains } from '../content/templeElevation';
+import { platformContains, platformTopAt } from '../content/templeElevation';
 
 /**
  * Transient per-tick movement intention derived from input. Not part of saved
@@ -582,15 +582,16 @@ function advanceVertical(state: GameState, movement: GridMovementState): void {
   }
   const levitating = isLevitating(state);
   let feet = player.elevation ?? 0;
+  const index = buildVerticalIndex(state.buildings, worldPlatforms(state));
   // Old flat-floor saves resume atop new stairs and enclosed gallery decks.
   if (feet === 0 && movement.grounded && !player.verticalVelocity) {
-    const embedded = worldPlatforms(state).filter(p => (p.stair || p.recoverToTop) && p.top > STEP_UP
-      && platformContains(p, player.x / TILE_SIZE, player.y / TILE_SIZE)).sort((a, b) => b.top - a.top)[0];
-    if (embedded) feet = embedded.top;
+    const embedded = authoredPlatformsAt(index, player.x, player.y).filter(p => (p.stair || p.recoverToTop)
+      && platformContains(p, player.x / TILE_SIZE, player.y / TILE_SIZE))
+      .map(p => platformTopAt(p, player.x / TILE_SIZE, player.y / TILE_SIZE)).filter(top => top > STEP_UP);
+    if (embedded.length) feet = Math.max(...embedded);
   }
-  if (levitating && player.hoverElevation === undefined) player.hoverElevation = feet + LEVITATION_LIFT;
+  if (levitating && player.hoverElevation === undefined) player.hoverElevation = feet + (state.gameBalance.spells?.levitation.liftMilliblocks ?? LEVITATION_LIFT);
   if (!levitating && player.hoverElevation !== undefined) delete player.hoverElevation;
-  const index = buildVerticalIndex(state.buildings, worldPlatforms(state));
   let velocity = player.verticalVelocity ?? 0;
 
   movement.coyote = movement.grounded ? COYOTE_TICKS : Math.max(0, movement.coyote - 1);

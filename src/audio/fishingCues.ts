@@ -3,9 +3,13 @@
  * landed chime, line snap). Generated with Web Audio so no asset ships, and
  * silent wherever audio is unavailable or not yet unlocked by a gesture.
  */
+import { soundSettings } from './soundSettings';
+
 export type FishingCue = 'cast' | 'bite' | 'hook' | 'landed' | 'snap';
 
 let context: AudioContext | null = null;
+/** The player's volume for the cue being played (soundSettings). */
+let cueLevel = 1;
 
 function audio(): AudioContext | null {
   try {
@@ -26,7 +30,7 @@ function tone(ctx: AudioContext, start: number, from: number, to: number, durati
   oscillator.frequency.setValueAtTime(from, start);
   oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, to), start + duration);
   gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(volume, start + 0.01);
+  gain.gain.exponentialRampToValueAtTime(volume * cueLevel, start + 0.01);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
   oscillator.connect(gain).connect(ctx.destination);
   oscillator.start(start);
@@ -45,12 +49,14 @@ function noise(ctx: AudioContext, start: number, duration: number, volume: numbe
   source.buffer = buffer;
   filter.type = 'lowpass';
   filter.frequency.value = cutoff;
-  gain.gain.value = volume;
+  gain.gain.value = volume * cueLevel;
   source.connect(filter).connect(gain).connect(ctx.destination);
   source.start(start);
 }
 
 export function playFishingCue(cue: FishingCue): void {
+  cueLevel = soundSettings.gain();
+  if (cueLevel <= 0) return;
   const ctx = audio();
   if (!ctx) return;
   const now = ctx.currentTime;

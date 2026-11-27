@@ -53,6 +53,12 @@ export function atmosphereCue(
   timer: SurvivalTimerView & { openingPhase?: string | null },
   safePhaseSeconds: number,
   dangerBlend: number,
+  /**
+   * How much of the poison haze reaches the player, 0..1. Defaults to the
+   * danger blend; a sheltered player passes 0 so their purified room keeps a
+   * clear, calm night instead of the green murk outside.
+   */
+  poisonBlend = dangerBlend,
 ): AtmosphereCue {
   const safeProgress = timer.openingPhase === 'waiting' ? 0.4 : timer.phase === 'safe'
     ? clamp01(1 - (timer.secondsRemaining + 1) / Math.max(1, safePhaseSeconds))
@@ -70,7 +76,7 @@ export function atmosphereCue(
   // Poison fog is a fog you stand in: it closes right around the player and
   // lifts the murk to a pale, sickly green so the distance reads as haze, not
   // darkness. Raids and storms keep the open night.
-  const poison = timer.phase === 'danger' && timer.threat === 'fog' ? clamp01(dangerBlend) : 0;
+  const poison = timer.phase === 'danger' && timer.threat === 'fog' ? clamp01(poisonBlend) : 0;
   const skyTint = mixHexColor(mixHexColor(twilightSky, nightSky, night), POISON_HAZE_TINT, poison * 0.45);
   const sunColor = mixHexColor(
     mixHexColor(0xfff1d0, 0xffa55f, twilight),

@@ -10,9 +10,9 @@ import type { AreaDescriptor, AreaSnapshot, GameState } from './state';
 
 /** One-time terrain adoption: keep all player property and object identities.
  * Naturally scattered objects move off new water/cliffs without restocking. */
-export function reconcileWildernessGeography(state: GameState): void {
+export function reconcileWildernessGeography(state: GameState, onlyArea?: string | ((area: AreaDescriptor) => boolean)): void {
   const reconcile = (area: AreaDescriptor, data: Pick<AreaSnapshot, 'buildings' | 'groundDrops' | 'resourceNodes' | 'containers' | 'wildCreatures' | 'raiders'>) => {
-    if (!isWildernessArea(area)) return;
+    if (!isWildernessArea(area) || (typeof onlyArea === 'string' ? area.key !== onlyArea : onlyArea && !onlyArea(area))) return;
     const clearings = new Set(area.landClearingTiles ?? []);
     const protect = (x: number, y: number, width: number, height: number, margin: number) => {
       for (let z = Math.max(0, y - margin); z < Math.min(WORLD_TILES, y + height + margin); z++)

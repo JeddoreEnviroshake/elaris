@@ -5,7 +5,7 @@ import { pointInsideWallArt, wallSpriteBounds, type Bounds } from './buildingCol
 import { boundaryEdgeKey } from './environmentProgress';
 import type { BuildingState, GameState, StairFacing } from './state';
 import type { TemplePlatform } from '../content/templeElevation';
-import { platformContains } from '../content/templeElevation';
+import { platformContains, platformTopAt } from '../content/templeElevation';
 
 /**
  * Vertical movement for the main world, using the same rules as The Broken
@@ -88,14 +88,23 @@ export function stairBase(building: Pick<BuildingState, 'stairLevel'>): number {
  * The level (in wall blocks) a staircase here would stand on: 0 on open ground,
  * or the roof height when every one of its tiles has a ceiling at that height.
  * Null when the tiles are part roof, part ground, or on roofs of different heights.
+ *
+ * Floors: with `standingElevation` (the builder's feet, in milliblocks), when
+ * every tile has a floor under it, roofs above the builder are ignored, so
+ * stairs built inside a room stand on its floor and climb toward the ceiling
+ * instead of being read as stairs on top of that roof.
  */
-export function stairPlacementLevel(buildings: readonly BuildingState[], tileX: number, tileY: number, rotated: boolean): number | null {
+export function stairPlacementLevel(
+  buildings: readonly BuildingState[], tileX: number, tileY: number, rotated: boolean, standingElevation?: number,
+): number | null {
   const wide = rotated ? STAIR_LENGTH_TILES : 1, high = rotated ? 1 : STAIR_LENGTH_TILES;
-  const perTile: number[][] = [];
-  for (let y = tileY; y < tileY + high; y++) for (let x = tileX; x < tileX + wide; x++) {
-    perTile.push(buildings.filter((building) => building.tileX === x && building.tileY === y
-      && buildableById(building.definitionId).layer === 'ceiling').map((building) => building.ceilingLevel ?? 1));
-  }
+  const tiles: Array<{ x: number; y: number }> = [];
+  for (let y = tileY; y < tileY + high; y++) for (let x = tileX; x < tileX + wide; x++) tiles.push({ x, y });
+  const onFloors = standingElevation !== undefined && tiles.every(({ x, y }) => buildings.some((building) =>
+    building.tileX === x && building.tileY === y && buildableById(building.definitionId).surfaceKind === 'floor'));
+  const reachable = (level: number) => !onFloors || level * WALL_BLOCK <= standingElevation! + STEP_UP;
+  const perTile = tiles.map(({ x, y }) => buildings.filter((building) => building.tileX === x && building.tileY === y
+    && buildableById(building.definitionId).layer === 'ceiling').map((building) => building.ceilingLevel ?? 1).filter(reachable));
   if (perTile.every((levels) => levels.length === 0)) return 0;
   const common = perTile[0]!.filter((level) => perTile.every((levels) => levels.includes(level)));
   return common.length > 0 ? Math.max(...common) : null;
@@ -142,6 +151,7 @@ function opensForBody(span: Span, feet: number): boolean {
 /** Per-tick lookup of the player-built pieces that have height. */
 export interface VerticalIndex {
   authored: readonly TemplePlatform[];
+  authoredCells?: ReadonlyMap<string, readonly TemplePlatform[]>;
   edges: Map<string, BuildingState[]>;
   walls: BuildingState[];
   doors: BuildingState[];
@@ -149,8 +159,26 @@ export interface VerticalIndex {
   stairs: BuildingState[];
 }
 
+const authoredCellCache = new WeakMap<readonly TemplePlatform[], ReadonlyMap<string, readonly TemplePlatform[]>>();
+const EMPTY_AUTHORED: readonly TemplePlatform[] = [];
+/** Immutable landform facets share a four-tile lookup across movement frames. */
+function authoredCells(authored: readonly TemplePlatform[]): ReadonlyMap<string, readonly TemplePlatform[]> | undefined {
+  if (authored.length < 128) return undefined;
+  const cached = authoredCellCache.get(authored); if (cached) return cached;
+  const cells = new Map<string, TemplePlatform[]>();
+  for (const p of authored) for (let y = Math.floor(p.y / 4); y <= Math.floor((p.y + p.h) / 4); y++)
+    for (let x = Math.floor(p.x / 4); x <= Math.floor((p.x + p.w) / 4); x++) {
+      const key = `${x},${y}`, list = cells.get(key) ?? []; list.push(p); cells.set(key, list);
+    }
+  authoredCellCache.set(authored, cells); return cells;
+}
+export function authoredPlatformsAt(index: VerticalIndex, x: number, y: number): readonly TemplePlatform[] {
+  return index.authoredCells ? index.authoredCells.get(`${Math.floor(x / TILE_SIZE / 4)},${Math.floor(y / TILE_SIZE / 4)}`) ?? EMPTY_AUTHORED : index.authored;
+}
+
 export function buildVerticalIndex(buildings: readonly BuildingState[], authored: readonly TemplePlatform[] = []): VerticalIndex {
   const index: VerticalIndex = { authored, edges: new Map(), walls: [], doors: [], ceilings: [], stairs: [] };
+  const cells = authoredCells(authored); if (cells) index.authoredCells = cells;
   for (const building of buildings) {
     const definition = buildableById(building.definitionId);
     if (definition.layer === 'boundary') {
@@ -209,9 +237,10 @@ export function boundaryStepBlockedAt(
 
 /** Stairs are solid from the ground up to each tread; climbing is one riser at a time. */
 export function stairStepBlockedAt(index: VerticalIndex, fromX: number, fromY: number, toX: number, toY: number, feet: number, allowance: number): boolean {
-  for (const p of index.authored) {
+  for (const p of authoredPlatformsAt(index, toX, toY)) {
     const inside = (x: number, y: number) => platformContains(p, x / TILE_SIZE, y / TILE_SIZE);
-    if (inside(toX, toY) && blocksBody(p, feet, allowance) && !inside(fromX, fromY)) return true;
+    if (inside(toX, toY) && blocksBody({ bottom: p.bottom, top: platformTopAt(p, toX / TILE_SIZE, toY / TILE_SIZE) }, feet, allowance)
+      && (p.surfacePlane || !inside(fromX, fromY))) return true;
   }
   for (const stairs of index.stairs) {
     const to = stairTopAt(stairs, toX, toY);
@@ -230,9 +259,9 @@ export interface SurfaceHit { top: number; building: BuildingState | null }
 /** Everything standable directly under a point: wall and door tops, ceilings and stair treads. */
 export function surfacesAt(index: VerticalIndex, x: number, y: number): Array<SurfaceHit & { bottom: number }> {
   const hits: Array<SurfaceHit & { bottom: number }> = [];
-  for (const p of index.authored) {
+  for (const p of authoredPlatformsAt(index, x, y)) {
     if (platformContains(p, x / TILE_SIZE, y / TILE_SIZE))
-      hits.push({ top: p.top, bottom: p.bottom, building: null });
+      hits.push({ top: platformTopAt(p, x / TILE_SIZE, y / TILE_SIZE), bottom: p.bottom, building: null });
   }
   const inside = (bounds: Bounds) => x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
   for (const wall of index.walls) {

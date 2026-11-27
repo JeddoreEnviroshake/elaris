@@ -2,6 +2,73 @@
 
 ## Primary 3D presentation: painted woodland fantasy
 
+### Old Cinder Quarry — deployed landmark pass, November 26, 2026
+
+Cinderpost's first authored focal point is an abandoned quarry below a broken
+mining lookout. Pale worked faces contrast with its natural basalt crowns;
+chisel scars, angular fallen stone, low scree and sparse timber debris suggest
+past use. A weathered hoist and missing roof boards carry the distant silhouette.
+Keep this visibly ruined: it is scenery, with no completed service or new
+resident restoration state. A worn track connects to the trade road and broad
+bench ramps climb to the lookout. Keep the existing natural mountains intact.
+
+Shared cut-stone, ramp, boulder and timber solids drive rendering, footing and
+collision. At most four merged meshes add no textures or lights. Saved clearings
+clip the landmark; schema 127 reconciles only Cinderpost. First/third-person and
+portrait-phone captures have been inspected. The quarry is deployed to Elaris;
+actual-phone exploration feedback is pending. See `src/content/cinderpostQuarry.ts`,
+`src/three/cinderpostQuarryArt.ts` and `graphics-improvement-plan.md`.
+
+### Regional highland expansion — deployed November 26, 2026
+
+The user approved the Ironwatch formations after trying them on the phone.
+Other wilderness highlands now use region-specific compositions: elongated
+slate ridge country, pale chalk tablelands, ironstone crowns or mixed passes.
+Cinderpost favours darker basalt-tinted crowns. Do not repeat the three reference
+formations as a fixed set in every area. Neighbouring generated regions have
+different families; wet plots can reduce the number/size without changing water.
+
+Seeded proportions, heights, rotations, mirrored approaches, bent shoulders and
+exposed-rock erosion vary silhouettes and climbs. Routes follow the same surface
+transformation; erosion stays away from the climb. Quiet plateau/rim walks,
+crossing ridge trails and compact notch ascents retain their different rhythms.
+The map, movement, clipping and camera use the same solid facets. Regional geology
+uses the existing materials with bounded colour shifts, no additional assets or
+lighting. Ironwatch, Silverfall, temples and non-mountain landforms stay authored
+as before. The regional expansion is live; schema 126 protects old properties.
+See `graphics-improvement-plan.md` and `src/content/regionalHighlands.ts`.
+
+### Ironwatch mountain formation trial — November 26, 2026
+
+Ironwatch (0,-3) trials three original landforms before a wider terrain rollout:
+the Splitback's sloping slate shoulders and twin uneven peaks, Pale Table's
+weathered limestone mesa and broad flat summit, and the Ember Teeth's narrow
+rusty spires above a fractured southern notch. Their main walkable shelves rise 6.6, 4.4 and 8.8 blocks;
+summit rock reaches 9.9 and 11 blocks on the ridge and crags respectively.
+Sediment bands, fractures, mineral seams and low moss distinguish geology.
+Each landform merges into one rock surface. Trails and the mesa's summit turf
+use vertex colours; the trial adds no lights, textures or render passes.
+
+Contours and optional affine surface heights own art, collision and map contours
+together. Splitback has continuous faceted slopes and a pale winding gravel trail
+in place of the terrace stack and central stair. A broken, steeper north face and
+subdued irregular slate seams contrast with the longer south shoulder. Its
+6.6-block resting shelf sits between peaks of 9.9 and 8.8 blocks. Pale Table has
+scalloped shoulders, quiet sediment bands and a broad western rim walk to its
+4.4-block summit. Ember Teeth have three unequal pointed spires (11 / 8.5 / 6.6)
+and shorter turns through a tight notch to an 8.8-block resting ledge. Both use
+continuous slopes, replacing their shelf stacks and stairs. Mineral lines remain
+subtle on limestone and broken on rust rock, so geometry carries the identity.
+Dry plots avoid roads, water and the service precinct. A denser plot search and
+smaller footprints accommodate watery seeds without filling their rivers.
+Clear-weather Ironwatch uses the existing longer vista fog range even at ground
+level; danger atmosphere still wins. Existing property is protected through the
+123 save migration, followed by 124 for Splitback and 125 for the other two. Other regions and
+resident restoration remain unchanged.
+See `graphics-improvement-plan.md` for review criteria and the remaining terrain
+priorities. All three were deployed November 26 and approved by the user after
+the phone playtest. They remain the reference for subsequent terrain work.
+
 ### Elaris to Silverfall material study
 
 The north road and Silverfall Heights now use original seamless turf, compacted

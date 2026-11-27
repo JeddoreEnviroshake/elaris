@@ -157,13 +157,13 @@ export function civicLayBlockedReason(state: GameState, id: CivicBuildingId): st
   const cost = civicLayCost(progress.nextStage!);
   const label = BAG_ITEM_LABELS[cost.material];
   if (state.inventory[cost.material] < cost.amount || state.inventory.cornerstone < cost.cornerstones)
-    return `Needs ${cost.amount} ${label} and ${cost.cornerstones} Cornerstone.`;
+    return `Needs ${cost.amount} ${label} and ${cost.cornerstones} Elarium.`;
   return null;
 }
 
 /**
  * Lay one piece into a building: spend the stage's material and a
- * Cornerstone, record the lay, and start the cure clock when a stage fills.
+ * Elarium, record the lay, and start the cure clock when a stage fills.
  * Reach is the caller's check (the walk-up action or a chapter worksite).
  */
 export function layCivicPiece(state: GameState, id: CivicBuildingId): CivicResult {
@@ -212,12 +212,12 @@ export function charterPledgeBlockedReason(state: GameState, district: CharterDi
   if (state.pendingRespawn) return 'Recover before pledging.';
   if (!isCharterVoteOpen(state)) return 'The charter stones wait until Ironwatch is complete.';
   if (state.civic.charterOrder.includes(district)) return `${districtDefinition(district).name} is already chartered.`;
-  if (state.inventory.cornerstone < 1) return 'Needs 1 Cornerstone.';
+  if (state.inventory.cornerstone < 1) return 'Needs 1 Elarium.';
   return null;
 }
 
 /**
- * Pledge one Cornerstone at a district's charter stone. The pledge that fills
+ * Pledge one Elarium at a district's charter stone. The pledge that fills
  * it charters the district: it opens next, or after any district chartered
  * before it is complete. Pledges at other stones stay where they are.
  */
@@ -229,7 +229,7 @@ export function pledgeCharter(state: GameState, district: CharterDistrictId): Ci
   reconcileResourceStacks(state, 'cornerstone');
   state.civic.charterPledges[district] += 1;
   const pledged = state.civic.charterPledges[district];
-  if (pledged < CHARTER_PLEDGE_TARGET) return { ok: true, message: `Pledged to ${name}: ${pledged}/${CHARTER_PLEDGE_TARGET} Cornerstone.` };
+  if (pledged < CHARTER_PLEDGE_TARGET) return { ok: true, message: `Pledged to ${name}: ${pledged}/${CHARTER_PLEDGE_TARGET} Elarium.` };
   state.civic.charterOrder.push(district);
   return { ok: true, message: isDistrictOpen(state, district)
     ? `The ${name} charter is filled. ${name} is open: raise its waystone first.`
@@ -253,7 +253,7 @@ export function legacyCharterOrder(state: GameState): CharterDistrictId[] {
   return order;
 }
 
-/** Give Cornerstone, dropping it at the player's feet when the bag is full. */
+/** Give Elarium, dropping it at the player's feet when the bag is full. */
 export function grantCornerstone(state: GameState, amount: number): void {
   if (amount <= 0) return;
   if (!tryAddResource(state, 'cornerstone', amount)) addGroundDrop(state, 'cornerstone', amount, state.player.x, state.player.y);
@@ -261,7 +261,7 @@ export function grantCornerstone(state: GameState, amount: number): void {
 
 /**
  * Count a raider defeat; every CORNERSTONE_RAIDER_KILLS of them drops one
- * Cornerstone where the raider fell, like the rest of its loot.
+ * Elarium where the raider fell, like the rest of its loot.
  */
 export function recordCivicRaiderKill(state: GameState, x: number, y: number): boolean {
   state.civic.raiderKills += 1;

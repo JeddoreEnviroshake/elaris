@@ -141,6 +141,16 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
     document.documentElement.dataset.presentation = '3d';
     const systemControls = {
       quitToMenu,
+      saveNow: async (): Promise<string> => {
+        if (!controller.repo.isWriter()) return 'Read-only';
+        try {
+          await controller.saveCritical();
+          return 'Saved ✓';
+        } catch (error) {
+          console.warn('[save]', error);
+          return 'Save failed';
+        }
+      },
       camera: {
         // Preview only: the published balance is what every client actually loads.
         set: (orientation: ElarisCameraOrientation) => renderer3d.setCameraOrientation(orientation),

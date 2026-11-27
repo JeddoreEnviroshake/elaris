@@ -197,7 +197,7 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
     );
   }
   // Stairs stand on open ground or on one flat roof; roof stairs skip the ground checks below.
-  const stairLevel = isStairs(def.id) ? stairPlacementLevel(state.buildings, tileX, tileY, resolvedOptions.rotated === true) : 0;
+  const stairLevel = isStairs(def.id) ? stairPlacementLevel(state.buildings, tileX, tileY, resolvedOptions.rotated === true, state.player.elevation ?? 0) : 0;
   if (stairLevel === null) {
     return blockedPlacement('Stairs need open ground or one flat roof under every step', tileX, tileY, 'Uneven footing');
   }
@@ -321,8 +321,8 @@ export function placeBuilding(state: GameState, placed: BuildingState[], def: Bu
     ...(def.boundaryClass === 'wall' ? { wallLevel: wallPlacementLevel(state.buildings, def, tileX, tileY, resolvedOptions) } : {}),
     ...(def.layer === 'ceiling' ? { ceilingLevel: ceilingPlacementLevel(state.buildings, tileX, tileY)! } : {}),
     ...(isStairs(def.id) ? { stairFacing: stairFacingFromPlayer(state.player.x, state.player.y, tileX, tileY, resolvedOptions.rotated === true) } : {}),
-    ...(isStairs(def.id) && (stairPlacementLevel(state.buildings, tileX, tileY, resolvedOptions.rotated === true) ?? 0) > 0
-      ? { stairLevel: stairPlacementLevel(state.buildings, tileX, tileY, resolvedOptions.rotated === true)! } : {}),
+    ...(isStairs(def.id) && (stairPlacementLevel(state.buildings, tileX, tileY, resolvedOptions.rotated === true, state.player.elevation ?? 0) ?? 0) > 0
+      ? { stairLevel: stairPlacementLevel(state.buildings, tileX, tileY, resolvedOptions.rotated === true, state.player.elevation ?? 0)! } : {}),
     ...(def.footprintKind === 'marker' ? {
       environmentKind: resolvedOptions.environmentKind ?? markerKindForPlacement(state, tileX, tileY),
     } : {}),

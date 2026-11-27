@@ -377,7 +377,7 @@ export function siteContainerLoot(
   let carriesBlueprint = false;
   if (container.strongbox) {
     kind.strongbox.forEach((entry, draw) => add(entry.resource, between(roll(0x5354_524e, draw), entry.min, entry.max)));
-    // Every strongbox holds a Cornerstone for the rebuild: a rhythm, not a roll.
+    // Every strongbox holds an Elarium for the rebuild: a rhythm, not a roll.
     add('cornerstone', CORNERSTONE_REWARDS.strongbox);
     coins = between(roll(0x434f_494e, 0), kind.strongboxCoins.min, kind.strongboxCoins.max);
     carriesBlueprint = roll(0x424c_5052, 0) * 10_000 < outlands.strongboxBlueprintBps;

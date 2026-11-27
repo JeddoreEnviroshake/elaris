@@ -1,4 +1,5 @@
-import type { GameState } from './state';
+import type { EditableSpellBalance, GameState } from './state';
+import { createDefaultSpellBalance } from '../content/spells';
 import { survivalSchedule } from './survivalCycle';
 
 export type MagicElement = 'arcane' | 'earth' | 'fire' | 'water' | 'air';
@@ -25,6 +26,44 @@ export const MAGIC_UNLOCK_SOURCE: Readonly<Record<MagicAbility, string | null>> 
   'flame-nova': 'Found as a spell scroll (not yet in the world)',
   meteor: 'Found as a spell scroll (not yet in the world)',
 };
+const seconds = (ticks: number): string => `${Math.round(ticks / 6) / 10}`;
+
+/**
+ * The rune's one-line description with the numbers it plays at now, read from
+ * Admin → Global Values, so a retuned cost or duration never leaves the
+ * spellbook and rune bar quoting the shipped value.
+ */
+export function magicDescription(state: GameState, id: MagicAbility): string {
+  const spells = spellBalance(state);
+  switch (id) {
+    case 'lightning': return `Bolt · hold to repeat · ${state.gameBalance.lightning.manaCost} MP`;
+    case 'fireball': {
+      const perMana = spells.fireball.damagePerManaBps / 10_000;
+      return `Spend all current MP · deal ${perMana === 1 ? 'that much' : `${perMana}× that much`} damage on impact`;
+    }
+    case 'levitation': {
+      const blocks = spells.levitation.liftMilliblocks / 1000;
+      const cost = spells.levitation.manaPerSecond > 0 ? `${spells.levitation.manaPerSecond} MP/sec` : 'free';
+      return `Toggle floating ${blocks} block${blocks === 1 ? '' : 's'} up · over water, low walls and onto roofs · ${cost}`;
+    }
+    case 'shield': return `Invincible for ${seconds(spells.shield.durationTicks)} seconds · ${spells.shield.manaCost} MP`;
+    case 'chain-lightning': {
+      const spell = spells.area['chain-lightning'];
+      const hops = Math.max(0, spell.maxTargets - 1);
+      return `Arcs from the first enemy hit to up to ${hops} more nearby${spell.stunTicks > 0 ? ' · stuns briefly' : ''} · ${spell.manaCost} MP`;
+    }
+    case 'flame-nova': {
+      const spell = spells.area['flame-nova'];
+      return `Burst of fire around you${spell.burnDamage > 0 && spell.burnPulses > 0 ? ' · sets nearby enemies burning' : ''} · ${spell.manaCost} MP`;
+    }
+    case 'meteor': {
+      const spell = spells.area.meteor;
+      const burn = spell.burnDamage > 0 && spell.burnPulses > 0 ? ' and burning' : '';
+      return `Call a meteor where you aim · lands after ${seconds(spell.delayTicks)}s · heavy damage${burn} · ${spell.manaCost} MP`;
+    }
+  }
+}
+
 export function magicAbility(id: MagicAbility): typeof MAGIC_ABILITIES[number] {
   return MAGIC_ABILITIES.find(entry => entry.id === id)!;
 }
@@ -113,10 +152,25 @@ export function isLevitating(state: GameState): boolean {
 export function magicShieldActive(state: GameState): boolean {
   return !state.pendingRespawn && (state.magicShieldUntilTick ?? 0) > state.tick;
 }
-/** Prepay one MP per fifth of a second; integer accounting at 60 Hz. */
+/** Admin → Global Values → Spells, or the shipped numbers on a document that predates them. */
+export function spellBalance(state: GameState): EditableSpellBalance {
+  return state.gameBalance.spells ?? createDefaultSpellBalance();
+}
+
+/**
+ * Levitation prepays one MP per slice of a second, so the accounting stays
+ * whole-numbered at 60 Hz: 5 MP/s is one MP every 12 ticks. Free levitation
+ * still re-arms once a second, charging nothing.
+ */
+export function levitationPayment(state: GameState): { mana: number; ticks: number } {
+  const perSecond = spellBalance(state).levitation.manaPerSecond;
+  return perSecond > 0 ? { mana: 1, ticks: Math.max(1, Math.round(60 / perSecond)) } : { mana: 0, ticks: 60 };
+}
+
 export function advanceMagic(state: GameState): boolean {
   if (!state.levitationPaidUntilTick || state.tick < state.levitationPaidUntilTick) return false;
-  if (state.pendingRespawn || state.player.mana < 1) state.levitationPaidUntilTick = 0;
-  else { state.player.mana--; state.levitationPaidUntilTick = state.tick + 12; }
+  const payment = levitationPayment(state);
+  if (state.pendingRespawn || state.player.mana < payment.mana) state.levitationPaidUntilTick = 0;
+  else { state.player.mana -= payment.mana; state.levitationPaidUntilTick = state.tick + payment.ticks; }
   return true;
 }

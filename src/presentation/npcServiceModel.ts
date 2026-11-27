@@ -351,7 +351,7 @@ function kaelOffers(state: GameState): readonly NpcServiceOfferModel[] {
   for (const trial of KAEL_TRIALS) {
     const blocked = acceptTrialBlockedReason(state, trial.tier);
     offers.push(offer(`kael-trial-${trial.tier}`, `${trial.name} · ${trial.fee} coins`,
-      `Defeat ${trial.raiders} raiders anywhere within ${KAEL_TRIAL_DAYS + 1} danger phases · pays ${trial.reward} coins, and a Cornerstone for the first win each day`,
+      `Defeat ${trial.raiders} raiders anywhere within ${KAEL_TRIAL_DAYS + 1} danger phases · pays ${trial.reward} coins, and an Elarium for the first win each day`,
       [action(`accept-trial-${trial.tier}`, 'Accept', `Accept the ${trial.name}`, blocked, blocked ?? `Pay ${trial.fee} coins to begin`, () => acceptTrial(state, trial.tier))]));
   }
   const drillCost = companionDrillCost(state);

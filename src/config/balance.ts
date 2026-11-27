@@ -13,6 +13,7 @@ import type { BuildingMaterialId } from '../content/buildingParts';
 import { CREATURE_DEFINITIONS, creatureDefinition, type CreatureDefinition } from '../content/creatures';
 import { RAIDER_DEFINITIONS, raiderDefinition, type RaiderDefinition } from '../content/raiders';
 import { FISH_DEFINITIONS, FISH_IDS } from '../content/fish';
+import { createDefaultSpellBalance } from '../content/spells';
 import { TOWN_SUPPLY_DEFINITIONS, TOWN_SUPPLY_IDS } from '../content/townSupplies';
 import { ELARIS_CAMERA_DEFAULT_TENTHS } from '../three/cameraControls';
 import {
@@ -113,7 +114,7 @@ export const DEFAULT_ITEM_WEIGHT_HUNDREDTHS: Readonly<Record<BagItemId, number>>
   'recall-flare': 100,
   // Fish weigh what their table says: a bag of eels is a real haul home.
   ...Object.fromEntries(FISH_IDS.map((id) => [id, FISH_DEFINITIONS[id].weightHundredths])) as Record<(typeof FISH_IDS)[number], number>,
-  // Cornerstone is heavy on purpose: carrying a stack home is a run worth guarding.
+  // Elarium is heavy on purpose: carrying a stack home is a run worth guarding.
   ...Object.fromEntries(TOWN_SUPPLY_IDS.map((id) => [id, TOWN_SUPPLY_DEFINITIONS[id].weightHundredths])) as Record<(typeof TOWN_SUPPLY_IDS)[number], number>,
 };
 
@@ -873,6 +874,7 @@ export function createDefaultGameBalance(): GameBalanceState {
     lightning: { manaCost: 2, cooldownTicks: 15, rangePx: TILE_SIZE * 3, speedPxPerSecond: TILE_SIZE * 30,
       damageByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 1])) as Record<StrikeTarget, number>,
       damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number> },
+    spells: createDefaultSpellBalance(),
     objects: structuredClone(RESOURCE_BALANCE),
     tools,
     raiders: Object.fromEntries(RAIDER_DEFINITIONS.map((definition) => [definition.kindId, {
@@ -881,6 +883,10 @@ export function createDefaultGameBalance(): GameBalanceState {
       damage: definition.damage,
       playerDamage: definition.playerDamage,
       attackCooldownTicks: definition.attackCooldownTicks,
+      // Only kinds that telegraph carry these, so a level 1 enemy of any other
+      // kind still reads back exactly as it shipped.
+      ...(definition.windupTicks ? { windupTicks: definition.windupTicks } : {}),
+      ...(definition.openTicks ? { openTicks: definition.openTicks } : {}),
       wallDamagePercent: definition.wallDamagePercent,
       unlockCycle: definition.unlockCycle,
       aggroRangePx: definition.aggroRangePx,

@@ -29,6 +29,15 @@ export interface RaiderDefinition {
   playerDamage: number;
   attackCooldownTicks: number;
   /**
+   * Telegraph before a hit on the player, in ticks (combat-feel-plan.md).
+   * Absent or 0 keeps the old instant contact hit. With a wind-up the raider
+   * stops, marks the player's spot, and strikes it at impact — step off the
+   * mark and it misses.
+   */
+  windupTicks?: number;
+  /** After a dodged swing, how long a player hit counts as a counter. */
+  openTicks?: number;
+  /**
    * Whole percent applied to damage against boundary parts; 100 leaves it
    * unchanged. A percent rather than a multiplier so the Admin panel can tune
    * it without ever producing a fractional damage number.
@@ -71,6 +80,9 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     damage: 2,
     playerDamage: 6,
     attackCooldownTicks: 45,
+    // Phase 1 of combat-feel-plan.md: half a second to read, 0.75 s to punish.
+    windupTicks: 30,
+    openTicks: 45,
     wallDamagePercent: 100,
     unlockCycle: 0,
     aggroRangePx: 96,
@@ -115,6 +127,10 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     damage: 0,
     playerDamage: 4,
     attackCooldownTicks: 60,
+    // The Scavenger's body and the roamer a player actually meets between raid
+    // nights, so the wind-up can be felt without waiting for a raid.
+    windupTicks: 30,
+    openTicks: 45,
     wallDamagePercent: 0,
     unlockCycle: 0,
     // Short zone: a Drifter is something a new player can walk past and choose

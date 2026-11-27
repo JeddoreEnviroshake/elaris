@@ -1,4 +1,5 @@
 import { allSfxFiles, SFX_CATALOG, type SfxCue } from './sfxCatalog';
+import { soundSettings } from './soundSettings';
 
 /** The Web Audio side, behind an interface so cue routing is unit-testable. */
 export interface SfxBackend {
@@ -25,6 +26,8 @@ export class SfxPlayer {
     private readonly backend: SfxBackend = new BrowserSfxBackend(),
     private readonly now: () => number = () => performance.now(),
     private readonly random: () => number = Math.random,
+    /** The player's volume as a 0–1 multiplier; 0 means muted. */
+    private readonly level: () => number = () => soundSettings.gain(),
   ) {}
 
   unlock(): void {
@@ -36,6 +39,8 @@ export class SfxPlayer {
   /** Returns whether the cue was sent to the backend. */
   play(cue: SfxCue): boolean {
     if (!this.unlocked) return false;
+    const level = this.level();
+    if (level <= 0) return false;
     const definition = SFX_CATALOG[cue];
     const at = this.now();
     const last = this.lastPlayedAt.get(cue);
@@ -45,7 +50,7 @@ export class SfxPlayer {
     let variant = Math.min(count - 1, Math.floor(this.random() * count));
     if (count > 1 && variant === this.lastVariant.get(cue)) variant = (variant + 1) % count;
     this.lastVariant.set(cue, variant);
-    this.backend.play(definition.files[variant]!, definition.volume * MASTER_VOLUME);
+    this.backend.play(definition.files[variant]!, definition.volume * MASTER_VOLUME * level);
     return true;
   }
 

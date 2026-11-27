@@ -9,6 +9,9 @@ import {
   yawForFacing,
   thirdPersonCameraPosition,
   thirdPersonAimPitch,
+  thirdPersonAimDirection,
+  thirdPersonShoulderOffset,
+  THIRD_PERSON_SHOULDER_OFFSET,
   thirdPersonBoom,
   THIRD_PERSON_GROUND_CLEARANCE,
   THIRD_PERSON_FRAMING_DEGREES,
@@ -154,11 +157,34 @@ describe('third person camera', () => {
       expect(Math.atan2(-above, along) * 180 / Math.PI).toBeCloseTo(THIRD_PERSON_FRAMING_DEGREES);
     });
 
-  it('stands south of and above the player when looking north', () => {
+  it('stands south of, above and over the right shoulder when looking north', () => {
     const at = thirdPersonCameraPosition({ x: 0, y: 2, z: 0 }, 0, 0, flat, 3);
     expect(at.z).toBeCloseTo(3);
-    expect(at.x).toBeCloseTo(0);
+    // East of the player, so the character shows left of the crosshair.
+    expect(at.x).toBeCloseTo(THIRD_PERSON_SHOULDER_OFFSET);
     expect(at.y).toBeGreaterThan(2);
+  });
+
+  it('keeps the same shoulder shift at every zoom, shrinking only when a wall pulls in', () => {
+    for (const zoom of [THIRD_PERSON_ZOOM_MIN, 3.8, THIRD_PERSON_ZOOM_MAX]) {
+      expect(thirdPersonCameraPosition({ x: 0, y: 2, z: 0 }, 0, 0, flat, zoom).x).toBeCloseTo(THIRD_PERSON_SHOULDER_OFFSET);
+    }
+    const pulled = thirdPersonCameraPosition({ x: 0, y: 2, z: 0 }, 0, 0, flat, THIRD_PERSON_MIN_DISTANCE).x;
+    expect(pulled).toBeGreaterThan(0);
+    expect(pulled).toBeLessThan(THIRD_PERSON_SHOULDER_OFFSET);
+  });
+
+  it('angles shots right to meet the crosshair ray, less the farther they go', () => {
+    const near = thirdPersonAimDirection(0, 0, 4, 3);
+    const far = thirdPersonAimDirection(0, 0, 40, 3);
+    expect(near.y).toBeLessThan(0);
+    expect(near.x).toBeGreaterThan(far.x);
+    expect(far.x).toBeGreaterThan(0);
+    expect(Math.hypot(near.x, near.y)).toBeCloseTo(1);
+    // The shot meets the shoulder line `range` out.
+    const shift = thirdPersonShoulderOffset(0, 3);
+    expect(near.x / -near.y * 4).toBeCloseTo(shift.x);
+    expect(shift.y).toBeCloseTo(0);
   });
 
   it('is lifted above the ground instead of sinking when looking up', () => {

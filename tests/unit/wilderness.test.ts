@@ -17,7 +17,7 @@ describe('worldwide wilderness geography', () => {
       for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) {
         const area = describeArea(seed, x, y); if (!isWildernessArea(area)) continue;
         const bluffs = wildernessBluffs(seed, area); if (bluffs.length) cliffRegions++;
-        cliffs += bluffs.length; highlands += bluffs.filter(b => b.tiers === 3).length;
+        cliffs += bluffs.length; highlands += bluffs.filter(b => b.tiers * b.rise >= 6000).length;
         expect(wildernessPlatforms(seed, area)).toEqual(wildernessPlatforms(seed, { ...area }));
         for (let z = 4; z < 160; z += 8) for (let px = 4; px < 160; px += 8) {
           samples++; if (terrainCapabilities(terrainAt(seed, area, px, z)).boatable) wet++;
@@ -49,11 +49,11 @@ describe('worldwide wilderness geography', () => {
     }
   });
 
-  it('lets a player climb a representative bluff in each biome without spells or jumping', () => {
+  it('lets a player climb the unchanged non-highland bluffs without spells or jumping', () => {
     const seed = 731, themes = new Set<string>();
     for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) {
       const area = describeArea(seed, x, y), bluff = wildernessBluffs(seed, area)[0];
-      if (!bluff || themes.has(area.theme)) continue;
+      if (!bluff || bluff.formation || themes.has(area.theme)) continue;
       const state = createInitialState(seed); enterWorldArea(state, x, y);
       state.resourceNodes = []; state.wildCreatures = []; state.raiders = [];
       state.gameBalance.outlands.sitesPerArea = 0; state.gameBalance.defense.roamersPerArea = 0;
@@ -65,7 +65,7 @@ describe('worldwide wilderness geography', () => {
       for (let i = 0; i < 10; i++) stepMovement(state, { x: 0, y: 0, continuous: true, slow: false }, 1000 / 60, movement);
       expect(state.player.elevation).toBe(bluff.rise * bluff.tiers); themes.add(area.theme);
     }
-    expect([...themes].sort()).toEqual(['forest', 'marsh', 'meadow', 'mountain', 'thicket']);
+    expect([...themes].sort()).toEqual(['forest', 'marsh', 'meadow', 'thicket']);
   });
 
   it('carries hills continuously across wilderness borders without moving saved property or restocking objects', () => {

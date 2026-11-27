@@ -12,6 +12,15 @@ import { TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
 import { inTempleSanctuary } from './temples';
 import { magicShieldActive } from './magicStatus';
 import { isSpellStunned } from './spellStatus';
+import {
+  beginRaiderWindup,
+  cancelRaiderWindup,
+  counterRaiderHit,
+  openRaiderAfterMiss,
+  playerOnStrikeMark,
+  raiderStaggered,
+  raiderWindingUp,
+} from './enemyWindup';
 import { prepareCompanionAttack, finishCompanionAttack } from './companionCombat';
 import { INTERACTION_RANGE_PX, TICKS_PER_SECOND, gameRaiderDefinition, gameToolDefinition, leveledRaiderDefinition } from '../config/balance';
 import { scaleByLevel, spawnLevel } from './enemyLevels';
@@ -461,6 +470,8 @@ function advanceRaiders(state: GameState): RaiderAdvance {
   for (const raider of [...state.raiders]) {
     // Stunned by a spell: it neither walks nor swings until the stun ends.
     if (isSpellStunned(state, 'raider', raider.id)) continue;
+    // Reeling from a counter: the same pause a stun gives, but shorter.
+    if (raiderStaggered(state, raider)) continue;
     // Roamers are advanced by advanceRoamers; a raid never commands them.
     if (raider.roaming) continue;
     const definition = leveledRaiderDefinition(state, raider);
@@ -480,6 +491,8 @@ function advanceRaiders(state: GameState): RaiderAdvance {
       if (hunt.defeat) return { changed: true, defeat: hunt.defeat };
       continue;
     }
+    // A swing at a player who is no longer pursued never lands.
+    if (cancelRaiderWindup(raider)) changed = true;
 
     const target = nearestTarget(raider, groups[0] ?? []);
     if (!target) {
@@ -524,6 +537,9 @@ function huntPlayer(
   raider: RaiderState,
   definition: RaiderDefinition,
 ): RaiderAdvance {
+  // Committed to a swing: it neither steps nor retargets until impact, which
+  // is what lets stepping off the mark gain real distance.
+  if (raiderWindingUp(raider)) return resolveRaiderWindup(state, raider, definition);
   const player = state.player;
   const approach = raidPursuitPoint(state, raider);
   const canHit = playerIsHuntable(state);
@@ -558,13 +574,14 @@ function huntPlayer(
     }
     raider.targetBuildingId = null;
     if (state.tick < raider.nextAttackTick) return { changed: false };
+    // A telegraphed kind marks the spot and swings at it later; see
+    // resolveRaiderWindup. Kinds without a wind-up still hit on contact.
+    if ((definition.windupTicks ?? 0) > 0) {
+      beginRaiderWindup(state, raider, definition.windupTicks!);
+      return { changed: true };
+    }
     raider.nextAttackTick = state.tick + definition.attackCooldownTicks;
-    if (!magicShieldActive(state)) player.hp = Math.max(0, player.hp - Math.max(definition.playerDamage > 0 ? 1 : 0, Math.floor(definition.playerDamage) - equipmentBonuses(state).armour));
-    if (player.hp > 0) return { changed: true };
-    // Cleared so a stale start tick cannot bill the defeated player for
-    // exposure seconds spent on the respawn screen.
-    state.dangerExposureStartedAtTick = null;
-    return { changed: true, defeat: beginPlayerDefeat(state, 'raider') };
+    return hitPlayer(state, definition);
   }
 
   // Rounded because the player walks on interpolated, fractional pixels while
@@ -577,6 +594,47 @@ function huntPlayer(
   raider.targetBuildingId = blocking?.id ?? null;
   if (blocking) attack(state, raider, definition, blocking);
   return { changed: true };
+}
+
+/**
+ * The impact of a telegraphed swing. Everything that could have stopped an
+ * instant hit — shelter, cover, the magic shield — is checked here, at
+ * impact, against where the player is now. Off the mark is a miss, and a miss
+ * leaves the raider open to a counter.
+ */
+function resolveRaiderWindup(
+  state: GameState,
+  raider: RaiderState,
+  definition: RaiderDefinition,
+): RaiderAdvance {
+  if (state.tick < (raider.impactTick ?? state.tick)) return { changed: false };
+  const player = state.player;
+  const lands = playerIsHuntable(state)
+    && playerOnStrikeMark(state, raider)
+    && squaredDistance(raider.x, raider.y, player.x, player.y) <= ATTACK_REACH_SQ
+    && !solidBoundaryBetween(state.buildings, raider.x, raider.y, player.x, player.y);
+  if (!lands) {
+    const openTicks = definition.openTicks ?? 0;
+    openRaiderAfterMiss(state, raider, openTicks);
+    // Recovering from the whiff: the opening, then half a cooldown more, so
+    // a counter is never traded straight back.
+    raider.nextAttackTick = state.tick + openTicks + Math.floor(definition.attackCooldownTicks / 2);
+    return { changed: true };
+  }
+  cancelRaiderWindup(raider);
+  raider.nextAttackTick = state.tick + definition.attackCooldownTicks;
+  return hitPlayer(state, definition);
+}
+
+/** One landed raider hit on the player: armour, shield, and defeat. */
+function hitPlayer(state: GameState, definition: RaiderDefinition): RaiderAdvance {
+  const player = state.player;
+  if (!magicShieldActive(state)) player.hp = Math.max(0, player.hp - Math.max(definition.playerDamage > 0 ? 1 : 0, Math.floor(definition.playerDamage) - equipmentBonuses(state).armour));
+  if (player.hp > 0) return { changed: true };
+  // Cleared so a stale start tick cannot bill the defeated player for
+  // exposure seconds spent on the respawn screen.
+  state.dangerExposureStartedAtTick = null;
+  return { changed: true, defeat: beginPlayerDefeat(state, 'raider') };
 }
 
 /**
@@ -939,6 +997,7 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
   for (const roamer of [...state.raiders]) {
     if (!roamer.roaming) continue;
     if (isSpellStunned(state, 'raider', roamer.id)) continue;
+    if (raiderStaggered(state, roamer)) continue;
     const definition = leveledRaiderDefinition(state, roamer);
     const home = { x: roamer.homeX ?? roamer.x, y: roamer.homeY ?? roamer.y };
     const foreignHome = outsideArea(home.x, home.y);
@@ -965,6 +1024,7 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
       if (hunt.defeat) return { changed: true, defeat: hunt.defeat };
       continue;
     }
+    if (cancelRaiderWindup(roamer)) changed = true;
 
     if (roamer.chasingPlayer) {
       roamer.chasingPlayer = false;
@@ -1255,6 +1315,8 @@ export interface PlayerShotResult extends CommandResult {
   killed?: boolean;
   /** Coins earned by this shot, present only when it was a kill. */
   bounty?: number;
+  /** Landed inside the raider's opening after a dodged swing. */
+  countered?: boolean;
 }
 
 /**
@@ -1297,15 +1359,18 @@ export function firePlayerShot(state: GameState, raiderId?: string): PlayerShotR
   if (bowBroke) state.equippedToolId = null;
   const name = `Level ${target.level} ${gameRaiderDefinition(state, target.kindId).displayName}`;
   const assist = prepareCompanionAttack(state, target.hp, playerShotDamage(state));
-  const { killed, bounty, blueprintId } = damageRaider(state, target, playerShotDamage(state) + assist.damage);
+  const counter = counterRaiderHit(state, target, playerShotDamage(state));
+  const { killed, bounty, blueprintId } = damageRaider(state, target, counter.damage + assist.damage);
   finishCompanionAttack(state, assist, killed);
   const looted = blueprintId ? ` · Blueprint: ${blueprintId.replace(/-/g, ' ')}` : '';
   return {
     ok: true,
-    message: (killed ? `${name} down · +${bounty} coins${looted}` : `Hit ${name} (${target.hp}/${target.maxHp})`)
+    message: (counter.countered ? 'Counter! ' : '')
+      + (killed ? `${name} down · +${bounty} coins${looted}` : `Hit ${name} (${target.hp}/${target.maxHp})`)
       + (bowBroke ? ' · Bow broke' : '') + assist.message,
     raiderId: target.id,
     killed,
+    ...(counter.countered ? { countered: true } : {}),
     ...(killed ? { bounty } : {}),
   };
 }
@@ -1342,18 +1407,20 @@ export function strikeRaiderMelee(state: GameState, raiderId?: string): PlayerSh
 
   const name = `Level ${target.level} ${gameRaiderDefinition(state, target.kindId).displayName}`;
   const assist = prepareCompanionAttack(state, target.hp, profile.damage);
-  const { killed, bounty, blueprintId } = damageRaider(state, target, profile.damage + assist.damage);
+  const counter = counterRaiderHit(state, target, profile.damage);
+  const { killed, bounty, blueprintId } = damageRaider(state, target, counter.damage + assist.damage);
   finishCompanionAttack(state, assist, killed);
   const looted = blueprintId ? ` · Blueprint: ${blueprintId.replace(/-/g, ' ')}` : '';
   const toolBroke = payStrikeCost(state, profile);
   return {
     ok: true,
-    message: (killed
+    message: (counter.countered ? 'Counter! ' : '') + (killed
       ? `${name} down · +${bounty} coins${looted}${toolBroke ? ' · Tool broke' : ''}`
       : `Hit ${name} (${target.hp}/${target.maxHp})${toolBroke ? ' · Tool broke' : ''}`) + assist.message,
     raiderId: target.id,
     killed,
     toolBroke,
+    ...(counter.countered ? { countered: true } : {}),
     ...(killed ? { bounty } : {}),
   };
 }

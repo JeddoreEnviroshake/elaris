@@ -12,6 +12,7 @@ import { ELARIS_CAMERA_PITCH_TENTHS_RANGE, ELARIS_CAMERA_YAW_TENTHS_RANGE } from
 import { ATTRIBUTE_GAIN_FIELDS, ATTRIBUTE_LABELS } from './characterProgression';
 import { structureMaxHp } from './gameplayCommands';
 import { isBlueprintItemId } from './blueprintKnowledge';
+import { AREA_SPELL_IDS, type AreaSpellId } from '../content/spells';
 import { MAGIC_ABILITY_IDS, MAGIC_LOADOUT_SLOTS, type MagicAbility } from './magicStatus';
 import type { GameBalanceState, GameState, InventoryState, PlayerState, WildCreatureState } from './state';
 
@@ -242,6 +243,8 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
   for (const target of STRIKE_TARGETS) {
     if (!nonNegativeInteger(lightning.damageByTarget?.[target])) return `Bolt ${target} damage must be non-negative`;
   }
+  const spellError = validateSpellBalance(balance.spells);
+  if (spellError) return spellError;
   if (!positiveInteger(balance.hands.actionTicks)) return 'Bare Hands action ticks must be positive';
   if (!positiveInteger(balance.hands.rangePx)) return 'Bare Hands range must be a positive whole number of pixels';
   for (const kind of RESOURCE_NODE_KINDS) {
@@ -334,7 +337,13 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
       // Zero is meaningful on both: a kind that never gives chase, and a kind
       // whose levels are cosmetic.
       ['aggro range', raider.aggroRangePx], ['Level Multiplier', raider.levelMultiplierBps],
+      ['wind-up', raider.windupTicks ?? 0], ['opening', raider.openTicks ?? 0],
     ] as const) if (!nonNegativeInteger(value)) return `${name} ${label} must be a non-negative whole number`;
+    // A wind-up as long as the cooldown would leave no gap between swings to
+    // step back in, and the telegraph would stop reading as a warning.
+    if ((raider.windupTicks ?? 0) >= raider.attackCooldownTicks) {
+      return `${name} wind-up must be shorter than its attack cooldown`;
+    }
   }
 
   const defense = balance.defense;
@@ -483,4 +492,37 @@ function positiveInteger(value: number): boolean {
 
 function finiteInRange(value: number, min: number, max: number): boolean {
   return Number.isFinite(value) && value >= min && value <= max;
+}
+
+const AREA_SPELL_LABELS: Readonly<Record<AreaSpellId, string>> = {
+  'chain-lightning': 'Chain Lightning', 'flame-nova': 'Flame Nova', meteor: 'Meteor',
+};
+
+/** Spells other than Bolt. Cooldowns stay at least one tick so a held button cannot cast every frame. */
+function validateSpellBalance(spells: GameBalanceState['spells'] | undefined): string | null {
+  if (!spells) return 'Spell values are missing';
+  const { fireball, levitation, shield } = spells;
+  if (!fireball || !levitation || !shield) return 'Spell values are missing';
+  for (const key of ['cooldownTicks', 'rangePx', 'speedPxPerSecond'] as const) {
+    if (!positiveInteger(fireball[key])) return `Fireball ${key} must be positive`;
+  }
+  if (!nonNegativeInteger(fireball.damagePerManaBps)) return 'Fireball damage per MP must be non-negative';
+  if (!nonNegativeInteger(levitation.manaPerSecond) || levitation.manaPerSecond > 60) return 'Levitation MP per second must be 0 to 60';
+  if (!positiveInteger(levitation.liftMilliblocks)) return 'Levitation height must be positive';
+  if (!positiveInteger(levitation.cooldownTicks)) return 'Levitation cooldown must be positive';
+  if (!nonNegativeInteger(shield.manaCost)) return 'Shield MP cost must be non-negative';
+  if (!positiveInteger(shield.durationTicks) || !positiveInteger(shield.cooldownTicks)) return 'Shield duration and cooldown must be positive';
+  for (const id of AREA_SPELL_IDS) {
+    const spell = spells.area?.[id];
+    const label = AREA_SPELL_LABELS[id];
+    if (!spell) return `${label} values are missing`;
+    for (const key of ['cooldownTicks', 'radiusPx', 'maxTargets'] as const) {
+      if (!positiveInteger(spell[key])) return `${label} ${key} must be positive`;
+    }
+    for (const key of ['manaCost', 'rangePx', 'baseDamage', 'bonusScaleBps', 'delayTicks', 'hopFalloffBps', 'burnDamage', 'burnPulses', 'stunTicks'] as const) {
+      if (!nonNegativeInteger(spell[key])) return `${label} ${key} must be non-negative`;
+    }
+    if (spell.hopFalloffBps > 10_000) return `${label} hop falloff cannot exceed 100%`;
+  }
+  return null;
 }

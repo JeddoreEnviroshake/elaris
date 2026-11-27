@@ -50,7 +50,8 @@ import {
 import { createTownServicesState, KAEL_TRIALS } from '../content/townServices';
 import { legacyCharterOrder, reconcileDistrictGround } from '../simulation/civicBuild';
 import { MAGIC_ABILITY_IDS, MAGIC_LOADOUT_SLOTS } from '../simulation/magicStatus';
-import { isAreaSpell } from '../content/spells';
+import { AREA_SPELL_IDS, isAreaSpell } from '../content/spells';
+import { HIGHLAND_TRIAL_AREA } from '../content/highlandFormations';
 
 /**
  * Save migrations. Each entry upgrades a save from version N to N+1. The chain
@@ -63,6 +64,45 @@ import { isAreaSpell } from '../content/spells';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Old Cinder Quarry preserves existing Cinderpost builds and ground salvage.
+  126: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileWildernessGeography(state, '-3,0');
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 127, contentVersion: 97, worldGenVersion: 22 } };
+  },
+  // Extend the approved terrain language to other wilderness highlands only.
+  125: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileWildernessGeography(state, area => area.theme === 'mountain' && area.key !== HIGHLAND_TRIAL_AREA);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 126, contentVersion: 96, worldGenVersion: 21 } };
+  },
+  // Natural mesa and crags retain old Ironwatch construction and salvage.
+  124: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileWildernessGeography(state, HIGHLAND_TRIAL_AREA);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 125, contentVersion: 95, worldGenVersion: 20 } };
+  },
+  // Splitback's sloping facets and switchback trail replace its terrace stack.
+  123: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileWildernessGeography(state, HIGHLAND_TRIAL_AREA);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 124, contentVersion: 94, worldGenVersion: 19 } };
+  },
+  // Three distinct Ironwatch formations. Protect existing property and salvage,
+  // and move scattered objects off the new faces without resetting their state.
+  122: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileWildernessGeography(state, HIGHLAND_TRIAL_AREA);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 123, contentVersion: 93, worldGenVersion: 18 } };
+  },
+  // Spell values join Global Values (Admin → Global Values → Spells) at their
+  // shipped numbers, so nothing plays differently until someone retunes them.
+  121: raw => {
+    const state = asRecord(raw['state']);
+    const balance = asRecord(state['gameBalance']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 122 },
+      state: { ...state, gameBalance: { ...balance, spells: isRecord(balance['spells']) ? balance['spells'] : createDefaultGameBalance().spells } } };
+  },
   // Charter vote (shared-elaris-plan.md, Phase 6): districts after Ironwatch
   // open in the order their charters fill. Districts the old fixed order had
   // already opened, or that hold laid pieces, start chartered in that order.
@@ -76,7 +116,7 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
     }
     return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 121 }, state: { ...state, civic } };
   },
-  // Civic rebuild (shared-elaris-plan.md, single player first): Cornerstone and
+  // Civic rebuild (shared-elaris-plan.md, single player first): Elarium and
   // potions join the bag empty, and the civic ledger starts. A building whose
   // resident already came home, or whose chapter already paid the old one-step
   // repair, starts complete so no restored shop turns back into a ruin.
@@ -3427,6 +3467,8 @@ function validateGameBalance(raw: unknown): void {
     for (const key of ['damage', 'playerDamage', 'wallDamagePercent', 'unlockCycle', 'aggroRangePx', 'levelMultiplierBps']) {
       requireNonNegativeInteger(raider, key);
     }
+    // Optional: absent falls back to the shipped telegraph (combat-feel-plan.md).
+    for (const key of ['windupTicks', 'openTicks']) if (raider[key] !== undefined) requireNonNegativeInteger(raider, key);
   }
   for (const key of [
     'turretCooldownTicks', 'turretRangeTiles', 'turretAmmoCapacity',
@@ -3443,6 +3485,25 @@ function validateGameBalance(raw: unknown): void {
     for (const key of ['maxHp', 'moveSpeed', 'attackRange']) requirePositiveInteger(creature, key);
     for (const key of ['attackPower', 'defense', 'tameEaseBps', 'dodgeBps', 'levelMultiplierBps']) {
       requireNonNegativeInteger(creature, key);
+    }
+  }
+
+  const spells = asRecord(balance['spells']);
+  const fireball = asRecord(spells['fireball']);
+  for (const key of ['cooldownTicks', 'rangePx', 'speedPxPerSecond']) requirePositiveInteger(fireball, key);
+  requireNonNegativeInteger(fireball, 'damagePerManaBps');
+  const levitation = asRecord(spells['levitation']);
+  requireNonNegativeInteger(levitation, 'manaPerSecond');
+  for (const key of ['liftMilliblocks', 'cooldownTicks']) requirePositiveInteger(levitation, key);
+  const shield = asRecord(spells['shield']);
+  requireNonNegativeInteger(shield, 'manaCost');
+  for (const key of ['durationTicks', 'cooldownTicks']) requirePositiveInteger(shield, key);
+  const areaSpells = asRecord(spells['area']);
+  for (const id of AREA_SPELL_IDS) {
+    const spell = asRecord(areaSpells[id]);
+    for (const key of ['cooldownTicks', 'radiusPx', 'maxTargets']) requirePositiveInteger(spell, key);
+    for (const key of ['manaCost', 'rangePx', 'baseDamage', 'bonusScaleBps', 'delayTicks', 'hopFalloffBps', 'burnDamage', 'burnPulses', 'stunTicks']) {
+      requireNonNegativeInteger(spell, key);
     }
   }
 
@@ -3495,6 +3556,14 @@ function validateRaider(raider: unknown): void {
   requirePositiveInteger(raider, 'level');
   requireNonNegativeInteger(raider, 'nextAttackTick');
   if (raider['emergedAtTick'] !== undefined) requireNonNegativeInteger(raider, 'emergedAtTick');
+  // Telegraphed-attack timers (simulation/enemyWindup); the strike mark is a
+  // world pixel like the raider's own position.
+  for (const key of ['windupStartTick', 'impactTick', 'openUntilTick', 'staggerUntilTick']) {
+    if (raider[key] !== undefined) requireNonNegativeInteger(raider, key);
+  }
+  for (const key of ['strikeX', 'strikeY']) {
+    if (raider[key] !== undefined && !Number.isSafeInteger(raider[key])) throw new SaveValidationError('invalid raider ' + key);
+  }
   if (raider['raidWaypoint'] !== undefined) {
     const waypoint = raider['raidWaypoint'];
     if (!isRecord(waypoint) || !Number.isSafeInteger(waypoint['x']) || !Number.isSafeInteger(waypoint['y'])) {
@@ -4152,7 +4221,13 @@ function validateEquipment(state: Record<string, unknown>): void {
     if (!Array.isArray(buildings)) return;
     for (const building of buildings) {
       if (!isRecord(building) || building['storedEquipment'] === undefined) continue;
-      if (!Array.isArray(building['storedEquipment']) || !['field-cache', 'warehouse'].includes(building['definitionId'] as string)) throw new SaveValidationError('invalid stored equipment');
+      if (!Array.isArray(building['storedEquipment'])) throw new SaveValidationError('invalid stored equipment');
+      // Builds before Nov 27, 2026 left an empty list on non-containers (blueprint
+      // heat normalized every building); empty leftovers are harmless, items are not.
+      if (!['field-cache', 'warehouse'].includes(building['definitionId'] as string)) {
+        if (building['storedEquipment'].length === 0) continue;
+        throw new SaveValidationError('invalid stored equipment');
+      }
       for (const item of building['storedEquipment']) validateItem(item);
     }
   };

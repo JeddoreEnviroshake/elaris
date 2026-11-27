@@ -8,7 +8,8 @@ import { FOOTSTEP_STRIDE_PX, StateSoundWatcher, type SoundFrame } from '../../sr
 const BASE: SoundFrame = {
   x: 100, y: 100, offFoot: false, surface: 'grass', hp: 100, maxHp: 100, coins: 10, level: 1,
   claimedQuests: 0, knownBlueprints: 3, carriedBlueprints: 0, ownedCreatures: 0,
-  gatheredWood: 0, gatheredStone: 0, gatheredFiber: 0, defeated: false, strikeId: null, strikeKind: null,
+  gatheredWood: 0, gatheredStone: 0, gatheredFiber: 0, defeated: false,
+  latestWindupTick: 0, latestOpenTick: 0, latestStaggerTick: 0, mana: 20, spell: 'lightning', strikeId: null, strikeKind: null,
 };
 
 function watch(...frames: Array<Partial<SoundFrame>>): SfxCue[][] {
@@ -56,7 +57,30 @@ describe('state sound watcher', () => {
 
   it('maps gathering, strikes and hits', () => {
     const [, cues] = watch({}, { gatheredWood: 2, gatheredStone: 1, strikeId: 5, strikeKind: 'magic', hp: 90 });
-    expect(cues).toEqual(['strike-magic', 'gather-wood', 'gather-stone', 'player-hurt']);
+    expect(cues).toEqual(['strike-magic', 'gather-wood', 'stone-break', 'player-hurt']);
+  });
+
+  it('cues a raider wind-up, a dodged swing and a counter once each', () => {
+    const [, windup, held, dodged, countered, removed] = watch(
+      {},
+      { latestWindupTick: 30 },
+      { latestWindupTick: 30 },
+      { latestWindupTick: 30, latestOpenTick: 105 },
+      { latestWindupTick: 30, latestOpenTick: 105, latestStaggerTick: 120 },
+      // The raider dies: the maxima fall, which is not an event.
+      {},
+    );
+    expect(windup).toEqual(['enemy-windup']);
+    expect(held).toEqual([]);
+    expect(dodged).toEqual(['dodge']);
+    expect(countered).toEqual(['counter']);
+    expect(removed).toEqual([]);
+  });
+
+  it('plays the cast spell, but a free magic swing stays a staff hit', () => {
+    expect(watch({}, { strikeId: 1, strikeKind: 'magic', spell: 'meteor', mana: 5 })[1]).toEqual(['spell-meteor']);
+    expect(watch({}, { strikeId: 1, strikeKind: 'magic', spell: 'levitation' })[1]).toEqual(['spell-levitation']);
+    expect(watch({}, { strikeId: 1, strikeKind: 'magic', spell: 'fireball' })[1]).toEqual(['strike-magic']);
   });
 
   it('ignores small drains and repeats of the same strike', () => {
@@ -67,6 +91,10 @@ describe('state sound watcher', () => {
     expect(watch({}, { claimedQuests: 1, coins: 50 })[1]).toEqual(['quest-claim']);
     expect(watch({}, { coins: 4 })[1]).toEqual(['coins']);
     expect(watch({}, { level: 2, claimedQuests: 1 })[1]).toEqual(['level-up']);
+  });
+
+  it('whooshes once on respawn', () => {
+    expect(watch({ defeated: true }, { x: 900 })[1]).toEqual(['respawn']);
   });
 
   it('plays only the defeat sting when the player falls', () => {

@@ -39,11 +39,11 @@ function portable(state: GameState, saveVersion = SAVE_SCHEMA_VERSION) {
 }
 
 describe('the civic rebuild of Elaris (single player)', () => {
-  it('needs the fall, the stage material and a Cornerstone, and spends exactly that', () => {
+  it('needs the fall, the stage material and an Elarium, and spends exactly that', () => {
     const before = stocked(createInitialState(612));
     expect(layCivicPiece(before, 'market').ok).toBe(false);
     const state = fallen();
-    expect(civicLayBlockedReason(state, 'market')).toContain('Cornerstone');
+    expect(civicLayBlockedReason(state, 'market')).toContain('Elarium');
     stocked(state);
     const result = layCivicPiece(state, 'market');
     expect(result.ok).toBe(true);
@@ -112,7 +112,7 @@ describe('the civic rebuild of Elaris (single player)', () => {
     expect(nearbyCivicBuilding(createInitialState(612))).toBeNull();
   });
 
-  it('pays Cornerstone on counters: raider kills, strongboxes, and never at the market', () => {
+  it('pays Elarium on counters: raider kills, strongboxes, and never at the market', () => {
     const state = fallen();
     for (let kill = 1; kill < CORNERSTONE_RAIDER_KILLS; kill++) expect(recordCivicRaiderKill(state, 100, 100)).toBe(false);
     expect(recordCivicRaiderKill(state, 100, 100)).toBe(true);

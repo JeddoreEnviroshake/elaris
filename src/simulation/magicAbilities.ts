@@ -1,6 +1,6 @@
 import type { GameState } from './state';
 import { fireFireball, fireLightningBolt } from './playerArrows';
-import { isLevitating, isMagicUnlocked, magicShieldActive, selectedMagic } from './magicStatus';
+import { isLevitating, isMagicUnlocked, levitationPayment, magicShieldActive, selectedMagic, spellBalance } from './magicStatus';
 import { castAreaSpell } from './spellAreas';
 import { isAreaSpell } from '../content/spells';
 
@@ -18,11 +18,14 @@ export function castSelectedMagic(state: GameState, aim: { x: number; y: number 
   }
   if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
   if (ability === 'shield' && magicShieldActive(state)) return { ok: false, message: 'Shield already active' };
-  const cost = ability === 'shield' ? 10 : 1;
+  const spells = spellBalance(state);
+  const cost = ability === 'shield' ? spells.shield.manaCost : levitationPayment(state).mana;
   if (state.player.mana < cost) return { ok: false, message: 'Not enough MP' };
   state.player.mana -= cost;
-  if (ability === 'shield') state.magicShieldUntilTick = state.tick + 300;
-  else state.levitationPaidUntilTick = state.tick + 12;
-  state.actionCooldownUntilTick = state.tick + 30;
-  return { ok: true, message: ability === 'shield' ? 'Shield active for 5 seconds' : 'Levitating · 5 MP/sec · cast again to land' };
+  if (ability === 'shield') state.magicShieldUntilTick = state.tick + spells.shield.durationTicks;
+  else state.levitationPaidUntilTick = state.tick + levitationPayment(state).ticks;
+  state.actionCooldownUntilTick = state.tick + (ability === 'shield' ? spells.shield.cooldownTicks : spells.levitation.cooldownTicks);
+  return { ok: true, message: ability === 'shield'
+    ? `Shield active for ${Math.round(spells.shield.durationTicks / 60 * 10) / 10} seconds`
+    : `Levitating · ${spells.levitation.manaPerSecond} MP/sec · cast again to land` };
 }

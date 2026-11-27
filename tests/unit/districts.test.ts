@@ -147,7 +147,7 @@ describe('districts (single player)', () => {
     const old = JSON.parse(JSON.stringify({ meta: { saveVersion: 119, contentVersion: 91, worldGenVersion: 16, appVersion: 'test', savedAt: 1 }, state }));
     delete old.state.civic; delete old.state.townServices;
     const migrated = migrateToCurrent(old);
-    expect(migrated.save.meta.worldGenVersion).toBe(17);
+    expect(migrated.save.meta.worldGenVersion).toBe(WORLD_GEN_VERSION);
     expect(migrated.save.state.visitedAreas['-3,0']!.resourceNodes.some(node => node.id === 'planted-tree')).toBe(false);
   });
 

@@ -267,7 +267,7 @@ export function acceptTrial(state: GameState, tier: KaelTrialDefinition['tier'])
   return { ok: true, message: `${definition.name}: defeat ${definition.raiders} raiders before the deadline, then report to Kael` };
 }
 
-/** Report a finished trial: coins, and a Cornerstone for the first win each day. */
+/** Report a finished trial: coins, and an Elarium for the first win each day. */
 export function reportTrial(state: GameState): CommandResult {
   const closed = serviceUnavailable(state, 'arena'); if (closed) return { ok: false, message: closed };
   const progress = kaelTrialProgress(state);
@@ -280,5 +280,5 @@ export function reportTrial(state: GameState): CommandResult {
   const today = civicDay(state);
   const cornerstone = state.townServices.trialCornerstoneDay !== today;
   if (cornerstone) { state.townServices.trialCornerstoneDay = today; grantCornerstone(state, CORNERSTONE_REWARDS.trialDaily); }
-  return { ok: true, message: `${progress.definition.name} complete · +${progress.definition.reward} coins${cornerstone ? ` · +${CORNERSTONE_REWARDS.trialDaily} Cornerstone` : ''}` };
+  return { ok: true, message: `${progress.definition.name} complete · +${progress.definition.reward} coins${cornerstone ? ` · +${CORNERSTONE_REWARDS.trialDaily} Elarium` : ''}` };
 }

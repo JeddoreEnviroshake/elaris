@@ -18,7 +18,6 @@ import { isNearWaystone, waystoneOriginView, waystoneDestinations, type Waystone
 import { ELARIS_WAYSTONE_TILE } from '../content/townDefences';
 import { siteViewsForArea } from '../presentation/siteViews';
 import { drawSiteMarker } from './mapMarkers';
-import { areaApproachLabels } from '../presentation/areaApproach';
 
 const MAP_SIZE = 112;
 /** Outer width of the woodland mini map: canvas + 8px padding + 1px border. */
@@ -70,15 +69,10 @@ export class WorldNavigator {
   private readonly waystoneButton: HTMLButtonElement;
   private readonly waystoneDismiss: HTMLButtonElement;
   private readonly prompts: HTMLDivElement;
-  private readonly areaApproachCard: HTMLDivElement;
-  private readonly areaApproachDismiss: HTMLButtonElement;
   private waystoneDismissed = false;
-  private dismissedApproach = '';
   private readonly mapPanel: HTMLDivElement;
   private readonly coordinates: HTMLDivElement;
-  private readonly areaApproach: HTMLDivElement;
   private readonly cacheTimer: HTMLDivElement;
-  private readonly mapToggleButton: HTMLButtonElement;
   private readonly worldMap: WorldMapPanel;
   private readonly canvas: HTMLCanvasElement;
   private readonly context: CanvasRenderingContext2D;
@@ -90,7 +84,6 @@ export class WorldNavigator {
   private lastDrawAt = 0;
   private terrainLayer: HTMLCanvasElement | null = null;
   private terrainSignature = '';
-  private collapsed = false;
   private battleMode = false;
 
   constructor(
@@ -172,31 +165,6 @@ export class WorldNavigator {
     this.mapPanel.addEventListener('keydown', this.onKeyDown);
 
     this.worldMap = new WorldMapPanel(parent, state, onWaystoneTravel);
-    this.mapToggleButton = document.createElement('button');
-    this.mapToggleButton.type = 'button';
-    this.mapToggleButton.textContent = '\u2212';
-    this.mapToggleButton.dataset.mapToggle = '';
-    this.mapToggleButton.setAttribute('aria-controls', 'mini-map');
-    this.mapToggleButton.setAttribute('aria-expanded', 'true');
-    this.mapToggleButton.classList.add('elaris-button');
-    this.mapToggleButton.setAttribute('aria-label', 'Hide map');
-    Object.assign(this.mapToggleButton.style, {
-      position: 'absolute',
-      top: '0',
-      left: `${MAP_SIZE - 28}px`,
-      minWidth: '29px',
-      minHeight: '22px',
-      padding: '2px 3px',
-      color: '#e8d9aa',
-      font: '700 18px system-ui, sans-serif',
-      letterSpacing: '0.04em',
-      opacity: '0.78',
-      cursor: 'pointer',
-      pointerEvents: 'auto',
-      touchAction: 'manipulation',
-      zIndex: '1',
-    } satisfies Partial<CSSStyleDeclaration>);
-    this.mapToggleButton.addEventListener('click', this.toggleCollapsed);
 
     this.questPanel = document.createElement('div');
     Object.assign(this.questPanel.style, {
@@ -275,18 +243,7 @@ export class WorldNavigator {
       width: '100%', pointerEvents: 'none', textShadow: 'none',
     } satisfies Partial<CSSStyleDeclaration>);
 
-    this.areaApproachCard = promptCard();
-    this.areaApproach = document.createElement('div');
-    this.areaApproach.dataset.areaApproach = '';
-    this.areaApproach.setAttribute('role', 'status');
-    Object.assign(this.areaApproach.style, {
-      display: 'none', flex: '1', color: '#e8d9aa', font: '600 11px system-ui, sans-serif',
-      lineHeight: '1.35', whiteSpace: 'pre-line', textAlign: 'center',
-    } satisfies Partial<CSSStyleDeclaration>);
-    this.areaApproachDismiss = dismissButton('Hide area message', this.dismissAreaApproach);
-    this.areaApproachCard.append(this.areaApproach, this.areaApproachDismiss);
-
-    this.root.append(this.mapPanel, this.questPanel, this.mapToggleButton);
+    this.root.append(this.mapPanel, this.questPanel);
     this.waystonePrompt = promptCard();
     this.waystonePrompt.dataset.waystonePrompt = '';
     this.waystonePrompt.setAttribute('aria-label', 'Nearby waystone');
@@ -305,7 +262,7 @@ export class WorldNavigator {
       pointerEvents: 'auto', touchAction: 'manipulation' });
     this.waystoneButton.addEventListener('click', this.openWaystone);
     this.waystonePrompt.append(title, this.waystoneDismiss, this.waystoneStatus, this.waystoneButton);
-    this.prompts.append(this.areaApproachCard, this.waystonePrompt);
+    this.prompts.append(this.waystonePrompt);
     this.root.append(this.prompts);
     parent.appendChild(this.root);
     this.refresh(true);
@@ -327,13 +284,6 @@ export class WorldNavigator {
     if (this.battleMode) return;
     const { x, y } = worldCoordinates(this.state.player.x, this.state.player.y);
     this.coordinates.textContent = `${areaDisplayName(this.state)} · X ${x}  Y ${y}`;
-    const approach = areaApproachLabels(this.state).join('\n');
-    if (this.areaApproach.textContent !== approach) this.areaApproach.textContent = approach;
-    // A dismissal holds for that exact message; a new edge or leaving re-arms it.
-    if (approach !== this.dismissedApproach) this.dismissedApproach = '';
-    const showApproach = !!approach && !this.dismissedApproach;
-    this.areaApproach.style.display = showApproach ? 'block' : 'none';
-    this.areaApproachCard.style.display = showApproach ? 'flex' : 'none';
     const nearWaystone = isNearWaystone(this.state);
     if (!nearWaystone) this.waystoneDismissed = false;
     this.waystonePrompt.style.display = nearWaystone && !this.waystoneDismissed ? 'flex' : 'none';
@@ -365,11 +315,9 @@ export class WorldNavigator {
   destroy(): void {
     this.mapPanel.removeEventListener('click', this.openWorldMap);
     this.mapPanel.removeEventListener('keydown', this.onKeyDown);
-    this.mapToggleButton.removeEventListener('click', this.toggleCollapsed);
     this.questButton.removeEventListener('click', this.toggleQuests);
     this.waystoneButton.removeEventListener('click', this.openWaystone);
     this.waystoneDismiss.removeEventListener('click', this.dismissWaystone);
-    this.areaApproachDismiss.removeEventListener('click', this.dismissAreaApproach);
     this.worldMap.destroy();
     this.prompts.remove();
     this.root.remove();
@@ -383,20 +331,6 @@ export class WorldNavigator {
   private dismissWaystone = (): void => {
     this.waystoneDismissed = true;
     this.refresh(true);
-  };
-
-  private dismissAreaApproach = (): void => {
-    this.dismissedApproach = this.areaApproach.textContent ?? '';
-    this.refresh(true);
-  };
-
-  private toggleCollapsed = (): void => {
-    this.collapsed = !this.collapsed;
-    this.mapPanel.style.display = this.collapsed ? 'none' : 'block';
-    this.root.dataset.mapCollapsed = String(this.collapsed);
-    this.mapToggleButton.textContent = this.collapsed ? '+' : '\u2212';
-    this.mapToggleButton.setAttribute('aria-label', this.collapsed ? 'Show map' : 'Hide map');
-    this.mapToggleButton.setAttribute('aria-expanded', String(!this.collapsed));
   };
 
   private toggleQuests = (): void => {

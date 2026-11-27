@@ -84,7 +84,7 @@ test('Mara’s quests restore her forge, survive reloads, and bring her home', a
   await expect(guide).toContainText('Mara is home');
   const completed = await readSavedState(page) as unknown as GameState;
   expect(completed.inventory.fiber).toBe(0); expect(completed.inventory['iron-ore']).toBe(0);
-  // One Cornerstone from the fittings went into the first stage; finishing the chapter pays three.
+  // One Elarium from the fittings went into the first stage; finishing the chapter pays three.
   expect(completed.inventory.cornerstone).toBe(3);
   await page.keyboard.press('Escape');
   await page.screenshot({ path: testInfo.outputPath('forge-restored.png') });

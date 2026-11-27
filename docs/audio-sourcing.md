@@ -6,8 +6,13 @@ Status (2026-11-24): the five Kenney packs are downloaded to
 maps cues to files, `stateSounds.ts` turns frame-to-frame state changes into
 cues (footsteps, gathering, strikes, hurt, coins, jingles), and
 `gameSounds.ts` adds a click to every enabled button. Fishing cues and
-interior room tones are still synthesised. Not yet downloaded: Elemental Forces (paid, $1, so
-the user buys it) and the Sonniss bundle (7.47 GB of raw WAV, which must not go
+interior room tones are still synthesised. Elemental Forces was bought 2026-11-24 (CC0; original zip in
+`assets-src/`, git-ignored). Nine trimmed WAV spell casts are in
+`public/audio/elemental-forces/`, one cue per spell (`SPELL_CUES`). Outdoor
+ambience beds (2026-11-25) use four pack loops in `public/audio/ambience/`
+plus synthesised birds and crickets; the CC0 beds below are the upgrade
+path for those two. Not yet
+downloaded: the Sonniss bundle (7.47 GB of raw WAV, which must not go
 into `public/`). Everything else on this list is still a candidate. The
 `.ogg` files are not in the PWA precache globs, so they load only when played.
 

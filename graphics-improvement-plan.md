@@ -1,517 +1,320 @@
 # Elaris Graphics Improvement Plan
 
-## Purpose
-
-This document is an implementation plan for upgrading Elaris from readable
-procedural placeholder art into a cohesive, production-quality pixel-art game.
-It is written so that Codex, Claude Code, or another implementation agent can
-execute it in phases without changing gameplay rules or save-state behavior.
-
-The first objective is a polished vertical slice, not immediate replacement of
-every asset. Prove the art direction and rendering pipeline in the starter town,
-nearby grassland, one creature encounter, and the primary mobile HUD before
-expanding the treatment across the whole game.
-
-## Current State
-
-- Phaser 3 renders the overworld using `pixelArt: true`, `roundPixels: true`,
-  antialiasing disabled, and integer camera zoom tiers. Preserve these settings.
-- The logical tile size is 16 pixels. Preserve the 16-pixel gameplay grid unless
-  a separately approved gameplay migration changes it.
-- Most world textures are generated at boot from Phaser graphics primitives in
-  `src/art/proceduralTextures.ts`.
-- World rendering, camera setup, depth sorting, and feedback effects live mainly
-  in `src/scenes/WorldScene.ts`.
-- Buildings, resources, creatures, drops, and placed structures already use
-  stable texture keys. This provides a clean migration seam from generated
-  textures to loaded sprite sheets.
-- The battle screen is DOM-based and uses inline SVG fighters in
-  `src/ui/encounterPanel.ts`. Its smooth vector style does not match the pixel-art
-  overworld.
-- Most HUD surfaces use system fonts, translucent rounded HTML panels, and emoji
-  icons. They are usable but visually disconnected from the world.
-- Desktop readability is acceptable. On a 390x844 phone viewport, 7x6 and 9x6
-  tile town buildings dominate the view while the player, resources, and other
-  interactive objects feel comparatively small.
-
-## Design Direction
-
-Use a **cozy frontier fantasy** pixel-art style:
-
-- Earthy, slightly muted environments with warm gold highlights.
-- Brighter, more saturated creatures so they remain readable against terrain.
-- A consistent upper-left light source.
-- Compact color ramps rather than unrestricted gradients.
-- Selective dark outlines on interactive entities; avoid outlining every terrain
-  tile.
-- Consistent grounding shadows for characters, creatures, resources, and props.
-- Readable silhouettes at the smallest supported phone viewport.
-- Controlled texture density: detailed points of interest surrounded by quieter
-  terrain.
-
-Keep the logical 16x16 tile grid, but do not force all artwork into one tile:
-
-- Player: approximately 24x32 source pixels on a transparent canvas.
-- Small creatures: approximately 24x24 to 32x32.
-- Large creatures or mounts: approximately 32x32 to 48x40.
-- Resources and props: one to three tiles depending on silhouette.
-- Buildings: multi-tile sprites aligned to their existing footprints.
-
-All dimensions are starting guidelines. Final frame sizes must be consistent
-within each sprite sheet.
-
-## Non-Goals
-
-- Do not change combat formulas, economy, movement speed, collision rules,
-  persistence schemas, world generation rules, or deterministic simulation.
-- Do not migrate the project away from Phaser.
-- Do not introduce fractional camera scaling that blurs pixel art.
-- Do not replace accessible text with image-only text.
-- Do not require a network connection to load art or fonts.
-- Do not attempt the entire asset catalog before the vertical slice is approved.
-
-## Phase 0: Baseline and Art Bible
-
-Create a compact art bible before altering production assets.
-
-### Deliverables
-
-1. Add `docs/art-direction.md` containing:
-   - Core palette and material-specific color ramps.
-   - Outline rules.
-   - Light direction and shadow rules.
-   - Sprite canvas sizes and anchor/origin conventions.
-   - Animation frame timing conventions.
-   - Terrain-detail density rules.
-   - UI spacing, border, icon, and typography rules.
-2. Capture baseline screenshots at:
-   - 390x844 portrait.
-   - 844x390 landscape.
-   - 1280x720 desktop.
-3. Identify a vertical-slice scene containing:
-   - The player.
-   - Blacksmith exterior.
-   - Nearby grassland and forest transition.
-   - Tree, rock, fiber plant, and berry bush.
-   - Tuftle overworld sprite.
-   - Core HUD and hotbar.
-   - Tuftle battle screen.
-
-### Acceptance Criteria
-
-- The art bible is specific enough that two implementers would produce visually
-  compatible assets.
-- Palette entries and sprite conventions are expressed as exact values, not only
-  prose descriptions.
-- Baseline screenshots can be reproduced by an automated or documented manual
-  process.
-
-## Phase 1: Production Asset Pipeline
-
-Introduce an authored asset pipeline while retaining procedural fallbacks until
-the migration is complete.
-
-### Proposed Structure
-
-```text
-public/assets/
-  atlases/
-  fonts/
-  sprites/
-    characters/
-    creatures/
-    buildings/
-    resources/
-    effects/
-  tilesets/
-src/art/
-  assetManifest.ts
-  animations.ts
-  proceduralTextures.ts
-  textureKeys.ts
-```
-
-The exact structure may be adjusted to match the bundler, but texture keys must
-remain centralized and typed.
-
-### Tasks
-
-1. Extract `TextureKeys`, `creatureTextureKey`, and town-building key helpers from
-   `proceduralTextures.ts` into a stable texture-key module.
-2. Add a Phaser preload stage or boot scene that loads local PNG sprite sheets,
-   tilesets, and atlases before `WorldScene` creates objects.
-3. Add a typed asset manifest that records paths, frame dimensions, and animation
-   metadata.
-4. Preserve the existing procedural generator as a development fallback for any
-   missing production texture.
-5. Add validation for:
-   - Missing files.
-   - Duplicate texture keys.
-   - Incorrect sprite-sheet dimensions.
-   - Invalid animation frame ranges.
-   - Non-integer frame sizes.
-6. Ensure textures always use nearest-neighbor sampling.
-7. Prefer atlas batching or a small number of sprite sheets over many individual
-   runtime requests.
-
-### Acceptance Criteria
-
-- `WorldScene` can render a mixture of authored and procedural textures.
-- Missing optional art produces an explicit development warning and a fallback,
-  not a blank sprite or crash.
-- Production assets work offline and are included in the PWA build.
-- Pixel edges remain crisp at every existing zoom tier.
-
-## Phase 2: Vertical-Slice World Art
-
-Apply the new art direction only to the selected starter-area slice.
-
-### Terrain
-
-1. Replace the single repeated grass texture with a controlled variant system:
-   - At least four quiet grass variants.
-   - Sparse flowers, pebbles, tufts, and bare-soil decals.
-   - A visible but soft grassland-to-forest transition.
-2. Add authored path tiles leading to town-building entrances.
-3. Avoid obvious square biome blocks. Use edge masks, transition tiles, or
-   deterministic clustered decals while preserving the existing biome logic.
-4. Keep collision and simulation independent of decorative tiles.
-
-### Resources
-
-Create upgraded sprites for tree, rock, iron vein, fiber plant, berry bush, and
-their depleted states.
-
-- Each resource needs a distinct silhouette before color is considered.
-- Create two or more visual variants for common trees and rocks.
-- Preserve the current texture/state mapping and interaction footprint.
-- Add authored pickup/drop icons that are distinguishable at phone scale.
-- Add a subtle highlight treatment for the current interaction target.
-
-### Town Exterior
-
-Redesign the Blacksmith first, then use it to validate building rules.
-
-- Preserve its existing footprint and door tile.
-- Make the forge identity legible through architecture and props, not just its
-  label: chimney, soot, warm window, anvil/tool silhouette, wood/stone material.
-- Add a short entrance path and nearby contextual props.
-- Add chimney smoke and a restrained forge glow.
-- Implement roof fade, cutaway, or foreground transparency when the building
-  obstructs the player.
-- Review facade height on portrait mobile so the player remains visually
-  important.
-
-### Acceptance Criteria
-
-- A screenshot without labels still clearly distinguishes the Blacksmith and
-  each resource type.
-- Terrain repetition is not obvious within a normal phone viewport.
-- Interactive objects remain readable without relying on saturated highlight
-  colors at all times.
-- Town decoration never changes collision or blocks required paths.
-
-## Phase 3: Player and Creature Animation
-
-### Player
-
-Add sprite-sheet animations for:
-
-- Four-direction idle.
-- Four-direction walk.
-- Gathering/tool swing.
-- Damage/hurt reaction.
-- Optional short interaction or pickup pose.
-
-Use the actual movement intent to choose facing and animation. Stop on an idle
-frame instead of leaving the walk cycle mid-step. Keep the existing rounded
-world positions and depth sorting.
-
-### Creatures
-
-For Tuftle in the vertical slice, add:
-
-- Idle loop.
-- Locomotion loop.
-- Attack anticipation and impact.
-- Hurt reaction.
-- Defeat/faint.
-- Taming/capture response.
-
-After Tuftle is approved, extend the same animation contract to Craghopper,
-Glade Stag, and Snarlfox.
-
-### Mounts and Followers
-
-- Preserve the current role and travel logic.
-- Render followers with an offset/formation that avoids overlap with the player.
-- Mount visuals must correctly layer the player above the mount.
-- Do not change travel-speed multipliers as part of the graphics pass.
-
-### Acceptance Criteria
-
-- Movement direction, facing, animation, and depth remain synchronized.
-- Animations are readable at 2x zoom on a 390-pixel-wide viewport.
-- Animation timing does not alter fixed-step simulation or command timing.
-- Idle loops are subtle enough not to make the scene visually noisy.
-
-## Phase 4: Environmental Motion and Action Feedback
-
-Add small, reusable effects that make interactions feel physical.
-
-### Effects
-
-- Footstep dust or displaced grass, based on surface.
-- Leaves or wood chips when gathering trees.
-- Stone fragments and a small impact flash when mining.
-- Fiber fragments when harvesting plants.
-- Pickup arc or sparkle for collected drops.
-- Chimney smoke, furnace sparks, and occasional drifting leaves.
-- Improved damage flash and context-sensitive camera shake.
-
-Use pixel-art particles or crisp geometric particles. Avoid blurred modern VFX
-that conflict with the art direction.
-
-### Engineering Requirements
-
-- Pool frequently spawned particles where practical.
-- Cap concurrent decorative particles.
-- Pause or reduce ambient effects when the document is hidden.
-- Provide a reduced-effects option or honor `prefers-reduced-motion` for DOM
-  animations and nonessential visual motion.
-- Keep effect spawning presentation-only and nondeterministic only when it does
-  not affect saved state or simulation results.
-
-### Acceptance Criteria
-
-- Every core gather action has a visible anticipation/impact/result sequence.
-- Effects never hide the player, target, damage text, or interaction prompt.
-- Extended play does not grow the number of active game objects indefinitely.
-
-## Phase 5: Battle-Screen Unification
-
-Replace the mismatched inline SVG fighters with pixel-art presentation derived
-from the overworld designs.
-
-### Tasks
-
-1. Use authored battle sprite sheets for the player and each creature.
-2. Preserve all existing battle simulation, action availability, distance, and
-   replay timing.
-3. Build layered pixel-art arena backgrounds by habitat:
-   - Grassland.
-   - Hills.
-   - Forest.
-4. Add foreground, arena floor, midground, and distant-background layers with
-   restrained parallax.
-5. Redesign the distance indicator as a readable track that shows:
-   - Player and creature positions.
-   - Current distance.
-   - Melee and ranged reach.
-6. Add animation beats for:
-   - Forward/backward movement.
-   - Rest.
-   - Melee, ranged, and magic attacks.
-   - Creature chase and retreat.
-   - Miss, dodge, critical hit, defeat, and capture.
-7. Replace emoji attack icons with icons from the shared UI atlas.
-8. Preserve accessible labels and text alternatives for all controls.
-
-### Acceptance Criteria
-
-- Overworld and battle versions of every character are recognizably the same
-  design.
-- The player can understand range state without depending on button tooltips.
-- Battle buttons remain usable at 390x844 and 844x390 without horizontal page
-  scrolling.
-- Results and controls remain readable during animation.
-
-## Phase 6: Cohesive UI System
-
-Create shared UI primitives rather than continuing to style each panel with
-independent inline values.
-
-### Tasks
-
-1. Add centralized design tokens for:
-   - Colors.
-   - Spacing.
-   - Corner shapes.
-   - Borders.
-   - Shadows.
-   - Z-index layers.
-   - Typography.
-2. Add a bundled, offline-safe display font for headings and retain a highly
-   readable body font. A pixel display font may be used selectively; do not use
-   tiny pixel text for paragraphs.
-3. Add a consistent icon atlas for inventory items, tools, resources, combat
-   actions, navigation, build categories, and status indicators.
-4. Replace emoji with shared icons wherever emoji appearance currently varies by
-   operating system.
-5. Create reusable nine-slice or CSS-based pixel-panel treatments for modal,
-   menu, tooltip, button, selected, disabled, warning, and success states.
-6. Restyle hotbar, inventory, build menu, gameplay HUD, world navigator, town
-   interiors, encounter panel, and app chrome from the shared system.
-7. Reduce persistent mobile obstruction:
-   - Keep the context action prominent.
-   - Allow the minimap/status region to collapse or simplify.
-   - Move Admin access out of the normal player-facing control stack in
-     production.
-   - Avoid overlapping the player with fixed controls when possible.
-8. Continue to meet minimum touch-target requirements and safe-area insets.
-
-### Acceptance Criteria
-
-- The same icon, color, and panel state means the same thing everywhere.
-- No essential state is communicated by color alone.
-- Text maintains acceptable contrast over every gameplay background.
-- UI remains operable with keyboard, touch, and screen-reader labels.
-
-## Phase 7: Expand the Approved Style
-
-After the vertical slice is approved, expand in this order:
-
-1. Remaining starter-town buildings and exterior props.
-2. Remaining resources, drops, facilities, and building parts.
-3. Craghopper and hills biome.
-4. Glade Stag and forest biome.
-5. Snarlfox and dangerous-forest treatment.
-6. Player equipment and tool variants.
-7. Town interior scenes and NPC portraits/poses.
-8. Secondary menus, admin surfaces, and diagnostics.
-
-Do not expand a category until its vertical-slice equivalent has passed visual,
-mobile, and performance review.
-
-## Rendering and Performance Requirements
-
-- Preserve `pixelArt`, `roundPixels`, disabled antialiasing, and integer zoom.
-- Keep gameplay coordinates independent from sprite canvas dimensions.
-- Continue using depth based on entity feet/ground contact, not sprite center.
-- Define consistent origins for every asset category.
-- Cull or avoid rendering off-camera decorative objects where practical.
-- Prefer atlases and batched sprites.
-- Avoid allocating new graphics/textures every frame.
-- Destroy transient game objects and timers after effects complete.
-- Treat Canvas renderer compatibility as a fallback requirement unless the
-  project explicitly adopts WebGL-only visuals later.
-- Avoid post-processing that makes pixel edges soft. If color grading is added,
-  verify it at every supported renderer and viewport.
-
-## Suggested File-Level Changes
-
-The implementer should verify the current repository before editing because the
-working tree may contain concurrent feature work.
-
-Likely files to add or change:
-
-- `src/art/proceduralTextures.ts`
-- `src/art/textureKeys.ts` (new)
-- `src/art/assetManifest.ts` (new)
-- `src/art/animations.ts` (new)
-- `src/scenes/WorldScene.ts`
-- `src/scenes/buildMode.ts`
-- `src/ui/encounterPanel.ts`
-- `src/ui/gameplayHud.ts`
-- `src/ui/hotbar.ts`
-- `src/ui/inventoryPanel.ts`
-- `src/ui/townInterior.ts`
-- `src/ui/appChrome.ts`
-- `src/ui/theme.ts` or `src/ui/theme.css` (new)
-- `src/config/platform.ts` only if new presentation tunables are needed
-- `vite.config.ts` for PWA asset inclusion if required
-- `tests/e2e/*` for screenshot and responsive validation
-- `tests/unit/*` for asset-manifest or layout helpers
-
-Do not place presentation-only constants into gameplay balance configuration.
-
-## Testing and Verification
-
-Run verification after each phase rather than waiting until the end.
-
-### Automated
+Updated November 26, 2026. This replaces the original Phaser pixel-art roadmap.
+The primary game is now a Three.js 3D world with first-person and over-the-shoulder
+third-person play. Phaser still hosts the scene and input; overhead survives as an
+admin/debug view. The current visual reference is `docs/art-direction.md`.
+
+## Direction
+
+Painted woodland fantasy: muted earth and sage, worn timber, layered stone,
+warm windows, brass craft and distinctive creatures. Build variety through
+silhouette, proportions, materials and composition before adding small detail.
+The world should reward looking around and make locations recognizable without
+labels. Preserve the gradual rebuilding of Elaris through resident questlines;
+ruined districts must never acquire the appearance of completed restoration.
+
+## Existing foundation
+
+Implemented in the current game (these are not remaining pixel-art tasks):
+
+- Three.js world, articulated characters and creatures, equipment and mounts;
+  first-person hands and an over-the-shoulder third-person camera.
+- Regional palettes, regional tree variants, bounded undergrowth, painted ground,
+  water shading, atmosphere, danger skies and contact/shadow treatments.
+- Carved town gateway, distinct service exteriors and their independent ruins;
+  furnished walk-in rooms, native construction geometry and facility states.
+- Shared woodland interface, local icons and character portraits derived from rigs.
+- Continuous wilderness hills, rivers, lakes, banks and climbable terraced bluffs;
+  matching map contours, cross-border scenery and distance-streamed entities.
+- Elaris-to-Silverfall turf, gravel, limestone and paving surfaces, moss at cliff
+  feet, shallow lakebed and shoreline planting.
+
+The remaining weakness is repetition at landscape scale. Wilderness bluffs have
+largely shared the same footprint, shrinking terrace stack and straight south
+staircase. Colour and surface detail alone cannot give them different identities.
+
+## Priority 1: three mountain formations in one region
+
+Scope approved November 26: prove three distinct formations in one highland
+region before expanding across the world. Use **Ironwatch (0,-3)**, an authored
+mountain destination, so the trial is reachable independently of generated names.
+Do not replace Silverfall or the elemental temple approaches.
+
+### Trial implementation
+
+The deployed implementation contains these three profiles:
+
+| Formation | Silhouette and dimensions | Material identity | Main summit |
+| --- | --- | --- | --- |
+| The Splitback | Sloping faceted slate ridge, 42 x 25 tiles; uneven 9.9/8.8-block peaks and a winding front trail | Cool blue-grey rock, broken seams and pale gravel | 6.6-block resting shelf |
+| Pale Table | Broad weathered mesa, 31 x 34 tiles; scalloped shoulders and a long western rim climb | Pale limestone, quiet sediment bands and muted summit turf | 4.4-block table |
+| The Ember Teeth | Three unequal spires, 29 x 32 tiles; a tight southern notch climb, rock tips up to 11 blocks | Rust-brown fractured faces, broken mineral seams and warm scree | 8.8-block resting ledge |
+
+- Deterministic dry-plot placement stays clear of roads, service precincts and
+  rivers. Backtracking avoids a greedy first placement blocking later profiles.
+  Nominal footprints above can reduce to 85% or 70% on crowded watery seeds;
+  heights and identities remain distinct. Rivers are never filled for the trial.
+- Shared platform contours and optional affine surface heights drive mesh caps,
+  collision, footing, elevation recovery and atlas/minimap contours. Do not add decorative cliffs that players can walk
+  through or invisible collision that does not follow the visible rock.
+- Each formation has its own sloping climb instead of a central staircase.
+  Splitback crosses its shoulder, Pale Table rounds its western rim and the
+  Ember Teeth climb through a tight notch. Ordinary walking
+  reaches each main summit; the lower side tooth is scenery/solid rock rather
+  than a required climb or new quest objective.
+- Three rock materials provide sediment bands, mineral seams and low moss;
+  vertex colours distinguish trails and the mesa's summit turf. Each formation
+  merges into one surface, with no additional textures, lights or render passes.
+- The existing longer clear-weather vista range applies at ground level in
+  Ironwatch so the skyline is visible on approach; danger atmosphere still wins.
+- Save schema 123 / content 93 / world generation 18 first adopted the Ironwatch
+  geography. Existing buildings and salvage retain cleared plots; scattered
+  entities retain their IDs and progress when moved clear of changed faces.
+  Other regions are excluded from this migration. The Splitback refinement uses
+  the same protection in schema 124 / content 94 / world generation 19.
+  Pale Table and Ember Teeth follow in schema 125 / content 95 / world generation
+  20, protecting Ironwatch property and salvage again as their surfaces change.
+
+Core files: `src/content/highlandFormations.ts`,
+`src/content/wildernessLandforms.ts`, `src/three/highlandMaterials.ts`,
+`src/three/wildernessArt.ts`, and `src/simulation/wildernessMigration.ts`.
+
+### Review gate
+
+Deployed November 26 to https://elaris-abb6d.web.app. Review before expanding:
+
+- Distinguish all three by silhouette in a neutral-colour image and by geology
+  at normal first-person walking distance.
+- Capture first person, third person and admin overhead, on desktop and a portrait
+  phone viewport. Inspect stair mouths, cap edges, skyline and material banding.
+- Walk to each main summit without spells. Check side collision, saved elevation,
+  old property, depleted resources, area travel and map contours.
+- Inspect normal/performance graphics and reduced motion. Check draw calls,
+  geometry, near-border memory and frame timings before adding more scenery.
+- Phone viewport emulation establishes layout and shader rendering only. A real
+  phone playtest remains necessary for performance and feel.
+
+Initial trial verification November 26: 1,816 unit tests passed, including a 100-seed placement
+sample and walking all three main summits. Production build and offline precache
+generation pass. All six wilderness browser checks pass on the GPU configuration
+(desktop and phone viewport), including the trial's three camera captures.
+The phone trial uses performance graphics and reduced motion; desktop uses
+quality graphics. Captures were inspected. The initial trial retained stepped
+shelves and stone ascents, replaced by the Priority 2 work below.
+The user approved all three Ironwatch formations after the phone playtest on
+November 26. Regional expansion is implemented below; further numeric phone
+performance profiling remains available when needed.
+The offline entry-size limit is now 5 MiB to accommodate Rollup joining character
+rigs into the roughly 4.3 MB main bundle; no additional remote assets are required.
+
+Automated trial: `tests/unit/highlandFormations.test.ts` plus the Ironwatch case
+in `tests/e2e/wilderness.spec.ts`. GPU review configuration:
+`tests/perf/playwright.highlands.config.ts`; images go to `tmp/highland-trial/`.
+
+## Priority 2: natural approaches and geological transitions
+
+### Natural highland trial — deployed November 26
+
+The Splitback now has a continuous triangulated surface: long sloping shoulders,
+a steeper broken north face, gullies and buttresses, and unequal rocky peaks.
+The central staircase and concentric flat terraces are gone. A broad pale-gravel
+trail makes two switchbacks across the south shoulder and reaches a 6.6-block
+resting shelf between the peaks. Other gentle shoulders can also be explored.
+
+`src/content/splitbackRidge.ts` owns the facets and trail. Optional affine top
+planes on `TemplePlatform` are evaluated by movement, mesh caps and map contours.
+Scaling and clipping retain those planes; protected plots get visible cut faces.
+The ridge renders in one material batch with no internal ground-to-top walls,
+extra lights, remote assets or postprocessing. The third-person collision rays
+include the ridge to keep the lens clear of uphill rock during descent.
+Slate seams are subdued and broken instead of forming a repeated stripe pattern.
+
+Pale Table now has broad scalloped limestone shoulders and a wide, flat, muted
+turf summit. Its gentle western rim path rounds the mesa rather than zigzagging
+across its face. Ember Teeth retain a much taller, narrow silhouette: three
+fractured spires (11 / 8.5 / 6.6 blocks) above a scree apron. Short alternating
+turns through the southern notch reach a small 8.8-block ledge between the teeth.
+Both use continuous facets rather than stacked shelves or stair/pyramid rings.
+All three still climb without spells or jumping.
+
+The common mesher is `src/content/facetedLandform.ts`; each landform owns its
+height profile and route in `splitbackRidge.ts`, `paleTable.ts` or `emberTeeth.ts`.
+The shared mesher preserves Splitback's existing shape. Dense authored surfaces
+use a cached four-tile lookup for movement/footing instead of scanning every
+facet for each query. Third-person collision includes all three formations.
+The mesa/crags omit zero-height corner facets so flat rock does not carpet their
+surroundings. Property clipping still produces visible cut faces.
+
+Checks: 1,819 unit tests pass; production build and PWA precache generation pass.
+All twelve wilderness GPU browser cases pass on desktop and a phone viewport,
+including actual keyboard ascent, saving/reloading on the summit and third-person
+descent with camera-clearance checks.
+The trial captures cover first/third person and debug overhead, including phone
+performance graphics with reduced motion. The user approved their feel in-game
+on the phone. All three are deployed in Ironwatch (0,-3). The live entry
+`index-B_PLJMpf.js` and service worker were verified against the local release.
+
+After reviewing these three treatments:
+
+- Replace repetitive straight staircase approaches selectively with winding
+  climbs, switchbacks, uneven walkable shelves and rock-cut steps.
+- Blend exposed stone through scree and scattered boulders into soil. Use moss
+  and vegetation where moisture and shelter support them.
+- Vary fracture direction, ledge width and erosion across rock families.
+- Keep ascents readable in first person, with generous landings and clear edges.
+  Preserve access without requiring temple rewards unless designed as a new gate.
+- Treat changes to standable terrain as world-generation work with explicit
+  migration and traversal checks, even when motivated by appearance.
+
+## Priority 3: recognizable mountain landmarks
+
+Give selected regions a memorable focal point: split summits, an old watchtower,
+a mineral scar, an exposed crystal seam or a waterfall gorge. Choose landmarks
+to suit the region's history. Place them to frame routes and aid navigation.
+
+Start with one authored landmark after silhouette approval. Optional visual
+landmarks do not imply new harvesting, caves, loot, quests or building restoration.
+Any gameplay extension gets its own content design and saved-state review.
+
+### Old Cinder Quarry — deployed first landmark pass, November 26
+
+Cinderpost (-3,0) now has an abandoned open quarry: pale worked faces beneath a
+broken timber lookout and hoist, fallen angular boulders, low scree, discarded
+boards and cart ruts. A softly edged gravel approach joins the existing trade
+road. Two broad continuous ramps lead up the western benches to the 4.4-block
+lookout rim; no staircase or jump is required. The existing basalt mountains
+retain their approved shapes and climbs.
+
+`src/content/cinderpostQuarry.ts` fits a dry plot around mountains, water, roads
+and the service precinct, turning the entrance toward the road. Shared solids
+own the visible cut faces, boulders, ramps, timber collision and map contours.
+`src/three/cinderpostQuarryArt.ts` batches stone, worn timber, fittings and the
+approach into at most four meshes, with no new textures, lights or render passes.
+The third-person camera checks the quarry stone and timber too.
+
+Schema 127 / content 97 / world generation 22 reconcile Cinderpost only. Existing
+construction, storage and salvage retain clear plots; displaced resources retain
+their state. The quarry stays abandoned. No quests, loot, services or restoration
+steps are added, preserving the resident-led rebuilding plan.
+
+Checks: 1,827 unit tests and the production build/PWA generation pass. Tests cover
+36 placement seeds, real ramp traversal, clipped old property and bounded finite
+meshes. Desktop and portrait-phone browser checks walk from the road, save/reload
+on the rim and descend in third person; captures were inspected. All sixteen
+wilderness GPU browser checks pass across desktop and phone viewport. Deployed to
+https://elaris-abb6d.web.app; live entry `index-BRBHMTb0.js` and the offline service
+worker match the tested build. Await actual-phone review before extending focal
+points elsewhere.
+
+## Priority 4: landscape composition and depth
+
+- Alternate large formations with quieter valleys and open views.
+- Vary ridge direction, scale and spacing; avoid repeated corner placement and
+  identical stacks visible together.
+- Compose distant ridgelines within actual world bounds and the streaming budget.
+  Keep useful silhouettes visible through atmospheric depth without obscuring
+  nearby threats or inventing apparently reachable terrain outside the world.
+- Recheck silhouettes against day, dusk, fog and storms in both player cameras.
+
+## Priority 5: expand the approved terrain language
+
+### Regional highlands — deployed November 26
+
+The user approved the Ironwatch trial and requested the rollout. Other wilderness
+mountain regions now use seeded compositions rather than repeating the three
+reference formations in each area:
+
+| Regional family | Composition | Geology |
+| --- | --- | --- |
+| Ridge country | Two elongated ridge variants with crossing shoulder climbs | Cool slate |
+| Tablelands | Broad mesa variants with gentler rim walks | Pale chalk/limestone |
+| Iron crowns | Uneven spire groups with shorter notch ascents | Weathered ironstone; Cinderpost uses a darker basalt tint |
+| Mixed pass | A ridge, table and crags when dry space permits | Mixed silhouettes with a basalt-tinted regional palette |
+
+Generated neighbours have different families. Cinderpost's authored identity
+overrides its coordinate family. Actual mountain coordinates vary with the seed,
+so a particular world need not contain every family. Wet regions may have fewer
+or smaller formations; water is never filled to make room.
+
+Each plot varies its footprint proportions, height, quarter-turn orientation,
+mirrored approach, curved shoulders and exposed-rock erosion. Climb points follow
+the same transformation and are sampled along the bends. Weathering fades away
+from the trail so the approved walkable routes stay readable and accessible.
+Placement varies across the region and reserves roads, services, landmarks and
+water. Ironwatch, Silverfall and elemental temple approaches retain their terrain.
+Non-mountain biomes keep their existing landforms.
+
+`src/content/regionalHighlands.ts` owns planning, geology, transformations and
+transformed climbs. Regional layouts cache only light plot metadata until solid
+facets are needed. The existing affine surfaces drive meshes, collision, map
+contours, property clipping and third-person camera clearance. Materials batch
+by rock kind. Clear-weather vistas use the longer range in wilderness highlands;
+danger atmosphere still wins. No lights, downloaded assets or render passes added.
+
+Schema 126 / content 96 / world generation 21 adopt only the other wilderness
+highlands. Existing builds, storage and salvage keep clear plots; scattered nodes
+keep IDs, depletion and renewal state when relocated. Ironwatch and non-highland
+saved areas are excluded from the migration. Resident rebuilding is unchanged.
+
+Checks: 1,823 unit tests pass, including dry placement across five seeds, all four
+families, rotated/mirrored cap normals, transformed route ascents across two full
+worlds and old-property preservation. Production build and PWA generation pass.
+All fourteen wilderness GPU browser checks pass on desktop and phone viewport.
+The regional tour captures first/third person and summit overhead, walks each
+family present in seed 731, and saves/reloads on those summits. Existing Ironwatch
+ascent/reload/third-person descent and world-edge checks still pass. The phone
+art tour uses performance graphics and reduced motion. Captures were inspected.
+The regional expansion is deployed to https://elaris-abb6d.web.app. Live entry
+`index-BWLeudYI.js` and the service worker match the local release; its entry is
+precached. Ironwatch's approved formations remain unchanged. Actual-phone
+exploration feedback is pending.
+
+Later work: give meadow, forest, thicket and marsh their own landform vocabulary
+and shoreline treatment, retaining authored hero locations and route reservations.
+
+## Other graphics follow-ups
+
+These follow terrain variety unless a specific readability problem takes priority:
+
+- Improve action anticipation, impacts, tool contact, debris and creature reactions
+  where feedback is weak. Follow `combat-feel-plan.md`; avoid duplicate systems.
+- Review remaining imported assets against the original painted material language.
+- Review equipment, NPC silhouettes and material readability in both player views.
+- Keep polishing mobile HUD obstruction and contrast through the existing shared
+  interface system; retain keyboard, touch and accessible textual labels.
+- Continue streaming/batching work according to measured need in `open-world-plan.md`.
+
+## Engineering and verification rules
+
+- Preserve the gameplay grid, deterministic simulation, inventory, progression,
+  construction and independent resident restoration. A visual goal does not
+  authorize rewriting those systems.
+- The player is prone to motion sickness: no camera shake, head bob, sway, roll,
+  automatic camera movement or sprint FOV changes. New scenery must not require
+  camera animation to be appreciated.
+- Prefer shared geometry/materials, instancing, bounded caches and existing
+  lighting. Do not add per-rock lights, unbounded particles or new postprocessing
+  passes for surface variety. Assets must work offline through the PWA pipeline.
+- Keep geometry, contact, selection and collision aligned. Respect saved cleared
+  plots, service entrances, roads, water and world borders.
+- Verify material ownership/disposal and avoid patching shared ground materials
+  with terrain deformation twice.
+- Use targeted geometry, movement and save tests, then the full unit suite and
+  production build. Run real browser captures and inspect them; a passing shader
+  compile is not visual approval.
+- Review first/third person at desktop, portrait phone and short landscape sizes;
+  use admin overhead to diagnose contours rather than as the primary art target.
+
+Verified Windows commands:
 
 ```powershell
-npm run typecheck
-npm run test
-npm run build
-npm run test:e2e
+npm.cmd run typecheck
+npm.cmd test -- --configLoader native
+npm.cmd run build -- C:/Users/jeddo/OneDrive/Desktop/Programs/2d-mmorpg --configLoader native
+npx.cmd playwright test --config tests/perf/playwright.highlands.config.ts
 ```
 
-Add targeted tests for:
-
-- Texture manifest completeness.
-- Sprite-sheet frame validation.
-- Animation-key registration.
-- Responsive layout helpers.
-- Missing-asset fallback behavior.
-- PWA build inclusion of production assets.
-
-Add screenshot coverage for the agreed baseline viewports. Use stable saves or
-fixtures so screenshot scenes are deterministic. Mask or disable nondeterministic
-ambient effects during screenshot tests.
-
-### Manual Visual QA
-
-At minimum, inspect:
-
-- 390x844 portrait.
-- 844x390 landscape.
-- 768x1024 tablet.
-- 1280x720 desktop.
-- 1920x1080 desktop.
-- 2x, 3x, and 4x camera zoom tiers.
-- Canvas and WebGL renderers where available.
-- Normal and reduced-motion settings.
-- Offline/PWA-loaded assets.
-
-Check for:
-
-- Blurred or uneven pixels.
-- Incorrect origins and depth sorting.
-- Sprite clipping at camera edges.
-- UI overlap with safe areas and controls.
-- Low contrast or color-only state.
-- Terrain seams and obvious repetition.
-- Animation/state mismatches.
-- Missing textures after WebGL context restoration.
-- Memory or object-count growth during repeated effects.
-
-## Definition of Done for the Vertical Slice
-
-The vertical slice is complete when:
-
-1. The player, Tuftle, Blacksmith, core resources, grassland terrain, HUD, and
-   Tuftle battle all follow one documented art direction.
-2. The player and interactive objects remain immediately readable on the
-   smallest supported phone viewport.
-3. The battle screen no longer appears to belong to a different visual style.
-4. Terrain no longer reads as one visibly repeated grass tile or square biome
-   blocks.
-5. Core actions have animation and feedback without changing simulation.
-6. Authored art loads offline and has safe procedural fallback during migration.
-7. Existing gameplay tests still pass.
-8. New asset, responsive, and screenshot checks pass.
-9. No persistent save-schema or gameplay-balance changes were introduced.
-10. The approved vertical-slice conventions are documented well enough to scale
-    to the remaining content.
-
-## Recommended Execution Order for an Implementation Agent
-
-1. Read this document and inspect the current dirty worktree before editing.
-2. Read `README.md`, `src/main.ts`, `src/config/platform.ts`,
-   `src/art/proceduralTextures.ts`, `src/scenes/WorldScene.ts`, and
-   `src/ui/encounterPanel.ts` completely.
-3. Run the existing test suite and capture baseline screenshots.
-4. Complete Phase 0 and obtain art-direction approval.
-5. Implement the minimum Phase 1 asset pipeline.
-6. Produce the Phase 2 vertical-slice terrain, resource, and Blacksmith art.
-7. Add the Phase 3 player and Tuftle animation contracts.
-8. Add Phase 4 feedback effects.
-9. Unify the Tuftle battle in Phase 5.
-10. Apply the Phase 6 UI system only to vertical-slice surfaces.
-11. Run all automated and manual verification.
-12. Present comparison screenshots and obtain approval before Phase 7 expansion.
-
-When working in a dirty tree, preserve unrelated user changes, avoid broad
-mechanical rewrites, and keep each phase reviewable as a focused change set.
+Keep results and remaining review gaps current here. Ironwatch and the regional
+highland expansion and Old Cinder Quarry are deployed. The user's phone review
+comes before another landmark rollout.

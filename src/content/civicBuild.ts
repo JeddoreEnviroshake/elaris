@@ -4,7 +4,7 @@ import type { NpcId } from './npcs';
 /**
  * The civic rebuild of Elaris (shared-elaris-plan.md). After the fall, the
  * core town's buildings are rebuilt in stages from authored outlines. Each
- * stage is one "lay": a large amount of one material plus one Cornerstone.
+ * stage is one "lay": a large amount of one material plus one Elarium.
  *
  * Single player first: the save is the ledger, a "day" is a survival cycle,
  * and every stage needs one lay. The shared version multiplies lays per stage
@@ -77,7 +77,7 @@ export function isCharterDistrictId(value: unknown): value is CharterDistrictId 
 /**
  * The charter vote (shared-elaris-plan.md, Phase 6). Once Ironwatch is
  * complete, a charter stone for each unopened district stands in the Elaris
- * square. Cornerstone pledged at a stone counts toward that charter; the first
+ * square. Elarium pledged at a stone counts toward that charter; the first
  * to reach the target opens next, and pledges at the others carry over.
  * Single player: a small target, since the player is the whole town.
  */
@@ -245,7 +245,7 @@ export function civicBuildingTotalLays(building: CivicBuildingDefinition): numbe
 }
 
 /**
- * Where Cornerstone comes from. Counters, never rolls: every source is a
+ * Where Elarium comes from. Counters, never rolls: every source is a
  * player action that already exists. Tuned so an ordinary session earns about
  * one day's cap.
  */
@@ -259,7 +259,7 @@ export const CORNERSTONE_REWARDS = {
   /** Kael's trial, the first one reported each day. */
   trialDaily: 1,
 } as const;
-/** Raiders defeated per Cornerstone. */
+/** Raiders defeated per Elarium. */
 export const CORNERSTONE_RAIDER_KILLS = 25;
 
 export interface CivicProgressState {
@@ -272,9 +272,9 @@ export interface CivicProgressState {
   /** The day `laysToday` counts, and how many lays were made in it. */
   day: number;
   laysToday: number;
-  /** Raiders defeated toward the next Cornerstone. */
+  /** Raiders defeated toward the next Elarium. */
   raiderKills: number;
-  /** Cornerstone pledged at each district's charter stone (the charter vote). */
+  /** Elarium pledged at each district's charter stone (the charter vote). */
   charterPledges: Record<CharterDistrictId, number>;
   /** Charters in the order they filled: the order those districts open. */
   charterOrder: CharterDistrictId[];

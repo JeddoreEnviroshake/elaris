@@ -122,6 +122,8 @@ describe('pursuit and permanent Elaris rebuilding', () => {
     const state = night(); state.restoration.fallenAtTick = 1; state.player.level = 8;
     const raider = enemy(state, 'scavenger', 85 * 16, 85 * 16); raider.chasingPlayer = true;
     const hp = state.player.hp; advanceRaid(state);
+    // A Scavenger telegraphs: run on to the impact of the swing it began.
+    state.tick = raider.impactTick ?? state.tick; advanceRaid(state);
     expect(state.player.hp).toBeLessThan(hp);
   });
 

@@ -5,7 +5,7 @@ import { AREA_SPELLS, SPELL_BURN_PULSE_TICKS } from '../../src/content/spells';
 import { migrateToCurrent } from '../../src/persistence/migrations';
 import { castSelectedMagic } from '../../src/simulation/magicAbilities';
 import {
-  equipMagic, equippedMagic, magicForRuneKey, selectedMagic, unequipMagic, unlockMagic,
+  equipMagic, equippedMagic, magicDescription, magicForRuneKey, selectedMagic, unequipMagic, unlockMagic,
 } from '../../src/simulation/magicStatus';
 import { advanceRoamers } from '../../src/simulation/raids';
 import { advanceSpellField, areaSpellDamage, groundSpellPoint, takeSpellHits } from '../../src/simulation/spellAreas';
@@ -208,5 +208,48 @@ describe('Meteor', () => {
     castSelectedMagic(state, aim);
     run(state, AREA_SPELLS.meteor.delayTicks! + 1);
     expect(state.resourceNodes[0]!.hp).toBe(state.resourceNodes[0]!.maxHp);
+  });
+});
+
+describe('spell Global Values', () => {
+  it('casts with the published numbers rather than the shipped ones', () => {
+    const state = world();
+    learn(state, 'flame-nova', 'shield', 'levitation'); state.selectedMagic = 'flame-nova';
+    const nova = state.gameBalance.spells.area['flame-nova'];
+    nova.manaCost = 3; nova.baseDamage = 50; nova.bonusScaleBps = 0; nova.burnDamage = 0;
+    state.raiders.push(raider('near', 600 + TILE_SIZE, 600));
+    expect(castSelectedMagic(state, aim).ok).toBe(true);
+    expect(state.player.mana).toBe(57);
+    expect(state.raiders[0]!.maxHp - state.raiders[0]!.hp).toBe(50);
+    expect(isSpellBurning(state, 'raider', 'near')).toBe(false);
+
+    state.gameBalance.spells.shield.manaCost = 1; state.gameBalance.spells.shield.durationTicks = 90;
+    state.selectedMagic = 'shield'; state.actionCooldownUntilTick = 0;
+    expect(castSelectedMagic(state, aim).ok).toBe(true);
+    expect(state.player.mana).toBe(56);
+    expect(state.magicShieldUntilTick).toBe(state.tick + 90);
+  });
+
+  it('migrates a v121 save onto the shipped spell values', () => {
+    const old = world() as unknown as Record<string, unknown>;
+    const balance = { ...(old['gameBalance'] as Record<string, unknown>) };
+    delete balance['spells'];
+    old['gameBalance'] = balance;
+    const meta = { saveVersion: 121, worldGenVersion: WORLD_GEN_VERSION, contentVersion: CONTENT_VERSION, appVersion: APP_VERSION, savedAt: 0 };
+    const migrated = migrateToCurrent({ meta, state: old }).save.state as GameState;
+    expect(migrated.gameBalance.spells.area.meteor.baseDamage).toBe(AREA_SPELLS.meteor.baseDamage);
+    expect(migrated.gameBalance.spells.levitation.liftMilliblocks).toBe(1800);
+  });
+
+  it('describes each rune with its tuned numbers', () => {
+    const state = world();
+    expect(magicDescription(state, 'chain-lightning')).toContain('6 MP');
+    expect(magicDescription(state, 'shield')).toBe('Invincible for 5 seconds · 10 MP');
+    state.gameBalance.spells.area['chain-lightning'].manaCost = 9;
+    state.gameBalance.spells.levitation.manaPerSecond = 0;
+    state.gameBalance.spells.area.meteor.burnDamage = 0;
+    expect(magicDescription(state, 'chain-lightning')).toContain('9 MP');
+    expect(magicDescription(state, 'levitation')).toMatch(/free$/);
+    expect(magicDescription(state, 'meteor')).not.toContain('burning');
   });
 });

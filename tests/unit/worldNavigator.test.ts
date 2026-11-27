@@ -37,21 +37,6 @@ afterEach(() => {
 });
 
 describe('worldCoordinates', () => {
-  it('shows the nearby destination even with the map collapsed and clears after leaving the edge', () => {
-    const state = createInitialState(42);
-    state.player.x = 153 * TILE_SIZE; state.player.y = 40 * TILE_SIZE;
-    const navigator = new WorldNavigator(document.body, state);
-    const cue = document.querySelector<HTMLElement>('[data-area-approach]')!;
-    expect(cue.textContent).toBe('East: Verdant Reach ahead');
-    document.querySelector<HTMLButtonElement>('[data-map-toggle]')!.click();
-    expect(cue.style.display).toBe('block');
-    state.player.x = 80 * TILE_SIZE;
-    navigator.refresh(true);
-    expect(cue.style.display).toBe('none');
-    navigator.destroy();
-    expect(document.querySelector('[data-area-approach]')).toBeNull();
-  });
-
   it('maps source-pixel positions to the 160-tile navigation grid', () => {
     expect(worldCoordinates(0, 0)).toEqual({ x: 0, y: 0 });
     expect(worldCoordinates(1280, 1280)).toEqual({ x: 80, y: 80 });
@@ -132,17 +117,12 @@ describe('quest disclosure', () => {
     navigator.destroy();
   });
 
-  it('collapses only the map with minus, keeps plus available, and opens the atlas from the map', () => {
+  it('keeps the mini map always on with no hide toggle, and opens the atlas from the map', () => {
     const navigator = new WorldNavigator(document.body, createInitialState(123));
     const map = document.querySelector<HTMLElement>('[data-world-map-frame]')!;
-    const toggle = document.querySelector<HTMLButtonElement>('[data-map-toggle]')!;
-    toggle.click();
-    expect(map.style.display).toBe('none');
-    expect(toggle.textContent).toBe('+');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('[data-map-toggle]')).toBeNull();
+    expect(map.style.display).not.toBe('none');
     expect(navigator.largeMapOpen).toBe(false);
-    toggle.click();
-    expect(map.style.display).toBe('block');
     map.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     expect(navigator.largeMapOpen).toBe(true);
     navigator.destroy();
@@ -170,24 +150,26 @@ describe('quest disclosure', () => {
     navigator.destroy();
   });
 
-  it('zooms the large map with the scroll wheel and resets when reopened', () => {
+  it('zooms the whole bordered large map with the scroll wheel and resets when reopened', () => {
     const state = createInitialState(123);
     const navigator = new WorldNavigator(document.body, state);
     document.querySelector<HTMLButtonElement>('[aria-label="Open full-screen map"]')!.click();
-    const viewport = document.querySelector<HTMLElement>('[data-world-map-viewport]')!;
-    const canvas = viewport.querySelector('canvas')!;
-    expect(canvas.style.transform).toBe('');
+    const frame = document.querySelector<HTMLElement>('[data-world-map-zoom-frame]')!;
+    const canvas = frame.querySelector('canvas')!;
+    expect(frame.contains(document.querySelector('[data-world-map-viewport]'))).toBe(true);
+    expect(frame.style.transform).toBe('');
 
-    viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, clientX: 0, clientY: 0, cancelable: true }));
-    expect(canvas.style.transform).toMatch(/scale\(1\.8/);
+    frame.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, clientX: 0, clientY: 0, cancelable: true }));
+    expect(frame.style.transform).toMatch(/scale\(1\.8/);
+    expect(canvas.style.transform).toBe('');
     for (let notch = 0; notch < 10; notch += 1) {
-      viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, cancelable: true }));
+      frame.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, cancelable: true }));
     }
-    expect(canvas.style.transform).toContain('scale(5)');
+    expect(frame.style.transform).toContain('scale(5)');
 
     document.querySelector<HTMLButtonElement>('[aria-label="Close large map"]')!.click();
     document.querySelector<HTMLButtonElement>('[aria-label="Open full-screen map"]')!.click();
-    expect(canvas.style.transform).toBe('');
+    expect(frame.style.transform).toBe('');
     navigator.destroy();
   });
 

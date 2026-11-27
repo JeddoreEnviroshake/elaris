@@ -87,14 +87,14 @@ export function performMaraAction(state: GameState, action: MaraAction): Restora
   if (npcIsDead(state, 'mara-smith')) return { ok: true, message: {
     accept: 'Mara’s ghost remembers her tool roll beneath the old forge doorway. Her story can still be finished. Rebuild Elaris has the directions.',
     'recover-tools': 'You recover Mara’s worn hammer and tool roll. Bring them and 3 iron ore to her ghost inside the old forge in Elaris.',
-    'forge-fittings': 'The ghost guides your hands through the remembered work. The replacement fittings are ready, with a Cornerstone for the new forge. Lay its first piece at the old forge.',
+    'forge-fittings': 'The ghost guides your hands through the remembered work. The replacement fittings are ready, with an Elarium for the new forge. Lay its first piece at the old forge.',
     'repair-forge': 'The forge stands again. Install the fittings to finish Mara’s unfinished business.',
     'light-forge': 'The forge is restored and Mara’s story is complete. She remains a ghost, and her smithing services stay closed. The other districts still need you.',
   }[action] };
   return { ok: true, message: {
     accept: 'Mara asks you to recover her old tool roll from the forge doorway in Elaris. Rebuild Elaris has the directions.',
     'recover-tools': 'Beneath the ash you find a worn hammer and tool roll. Mara’s initials are stitched inside. Bring them and 3 iron ore to Cinderpost.',
-    'forge-fittings': 'Mara unfolds her tools and strikes the first clear note since the fall. Replacement fittings are ready, and she presses a Cornerstone into your hand for the new forge.',
+    'forge-fittings': 'Mara unfolds her tools and strikes the first clear note since the fall. Replacement fittings are ready, and she presses an Elarium into your hand for the new forge.',
     'repair-forge': 'The forge stands again. Install the saved fittings to welcome Mara home.',
     'light-forge': 'The forge glows again. Mara has returned to Elaris; her smithing services and the public workbench are open. The other districts still need you.',
   }[action] };
@@ -103,7 +103,7 @@ export function performMaraAction(state: GameState, action: MaraAction): Restora
 export interface ResidentAction { resident: ResidentId; step: number }
 /** Lay one piece into a civic building the player stands beside (shared-elaris-plan.md). */
 export interface CivicAction { civic: CivicBuildingId }
-/** Pledge one Cornerstone at a district's charter stone in the Elaris square. */
+/** Pledge one Elarium at a district's charter stone in the Elaris square. */
 export interface CharterAction { charter: CharterDistrictId }
 export type RestorationAction = MaraAction | ResidentAction | CivicAction | CharterAction;
 export function companionVictoryCount(state: GameState): number {
@@ -189,7 +189,7 @@ export function performResidentAction(state: GameState, action: ResidentAction):
   for (const [resource, amount] of cost) { state.inventory[resource] -= amount; reconcileResourceStacks(state, resource); }
   progress.step++;
   if (chapter.steps[progress.step]?.challenge) progress.challengeWinsAtStart = companionVictoryCount(state);
-  // The step before the rebuild hands over the Cornerstone its lay needs.
+  // The step before the rebuild hands over the Elarium its lay needs.
   if (chapter.steps[progress.step]?.id === 'rebuild') grantCornerstone(state, CORNERSTONE_REWARDS.chapterReport);
   if (progress.step === chapter.steps.length) grantCornerstone(state, CORNERSTONE_REWARDS.chapterComplete);
   return { ok: true, message: `${laid}${step.result}` };

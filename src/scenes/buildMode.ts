@@ -9,7 +9,7 @@ import { effectiveBoundaryEdge, effectiveBuildingDimensions, effectiveDimensions
 import type { BuildPlacementPresentation } from '../three/presentationState';
 import { buildableById, checkPlacement, clampTileToBounds, defaultGhostTile, defaultBoundaryEdgeFromFacing, placeBuilding, placementTargetFromWorld, undoBuildingPlacement, type BuildableDefinition, type BuildableId, type PlacementCheck, type PlaceResult } from './buildPlacement';
 import { nearestBuilding, nextBuildingInDirection } from './deleteSelection';
-import { upgradeTarget } from '../simulation/partUpgrades';
+import { partUpgradeBlockedReason, upgradeTarget } from '../simulation/partUpgrades';
 import { batchCost, defaultPlacementShape, orderedBuildRequests, checkBuildBatch, placeBuildBatch, shapedBuildRequests, undoBuildGroup, type BuildRequest, type PlacementShape } from '../simulation/batchBuilding';
 export interface BatchPreview { mode: PlacementShape; anchored: boolean; count: number; cost: ReturnType<typeof batchCost>; fixed: boolean }
 
@@ -148,7 +148,10 @@ export class BuildModeController {
     };
   }
 
-  /** Red silhouette for the selected building, mirroring the blocked-ghost read in 3D. */
+  /**
+   * Silhouette for the selected building. Delete reads red; Upgrade reads
+   * green when the upgrade can go ahead now (blueprint, range, materials).
+   */
   getSelectionPresentationState(): BuildPlacementPresentation | null {
     const building = this.selectedBuildingId
       ? this.state.buildings.find((candidate) => candidate.id === this.selectedBuildingId)
@@ -173,7 +176,7 @@ export class BuildModeController {
       boundaryEdge: def.layer === 'boundary' ? effectiveBoundaryEdge(building) : null,
       environmentKind: building.environmentKind ?? null,
       layer: def.layer,
-      valid: false,
+      valid: this.upgradeMode && partUpgradeBlockedReason(this.state, building) === null,
       message: '',
       blockedCells: [],
     };
@@ -259,6 +262,19 @@ export class BuildModeController {
     }
     // The tap is consumed either way: Delete mode never gathers or swings.
     return true;
+  }
+
+  /**
+   * First person: light exactly the part under the crosshair, or nothing. A
+   * part Upgrade Mode cannot raise (already metal) still blocks the view, so
+   * it clears the cursor rather than letting a part behind it light up.
+   */
+  aimDeleteAtBuilding(hit: BuildingState | null): void {
+    if (!this.deleting) return;
+    const building = hit && (this.cursorPurpose === 'delete' || upgradeTarget(buildableById(hit.definitionId)) !== null) ? hit : null;
+    if ((building?.id ?? null) === this.selectedBuildingId) return;
+    this.setSelectedBuilding(building?.id ?? null);
+    this.callbacks.onDeleteTarget(building);
   }
 
   /** Re-anchor the cursor after the world changed under it (a demolition, a load). */

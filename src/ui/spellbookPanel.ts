@@ -2,7 +2,7 @@ import { setTempleRuneIcon } from './templeIcons';
 import { div, uiButton } from './controls';
 import {
   MAGIC_ABILITIES, MAGIC_LOADOUT_SLOTS, MAGIC_UNLOCK_SOURCE, equipMagic, equippedMagic, isMagicUnlocked,
-  loadoutLockedReason, unequipMagic, type MagicAbility, type MagicElement,
+  loadoutLockedReason, magicDescription, unequipMagic, type MagicAbility, type MagicElement,
 } from '../simulation/magicStatus';
 import type { GameState } from '../simulation/state';
 
@@ -138,7 +138,7 @@ export class SpellbookPanel {
     const name = div({ fontWeight: '700' });
     name.textContent = slot >= 0 ? `${ability.label} · slot ${slot + 6}` : ability.label;
     const detail = div({ fontSize: '11px', opacity: '.8' });
-    detail.textContent = earned ? ability.description : `Locked · ${MAGIC_UNLOCK_SOURCE[id] ?? 'not yet earned'}`;
+    detail.textContent = earned ? magicDescription(this.state, id) : `Locked · ${MAGIC_UNLOCK_SOURCE[id] ?? 'not yet earned'}`;
     text.append(name, detail);
     row.append(icon, text);
     if (earned) {

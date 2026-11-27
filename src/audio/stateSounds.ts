@@ -1,5 +1,6 @@
 import type { GameState } from '../simulation/state';
-import type { SfxCue } from './sfxCatalog';
+import { selectedMagic } from '../simulation/magicStatus';
+import { SPELL_CUES, type SfxCue } from './sfxCatalog';
 
 export type SoundSurface = 'grass' | 'wood' | 'stone';
 export type SoundStrikeKind = 'melee' | 'ranged' | 'magic';
@@ -28,6 +29,17 @@ export interface SoundFrame {
   readonly gatheredStone: number;
   readonly gatheredFiber: number;
   readonly defeated: boolean;
+  /**
+   * Newest telegraph timers across live raiders (simulation/enemyWindup). Each
+   * only ever rises when a new wind-up starts, a swing is dodged (the raider
+   * opens) or a counter lands (it staggers), so a rise is the event.
+   */
+  readonly latestWindupTick: number;
+  readonly latestOpenTick: number;
+  readonly latestStaggerTick: number;
+  readonly mana: number;
+  /** The rune a magic strike casts. */
+  readonly spell: string;
   /** Changes every time the player starts a swing, shot or cast. */
   readonly strikeId: number | null;
   readonly strikeKind: SoundStrikeKind | null;
@@ -41,6 +53,12 @@ export interface SoundFrameContext {
 export function soundFrameFrom(state: GameState, context: SoundFrameContext): SoundFrame {
   const player = state.player;
   const collected = state.resourcesCollected;
+  let latestWindupTick = 0, latestOpenTick = 0, latestStaggerTick = 0;
+  for (const raider of state.raiders) {
+    latestWindupTick = Math.max(latestWindupTick, raider.windupStartTick ?? 0);
+    latestOpenTick = Math.max(latestOpenTick, raider.openUntilTick ?? 0);
+    latestStaggerTick = Math.max(latestStaggerTick, raider.staggerUntilTick ?? 0);
+  }
   return {
     x: player.x,
     y: player.y,
@@ -58,6 +76,11 @@ export function soundFrameFrom(state: GameState, context: SoundFrameContext): So
     gatheredStone: collected.stone + collected['iron-ore'],
     gatheredFiber: collected.fiber,
     defeated: state.pendingRespawn !== null,
+    latestWindupTick,
+    latestOpenTick,
+    latestStaggerTick,
+    mana: player.mana,
+    spell: selectedMagic(state),
     strikeId: context.strike?.id ?? null,
     strikeKind: context.strike?.kind ?? null,
   };
@@ -81,6 +104,10 @@ export class StateSoundWatcher {
     if (!before) return [];
     const cues: SfxCue[] = [];
 
+    if (before.defeated && !frame.defeated) {
+      this.stride = 0;
+      return ['respawn'];
+    }
     if (frame.defeated && !before.defeated) {
       this.stride = 0;
       return ['defeat'];
@@ -97,10 +124,17 @@ export class StateSoundWatcher {
     }
 
     if (frame.strikeId !== null && frame.strikeId !== before.strikeId && frame.strikeKind) {
-      cues.push(`strike-${frame.strikeKind}`);
+      // A cast spends mana (Levitation toggles free); a staff swing doesn't.
+      const spellCue = SPELL_CUES[frame.spell as keyof typeof SPELL_CUES];
+      const cast = frame.strikeKind === 'magic' && spellCue && (frame.mana < before.mana || frame.spell === 'levitation');
+      cues.push(cast ? spellCue : `strike-${frame.strikeKind}`);
     }
+    if (frame.latestWindupTick > before.latestWindupTick) cues.push('enemy-windup');
+    if (frame.latestOpenTick > before.latestOpenTick) cues.push('dodge');
+    if (frame.latestStaggerTick > before.latestStaggerTick) cues.push('counter');
     if (frame.gatheredWood > before.gatheredWood) cues.push('gather-wood');
-    if (frame.gatheredStone > before.gatheredStone) cues.push('gather-stone');
+    // Stone and ore only yield when the node breaks; each swing is resourceHit.
+    if (frame.gatheredStone > before.gatheredStone) cues.push('stone-break');
     if (frame.gatheredFiber > before.gatheredFiber) cues.push('gather-fiber');
 
     const hurt = before.hp - frame.hp;

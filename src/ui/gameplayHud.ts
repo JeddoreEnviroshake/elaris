@@ -1,8 +1,9 @@
 import { equipmentDefinition } from '../content/equipment';
 import { commissionBoardOffers } from '../presentation/commissionBoard';
 import { NpcServiceActions } from './npcServiceActions';
-import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, selectedMagic, isLevitating, magicShieldActive } from '../simulation/magicStatus';
-import { AREA_SPELLS, isAreaSpell } from '../content/spells';
+import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, selectedMagic, isLevitating, magicShieldActive, levitationPayment, magicDescription, spellBalance } from '../simulation/magicStatus';
+import { isAreaSpell } from '../content/spells';
+import { areaSpellDefinition } from '../simulation/spellAreas';
 import { lightningDamage } from '../simulation/playerArrows';
 import { CodexPanel } from './codexPanel';
 import { hasStartedTaming } from '../simulation/codex';
@@ -2082,18 +2083,19 @@ export class GameplayHud {
     const shielded = magicShieldActive(this.state);
     this.magicButton.firstChild!.textContent = `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : ability.label}`;
     this.magicButton.setAttribute('aria-label', ability.id === 'lightning' ? 'Cast Bolt' : `${ability.id === 'levitation' && levitating ? 'End' : 'Cast'} ${ability.label}`);
-    const area = isAreaSpell(ability.id) ? AREA_SPELLS[ability.id] : null;
+    const area = isAreaSpell(ability.id) ? areaSpellDefinition(this.state, ability.id) : null;
+    const tunedSpells = spellBalance(this.state);
     this.magicCost.textContent = ability.id === 'lightning' ? `${spell.manaCost} MP`
       : area ? `${area.manaCost} MP`
       : ability.id === 'fireball' ? `${this.state.player.mana} MP / DMG`
-      : ability.id === 'levitation' ? levitating ? 'Active · 5 MP/s' : '5 MP/s'
-      : shielded ? `${Math.ceil(((this.state.magicShieldUntilTick ?? 0) - this.state.tick) / 60)}s left` : '10 MP';
+      : ability.id === 'levitation' ? `${levitating ? 'Active · ' : ''}${tunedSpells.levitation.manaPerSecond} MP/s`
+      : shielded ? `${Math.ceil(((this.state.magicShieldUntilTick ?? 0) - this.state.tick) / 60)}s left` : `${tunedSpells.shield.manaCost} MP`;
     this.magicButton.title = ability.id === 'lightning'
       ? `Bolt · ${lightningDamage(this.state, 'creature')} damage vs creatures · ${spell.manaCost} MP · hold to repeat`
-      : ability.description;
-    const cost = ability.id === 'lightning' ? spell.manaCost : area ? area.manaCost : ability.id === 'shield' ? 10 : ability.id === 'levitation' && levitating ? 0 : 1;
+      : magicDescription(this.state, ability.id);
+    const cost = ability.id === 'lightning' ? spell.manaCost : area ? area.manaCost : ability.id === 'shield' ? tunedSpells.shield.manaCost : ability.id === 'levitation' ? levitating ? 0 : levitationPayment(this.state).mana : 1;
     this.magicButton.disabled = !isMagicUnlocked(this.state, ability.id);
-    if (this.magicButton.disabled) this.magicButton.title = MAGIC_UNLOCK_SOURCE[ability.id] ?? ability.description;
+    if (this.magicButton.disabled) this.magicButton.title = MAGIC_UNLOCK_SOURCE[ability.id] ?? magicDescription(this.state, ability.id);
     this.magicButton.style.opacity = !this.magicButton.disabled && this.state.player.mana >= cost ? '1' : '0.55';
     this.actionButton.disabled = false;
     this.actionButton.style.opacity = '1';

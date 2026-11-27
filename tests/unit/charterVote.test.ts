@@ -51,7 +51,7 @@ describe('charter vote (single player)', () => {
 
   it('opens the first charter to fill, and keeps pledges at the others', () => {
     const state = voteOpen();
-    expect(pledgeCharter(state, 'hollowmarch')).toEqual({ ok: true, message: `Pledged to Hollowmarch: 1/${CHARTER_PLEDGE_TARGET} Cornerstone.` });
+    expect(pledgeCharter(state, 'hollowmarch')).toEqual({ ok: true, message: `Pledged to Hollowmarch: 1/${CHARTER_PLEDGE_TARGET} Elarium.` });
     expect(state.inventory.cornerstone).toBe(19);
     for (let pledge = 1; pledge < CHARTER_PLEDGE_TARGET; pledge++) pledgeCharter(state, 'verdant');
     expect(pledgeCharter(state, 'verdant').message).toBe('The Verdant Reach charter is filled. Verdant Reach is open: raise its waystone first.');
@@ -76,10 +76,10 @@ describe('charter vote (single player)', () => {
     expect(isDistrictOpen(state, 'stillwater')).toBe(true);
   });
 
-  it('needs Cornerstone, and a pledge needs the player at the stones in the Elaris square', () => {
+  it('needs Elarium, and a pledge needs the player at the stones in the Elaris square', () => {
     const state = voteOpen();
     state.inventory.cornerstone = 0;
-    expect(charterPledgeBlockedReason(state, 'sylvaren')).toBe('Needs 1 Cornerstone.');
+    expect(charterPledgeBlockedReason(state, 'sylvaren')).toBe('Needs 1 Elarium.');
     state.inventory.cornerstone = 2;
     enterWorldArea(state, 0, 0);
     state.player.x = 40 * 16; state.player.y = 40 * 16;

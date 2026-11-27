@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { TemplePlatform } from '../content/templeElevation';
+import { platformTopAt } from '../content/templeElevation';
 import { silverfallLakeDistance } from '../content/silverfall';
 
 export function platformContour(p: TemplePlatform): readonly { x: number; y: number }[] {
@@ -11,7 +12,13 @@ export function silverfallCapGeometry(p: TemplePlatform): THREE.BufferGeometry {
   const points = platformContour(p), contour = points.map(v => new THREE.Vector2(v.x, v.y));
   const triangles = THREE.ShapeUtils.triangulateShape(contour, []);
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points.flatMap(v => [v.x, p.top / 1000 + .012, v.y]), 3));
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points.flatMap(v => [v.x, platformTopAt(p, v.x, v.y) / 1000 + .012, v.y]), 3));
+  if (p.surfacePlane) {
+    const limestoneTurf = p.id.startsWith('highland-limestone-mesa-') && p.top >= 4300
+      && Math.hypot(p.surfacePlane[0], p.surfacePlane[1]) < 100;
+    const color = p.surfaceTrail ? [1.29, 1.25, 1.08] : limestoneTurf ? [.72, .82, .61] : [1, 1, 1];
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(points.flatMap(() => color), 3));
+  }
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(points.flatMap(v => [v.x / 3, v.y / 3]), 2));
   geometry.setIndex(triangles.flatMap(t => [t[2]!, t[1]!, t[0]!])); geometry.computeVertexNormals(); return geometry;
 }
@@ -25,7 +32,7 @@ export function silverfallCliffGeometry(p: TemplePlatform): THREE.BufferGeometry
     const v = contour[i % contour.length]!, previous = contour[(i + contour.length - 1) % contour.length]!, next = contour[(i + 1) % contour.length]!;
     const dx = next.x - previous.x, dz = next.y - previous.y, length = Math.hypot(dx, dz) || 1;
     const shift = p.id.includes(':') ? 0 : shifts[level]! * (.7 + .3 * Math.sin(i * 2.1));
-    return [v.x + dz / length * shift, (p.bottom + (p.top - p.bottom) * levels[level]!) / 1000, v.y - dx / length * shift];
+    return [v.x + dz / length * shift, (p.bottom + (platformTopAt(p, v.x, v.y) - p.bottom) * levels[level]!) / 1000, v.y - dx / length * shift];
   };
   for (let band = 0; band < 3; band++) for (let i = 0; i < contour.length; i++) {
     const a = ring(i, band), b = ring(i + 1, band), c = ring(i, band + 1), d = ring(i + 1, band + 1);

@@ -52,7 +52,7 @@ export interface KaelTrialDefinition {
 
 /**
  * Kael's trials: defeat raiders anywhere before the deadline, then report. The
- * first win each day also pays a Cornerstone. (The arena-ring wave version in
+ * first win each day also pays an Elarium. (The arena-ring wave version in
  * the plan is a later step; this one uses the raids the world already has.)
  */
 export const KAEL_TRIALS: readonly KaelTrialDefinition[] = [
@@ -77,7 +77,7 @@ export interface TownServicesState {
   /** Lifetime raider defeats; trials count from a baseline. */
   raidersDefeated: number;
   trial: { tier: 1 | 2 | 3; baseline: number; deadlineDay: number } | null;
-  /** The day a trial last paid its Cornerstone. */
+  /** The day a trial last paid its Elarium. */
   trialCornerstoneDay: number | null;
   trialsWon: number;
   /** Beacon Blessings bought at Stillwater and not yet spent; each doubles the next death cache's time. */

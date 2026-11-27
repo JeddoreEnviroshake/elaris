@@ -8,6 +8,7 @@ import { disposeRouteSurfaces } from './routeSurfaces';
 import { buildWildernessSteps } from './wildernessArt';
 import { isWildernessArea } from '../content/worldGeography';
 import { wildernessBluffs } from '../content/wildernessLandforms';
+import { HIGHLAND_TRIAL_AREA } from '../content/highlandFormations';
 import { RaidEmergenceArt } from './raidEmergenceArt';
 import { RAID_RISE_TICKS } from '../simulation/raids';
 import { createWaystoneMonument, animateWaystoneMonument } from './waystoneArt';
@@ -103,6 +104,7 @@ import {
   type PlayerRig,
 } from './characterRigs';
 import { createRaiderRig, RAIDER_CHEST_HEIGHT, type RaiderRig } from './raiderRigs';
+import { raiderOpen, raiderStaggered, raiderWindupProgress } from '../simulation/enemyWindup';
 import {
   arrowArcHeight,
   arrowFlightSeconds,
@@ -127,7 +129,8 @@ import { pendingSpellImpacts } from '../simulation/spellStatus';
 import { takeSpellVisuals } from '../simulation/spellAreas';
 import { SPELL_COLORS } from '../content/spells';
 import { workerCreaturePlacements, workerCreaturePose } from '../presentation/workerCreatures';
-import { easeFollowerToward, followerCreaturePlacements, followerAssistanceLift, type GatherAssistancePresentation } from '../presentation/followerCreatures';
+import { easeFollowerToward, followerCreaturePlacements, followerAssistanceLift, followerRadiusTiles, type GatherAssistancePresentation } from '../presentation/followerCreatures';
+import { COMPANION_ASSIST_MS, COMPANION_STRIKE_AT, companionAssistTarget, companionLungePosition, detectCompanionAssist } from '../presentation/companionAssist';
 import {
   applyArcaneStrikeFrame,
   arcaneStrikeFrame,
@@ -144,8 +147,8 @@ import { TownRoom, type TownRoomSnapshot } from './townRooms';
 import { townBuildingShell } from '../content/interiors';
 import {
   FIRST_PERSON_EYE_HEIGHT, FIRST_PERSON_FAR, FIRST_PERSON_FOG_FAR, FIRST_PERSON_FOG_NEAR,
-  FIRST_PERSON_FOV_DEGREES, FIRST_PERSON_NEAR, firstPersonView,
-  THIRD_PERSON_PIVOT_HEIGHT, thirdPersonBoom, thirdPersonCameraPosition, thirdPersonPullIn,
+  FIRST_PERSON_FOV_DEGREES, FIRST_PERSON_NEAR, firstPersonView, groundForward,
+  THIRD_PERSON_PIVOT_HEIGHT, thirdPersonCameraOffset, thirdPersonCameraPosition, thirdPersonPullIn,
   pinchZoomDistance, wheelZoomFactor,
 } from './firstPersonView';
 import {
@@ -648,6 +651,12 @@ export class Elaris3DRenderer {
   private readonly combatEffects = new CombatEffects();
   private lastCombatActionId=Number.NEGATIVE_INFINITY;
   private lastTameThrowId=Number.NEGATIVE_INFINITY;
+  /** Battle-companion assists, detected from `nextBattleAbilityTick` diffs; presentation only. */
+  private readonly companionAssistSeen = new Map<string, number>();
+  private companionAssist: { creatureId: string; startedAt: number; x: number; y: number; struck: boolean } | null = null;
+  private lastStrikePoint: { id: number; x: number; y: number; at: number } | null = null;
+  /** Each follower's eased formation spot, kept apart from the drawn pose so a lunge never drags the formation. */
+  private readonly followerBase = new Map<string, { x: number; z: number }>();
   /**
    * The one light every room shares. It always exists — moved to the building
    * the player is in and dimmed to nothing outside — so walking through a
@@ -1307,6 +1316,10 @@ export class Elaris3DRenderer {
     this.followerRigs.clear();
     this.followerSlotLostAt.clear();
     this.followerFormationAngle = null;
+    this.followerBase.clear();
+    this.companionAssistSeen.clear();
+    this.companionAssist = null;
+    this.lastStrikePoint = null;
     this.arrows.length = 0;
     this.arrowTracker.reset();
     this.lastCreatureTraceAt.clear();
@@ -3361,7 +3374,7 @@ export class Elaris3DRenderer {
 
   private updatePlacementGhost(placement: BuildPlacementPresentation | null): void {
     const signature = placement
-      ? `${placement.definitionId}|${placement.tileX}|${placement.tileY}|${placement.wallLevel ?? 0}|${placement.ceilingLevel ?? 0}|${placement.tilesWide}|${placement.tilesHigh}|${placement.rotated ? 1 : 0}|${placement.boundaryEdge ?? ''}|${isStairs(placement.definitionId) ? stairFacingFromPlayer(this.state.player.x, this.state.player.y, placement.tileX, placement.tileY, placement.rotated === true) : ''}|${isStairs(placement.definitionId) ? stairPlacementLevel(this.state.buildings, placement.tileX, placement.tileY, placement.rotated === true) ?? 0 : ''}|${placement.valid ? 1 : 0}|${placement.message}|${placement.blockedCells.map((cell) => `${cell.tileX},${cell.tileY}:${cell.reason}`).join(';')}`
+      ? `${placement.definitionId}|${placement.tileX}|${placement.tileY}|${placement.wallLevel ?? 0}|${placement.ceilingLevel ?? 0}|${placement.tilesWide}|${placement.tilesHigh}|${placement.rotated ? 1 : 0}|${placement.boundaryEdge ?? ''}|${isStairs(placement.definitionId) ? stairFacingFromPlayer(this.state.player.x, this.state.player.y, placement.tileX, placement.tileY, placement.rotated === true) : ''}|${isStairs(placement.definitionId) ? stairPlacementLevel(this.state.buildings, placement.tileX, placement.tileY, placement.rotated === true, this.state.player.elevation ?? 0) ?? 0 : ''}|${placement.valid ? 1 : 0}|${placement.message}|${placement.blockedCells.map((cell) => `${cell.tileX},${cell.tileY}:${cell.reason}`).join(';')}`
       : '';
     if (signature === this.placementSignature) return;
     this.placementSignature = signature;
@@ -3392,7 +3405,7 @@ export class Elaris3DRenderer {
   /** Red silhouette over the building the delete prompt targets — same read as a blocked ghost. */
   private updateSelectionHighlight(selection: BuildPlacementPresentation | null): void {
     const signature = selection
-      ? `${selection.definitionId}|${selection.tileX}|${selection.tileY}|${selection.wallLevel ?? 0}|${selection.ceilingLevel ?? 0}|${selection.tilesWide}|${selection.tilesHigh}|${selection.rotated ? 1 : 0}|${selection.boundaryEdge ?? ''}`
+      ? `${selection.definitionId}|${selection.tileX}|${selection.tileY}|${selection.wallLevel ?? 0}|${selection.ceilingLevel ?? 0}|${selection.tilesWide}|${selection.tilesHigh}|${selection.rotated ? 1 : 0}|${selection.boundaryEdge ?? ''}|${selection.valid ? 1 : 0}`
       : '';
     if (signature === this.selectionSignature) return;
     this.selectionSignature = signature;
@@ -3493,7 +3506,7 @@ export class Elaris3DRenderer {
         const dx = facing === 'east' ? 1 : facing === 'west' ? -1 : 0, dz = facing === 'south' ? 1 : facing === 'north' ? -1 : 0;
         const depth = STAIR_LENGTH_TILES / STAIR_STEPS;
         // Roof stairs rise from the roof they sit on.
-        root.position.y = (stairPlacementLevel(this.state.buildings, placement.tileX, placement.tileY, placement.rotated === true) ?? 0) * WALL_BLOCK_HEIGHT;
+        root.position.y = (stairPlacementLevel(this.state.buildings, placement.tileX, placement.tileY, placement.rotated === true, this.state.player.elevation ?? 0) ?? 0) * WALL_BLOCK_HEIGHT;
         for (let i = 0; i < STAIR_STEPS; i++) {
           const h = (i + 1) * STAIR_STEP_HEIGHT / 1000, along = -STAIR_LENGTH_TILES / 2 + (i + 0.5) * depth;
           const step = new THREE.Mesh(new THREE.BoxGeometry(dx ? depth : 0.86, h, dz ? depth : 0.86), material);
@@ -3767,8 +3780,14 @@ export class Elaris3DRenderer {
       visual.moving = Math.hypot(dx, dz) > 0.012;
       visual.x += dx * chase;
       visual.z += dz * chase;
-      if (visual.moving) {
-        const desired = Math.atan2(dx, dz);
+      // A wind-up turns to face the spot it marked, so the player can see
+      // exactly where the hit will land and which way to step.
+      const windup = raiderWindupProgress(this.state, raider);
+      const facing = windup !== null && raider.strikeX !== undefined && raider.strikeY !== undefined
+        ? worldToThree(raider.strikeX, raider.strikeY)
+        : null;
+      if (visual.moving || facing) {
+        const desired = facing ? Math.atan2(facing.x - visual.x, facing.z - visual.z) : Math.atan2(dx, dz);
         // Shortest-arc turn, so crossing the ±π seam never spins the rig.
         const delta = ((desired - visual.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
         visual.heading += delta * (1 - Math.pow(RAIDER_TURN_RATE, deltaSeconds));
@@ -3777,11 +3796,16 @@ export class Elaris3DRenderer {
       visual.rig.root.position.set(visual.x, reducedMotion ? 0 : -1.8 * (1 - rise), visual.z);
       visual.rig.root.rotation.y = visual.heading;
       // Attacking is the sim's own read: a raider stops walking the moment it
-      // has a structure in reach, and that is exactly when it swings.
+      // has a structure in reach, and that is exactly when it swings. The
+      // telegraph states (simulation/enemyWindup) take priority over both.
       visual.rig.animate(
         time,
-        raider.targetBuildingId ? 'attack' : visual.moving ? 'walk' : 'idle',
+        windup !== null ? 'windup'
+          : raiderStaggered(this.state, raider) ? 'stagger'
+            : raiderOpen(this.state, raider) ? 'open'
+              : raider.targetBuildingId ? 'attack' : visual.moving ? 'walk' : 'idle',
         reducedMotion,
+        windup ?? 0,
       );
     }
   }
@@ -3792,7 +3816,9 @@ export class Elaris3DRenderer {
     pose: { x: number; y: number },
     reducedMotion: boolean,
     assistance?: GatherAssistancePresentation | null,
+    playerAction?: ThreePresentationState['playerAction'],
   ): void {
+    this.trackCompanionAssist(time, playerAction);
     this.followerFormationAngle = this.followerFormationAngle === null || reducedMotion
       ? this.travelAngle
       : turnTowards(this.followerFormationAngle, this.travelAngle, deltaSeconds, 5);
@@ -3817,6 +3843,7 @@ export class Elaris3DRenderer {
         continue;
       }
       this.followerSlotLostAt.delete(id);
+      this.followerBase.delete(id);
       this.workerRoot.remove(rig.root);
       this.disposeObject(rig.root);
       this.followerRigs.delete(id);
@@ -3833,23 +3860,72 @@ export class Elaris3DRenderer {
         this.followerRigs.set(placement.id, rig);
         this.workerRoot.add(rig.root);
       }
-      const previous = { x: rig.root.position.x, z: rig.root.position.z };
-      const position = easeFollowerToward(previous, slot, deltaSeconds);
-      const dx = position.x - previous.x, dz = position.z - previous.z;
+      const drawnBefore = { x: rig.root.position.x, z: rig.root.position.z };
+      const previous = this.followerBase.get(placement.id) ?? drawnBefore;
+      const base = easeFollowerToward(previous, slot, deltaSeconds);
+      this.followerBase.set(placement.id, base);
+      const lunge = this.companionLunge(placement.id, placement.speciesId, base, time, reducedMotion);
+      const position = lunge ? { x: lunge.x, z: lunge.z } : base;
+      const dx = position.x - drawnBefore.x, dz = position.z - drawnBefore.z;
       const footing = templeFloors ? floorAt(templeFloors, position.x * TILE_SIZE, position.z * TILE_SIZE, (this.state.player.elevation ?? 0) + 320).top / 1000 : 0;
       const followerY = rig.root.position.y + (footing - rig.root.position.y) * (1 - Math.exp(-16 * deltaSeconds));
       rig.root.position.set(position.x, templeFloors ? followerY : 0, position.z);
       const helping = assistance?.creatureId === placement.id;
       // Face the way it is trotting; once settled, face the way the player does.
       const moving = deltaSeconds > 0 && Math.hypot(dx, dz) / deltaSeconds > 0.35 && Math.hypot(dx, dz) < 3;
-      const heading = helping ? Math.atan2(placement.x - assistance.x, placement.y - assistance.y)
+      const heading = lunge ? lunge.heading
+        : helping ? Math.atan2(placement.x - assistance.x, placement.y - assistance.y)
         : moving ? Math.atan2(-dx, -dz) : this.facingAngle() + Math.PI;
       const frame=this.motionTracker.sample(rig.root,time,position.x,position.z,heading,creatureStride(placement.speciesId,this.motionTracker.speed(rig.root)));
       rig.root.rotation.y=reducedMotion?heading:turnTowards(rig.root.rotation.y,heading,frame.deltaSeconds??1/60,8);
-      rig.animate(time,helping?'assist':(frame.speed??0)>2?'run':(frame.speed??0)>.04?'walk':'idle',reducedMotion,
+      if (lunge) rig.animate(time, 'attack', reducedMotion, { ...frame, progress: lunge.progress });
+      else rig.animate(time,helping?'assist':(frame.speed??0)>2?'run':(frame.speed??0)>.04?'walk':'idle',reducedMotion,
         helping?{...frame,progress:assistance.progress}:frame);
       rig.root.position.y += followerAssistanceLift(placement.id, assistance, reducedMotion);
     }
+  }
+
+  /** Notes the player's latest strike point and starts a lunge when the battle companion's assist fires. */
+  private trackCompanionAssist(time: number, playerAction: ThreePresentationState['playerAction']): void {
+    if (playerAction && playerAction.id !== this.lastStrikePoint?.id) {
+      this.lastStrikePoint = { id: playerAction.id, x: playerAction.x, y: playerAction.y, at: time - playerAction.progress * 600 };
+    }
+    const creatureId = detectCompanionAssist(this.state, this.companionAssistSeen);
+    if (this.companionAssist && time - this.companionAssist.startedAt > COMPANION_ASSIST_MS) this.companionAssist = null;
+    if (!creatureId) return;
+    const strike = this.lastStrikePoint ? { x: this.lastStrikePoint.x, y: this.lastStrikePoint.y, ageMs: time - this.lastStrikePoint.at } : null;
+    const target = companionAssistTarget(this.state, strike);
+    if (target) this.companionAssist = { creatureId, startedAt: time, x: target.x, y: target.y, struck: false };
+  }
+
+  /**
+   * The battle companion's drawn pose mid-assist: it dashes from its formation
+   * spot to the target, bites or rams, and trots back. A far target (a bow
+   * shot) gets a short hop and a thrown bolt instead. Reduced motion keeps the
+   * creature in place and shows only the hit.
+   */
+  private companionLunge(
+    id: string,
+    speciesId: SpeciesId,
+    base: { x: number; z: number },
+    time: number,
+    reducedMotion: boolean,
+  ): { x: number; z: number; heading: number; progress: number } | null {
+    const assist = this.companionAssist;
+    if (!assist || assist.creatureId !== id) return null;
+    const progress = Math.max(0, Math.min(1, (time - assist.startedAt) / COMPANION_ASSIST_MS));
+    const target = worldToThree(assist.x, assist.y);
+    const pose = companionLungePosition(base, target, reducedMotion ? 0 : progress, followerRadiusTiles(speciesId));
+    if (!assist.struck && progress >= COMPANION_STRIKE_AT) {
+      assist.struck = true;
+      const from = { x: pose.x, y: .55, z: pose.z };
+      const to = { x: target.x, y: .7, z: target.z };
+      const color = COMBAT_PALETTE.leaf;
+      if (pose.ranged) this.combatEffects.emit({ kind: 'bolt', at: time, duration: 200, from, to, color });
+      else this.combatEffects.emit({ kind: 'slash', at: time, duration: 180, from, to, color });
+      this.combatEffects.emit({ kind: 'impact', at: time + (pose.ranged ? 180 : 60), duration: 320, from: to, to, color });
+    }
+    return { x: pose.x, z: pose.z, heading: Math.atan2(pose.x - target.x, pose.z - target.z), progress };
   }
 
   /**
@@ -4326,7 +4402,7 @@ export class Elaris3DRenderer {
       activeTarget?.kind === 'town-hotspot' ? activeTarget.id : null, time, deltaSeconds, reducedMotion, thirdPerson);
     this.syncRaiders(time, deltaSeconds, reducedMotion);
     this.syncWorkerCreatures(time, reducedMotion);
-    this.syncFollowerCreatures(time,deltaSeconds,pose,reducedMotion,presentation?.gatherAssistance);
+    this.syncFollowerCreatures(time,deltaSeconds,pose,reducedMotion,presentation?.gatherAssistance,presentation?.playerAction);
     this.syncArcaneStrikes(reducedMotion);
     this.syncSpellImpacts(reducedMotion);
     this.updateArrows(deltaSeconds, reducedMotion);
@@ -4350,7 +4426,9 @@ export class Elaris3DRenderer {
     if (firstPerson && this.scene.fog instanceof THREE.Fog) {
       // Pulled in so the edge of the loaded area is never visible; a denser
       // danger fog still wins. The clear colour already equals the fog's.
-      const naturalVista = (this.state.currentArea.key === SILVERFALL.areaKey || isWildernessArea(this.state.currentArea)) && elevation >= 4.4
+      const naturalVista = (this.state.currentArea.key === HIGHLAND_TRIAL_AREA
+        || this.state.currentArea.theme === 'mountain' && isWildernessArea(this.state.currentArea)
+        || (this.state.currentArea.key === SILVERFALL.areaKey || isWildernessArea(this.state.currentArea)) && elevation >= 4.4)
         && survivalSchedule(this.state).phase === 'safe';
       this.scene.fog.near = Math.min(this.scene.fog.near, naturalVista ? 28 : FIRST_PERSON_FOG_NEAR);
       this.scene.fog.far = Math.min(this.scene.fog.far, naturalVista ? 76 : FIRST_PERSON_FOG_FAR);
@@ -4359,7 +4437,7 @@ export class Elaris3DRenderer {
     // Wisps only for the poison front, outdoors, and not on performance graphics
     // (the close haze above still carries the look there for free).
     const mistStrength = this.dangerThreat === 'fog' && !this.performanceMode && !insideRoom && !this.state.templeInstance
-      ? this.dangerFogStrength : 0;
+      ? this.poisonVisualStrength() : 0;
     this.poisonMist.update(mistStrength, player, PLAYER_Y + elevation, this.activeCamera(), reducedMotion ? 0 : time / 1000);
     this.updatePurifierProtection(time, presentation);
     this.updateParticles(deltaSeconds);
@@ -4383,6 +4461,19 @@ export class Elaris3DRenderer {
     const distance = firstPersonView.thirdPersonZoom;
     const reach = distance + 1;
     const blockers: THREE.Object3D[] = [];
+    // Natural landforms have real slopes: a downhill-facing shoulder camera can
+    // otherwise sit inside the uphill rock behind the player.
+    const terrainMeshes = ['highland.slate-ridge.rock', 'highland.limestone-mesa.rock', 'highland.rust-crags.rock'];
+    if (this.state.currentArea.key === '-3,0') terrainMeshes.push('landmark.cinder-quarry.rock', 'landmark.cinder-quarry.carved');
+    for (const name of terrainMeshes) {
+      const landform = this.worldRoot.getObjectByName(name) as THREE.Mesh | undefined;
+      if (!landform?.isMesh) continue;
+      if (!landform.geometry.boundingBox) landform.geometry.computeBoundingBox();
+      const local = landform.worldToLocal(new THREE.Vector3(pivot.x, pivot.y, pivot.z));
+      const bounds = landform.geometry.boundingBox!;
+      if (Math.hypot(Math.max(bounds.min.x - local.x, 0, local.x - bounds.max.x),
+        Math.max(bounds.min.z - local.z, 0, local.z - bounds.max.z)) < reach) blockers.push(landform);
+    }
     for (const entry of this.townRooms) {
       const f = entry.room.building.footprint;
       const dx = Math.max(f.tileX - pivot.x, 0, pivot.x - (f.tileX + f.tilesWide));
@@ -4408,9 +4499,9 @@ export class Elaris3DRenderer {
     // around it, so an eave or wall just beside the lens counts as well as
     // one straight behind. Each hit is turned back into zoom units: the
     // fraction of the way along its ray times the zoom distance.
-    const boom = thirdPersonBoom(yawDegrees, pitchDegrees);
+    const offset = thirdPersonCameraOffset(yawDegrees, pitchDegrees, distance);
     const origin = new THREE.Vector3(pivot.x, pivot.y, pivot.z);
-    const camera = origin.clone().add(new THREE.Vector3(boom.x, boom.y, boom.z).multiplyScalar(distance));
+    const camera = origin.clone().add(new THREE.Vector3(offset.x, offset.y, offset.z));
     const yaw = THREE.MathUtils.degToRad(yawDegrees);
     const pitch = THREE.MathUtils.degToRad(pitchDegrees);
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -4493,14 +4584,18 @@ export class Elaris3DRenderer {
       this.travelAnchor = { x, z };
       this.travelMovedAt = time;
     }
+    // Third person: once the character stops, it turns to face where the
+    // crosshair points (playerRoot eases the turn).
+    const thirdPerson = firstPersonView.active && firstPersonView.thirdPerson;
+    if (thirdPerson && time - this.travelMovedAt > 150) {
+      const look = groundForward(firstPersonView.look.yawDegrees);
+      this.travelAngle = Math.atan2(look.x, look.y);
+    }
     // Facing that changes while standing still (pushing into a wall, a d-pad
     // tap that was blocked) still turns the character to that side.
-    // Third person is the exception: the look heading turns the sim facing
-    // while standing, but the drawn body holds still so the camera can orbit
-    // round to the front of the outfit.
     if (facing !== this.travelFacing) {
       this.travelFacing = facing;
-      if (time - this.travelMovedAt > 150 && !(firstPersonView.active && firstPersonView.thirdPerson)) {
+      if (time - this.travelMovedAt > 150 && !thirdPerson) {
         this.travelAngle = this.facingAngleFor(facing);
       }
     }
@@ -4610,7 +4705,7 @@ export class Elaris3DRenderer {
 
   private updateAtmosphere(time: number, reducedMotion: boolean): void {
     const timer = survivalSchedule(this.state);
-    const cue = atmosphereCue(timer, this.state.gameBalance.raid.safePhaseSeconds, this.dangerFogStrength);
+    const cue = atmosphereCue(timer, this.state.gameBalance.raid.safePhaseSeconds, this.dangerFogStrength, this.poisonVisualStrength());
     const pulse = reducedMotion ? 0 : Math.sin(time * 0.00018) * 0.055;
     const palette = this.regionPalette();
     // A danger night takes most of the sky: the horizon (and so the distance
@@ -4624,7 +4719,7 @@ export class Elaris3DRenderer {
       sky,
       Math.max(cue.night, this.dangerFogStrength * .8),
       this.dangerThreat,
-      this.dangerFogStrength,
+      this.dangerThreat === 'fog' ? this.poisonVisualStrength() : this.dangerFogStrength,
       reducedMotion ? 0 : time / 1000,
     );
     if (this.scene.fog instanceof THREE.Fog) {
@@ -4656,6 +4751,17 @@ export class Elaris3DRenderer {
     }
     this.updateLandmarkBeacon(time, reducedMotion, cue.night + cue.twilight * 0.3);
     this.syncFieldSiteCrates();
+  }
+
+  /**
+   * How much of the poison front the player should see and feel: the danger
+   * fade scaled by the same eased exposure as the screen tint. Inside purified
+   * air the murk sky, green haze and wisps all fall away, so shelter reads as
+   * safe; stepping out lets them roll back in.
+   */
+  private poisonVisualStrength(): number {
+    const exposure = this.exposureStrength * this.exposureStrength * (3 - 2 * this.exposureStrength);
+    return this.dangerFogStrength * exposure;
   }
 
   private updateLandmarkBeacon(time: number, reducedMotion: boolean, darkness: number): void {

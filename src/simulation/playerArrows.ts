@@ -1,5 +1,6 @@
 import { prepareCompanionAttack, finishCompanionAttack } from './companionCombat';
 import { TILE_SIZE } from '../config/platform';
+import { createDefaultSpellBalance } from '../content/spells';
 import { gameToolDefinition, PLAYER_ARROW_DROP_AT_RANGE_TILES, type StrikeTarget } from '../config/balance';
 import { isOpeningTuftle } from '../content/onboarding';
 import { equippedBow, damageResourceNode, damageStructure, structureHp, structureMaxHp } from './gameplayCommands';
@@ -7,6 +8,7 @@ import { buildingCenterPx, effectiveBoundaryEdge, effectiveBuildingDimensions } 
 import { buildableById } from '../content/buildingParts';
 import { multipliedDamage, payUseCost, useCostShortfall } from './strike';
 import { magicDamageBonus, magicStaffPowerBonus } from './characterProgression';
+import { counterRaiderHit } from './enemyWindup';
 import { damageRaider, nearestRaiderInRange, playerShotDamage, playerShotRangePx } from './raids';
 import { nearestHuntableCreature } from './creatureStrike';
 import { damageWildCreature } from './tameChance';
@@ -50,6 +52,8 @@ export interface PlayerArrowHit {
   y: number;
   damage: number;
   killed: boolean;
+  /** Landed in a raider's opening after a dodged swing (enemyWindup). */
+  countered?: boolean;
 }
 
 export interface PlayerArrowFlightState {
@@ -202,6 +206,11 @@ export function fireLightningBolt(state: GameState, aim: { x: number; y: number 
   return { ok: true, message: 'Bolt fired' };
 }
 
+/** Admin → Global Values → Spells → Fireball, or the shipped numbers on a document that predates them. */
+function fireballBalance(state: GameState): GameState['gameBalance']['spells']['fireball'] {
+  return state.gameBalance.spells?.fireball ?? createDefaultSpellBalance().fireball;
+}
+
 /** Fireball snapshots its damage before spending the player's entire mana pool. */
 export function fireFireball(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0): { ok: boolean; message: string } {
   if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
@@ -209,15 +218,16 @@ export function fireFireball(state: GameState, aim: { x: number; y: number }, pi
   if (state.player.mana < 1) return { ok: false, message: 'Not enough MP' };
   const length = Math.hypot(aim.x, aim.y);
   if (!Number.isFinite(length) || length === 0 || !Number.isFinite(pitchDegrees)) return { ok: false, message: 'Choose a direction to cast' };
+  const fireball = fireballBalance(state);
   const flight = runtime(state);
   flight.arrows.push({ id: ++flight.nextId, kind: 'fireball', originX: state.player.x, originY: state.player.y,
     x: state.player.x * 1000, y: state.player.y * 1000, height: 1050 + (state.player.elevation ?? 0),
     ...((state.player.elevation ?? 0) > 0 ? { originHeight: 1050 + state.player.elevation! } : {}),
     dx: Math.round(aim.x / length * 1000), dy: Math.round(aim.y / length * 1000),
     slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
-    distance: 0, range: state.gameBalance.lightning.rangePx, damage: state.player.mana });
+    distance: 0, range: fireball.rangePx, damage: Math.max(1, Math.floor(state.player.mana * fireball.damagePerManaBps / 10_000)) });
   state.player.mana = 0;
-  state.actionCooldownUntilTick = state.tick + 60;
+  state.actionCooldownUntilTick = state.tick + fireball.cooldownTicks;
   return { ok: true, message: 'Fireball fired' };
 }
 
@@ -245,7 +255,7 @@ export function advancePlayerArrows(state: GameState): boolean {
     const before = arrow.distance / 1000;
     const magicProjectile = arrow.kind !== undefined;
     const spellDamage = (target: StrikeTarget) => arrow.kind === 'fireball' ? arrow.damage : lightningDamage(state, target);
-    const after = magicProjectile ? Math.min(arrow.range, before + state.gameBalance.lightning.speedPxPerSecond / 60) : before + TILE_SIZE * 18 / 60;
+    const after = magicProjectile ? Math.min(arrow.range, before + (arrow.kind === 'fireball' ? fireballBalance(state) : state.gameBalance.lightning).speedPxPerSecond / 60) : before + TILE_SIZE * 18 / 60;
     let hit: { kind: PlayerArrowHit['kind']; id: string; distance: number } | null = null;
     if (magicProjectile) {
       for (const node of state.resourceNodes) {
@@ -334,8 +344,13 @@ export function advancePlayerArrows(state: GameState): boolean {
       const damage = magicProjectile ? spellDamage(hit.kind as 'raider' | 'creature')
         : multipliedDamage(arrow.damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget[hit.kind as 'raider' | 'creature']);
       const assist = prepareCompanionAttack(state, entity.hp, damage);
-      if (hit.kind === 'raider') damageRaider(state, state.raiders.find((raider) => raider.id === hit.id)!, damage + assist.damage);
-      else {
+      let countered = false;
+      if (hit.kind === 'raider') {
+        const raider = state.raiders.find((candidate) => candidate.id === hit.id)!;
+        const counter = counterRaiderHit(state, raider, damage);
+        countered = counter.countered;
+        damageRaider(state, raider, counter.damage + assist.damage);
+      } else {
         const creature = state.wildCreatures.find((wild) => wild.id === hit.id)!;
         damageWildCreature(state, creature, damage + assist.damage);
         provokeCreature(state, creature);
@@ -346,7 +361,7 @@ export function advancePlayerArrows(state: GameState): boolean {
       finishCompanionAttack(state, assist, entity.hp === 0);
       const hits = hitEvents.get(state) ?? [];
       hitEvents.set(state, hits);
-      hits.push({ ...(magicProjectile ? { projectileKind: arrow.kind } : {}), kind: hit.kind, id: hit.id, x: entity.x, y: entity.y, damage: hp - entity.hp, killed: entity.hp === 0 });
+      hits.push({ ...(magicProjectile ? { projectileKind: arrow.kind } : {}), kind: hit.kind, id: hit.id, x: entity.x, y: entity.y, damage: hp - entity.hp, killed: entity.hp === 0, ...(countered ? { countered: true } : {}) });
       changed = true;
       return false;
     }

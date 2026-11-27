@@ -18,8 +18,8 @@
  */
 
 import type { BuildingState } from '../simulation/state';
-import { wallBuildRayTarget } from '../simulation/wallStacking';
-import { ceilingBuildRayTarget } from '../simulation/ceilingSupport';
+import { wallBuildRayHit } from '../simulation/wallStacking';
+import { ceilingBuildRayHit } from '../simulation/ceilingSupport';
 
 export type ViewMode = 'overhead' | 'first-person';
 
@@ -57,6 +57,14 @@ export const THIRD_PERSON_PIVOT_HEIGHT = FIRST_PERSON_EYE_HEIGHT + 0.3;
  * the character never covers what the player is aiming at.
  */
 export const THIRD_PERSON_FRAMING_DEGREES = 12;
+/**
+ * Over-the-shoulder offset in tiles: the camera sits this far to the
+ * character's right at every zoom, so the crosshair stays about half a body
+ * width clear of the character's right side (the body is ~0.8 tiles across
+ * with its arms). A fixed world offset, as in Ark, keeps that gap the same
+ * size relative to the character whether zoomed in or out.
+ */
+export const THIRD_PERSON_SHOULDER_OFFSET = 0.8;
 /** The camera never dips closer than this to the ground under it. */
 export const THIRD_PERSON_GROUND_CLEARANCE = 0.35;
 
@@ -139,32 +147,60 @@ export function groundForward(yawDegrees: number): { x: number; y: number } {
   return { x: -Math.sin(yaw), y: -Math.cos(yaw) };
 }
 
-/** Ground under the crosshair, capped near the player when looking at the horizon or sky.
- * Coordinates and maxDistance use tiles; pitch never changes the camera on its own.
+/** Ray from the first-person eye along the look, in world tiles with y as height. */
+export function firstPersonEyeRay(
+  player: { x: number; y: number }, yawDegrees: number, pitchDegrees: number, elevation = 0,
+): { origin: { x: number; y: number; z: number }; direction: { x: number; y: number; z: number } } {
+  const forward = groundForward(yawDegrees);
+  const pitch = pitchDegrees * Math.PI / 180;
+  return {
+    origin: { x: player.x, y: elevation + FIRST_PERSON_EYE_HEIGHT, z: player.y },
+    direction: { x: forward.x * Math.cos(pitch), y: Math.sin(pitch), z: forward.y * Math.cos(pitch) },
+  };
+}
+
+/**
+ * The spot the crosshair touches first: a wall panel, a supported ceiling
+ * plane or the ground, whichever the ray meets nearest. With nothing in reach
+ * (the horizon or sky) the point is capped `maxDistance` ahead on the ground.
+ * Coordinates and maxDistance use tiles; `elevation` is the feet height in
+ * tiles (roofs, stairs).
+ *
+ * Wall placement aims at a hit panel's edge so the next block stacks on it;
+ * ceiling placement aims at the cell just in front of whatever was hit.
  */
 export function firstPersonBuildPoint(
   player: { x: number; y: number }, yawDegrees: number, pitchDegrees: number, maxDistance = 5,
   walls: readonly BuildingState[] = [],
   ceilingBuildings: readonly BuildingState[] = [],
+  elevation = 0,
 ): { x: number; y: number } {
+  const { origin, direction } = firstPersonEyeRay(player, yawDegrees, pitchDegrees, elevation);
+  const along = (distance: number) => ({ x: origin.x + direction.x * distance, y: origin.z + direction.z * distance });
+  const candidates: Array<{ distance: number; point: { x: number; y: number } }> = [];
+  if (direction.y < -1e-9) {
+    const ground = (origin.y - elevation) / -direction.y;
+    if (ground <= maxDistance) candidates.push({ distance: ground, point: along(ground) });
+  }
+  const ceilingPlacement = ceilingBuildings.length > 0;
+  const wall = wallBuildRayHit(walls, origin, direction, maxDistance);
+  // Stepping back a hair keeps floor() on the near side of the panel that was hit.
+  if (wall) candidates.push({ distance: wall.distance,
+    point: ceilingPlacement ? along(Math.max(0, wall.distance - 0.05)) : { x: wall.x, y: wall.y } });
+  const ceiling = ceilingPlacement ? ceilingBuildRayHit(ceilingBuildings, origin, direction, maxDistance, elevation) : null;
+  if (ceiling) candidates.push({ distance: ceiling.distance, point: { x: ceiling.x, y: ceiling.y } });
+  candidates.sort((a, b) => a.distance - b.distance);
+  if (candidates[0]) return candidates[0].point;
+  // Nothing in reach: cap on the ground straight ahead.
   const forward = groundForward(yawDegrees);
-  const pitch = pitchDegrees * Math.PI / 180;
-  const ceiling = ceilingBuildRayTarget(ceilingBuildings, { x: player.x, y: FIRST_PERSON_EYE_HEIGHT, z: player.y },
-    { x: forward.x * Math.cos(pitch), y: Math.sin(pitch), z: forward.y * Math.cos(pitch) }, maxDistance);
-  if (ceiling) return ceiling;
-  const wall = wallBuildRayTarget(walls, { x: player.x, y: FIRST_PERSON_EYE_HEIGHT, z: player.y },
-    { x: forward.x * Math.cos(pitch), y: Math.sin(pitch), z: forward.y * Math.cos(pitch) }, maxDistance);
-  if (wall) return wall;
-  const distance = pitchDegrees < 0
-    ? Math.min(maxDistance, FIRST_PERSON_EYE_HEIGHT / Math.tan(-pitchDegrees * Math.PI / 180))
-    : maxDistance;
-  return { x: player.x + forward.x * distance, y: player.y + forward.y * distance };
+  return { x: player.x + forward.x * maxDistance, y: player.y + forward.y * maxDistance };
 }
 
 /**
- * Third-person camera position: straight back from the pivot along the look
- * direction, so the crosshair ray from the camera runs through the pivot and
- * targeting stays the same as in first person. It is rigidly attached to the
+ * Third-person camera position: back from the pivot along the look
+ * direction, raised and shifted over the right shoulder (see thirdPersonCameraOffset),
+ * so the crosshair ray runs parallel to the look just above and right of the
+ * character. It is rigidly attached to the
  * look angles: no lag, spring or easing. Looking up would put the camera in
  * the ground, so it is lifted to `groundY + clearance` instead (it never moves
  * on its own otherwise). Coordinates are three.js world units (y up).
@@ -176,10 +212,10 @@ export function thirdPersonCameraPosition(
   groundY: (x: number, z: number) => number,
   distance = THIRD_PERSON_DISTANCE,
 ): { x: number; y: number; z: number } {
-  const boom = thirdPersonBoom(yawDegrees, pitchDegrees);
-  const x = pivot.x + boom.x * distance;
-  const z = pivot.z + boom.z * distance;
-  const y = Math.max(pivot.y + boom.y * distance, groundY(x, z) + THIRD_PERSON_GROUND_CLEARANCE);
+  const offset = thirdPersonCameraOffset(yawDegrees, pitchDegrees, distance);
+  const x = pivot.x + offset.x;
+  const z = pivot.z + offset.z;
+  const y = Math.max(pivot.y + offset.y, groundY(x, z) + THIRD_PERSON_GROUND_CLEARANCE);
   return { x, y, z };
 }
 
@@ -188,6 +224,7 @@ export function thirdPersonCameraPosition(
  * back along the look, plus straight up in the camera's own frame by
  * tan(framing), so the pivot shows THIRD_PERSON_FRAMING_DEGREES below the
  * crosshair whatever the pitch. Its length is 1 / cos(framing), not 1.
+ * The shoulder shift is added separately (thirdPersonCameraOffset).
  */
 export function thirdPersonBoom(yawDegrees: number, pitchDegrees: number): { x: number; y: number; z: number } {
   const forward = groundForward(yawDegrees);
@@ -200,11 +237,60 @@ export function thirdPersonBoom(yawDegrees: number, pitchDegrees: number): { x: 
 }
 
 /**
+ * How far right of the character the camera sits, in tiles. Fixed at every
+ * player zoom; only a wall pulling the camera in closer than the nearest zoom
+ * shrinks it with the distance, so the lens never swings out into a side wall.
+ */
+export function thirdPersonShoulderShift(distanceTiles: number): number {
+  return THIRD_PERSON_SHOULDER_OFFSET * Math.max(0, Math.min(1, distanceTiles / THIRD_PERSON_ZOOM_MIN));
+}
+
+/** Full pivot-to-camera offset at this boom length: the boom plus the shoulder shift. */
+export function thirdPersonCameraOffset(
+  yawDegrees: number, pitchDegrees: number, distanceTiles: number,
+): { x: number; y: number; z: number } {
+  const boom = thirdPersonBoom(yawDegrees, pitchDegrees);
+  const side = thirdPersonShoulderOffset(yawDegrees, distanceTiles);
+  return { x: boom.x * distanceTiles + side.x, y: boom.y * distanceTiles, z: boom.z * distanceTiles + side.y };
+}
+
+/**
+ * Third person: the level offset in tiles (world x/y) from the character to
+ * the line the crosshair ray runs above: the shoulder shift, to the right.
+ */
+export function thirdPersonShoulderOffset(yawDegrees: number, distanceTiles: number): { x: number; y: number } {
+  const forward = groundForward(yawDegrees);
+  const shift = thirdPersonShoulderShift(distanceTiles);
+  return { x: -forward.y * shift, y: forward.x * shift };
+}
+
+/**
+ * Third person: the level direction a shot leaves the character in so it
+ * lands on the crosshair ray `rangeTiles` out. The camera sits to the
+ * character's right (see thirdPersonCameraOffset), so the shot angles slightly right
+ * to converge on the crosshair. World x/y unit vector.
+ */
+export function thirdPersonAimDirection(
+  yawDegrees: number, pitchDegrees: number, rangeTiles: number, distanceTiles: number,
+): { x: number; y: number } {
+  const forward = groundForward(yawDegrees);
+  const pitch = pitchDegrees * Math.PI / 180;
+  const raise = Math.tan(THIRD_PERSON_FRAMING_DEGREES * Math.PI / 180) * distanceTiles;
+  const across = Math.cos(pitch) * rangeTiles - Math.sin(pitch) * raise;
+  const angle = Math.atan2(thirdPersonShoulderShift(distanceTiles), Math.max(1e-6, across));
+  const right = { x: -forward.y, y: forward.x };
+  return {
+    x: forward.x * Math.cos(angle) + right.x * Math.sin(angle),
+    y: forward.y * Math.cos(angle) + right.y * Math.sin(angle),
+  };
+}
+
+/**
  * Third person: the pitch a shot leaves the character at so it lands on the
  * crosshair ray `rangeTiles` out. The camera sits back and above the pivot
  * (see thirdPersonBoom), so the crosshair ray runs parallel to the look but
- * above the character; the shot climbs slightly to meet it. Yaw needs no
- * correction: the boom lies in the look's vertical plane.
+ * above the character; the shot climbs slightly to meet it. The sideways
+ * shoulder shift is corrected by thirdPersonAimDirection.
  */
 export function thirdPersonAimPitch(pitchDegrees: number, rangeTiles: number, distanceTiles: number): number {
   const pitch = pitchDegrees * Math.PI / 180;

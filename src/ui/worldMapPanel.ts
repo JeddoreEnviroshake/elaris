@@ -55,6 +55,9 @@ export class WorldMapPanel {
   private readonly terrainLayers = new Map<string, { signature: string; canvas: HTMLCanvasElement }>();
   private returnFocus: HTMLElement | null = null;
   private readonly viewport: HTMLDivElement;
+  /** The bordered parchment frame; zoom scales all of it, like lifting the map closer. */
+  private readonly mapFrame: HTMLDivElement;
+  private readonly heading: HTMLDivElement;
   private zoom = 1;
   private panX = 0;
   private panY = 0;
@@ -107,6 +110,7 @@ export class WorldMapPanel {
     } satisfies Partial<CSSStyleDeclaration>);
 
     const heading = document.createElement('div');
+    this.heading = heading;
     const title = document.createElement('h2');
     title.id = 'large-world-map-title';
     title.textContent = 'The Lands of Elaris';
@@ -133,8 +137,12 @@ export class WorldMapPanel {
       cursor: 'pointer',
     } satisfies Partial<CSSStyleDeclaration>);
     header.append(heading, this.closeButton);
+    // The zoomed frame floats over the dialog; Close stays on top of it.
+    Object.assign(header.style, { position: 'relative', zIndex: '2' } satisfies Partial<CSSStyleDeclaration>);
 
     const mapFrame = document.createElement('div');
+    this.mapFrame = mapFrame;
+    mapFrame.dataset.worldMapZoomFrame = '';
     Object.assign(mapFrame.style, {
       width: 'min(84vh, 100%)',
       maxWidth: `${CANVAS_SIZE}px`,
@@ -161,17 +169,19 @@ export class WorldMapPanel {
     const context = this.canvas.getContext('2d');
     if (!context) throw new Error('Large world map canvas is unavailable');
     this.context = context;
-    // Zoom is a CSS transform on the already-drawn canvas, so pinching and
-    // scrolling never redraw the atlas (no-lag rule).
-    this.canvas.style.transformOrigin = '0 0';
-    this.canvas.style.willChange = 'transform';
+    // Zoom is a CSS transform on the whole bordered frame (not just the canvas
+    // inside it), so the map grows toward the player and over the rest of the
+    // screen. Pinching and scrolling never redraw the atlas (no-lag rule).
+    Object.assign(mapFrame.style, {
+      position: 'relative', transformOrigin: '0 0', willChange: 'transform', touchAction: 'none',
+    } satisfies Partial<CSSStyleDeclaration>);
     this.viewport = document.createElement('div');
     this.viewport.dataset.worldMapViewport = '';
     Object.assign(this.viewport.style, {
       position: 'relative',
       overflow: 'hidden',
       touchAction: 'none',
-      cursor: 'grab',
+      cursor: 'zoom-in',
     } satisfies Partial<CSSStyleDeclaration>);
     this.viewport.append(this.canvas);
     mapFrame.append(this.viewport);
@@ -248,11 +258,11 @@ export class WorldMapPanel {
     this.closeButton.addEventListener('click', this.close);
     this.overlay.addEventListener('pointerdown', this.onBackdropPointerDown);
     document.addEventListener('keydown', this.onDocumentKeyDown);
-    this.viewport.addEventListener('wheel', this.onMapWheel, { passive: false });
-    this.viewport.addEventListener('pointerdown', this.onMapPointerDown);
-    this.viewport.addEventListener('pointermove', this.onMapPointerMove);
-    this.viewport.addEventListener('pointerup', this.onMapPointerUp);
-    this.viewport.addEventListener('pointercancel', this.onMapPointerUp);
+    this.mapFrame.addEventListener('wheel', this.onMapWheel, { passive: false });
+    this.mapFrame.addEventListener('pointerdown', this.onMapPointerDown);
+    this.mapFrame.addEventListener('pointermove', this.onMapPointerMove);
+    this.mapFrame.addEventListener('pointerup', this.onMapPointerUp);
+    this.mapFrame.addEventListener('pointercancel', this.onMapPointerUp);
   }
 
   get open(): boolean {
@@ -289,32 +299,55 @@ export class WorldMapPanel {
     this.closeButton.removeEventListener('click', this.close);
     this.overlay.removeEventListener('pointerdown', this.onBackdropPointerDown);
     document.removeEventListener('keydown', this.onDocumentKeyDown);
-    this.viewport.removeEventListener('wheel', this.onMapWheel);
-    this.viewport.removeEventListener('pointerdown', this.onMapPointerDown);
-    this.viewport.removeEventListener('pointermove', this.onMapPointerMove);
-    this.viewport.removeEventListener('pointerup', this.onMapPointerUp);
-    this.viewport.removeEventListener('pointercancel', this.onMapPointerUp);
+    this.mapFrame.removeEventListener('wheel', this.onMapWheel);
+    this.mapFrame.removeEventListener('pointerdown', this.onMapPointerDown);
+    this.mapFrame.removeEventListener('pointermove', this.onMapPointerMove);
+    this.mapFrame.removeEventListener('pointerup', this.onMapPointerUp);
+    this.mapFrame.removeEventListener('pointercancel', this.onMapPointerUp);
     this.overlay.remove();
   }
 
-  /** Applies a zoom and pan, clamped so the map always fills its frame. */
+  /** The frame's on-screen rect with no zoom applied (the transform origin is its top-left). */
+  private baseFrameRect(): { left: number; top: number; width: number; height: number } {
+    const rect = this.mapFrame.getBoundingClientRect();
+    return { left: rect.left - this.panX, top: rect.top - this.panY, width: rect.width / this.zoom, height: rect.height / this.zoom };
+  }
+
+  /**
+   * Applies a zoom and pan to the whole frame. Panning is clamped against the
+   * dialog (the full screen on phones): a frame larger than it always covers
+   * it, and a smaller one never leaves it.
+   */
   private setView(zoom: number, panX: number, panY: number): void {
-    const size = this.viewport.clientWidth;
+    const base = this.baseFrameRect();
     this.zoom = Math.min(MAX_ZOOM, Math.max(1, zoom));
-    const min = size - size * this.zoom;
-    this.panX = Math.min(0, Math.max(min, panX));
-    this.panY = Math.min(0, Math.max(min, panY));
-    this.canvas.style.transform = this.zoom === 1
-      ? ''
-      : `translate(${this.panX}px, ${this.panY}px) scale(${this.zoom})`;
-    this.viewport.style.cursor = this.zoom > 1 ? 'grab' : 'zoom-in';
+    if (this.zoom === 1) {
+      this.panX = 0; this.panY = 0;
+    } else {
+      const clip = this.dialog.getBoundingClientRect();
+      const clamp = (pan: number, start: number, size: number, clipStart: number, clipSize: number): number => {
+        const scaled = size * this.zoom;
+        const a = clipStart - start, b = clipStart + clipSize - scaled - start;
+        return Math.min(Math.max(a, b), Math.max(Math.min(a, b), pan));
+      };
+      this.panX = clamp(panX, base.left, base.width, clip.left, clip.width);
+      this.panY = clamp(panY, base.top, base.height, clip.top, clip.height);
+    }
+    const zoomed = this.zoom > 1;
+    this.mapFrame.style.transform = zoomed ? `translate(${this.panX}px, ${this.panY}px) scale(${this.zoom})` : '';
+    this.mapFrame.style.zIndex = zoomed ? '1' : '';
+    // While zoomed the frame floats over the legend and cards; the dialog clips it instead of scrolling to it.
+    this.dialog.style.overflow = zoomed ? 'hidden' : 'auto';
+    // Only Close stays above the zoomed map; the title would print over it.
+    this.heading.style.visibility = zoomed ? 'hidden' : '';
+    this.viewport.style.cursor = zoomed ? 'grab' : 'zoom-in';
   }
 
   /** Zooms by `factor`, keeping the map point under (clientX, clientY) fixed. */
   private zoomAt(clientX: number, clientY: number, factor: number): void {
-    const rect = this.viewport.getBoundingClientRect();
-    const localX = clientX - rect.left;
-    const localY = clientY - rect.top;
+    const base = this.baseFrameRect();
+    const localX = clientX - base.left;
+    const localY = clientY - base.top;
     const next = Math.min(MAX_ZOOM, Math.max(1, this.zoom * factor));
     const ratio = next / this.zoom;
     this.setView(next, localX - (localX - this.panX) * ratio, localY - (localY - this.panY) * ratio);
@@ -329,7 +362,7 @@ export class WorldMapPanel {
 
   private onMapPointerDown = (event: PointerEvent): void => {
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    this.viewport.setPointerCapture?.(event.pointerId);
+    this.mapFrame.setPointerCapture?.(event.pointerId);
   };
 
   private onMapPointerMove = (event: PointerEvent): void => {

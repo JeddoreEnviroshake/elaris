@@ -3,6 +3,7 @@ import { AREA_SPELLS, SPELL_BURN_PULSE_TICKS, type AreaSpellDefinition, type Are
 import { isOpeningTuftle } from '../content/onboarding';
 import { magicDamageBonus, magicStaffPowerBonus } from './characterProgression';
 import { damageRaider } from './raids';
+import { counterRaiderHit } from './enemyWindup';
 import { damageWildCreature } from './tameChance';
 import { provokeCreature } from './creatureCombat';
 import { awardCreatureDefeat } from './creatureDefeat';
@@ -29,6 +30,8 @@ export interface SpellHitEvent {
   killed: boolean;
   /** A burn pulse rather than the cast itself. */
   burn?: boolean;
+  /** Landed in a raider's opening after a dodged swing (enemyWindup). */
+  countered?: boolean;
 }
 
 /** Presentation only: what to draw. Points are world pixels. */
@@ -75,9 +78,27 @@ function pushVisual(state: GameState, visual: SpellVisualEvent): void {
   if (visuals.length < 64) visuals.push(visual);
 }
 
-/** Base + (Magic stat, gear and staff) × the spell's scale. */
+/** Base + (Magic stat, gear and staff) × the spell's scale, in whole HP. */
 export function areaSpellDamage(state: GameState, spell: AreaSpellDefinition): number {
-  return spell.baseDamage + (magicDamageBonus(state) + magicStaffPowerBonus(state)) * spell.bonusScale;
+  return spell.baseDamage + Math.floor((magicDamageBonus(state) + magicStaffPowerBonus(state)) * spell.bonusScale);
+}
+
+/**
+ * The spell as it plays now: its shape from content, every number from the
+ * published Global Values (Admin → Global Values → Spells). A zero burn or
+ * stun switches that effect off.
+ */
+export function areaSpellDefinition(state: GameState, id: AreaSpellId): AreaSpellDefinition {
+  const tuned = state.gameBalance.spells?.area?.[id];
+  if (!tuned) return AREA_SPELLS[id];
+  return {
+    id, shape: AREA_SPELLS[id].shape, manaCost: tuned.manaCost, cooldownTicks: tuned.cooldownTicks,
+    rangePx: tuned.rangePx, radiusPx: tuned.radiusPx, baseDamage: tuned.baseDamage,
+    bonusScale: tuned.bonusScaleBps / 10_000, maxTargets: tuned.maxTargets, delayTicks: tuned.delayTicks,
+    hopFalloffBps: tuned.hopFalloffBps,
+    ...(tuned.burnDamage > 0 && tuned.burnPulses > 0 ? { burn: { damage: tuned.burnDamage, pulses: tuned.burnPulses } } : {}),
+    ...(tuned.stunTicks > 0 ? { stunTicks: tuned.stunTicks } : {}),
+  };
 }
 
 interface SpellTarget { kind: SpellTargetKind; id: string; x: number; y: number }
@@ -122,8 +143,11 @@ function strike(state: GameState, spell: AreaSpellId, target: SpellTarget, damag
     const raider = state.raiders.find(entry => entry.id === target.id);
     if (!raider || raider.hp <= 0) return;
     const before = raider.hp, x = raider.x, y = raider.y;
-    const result = damageRaider(state, raider, damage);
-    pushHit(state, { spell, kind: 'raider', id: target.id, x, y, damage: before - raider.hp, killed: result.killed, ...(burn ? { burn } : {}) });
+    // A burn pulse is the spell's afterglow, not a fresh hit, so it never
+    // spends an opening the player earned by dodging.
+    const counter = burn ? { damage, countered: false } : counterRaiderHit(state, raider, damage);
+    const result = damageRaider(state, raider, counter.damage);
+    pushHit(state, { spell, kind: 'raider', id: target.id, x, y, damage: before - raider.hp, killed: result.killed, ...(burn ? { burn } : {}), ...(counter.countered ? { countered: true } : {}) });
     return;
   }
   const creature = state.wildCreatures.find(entry => entry.id === target.id);
@@ -169,7 +193,7 @@ type CastResult = { ok: boolean; message: string };
  * only when the spell actually goes off.
  */
 export function castAreaSpell(state: GameState, id: AreaSpellId, aim: { x: number; y: number }, pitchDegrees = 0): CastResult {
-  const spell = AREA_SPELLS[id];
+  const spell = areaSpellDefinition(state, id);
   if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
   if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
   if (state.player.mana < spell.manaCost) return { ok: false, message: 'Not enough MP' };
@@ -280,7 +304,7 @@ export function advanceSpellField(state: GameState): boolean {
   if (due.length) {
     saved.impacts = saved.impacts.filter(impact => impact.landsAtTick > state.tick);
     for (const impact of due) {
-      const spell = AREA_SPELLS[impact.spell];
+      const spell = areaSpellDefinition(state, impact.spell);
       pushVisual(state, { spell: spell.id, kind: 'meteor-land', points: [{ x: impact.x, y: impact.y }], radiusPx: impact.radiusPx });
       for (const target of targetsInRadius(state, impact.x, impact.y, impact.radiusPx, spell.maxTargets)) {
         strike(state, spell.id, target, impact.damage);

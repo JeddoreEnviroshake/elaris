@@ -6,7 +6,7 @@ if (process.platform === 'win32') test.use({ launchOptions: { args: ['--use-angl
 for (const mobile of [false, true]) test.describe(mobile ? 'phone area boundary' : 'desktop area boundary', () => {
   test.use({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 720 },
     hasTouch: mobile, isMobile: mobile, deviceScaleFactor: 1 });
-  test('continues ground and roads with a destination cue in both camera views', async ({ page }, testInfo) => {
+  test('continues ground and roads in both camera views', async ({ page }, testInfo) => {
     test.setTimeout(150_000);
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -23,7 +23,6 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone area boundary'
       scene.snapRenderPoseToState();
       debug.__renderer3d.setCameraOrientation({ yawDegrees: -90, pitchDegrees: 52 });
     });
-    await expect(page.locator('[data-area-approach]')).toHaveText('East: Verdant Reach ahead');
     await page.evaluate(async () => { await (globalThis as any).__renderer3d.prepare(); });
     await expect.poll(() => page.evaluate(() => {
       const root = (globalThis as any).__renderer3d.worldRoot.getObjectByName('landscape.area-continuation');
@@ -42,18 +41,6 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone area boundary'
     });
     await expect.poll(() => page.evaluate(() => (globalThis as any).__renderer3d.firstPersonFrame)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('road-first-person.png') });
-    // No road dependency: the cue follows an ordinary stretch of border too.
-    await page.evaluate(() => {
-      const scene = (globalThis as any).__game.scene.getScene('world');
-      scene.state.player.y = 40 * 16; scene.snapRenderPoseToState();
-    });
-    await expect(page.locator('[data-area-approach]')).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath('off-road-first-person.png') });
-    await page.evaluate(() => {
-      const scene = (globalThis as any).__game.scene.getScene('world');
-      scene.state.player.x = 80 * 16; scene.snapRenderPoseToState();
-    });
-    await expect(page.locator('[data-area-approach]')).toBeHidden();
     expect(errors).toEqual([]);
   });
 });

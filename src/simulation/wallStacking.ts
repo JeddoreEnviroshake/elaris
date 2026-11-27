@@ -21,8 +21,17 @@ export function wallBuildRayTarget(
   buildings: readonly BuildingState[], origin: { x: number; y: number; z: number },
   direction: { x: number; y: number; z: number }, maxDistance: number,
 ): { x: number; y: number } | null {
+  const hit = wallBuildRayHit(buildings, origin, direction, maxDistance);
+  return hit ? { x: hit.x, y: hit.y } : null;
+}
+
+/** `wallBuildRayTarget` plus how far along the ray the panel was met. */
+export function wallBuildRayHit(
+  buildings: readonly BuildingState[], origin: { x: number; y: number; z: number },
+  direction: { x: number; y: number; z: number }, maxDistance: number,
+): { x: number; y: number; distance: number } | null {
   let nearest = maxDistance;
-  let target: { x: number; y: number } | null = null;
+  let target: { x: number; y: number; distance: number } | null = null;
   for (const building of buildings) {
     const blocks = boundaryBlockCount(building);
     if (!blocks) continue;
@@ -43,7 +52,7 @@ export function wallBuildRayTarget(
         enter = Math.max(enter, Math.min(a, b)); leave = Math.min(leave, Math.max(a, b));
       }
     }
-    if (enter <= leave) { nearest = enter; target = { x, y: z }; }
+    if (enter <= leave) { nearest = enter; target = { x, y: z, distance: enter }; }
   }
   return target;
 }

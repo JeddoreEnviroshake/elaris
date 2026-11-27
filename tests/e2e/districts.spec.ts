@@ -167,7 +167,7 @@ test('the charter stones in the Elaris square choose Verdant Reach to open next'
   await expect(vote).toBeVisible();
   await expect(vote.locator('[data-charter="hollowmarch"]')).toContainText(`1/${CHARTER_PLEDGE_TARGET} pledged`);
   await page.screenshot({ path: testInfo.outputPath('charter-vote.png') });
-  const pledge = page.getByRole('button', { name: 'Pledge 1 Cornerstone to Verdant Reach' });
+  const pledge = page.getByRole('button', { name: 'Pledge 1 Elarium to Verdant Reach' });
   for (let count = 1; count <= CHARTER_PLEDGE_TARGET; count++) {
     await pledge.click();
     await expect.poll(async () => (await readSavedState(page) as unknown as GameState).civic.charterPledges.verdant).toBe(count);

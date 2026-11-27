@@ -10,6 +10,15 @@ export interface TemplePlatform extends TileRect {
   readonly outline?: readonly { readonly x: number; readonly y: number }[];
   /** Old flat-floor saves here must resume on top rather than inside an enclosed undercroft. */
   readonly recoverToTop?: boolean;
+  /** Optional affine height in milliblocks: ax + by + c, in world tiles. */
+  readonly surfacePlane?: readonly [number, number, number];
+  readonly surfaceTrail?: boolean;
+}
+
+export function platformTopAt(p: TemplePlatform, x: number, y: number): number {
+  if (!p.surfacePlane) return p.top;
+  const [a, b, c] = p.surfacePlane;
+  return Math.max(p.bottom, Math.min(p.top, Math.round(a * x + b * y + c)));
 }
 
 /** Shared top footprint for rendering, footing, side collision and old-save recovery. */

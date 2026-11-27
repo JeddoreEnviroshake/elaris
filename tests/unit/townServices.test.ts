@@ -93,7 +93,7 @@ describe('Kael', () => {
     expect(state.coins).toBe(5_000 - KAEL_UNLEARN_BASE_COST * 3);
   });
 
-  it('runs a trial: accept, count raider defeats, report once, Cornerstone once a day', () => {
+  it('runs a trial: accept, count raider defeats, report once, Elarium once a day', () => {
     const state = rich();
     const novice = KAEL_TRIALS[0]!;
     expect(acceptTrial(state, 3).ok).toBe(false); // level gate
@@ -106,7 +106,7 @@ describe('Kael', () => {
     const coins = state.coins;
     expect(reportTrial(state).ok).toBe(true);
     expect(state.coins).toBe(coins + novice.reward); expect(state.inventory.cornerstone).toBe(1);
-    // A second win the same day pays coins but no second Cornerstone.
+    // A second win the same day pays coins but no second Elarium.
     expect(acceptTrial(state, 1).ok).toBe(true);
     for (let kill = 0; kill < novice.raiders; kill++) recordTrialRaiderKill(state);
     expect(reportTrial(state).ok).toBe(true); expect(state.inventory.cornerstone).toBe(1);

@@ -11,6 +11,7 @@ import { durabilityColor, inventorySlotEntries } from './inventorySlots';
 import { createUiIcon, setUiIcon, type UiIconName } from './icons';
 import { characterPortrait } from './portraits';
 import { createGraphicsControl } from './graphicsControl';
+import { createSoundControl } from './soundControl';
 
 export interface InventoryPanelActions extends EquipmentPanelActions {
   /** A tool cell was tapped; equipping stays explicit. */
@@ -38,6 +39,8 @@ export interface InventoryPanelActions extends EquipmentPanelActions {
   onOpened: () => void;
   /** Save this world and return to the device's world list. */
   onQuitToMenu?: () => void | Promise<void>;
+  /** Durably save this world right now; resolves to the message to show. */
+  onSaveNow?: () => Promise<string>;
 }
 
 export type MenuTabId = 'settings' | 'codex' | 'bag' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration';
@@ -64,6 +67,8 @@ const RESOURCE_ART:Partial<Record<ResourceId,UiIconName>>={wood:'wood',stone:'st
   'iron-ore':'ore','iron-ingot':'ingot',arrow:'arrow','taming-snare':'snare','reinforced-snare':'snare','cloth-mask':'mask',
   'draft-parchment':'blueprint'};
 
+const MENU_REOPEN_GUARD_MS=450;
+
 /**
  * Shared gameplay menu: a Menu toggle plus a centered, tabbed panel whose Bag
  * tab contains the slot grid mirroring the
@@ -89,6 +94,8 @@ export class InventoryPanel {
   private readonly identityCoins:HTMLSpanElement;
   private readonly location:HTMLSpanElement;
   private activeTab: MenuTabId = 'bag';
+  /** The tap that closes the menu must never land on the Menu toggle beneath it and reopen it. */
+  private toggleBlockedUntil = 0;
   private actionOverlay: HTMLDivElement | null = null;
   private inventorySignature='';
   private readonly equipmentPanel: EquipmentPanel;
@@ -201,10 +208,24 @@ export class InventoryPanel {
     motto.append(createUiIcon('compass',14),this.location);
     const hint=document.createElement('span');hint.className='elaris-menu-key-hint';hint.textContent='Arrow keys · Browse     Esc · Return';
     footer.append(motto,hint);
+    const footerActions=div({display:'flex',alignItems:'center',gap:'8px'});
+    if (this.actions.onSaveNow) {
+      const save = uiButton('Save', () => {
+        if (save.disabled) return;
+        save.disabled = true; save.textContent = 'Saving…';
+        void this.actions.onSaveNow!().then(message => {
+          save.textContent = message;
+          window.setTimeout(() => { save.textContent = 'Save'; save.disabled = false; }, 1_400);
+        });
+      });
+      save.dataset.menuSave = '';
+      footerActions.append(save);
+    }
     if (this.actions.onQuitToMenu) {
       const quit = uiButton('Quit to Menu', () => { void this.actions.onQuitToMenu?.(); });
-      hint.replaceWith(quit);
+      footerActions.append(quit);
     }
+    if (footerActions.childElementCount) hint.replaceWith(footerActions);
     this.panel.append(header, this.tabs, this.bagContent,footer);
     this.root.append(this.menuButton,this.backdrop,this.panel);
     parent.appendChild(this.root);
@@ -214,7 +235,8 @@ export class InventoryPanel {
     const graphicsHint = document.createElement('p');
     graphicsHint.textContent = 'Automatic chooses Performance when software rendering is detected. Choose Performance on slower computers for a softer world image, simpler effects and up to 30 FPS. Interface text, controls and gameplay stay the same.';
     Object.assign(graphicsHint.style, { lineHeight: '1.6', maxWidth: '520px' });
-    settings.append(graphicsHeading, createGraphicsControl(), graphicsHint);
+    const soundHeading = document.createElement('h2'); soundHeading.textContent = 'Sound';
+    settings.append(soundHeading, createSoundControl(), graphicsHeading, createGraphicsControl(), graphicsHint);
     this.registerTab('settings', 'Settings', settings);
   }
 
@@ -228,6 +250,7 @@ export class InventoryPanel {
   }
 
   toggle(): void {
+    if (!this.open && performance.now() < this.toggleBlockedUntil) return;
     if (this.open) this.close();
     else {
       this.openTab(this.activeTab);
@@ -241,7 +264,13 @@ export class InventoryPanel {
     this.backdrop.style.display='none';
     document.documentElement.classList.remove('elaris-journal-open');
     this.menuButton.setAttribute('aria-expanded', 'false');
-    if(wasOpen)this.menuButton.focus({preventScroll:true});
+    if(wasOpen){
+      // Close sits over the top-right Menu toggle; swallow the rest of this tap (and a ghost click) so it only closes.
+      this.toggleBlockedUntil=performance.now()+MENU_REOPEN_GUARD_MS;
+      this.menuButton.style.pointerEvents='none';
+      window.setTimeout(()=>{this.menuButton.style.pointerEvents='auto';},MENU_REOPEN_GUARD_MS);
+      this.menuButton.focus({preventScroll:true});
+    }
   }
 
   /** Add one of the existing gameplay panels to the shared menu popup. */

@@ -1,5 +1,6 @@
 import { adminMenuEnabled } from '../config/adminAccess';
-import { MAGIC_ABILITIES } from '../simulation/magicStatus';
+import { MAGIC_ABILITIES, magicAbility } from '../simulation/magicStatus';
+import { AREA_SPELLS, AREA_SPELL_IDS } from '../content/spells';
 import {
   AREA_THEME_IDS,
   BAG_ITEM_IDS, BAG_ITEM_LABELS, BAG_WEIGHT_SCALE, RESOURCE_NODE_KINDS, STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, TICKS_PER_SECOND,
@@ -45,6 +46,8 @@ export interface AdminSystemControls {
   resetGame?: () => void | Promise<void>;
   /** Save and close the current local session. */
   quitToMenu?: () => void | Promise<void>;
+  /** Durably save the open world now; resolves to a short result label. */
+  saveNow?: () => Promise<string>;
 }
 
 const GATHERABLE_RESOURCE_IDS: readonly GatherableResourceId[] = ['wood', 'stone', 'fiber', 'iron-ore', 'iron-ingot'];
@@ -662,6 +665,7 @@ export class AdminPanel {
     );
     for (const target of STRIKE_TARGETS) spellBody.appendChild(this.damageTargetEditor(target, lightning));
     this.content.appendChild(spell);
+    this.renderSpellValues();
 
     this.content.append(this.heading('Bare Hands'));
     const hands = this.details('Bare Hands', `Speed ${this.draft.gameBalance.hands.actionTicks} ticks`);
@@ -725,6 +729,79 @@ export class AdminPanel {
    * sentence the character sheet shows the player, and that sentence is built
    * from these values, so the promise and the simulation cannot disagree.
    */
+  /**
+   * Every spell but Bolt (which sits just above with its per-target damage).
+   * Times are ticks (60 = one second) and distances pixels, like Bolt, so the
+   * saved document stays whole-numbered; each summary shows the friendly form.
+   */
+  private renderSpellValues(): void {
+    const spells = this.draft.gameBalance.spells;
+    this.content.append(this.heading('Spells'));
+    const help = div({ margin: '6px 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
+    help.textContent = `60 ticks = 1 second; one tile is ${TILE_SIZE}px; one block of height is 1000. `
+      + 'Area spell damage = base damage + Magic bonus × bonus scale (1 = the full Magic bonus). '
+      + 'Burn deals its damage once every half second for the given number of pulses; 0 switches burn or stun off. '
+      + 'Changes apply to the next cast.';
+    this.content.appendChild(help);
+    const seconds = (ticks: number) => `${Math.round(ticks / 6) / 10}s`;
+
+    const { fireball, levitation, shield } = spells;
+    const fire = this.details('Fireball', `all MP × ${fireball.damagePerManaBps / 10_000} damage · ${seconds(fireball.cooldownTicks)} cooldown`);
+    fire.querySelector('[data-body]')!.appendChild(this.gridOf(
+      this.scaledField('Damage per MP spent', fireball.damagePerManaBps, 10_000, v => { fireball.damagePerManaBps = v; }, 0),
+      this.numberField('Cooldown (ticks)', fireball.cooldownTicks, v => { fireball.cooldownTicks = v; }, 1),
+      this.numberField('Range (pixels)', fireball.rangePx, v => { fireball.rangePx = v; }, 1),
+      this.numberField('Speed (pixels per second)', fireball.speedPxPerSecond, v => { fireball.speedPxPerSecond = v; }, 1),
+    ));
+
+    const lev = this.details('Levitation', `${levitation.manaPerSecond} MP/s · ${levitation.liftMilliblocks / 1000} blocks up`);
+    lev.querySelector('[data-body]')!.appendChild(this.gridOf(
+      this.numberField('MP per second (0 = free, max 60)', levitation.manaPerSecond, v => { levitation.manaPerSecond = v; }, 0, 60),
+      this.scaledField('Float height (blocks)', levitation.liftMilliblocks, 1000, v => { levitation.liftMilliblocks = v; }, 0.001),
+      this.numberField('Toggle cooldown (ticks)', levitation.cooldownTicks, v => { levitation.cooldownTicks = v; }, 1),
+    ));
+
+    const guard = this.details('Shield', `${shield.manaCost} MP · ${seconds(shield.durationTicks)} invincible`);
+    guard.querySelector('[data-body]')!.appendChild(this.gridOf(
+      this.numberField('MP cost', shield.manaCost, v => { shield.manaCost = v; }, 0),
+      this.numberField('Duration (ticks)', shield.durationTicks, v => { shield.durationTicks = v; }, 1),
+      this.numberField('Cooldown (ticks)', shield.cooldownTicks, v => { shield.cooldownTicks = v; }, 1),
+    ));
+    this.content.append(fire, lev, guard);
+
+    for (const id of AREA_SPELL_IDS) {
+      const spell = spells.area[id];
+      const shape = AREA_SPELLS[id].shape;
+      const label = magicAbility(id).label;
+      const details = this.details(label, `${spell.manaCost} MP · ${spell.baseDamage} base damage · ${seconds(spell.cooldownTicks)} cooldown`);
+      const fields = [
+        this.numberField('MP cost', spell.manaCost, v => { spell.manaCost = v; }, 0),
+        this.numberField('Cooldown (ticks)', spell.cooldownTicks, v => { spell.cooldownTicks = v; }, 1),
+        this.numberField('Base damage', spell.baseDamage, v => { spell.baseDamage = v; }, 0),
+        this.scaledField('Magic bonus scale', spell.bonusScaleBps, 10_000, v => { spell.bonusScaleBps = v; }, 0),
+        this.numberField('Max targets', spell.maxTargets, v => { spell.maxTargets = v; }, 1),
+      ];
+      if (shape !== 'self') fields.push(this.numberField(shape === 'chain' ? 'Range to first target (pixels)' : 'Cast range (pixels)', spell.rangePx, v => { spell.rangePx = v; }, 0));
+      fields.push(this.numberField(shape === 'chain' ? 'Hop distance (pixels)' : 'Blast radius (pixels)', spell.radiusPx, v => { spell.radiusPx = v; }, 1));
+      if (shape === 'chain') fields.push(this.scaledField('Damage kept per hop (%)', spell.hopFalloffBps, 100, v => { spell.hopFalloffBps = v; }, 0));
+      if (shape === 'ground') fields.push(this.numberField('Impact delay (ticks)', spell.delayTicks, v => { spell.delayTicks = v; }, 0));
+      // Chains stun; novas and meteors burn. A field the shape never reads stays hidden.
+      if (shape === 'chain') fields.push(this.numberField('Stun (ticks)', spell.stunTicks, v => { spell.stunTicks = v; }, 0));
+      else fields.push(
+        this.numberField('Burn damage per pulse', spell.burnDamage, v => { spell.burnDamage = v; }, 0),
+        this.numberField('Burn pulses (half seconds)', spell.burnPulses, v => { spell.burnPulses = v; }, 0),
+      );
+      details.querySelector('[data-body]')!.appendChild(this.gridOf(...fields));
+      this.content.appendChild(details);
+    }
+  }
+
+  private gridOf(...fields: HTMLElement[]): HTMLDivElement {
+    const grid = this.grid();
+    grid.append(...fields);
+    return grid;
+  }
+
   private renderAttributeGainValues(): void {
     const gains = this.draft.gameBalance.attributeGains;
     this.content.append(this.heading('Per attribute point'));
@@ -1014,7 +1091,9 @@ export class AdminPanel {
       // doing the arithmetic to find out that 250 was a typo for 2500.
       const refresh = (): void => {
         const bps = editable.levelMultiplierBps;
+        const windup = editable.windupTicks ?? definition.windupTicks ?? 0;
         note.textContent = `Hits about every ${(editable.attackCooldownTicks / TICKS_PER_SECOND).toFixed(1)}s`
+          + (windup > 0 ? ` · winds up for ${(windup / TICKS_PER_SECOND).toFixed(2)}s` : ' · hits without warning')
           + ` · ${Math.floor(editable.damage * editable.wallDamagePercent / 100)} damage against walls`
           + ` · worth ${raiderBounty(editable)} coins`
           + ` · chases from ${(editable.aggroRangePx / TILE_SIZE).toFixed(1)} tiles`
@@ -1029,6 +1108,9 @@ export class AdminPanel {
         this.numberField('Damage per hit', editable.damage, (v) => { editable.damage = v; refresh(); }, 0),
         this.numberField('Damage to you', editable.playerDamage, (v) => { editable.playerDamage = v; refresh(); }, 0),
         this.numberField('Attack cooldown (ticks)', editable.attackCooldownTicks, (v) => { editable.attackCooldownTicks = v; refresh(); }, 1),
+        // Shown with the shipped value when an older save has none stored.
+        this.numberField('Wind-up before a hit (ticks, 0 = instant)', editable.windupTicks ?? definition.windupTicks ?? 0, (v) => { editable.windupTicks = v; refresh(); }, 0),
+        this.numberField('Open after a dodge (ticks)', editable.openTicks ?? definition.openTicks ?? 0, (v) => { editable.openTicks = v; refresh(); }, 0),
         this.numberField('Wall damage (%)', editable.wallDamagePercent, (v) => { editable.wallDamagePercent = v; refresh(); }, 0),
         this.numberField('First raid it appears', editable.unlockCycle, (v) => { editable.unlockCycle = v; }, 0),
         this.numberField('Aggro range (px, 0 = never)', editable.aggroRangePx, (v) => { editable.aggroRangePx = v; refresh(); }, 0),

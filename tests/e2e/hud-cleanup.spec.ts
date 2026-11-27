@@ -12,8 +12,7 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',wid
     await expect(page.locator('[data-survival-timer]')).toBeVisible();
     await expect(page.locator('[data-coin-score]')).toHaveCount(0);
     const map=page.getByRole('button',{name:'Open full-screen map',exact:true});
-    await page.getByRole('button',{name:'Hide map',exact:true}).click();await expect(map).toBeHidden();
-    await page.getByRole('button',{name:'Show map',exact:true}).click();await expect(map).toBeVisible();
+    await expect(map).toBeVisible();await expect(page.locator('[data-map-toggle]')).toHaveCount(0);
     await map.click();
     const atlas=page.locator('[data-world-map-overlay]');await expect(atlas).toBeVisible();
     const atlasRect=await atlas.locator('[role="dialog"]').boundingBox();

@@ -22,9 +22,6 @@
 [data-event-display] {width:100%;text-align:center}
 [data-event-display] [data-survival-timer] {text-align:center!important;justify-items:center!important;min-height:26px!important;padding:5px 8px!important;font-size:10px!important;letter-spacing:.035em!important}
 [data-event-display] [data-danger-grace-timer] {text-align:center!important;font-size:10px!important}
-[data-world-journal][data-map-collapsed=true] {padding-top:38px}
-[data-map-toggle] {top:0!important;left:auto!important;right:0!important;width:32px!important;min-width:32px!important;min-height:32px!important;height:32px!important;padding:0!important;font-size:19px!important;line-height:1!important;border-radius:5px!important;opacity:1!important}
-[data-world-journal][data-map-collapsed=true] [data-map-toggle] {right:auto!important;left:0!important}
 [data-menu-gold] {display:flex;align-items:center;gap:7px;margin-top:6px;color:#f0d69c;font:600 16px var(--elaris-font-body);font-variant-numeric:tabular-nums;white-space:nowrap}
 [data-world-map-overlay] {padding:0!important}
 [data-world-map-overlay]>.elaris-panel {width:100%!important;height:100dvh!important;max-height:100dvh!important;border-radius:0!important;padding:calc(var(--ui-safe-top) + 16px) calc(var(--ui-safe-right) + 16px) calc(var(--ui-safe-bottom) + 16px) calc(var(--ui-safe-left) + 16px)!important}

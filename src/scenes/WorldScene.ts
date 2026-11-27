@@ -32,6 +32,7 @@ import type { BuildingState, GameState, GroundDropState, RaiderState, ResourceNo
 import type { ResourceId } from '../simulation/state';
 import { nearestUnopenedContainer, openNearestContainer } from '../simulation/worldContainers';
 
+import { HurtVignette } from '../ui/hurtVignette';
 import { NO_SHOT_TARGET_MESSAGE, firePlayerShot, loadTurretAmmo, nearestRaiderInRange, playerShotRangePx, strikeRaiderMelee, unloadTurretAmmo, type AbsentBaseRaidReport } from '../simulation/raids';
 import {
   NO_SHOT_CREATURE_MESSAGE, fireCreatureShot, nearestCreatureInRange, nearestHuntableCreature, strikeCreatureMelee,
@@ -70,6 +71,7 @@ import { SupplyRunGuide } from '../ui/supplyRunGuide';
 import { GardenGuide } from '../ui/gardenGuide';
 import { RestorationGuide } from '../ui/restorationGuide';
 import { restorationWaypoint, nearbyRestorationWorksite, performRestorationAction } from '../simulation/restoration';
+import { restorationWalkUp } from '../presentation/restorationWalkUp';
 import { nearbyCharterStones, nearbyCivicWorksite } from '../simulation/civicBuild';
 import { CIVIC_REACH_TILES } from '../content/civicBuild';
 import { nearbySilverfallInteraction, performSilverfallInteraction, silverfallGuidance } from '../simulation/silverfall';
@@ -128,7 +130,8 @@ import type {
 } from '../three/presentationState';
 import { cameraOrientationFromTenths, screenToCameraWorldIntent } from '../three/cameraControls';
 import {
-  FIRST_PERSON_VIEW_RADIUS_TILES, KEYBOARD_TURN_DEGREES_PER_SECOND, firstPersonView, groundForward, thirdPersonAimPitch, firstPersonBuildPoint,
+  FIRST_PERSON_VIEW_RADIUS_TILES, KEYBOARD_TURN_DEGREES_PER_SECOND, firstPersonView, groundForward, thirdPersonAimPitch, firstPersonBuildPoint, firstPersonEyeRay,
+  thirdPersonAimDirection, thirdPersonShoulderOffset,
 } from '../three/firstPersonView';
 import { FirstPersonHud } from '../ui/firstPersonHud';
 import { CompassStrip, SearchProgressRing } from '../ui/compassStrip';
@@ -141,6 +144,7 @@ import {
   beginSiteSearch, containerLabelFor, currentSiteProgress, liveAreaSites, nearestSearchableContainer,
   siteSearchProgress, type SiteSearchResult,
 } from '../simulation/sites';
+import { pickBuildingAlongRay } from '../presentation/buildRayPick';
 import { CROSSHAIR_CONE_DEGREES, pickCrosshairTarget, pickFacingTarget, type CrosshairCandidate } from '../presentation/crosshairTarget';
 import { creatureDefinition } from '../content/creatures';
 
@@ -378,6 +382,8 @@ export class WorldScene extends Phaser.Scene {
 
   private interiorAudio!: InteriorAudioRouter;
   private soundEffects!: GameSoundEffects;
+  /** Red screen-edge pulse on a real hit; stands in for screen shake. */
+  private readonly hurtVignette = new HurtVignette();
   private npcDialogue!: NpcDialogue;
   private npcBark!: NpcBark;
   private adminPanel!: AdminPanel;
@@ -716,6 +722,7 @@ export class WorldScene extends Phaser.Scene {
         this.buildMenu.close();
       },
       onQuitToMenu: () => this.systemControls.quitToMenu?.(),
+      ...(this.systemControls.saveNow ? { onSaveNow: () => this.systemControls.saveNow!() } : {}),
     });
     this.adminPanel = new AdminPanel(parent, this.state, () => {
       this.snapRenderPoseToState();
@@ -957,13 +964,15 @@ export class WorldScene extends Phaser.Scene {
     const movingBefore = this.gridMovement.moving;
     const poseBefore = this.queuedStepPose();
     const alpha = this.loop.advance(deltaMs);
-    for (const hit of takePlayerArrowHits(this.state)) {
+    const arrowHits = takePlayerArrowHits(this.state);
+    this.soundEffects.impacts(arrowHits);
+    for (const hit of arrowHits) {
       // Elemental temples report their own outcome (sigil lit, seal holds, seam cracked…).
       if (hit.kind === 'temple') {
         if (hit.message) this.hud.showFeedback(hit.message, true);
         this.onCriticalChanged(); this.refreshHudNow(); continue;
       }
-      this.spawnFloatingText(hit.x, hit.y, `−${hit.damage}${hit.killed ? ' · Down!' : ''}`);
+      this.spawnFloatingText(hit.x, hit.y, `${hit.countered ? 'Counter! ' : ''}−${hit.damage}${hit.killed ? ' · Down!' : ''}`);
       this.hud.showFeedback(hit.killed ? hit.kind === 'resource' ? 'Resource depleted' : hit.kind === 'structure' ? 'Structure destroyed' : 'Target down' : hit.projectileKind === 'fireball' ? 'Fireball hit' : hit.projectileKind === 'lightning' ? 'Bolt hit' : 'Arrow hit', true);
       this.syncGroundDrops();
       if (hit.kind === 'npc') this.hud.showFeedback(hit.killed ? `${npcDefinition(hit.id as NpcId).name} is dead. The other residents will remember.` : `${npcDefinition(hit.id as NpcId).name} · ${npcHp(this.state, hit.id as NpcId)}/${NPC_VITALS[hit.id as NpcId].hp} HP`, true);
@@ -972,8 +981,9 @@ export class WorldScene extends Phaser.Scene {
     }
     // Area spells (magic-and-tools-plan.md): one number per body touched, one summary line.
     const spellHits = takeSpellHits(this.state);
+    this.soundEffects.impacts(spellHits);
     if (spellHits.length) {
-      for (const hit of spellHits) this.spawnFloatingText(hit.x, hit.y, `−${hit.damage}${hit.burn ? ' 🔥' : ''}${hit.killed ? ' · Down!' : ''}`);
+      for (const hit of spellHits) this.spawnFloatingText(hit.x, hit.y, `${hit.countered ? 'Counter! ' : ''}−${hit.damage}${hit.burn ? ' 🔥' : ''}${hit.killed ? ' · Down!' : ''}`);
       const downs = spellHits.filter(hit => hit.killed).length;
       if (downs) this.hud.showFeedback(downs > 1 ? `${downs} targets down` : 'Target down', true);
       else if (!spellHits.every(hit => hit.burn)) this.hud.showFeedback(`${magicAbility(spellHits[0]!.spell).label} hit ${new Set(spellHits.map(hit => hit.id)).size}`, true);
@@ -983,9 +993,10 @@ export class WorldScene extends Phaser.Scene {
     }
     // Elemental temples: say what changed (a door opens, a sigil fades) after any hit message, so the outcome wins and keep the chamber goal on screen.
     const templeEvents = takeTempleEvents(this.state);
-    if (templeEvents.length) { this.hud.showFeedback(templeEvents.join(' · '), true); this.onCriticalChanged(); }
+    if (templeEvents.length) { this.soundEffects.play('temple-shift'); this.hud.showFeedback(templeEvents.join(' · '), true); this.onCriticalChanged(); }
     this.templeObjective?.update(templeGuidance(this.state));
     this.adventureObjective?.update(silverfallGuidance(this.state));
+    this.hurtVignette.observe(this.state.player.hp, this.state.player.maxHp, this.state.pendingRespawn !== null);
     this.soundEffects.observe(this.state, {
       indoors: this.interiorAudio.getSnapshot().activeSoundscape !== null,
       strike: this.playerActionVisual ? { id: this.playerActionVisual.startedAt, kind: this.playerActionVisual.kind } : null,
@@ -1013,15 +1024,24 @@ export class WorldScene extends Phaser.Scene {
     }
 
     if (firstPersonView.active && this.buildMenu.isBuildMode && !inputBlocked && this.interiorSession.allowsWorldInteraction) {
-      const placement = this.buildMode.getPresentationState();
-      const point = firstPersonBuildPoint(
-        { x: this.state.player.x / TILE_SIZE, y: this.state.player.y / TILE_SIZE },
-        firstPersonView.look.yawDegrees, firstPersonView.look.pitchDegrees,
-        5, placement?.definitionId.endsWith('-wall') ? this.state.buildings : [],
-        placement?.layer === 'ceiling' ? this.state.buildings : [],
-      );
-      if (this.buildMode.placing) this.buildMode.moveGhostToWorld(point.x * TILE_SIZE, point.y * TILE_SIZE, true);
-      if (this.buildMode.deleteMode) this.buildMode.aimDeleteAtWorld(point.x * TILE_SIZE, point.y * TILE_SIZE, true);
+      const { yawDegrees, pitchDegrees } = firstPersonView.look;
+      // Third person aims from under the crosshair, over the right shoulder.
+      const shoulder = firstPersonView.thirdPerson
+        ? thirdPersonShoulderOffset(yawDegrees, firstPersonView.thirdPersonZoom) : { x: 0, y: 0 };
+      const player = { x: this.state.player.x / TILE_SIZE + shoulder.x, y: this.state.player.y / TILE_SIZE + shoulder.y };
+      if (this.buildMode.placing) {
+        const placement = this.buildMode.getPresentationState();
+        const ceiling = placement?.layer === 'ceiling';
+        const point = firstPersonBuildPoint(player, yawDegrees, pitchDegrees, 5,
+          placement?.definitionId.endsWith('-wall') || ceiling ? this.state.buildings : [],
+          ceiling ? this.state.buildings : [], this.renderElevation);
+        this.buildMode.moveGhostToWorld(point.x * TILE_SIZE, point.y * TILE_SIZE, true);
+      }
+      if (this.buildMode.deleteMode) {
+        // Upgrade and Delete light the part the crosshair touches first.
+        const ray = firstPersonEyeRay(player, yawDegrees, pitchDegrees, this.renderElevation);
+        this.buildMode.aimDeleteAtBuilding(pickBuildingAlongRay(this.state.buildings, ray.origin, ray.direction, 7));
+      }
     }
     // Walking changes range/overlap validity while a ghost is out.
     if (this.buildMode.placing) this.buildMode.refreshValidity();
@@ -1248,6 +1268,10 @@ export class WorldScene extends Phaser.Scene {
    * the player has moved at all.
    */
   private bodyFacing(): { x: number; y: number } {
+    // Standing still in third person, the character turns to the crosshair.
+    if (firstPersonView.active && firstPersonView.thirdPerson && this.intent.x === 0 && this.intent.y === 0) {
+      return groundForward(firstPersonView.look.yawDegrees);
+    }
     if (this.hasWalked) return this.lastAim;
     return { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }[this.state.player.facing];
   }
@@ -1311,7 +1335,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private playFishingCue(cue: FishingCue): void {
-    playFishingCue(cue);
+    if (!this.soundEffects.fishing(cue)) playFishingCue(cue);
   }
 
   /** A search finished or was cut short this tick. */
@@ -1349,7 +1373,7 @@ export class WorldScene extends Phaser.Scene {
   private performCrosshairAction(target: CrosshairCandidate): void {
     switch (target.kind) {
       case 'restoration':
-        if (nearbyRestorationWorksite(this.state) || this.civicPrompt()) this.inventoryPanel.openTab('restoration');
+        if (nearbyRestorationWorksite(this.state) || this.civicPrompt()) this.performRestorationWalkUp();
         return;
       case 'raider':
         this.stickyTarget = { kind: 'raider', id: target.id };
@@ -1977,7 +2001,7 @@ export class WorldScene extends Phaser.Scene {
     }
     const townHotspot = resourceId ? null : this.nearbyTownHotspot();
     if (!resourceId && (nearbyRestorationWorksite(this.state) || !townHotspot && this.civicPrompt())) {
-      this.inventoryPanel.openTab('restoration');
+      this.performRestorationWalkUp();
       return;
     }
     if (townHotspot) {
@@ -2118,6 +2142,20 @@ export class WorldScene extends Phaser.Scene {
     }
     this.interiorAudio.enter(npcTownInterior(this.state, building)?.ambience.soundscape ?? 'haunted-shop');
     if (!npcIsDead(this.state, building.npcId)) this.showNpcBark(building.npcId, 'arrival');
+  }
+
+  /**
+   * Walking up to a Rebuild Elaris worksite: when the bag covers it, the
+   * action button does the work in one tap; otherwise it opens the Rebuild
+   * Elaris tab, which explains what is missing.
+   */
+  private performRestorationWalkUp(): void {
+    const offer = restorationWalkUp(this.state);
+    if (!offer?.ready) { this.inventoryPanel.openTab('restoration'); return; }
+    const result = performRestorationAction(this.state, offer.action);
+    if (result.ok) this.onCriticalChanged();
+    this.hud.showFeedback(result.message, result.ok);
+    this.refreshHudNow();
   }
 
   /** The nearest hotspot in reach inside the building the player stands in. */
@@ -2442,8 +2480,13 @@ export class WorldScene extends Phaser.Scene {
     }
     if (thirdPerson) {
       const temple = templeAimAssist(this.state, look, projectile, range);
-      return { direction: temple ?? look, pitchDegrees: temple ? 0
-        : thirdPersonAimPitch(firstPersonView.look.pitchDegrees, range / TILE_SIZE, firstPersonView.thirdPersonZoom) };
+      if (temple) return { direction: temple, pitchDegrees: 0 };
+      const { yawDegrees, pitchDegrees } = firstPersonView.look;
+      const zoom = firstPersonView.thirdPersonZoom;
+      return {
+        direction: thirdPersonAimDirection(yawDegrees, pitchDegrees, range / TILE_SIZE, zoom),
+        pitchDegrees: thirdPersonAimPitch(pitchDegrees, range / TILE_SIZE, zoom),
+      };
     }
     return autoAim(forward, 0, selected);
   }
@@ -2918,8 +2961,10 @@ export class WorldScene extends Phaser.Scene {
     if (!aimingAtResource && nearbyRestorationWorksite(this.state) && !this.buildMode.placing && !this.buildMode.deleteMode
       && !nearestRaiderInRange(this.state) && !nearestHuntableCreature(this.state, this.playerEngageRangePx())
       && this.stickyTarget?.kind !== 'creature' && this.stickyTarget?.kind !== 'raider' && this.stickyTarget?.kind !== 'resource') {
-      this.hud.setContextActionOverride('Rebuild Elaris', `${nearbyRestorationWorksite(this.state)!.label} · E`);
       const worksite = nearbyRestorationWorksite(this.state)!;
+      const offer = restorationWalkUp(this.state);
+      this.hud.setContextActionOverride(offer?.ready ? offer.label : 'Rebuild Elaris',
+        offer ? `${offer.detail} · E` : `${worksite.label} · E`);
       this.presentationTarget = { kind: 'restoration', id: 'resident-worksite', x: (worksite.tileX + .5) * TILE_SIZE, y: (worksite.tileY + .5) * TILE_SIZE, label: worksite.label };
       return;
     }
@@ -2927,7 +2972,9 @@ export class WorldScene extends Phaser.Scene {
     if (civicSite && !this.buildMode.placing && !this.buildMode.deleteMode
       && !nearestRaiderInRange(this.state) && !nearestHuntableCreature(this.state, this.playerEngageRangePx())
       && this.stickyTarget?.kind !== 'creature' && this.stickyTarget?.kind !== 'raider' && this.stickyTarget?.kind !== 'resource') {
-      this.hud.setContextActionOverride('Rebuild Elaris', `${civicSite.hint} · E`);
+      const offer = civicSite.id !== 'charter' ? restorationWalkUp(this.state) : null;
+      this.hud.setContextActionOverride(offer?.ready ? offer.label : 'Rebuild Elaris',
+        offer ? `${civicSite.hint} · ${offer.detail} · E` : `${civicSite.hint} · E`);
       this.presentationTarget = { kind: 'restoration', id: `civic-${civicSite.id}`, x: civicSite.x, y: civicSite.y, label: civicSite.label };
       return;
     }

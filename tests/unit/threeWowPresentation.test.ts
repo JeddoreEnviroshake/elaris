@@ -49,6 +49,16 @@ describe('3D wow presentation', () => {
     expect(poison.skyTint).not.toBe(atmosphereCue({ phase: 'danger', threat: 'fog', secondsRemaining: 40, label: '0:40' }, 600, 0).skyTint);
   });
 
+  it('keeps a sheltered player out of the poison haze while the night stays', () => {
+    const timer = { phase: 'danger', threat: 'fog', secondsRemaining: 40, label: '0:40' } as const;
+    const exposed = atmosphereCue(timer, 600, 1);
+    const sheltered = atmosphereCue(timer, 600, 1, 0);
+
+    expect(sheltered.night).toBe(exposed.night);
+    expect(sheltered.fogFar).toBeGreaterThan(40);
+    expect(sheltered.skyTint).not.toBe(exposed.skyTint);
+  });
+
   it('settles the establishing camera move and disables it for reduced motion', () => {
     expect(cameraRevealCue(0, false).zoom).toBeLessThan(1);
     expect(cameraRevealCue(3, false)).toEqual({ zoom: 1, lift: 0, targetLead: 0 });

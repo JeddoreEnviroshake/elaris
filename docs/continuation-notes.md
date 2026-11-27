@@ -1,5 +1,422 @@
 # Elaris development checkpoint
 
+## Raid save fix deployed — November 27, 2026
+
+Live entry `index-Dtc96tAz.js` is byte-identical to `dist` (SHA-256
+`E53AF0B69D99A5A1EC832B1A791D157869C1109BEE4CE821CF971828EDA12412`) and the live
+service worker precaches it. Firebase Hosting only, whole working tree, no commit.
+Old open tabs cannot save after their first raid; fully close and reopen.
+
+## Raid save corruption fixed — November 27, 2026
+
+User hit "Could not save: SaveValidationError: invalid stored equipment" on Quit.
+Cause: `blueprintWaveBonus` (raids) → `areaHasBlueprintHeat` → `boxHoldsBlueprint`
+ran `storageBoxContents()` on every building, which normalizes in place and gave
+beds/walls/etc. empty `storedEquipment`; the validator only allows it on
+field-cache/warehouse, so every save after the first raid of a session failed
+(likely the "lost the last few minutes" reports). Fix: `boxHoldsBlueprint` is
+read-only and containers-only; the validator accepts an empty `storedEquipment`
+on non-containers (old leftovers) but still rejects real items there.
+Regression test: tests/unit/blueprintHeatSave.test.ts. 1,832 unit tests pass.
+
+## Quality-of-life pass deployed — November 27, 2026
+
+Deployed to https://elaris-abb6d.web.app with Firebase Hosting only, from the
+whole working tree including existing uncommitted work. No commit made.
+Live entry `index-DZemMg4C.js` is byte-identical to `dist` (SHA-256
+`193F7D2443A813806E9BA662B45D1C6E7E00EA78CB358202552FEBC045FC145A`); the live
+service worker precaches it. The bundle no longer references `wind.wav`, so the
+daytime wind is gone. On the phone choose "Save & update" when "Update ready" appears.
+
+## Quality-of-life pass — November 27, 2026 (local)
+
+Wind: no revert. Live `index-BRBHMTb0.js` was built 14:21:52 on Nov 26 and the
+daytime wind-bed removal in `src/audio/ambienceBeds.ts` was saved at 14:22:50,
+so the live bundle still plays `wind.wav`. The next deploy removes it.
+
+- Menu Close sits exactly over the top-right Menu toggle on phones; closing now
+  blocks the toggle for 450 ms (`MENU_REOPEN_GUARD_MS`, inventoryPanel.ts).
+- Menu footer has a Save button (`data-menu-save`) → `systemControls.saveNow`
+  (main.ts) → `controller.saveCritical()`; it reads Saved ✓ / Read-only / Save failed.
+- Walk-up quest points: `src/presentation/restorationWalkUp.ts` gives the action,
+  carried/required cost (cornerstone shown as Elarium) and readiness for Mara,
+  resident and civic worksites. The action button shows the cost in its hint and,
+  when the bag covers it, performs the action in one tap; otherwise it opens the
+  Rebuild Elaris tab as before. Charter stones still open the tab (needs a choice).
+- Minimap "−" hide toggle removed; it is always on.
+- Large map zoom scales the whole bordered frame (`data-world-map-zoom-frame`),
+  clipped to the dialog; only Close stays above it while zoomed.
+
+Checks: typecheck, 1,830 unit tests, hud-cleanup e2e (6 runs) and a phone touch
+check (double-tap Close stays closed, Save, frame zoom). Deployed (above), not committed.
+
+## Old Cinder Quarry deployed — November 26, 2026
+
+Deployed to https://elaris-abb6d.web.app using Firebase Hosting only, from the
+whole working tree including existing uncommitted work. No commit made.
+Live entry `index-BRBHMTb0.js` matches the production build byte for byte
+(SHA-256 `B72EC078F7F56B13D0AEA3E9DE69B867912C68B0373F363659C70B38BA05F616`).
+Live HTML selects that bundle; the live service worker matches and precaches it.
+Fresh production build/typecheck and PWA generation pass. The preceding 1,827
+unit tests and sixteen desktop/phone wilderness GPU checks cover this release.
+
+Schema 127 / content 97 / world generation 22 are live. Explore Cinderpost (-3,0)
+and follow the worn track from the trade road into Old Cinder Quarry; its exact
+location depends on the world seed. Broad western bench ramps reach the ruined
+lookout and hoist. Existing mountains, property and resident rebuilding remain
+preserved. On the phone choose "Save & update" when "Update ready" appears.
+Await actual-phone exploration feedback before adding another regional landmark.
+
+## Old Cinder Quarry — November 26, 2026 (local)
+
+The user approved starting Cinderpost's first authored landmark. Implemented an
+abandoned open quarry and ruined mining lookout/hoist, with worked-stone faces,
+fallen boulders, scree, broken boards, cart ruts and a worn trade-road approach.
+Two broad ramps climb the western benches to the 4.4-block lookout rim. Existing
+regional mountain geometry and climbs are unchanged. No quests, loot, services
+or restoration states added; preserve `elaris-rebuilding-plan.md` and its gradual
+resident questlines. This work is local, uncommitted and not deployed.
+
+`src/content/cinderpostQuarry.ts` owns seeded dry placement, the approach
+reservation and shared ramp/stone/timber solids. `src/three/cinderpostQuarryArt.ts`
+adds at most four merged meshes, no textures/lights/passes. Wilderness terrain,
+map contours, collision and camera use the shared geometry. Schema 127 / content
+97 / world generation 22 reconcile only Cinderpost, protecting old construction,
+storage and salvage via clipped clearing plots and retaining resource state.
+
+Checks: 1,827 unit tests pass, including 36-seed placement, walking the actual
+ramps, old-property migration and bounded finite mesh data. Production build,
+typecheck and PWA generation pass. Targeted desktop and portrait-phone browser
+checks walk from the road, save/reload on the rim and descend in third person.
+Captures were inspected; durable previews are under `tmp/cinder-quarry/`.
+All sixteen wilderness GPU browser checks pass across desktop and phone viewport,
+including regional tours and Ironwatch ascent/reload/descent regressions.
+
+Plan and art direction reflect this first landmark. Next is deployment when
+requested, then actual-phone feedback before further regional focal points.
+Live remains the regional-highlands release below.
+
+## Regional highlands deployed — November 26, 2026
+
+Deployed to https://elaris-abb6d.web.app with Firebase Hosting only, from the
+whole working tree including the existing uncommitted work. No commit made.
+Live entry `index-BWLeudYI.js` is byte-identical to `dist` (SHA-256
+`CA99CF79EAE51C3A4A8398604CB0B212C946EFDB4A974695417E84A0F07762C3`).
+Live HTML selects that entry; the service worker matches the release and
+precaches it. The fresh production build/typecheck and PWA generation pass;
+the preceding 1,823 unit tests and fourteen desktop/phone-viewport wilderness
+checks covered this regional terrain.
+
+Schema 126 / content 96 / world generation 21 are now live. Other wilderness
+highlands have seeded regional compositions, varied proportions/orientations,
+geology and transformed climbs. Cinderpost (-3,0) is an authored first stop;
+generated mountain locations and names vary with the world seed. Existing
+Ironwatch, Silverfall, temple approaches, property and resident restoration
+are retained. Phone users should choose "Save & update" when "Update ready"
+appears. Await the user's exploration/phone feedback before the next art pass.
+
+## Regional natural highlands — November 26, 2026 (local)
+
+The user tried the three deployed formations on the phone, approved their feel,
+and requested expansion to the other highlands. Implemented locally; not committed
+or deployed. Ironwatch remains unchanged, as do Silverfall, temples and the
+non-mountain biomes. Other wilderness mountain regions now use seeded ridge
+country, chalk tablelands, iron crowns or mixed passes. Cinderpost favours a
+darker basalt tint. Not every generated world contains all four families.
+
+`src/content/regionalHighlands.ts` selects compositions and dry plots, then varies
+proportions, heights, rotations, mirror direction, curved shoulders and erosion.
+Transformed/densified climb points follow the same geometry. Weathering stays
+clear of routes. Most regions fit two formations (mixed passes request three);
+crowded/wet seeds use fewer/smaller plots instead of changing water or roads.
+Regional metadata caches lazily generate solid facets only when required.
+The existing affine/cell-indexed physics, map contours and camera blockers serve
+the new forms. Materials batch by kind and add no textures, lights or passes.
+Clear-weather wilderness highlands use the existing longer vista fog range.
+
+Schema 126 / content 96 / world generation 21 reconcile only wilderness mountain
+regions outside Ironwatch. Existing construction, storage and salvage retain
+clearings; displaced nodes keep IDs, depletion and renewal state. Ironwatch and
+non-highland snapshots, and gradual resident rebuilding, are preserved.
+
+Checks: 1,823 unit tests; production build/PWA generation; fourteen wilderness
+GPU browser checks on desktop and phone viewport. Multi-seed tests cover dry
+placement, four families and all rotations/mirror directions; all regional routes
+in seeds 0 and 731 ascend without jumps/spells. Mesh/footing and legacy-property
+tests pass. The browser tour captures/ascends each family present in seed 731 and
+saves/reloads on summits. Ironwatch's three ascent/reload/descent checks and the
+seam/legacy-overlook regressions pass. Phone art uses performance mode/reduced
+motion; captures were inspected. Plan/art direction are current. Regional rollout
+is ready locally for deployment and the user's phone review; live remains the
+approved Ironwatch release described below.
+
+## Natural highlands deployed — November 26, 2026
+
+Deployed to https://elaris-abb6d.web.app with Firebase Hosting only, from the
+whole working tree including the other uncommitted work already present.
+No commit was made. Live entry `index-B_PLJMpf.js` is byte-identical to `dist`
+(SHA-256 `A17151C6A0C6E2DD181CE83254EAB58A4C131CE14C5A3B00ABF2448F287694F8`).
+Live HTML selects that entry; the service worker also matches the local release
+and precaches it. Fresh production build/typecheck and PWA generation pass;
+the preceding 1,819 unit tests and twelve desktop/phone-viewport wilderness
+checks covered this working tree's natural formations.
+
+All three are now live in Ironwatch (0,-3): Splitback's slate shoulders and
+crossing trail, Pale Table's broad limestone summit and western rim climb,
+and Ember Teeth's uneven rusty spires and southern notch ascent. Exact plots
+vary with the saved world seed. Schema 125 / content 95 / world generation 20
+preserve existing Ironwatch property and salvage. Gradual resident restoration
+remains unchanged. On an installed phone app, use "Save & update" when the
+"Update ready" banner appears. Await the user's actual-phone playtest before
+expanding this treatment to more regions.
+
+## Natural Pale Table and Ember Teeth — November 26, 2026 (local)
+
+Not committed or deployed. Both now use continuous faceted surfaces while
+keeping distinct silhouettes and routes. Pale Table has scalloped limestone
+shoulders, a wide flat 4.4-block turf summit and a broad western rim climb.
+Ember Teeth have a scree apron, three fractured spires (11 / 8.5 / 6.6 blocks)
+and shorter alternating turns through the south notch to an 8.8-block ledge.
+No central stairs or tapering shelf/pyramid rings remain on these formations.
+Source: `src/content/paleTable.ts`, `emberTeeth.ts`, and the shared
+`facetedLandform.ts`. Splitback delegates to that mesher with its existing
+profile/route unchanged. All three render in one rock batch each; vertex colours
+carry trails and mesa turf. Third-person collision covers all three surfaces.
+
+Schema 125 / content 95 / world generation 20 reconcile only Ironwatch, keeping
+old construction, storage, salvage, inventory, creatures and resident restoration.
+Affine planes still survive footprint scaling and plot clipping. A cached
+four-tile authored-surface lookup keeps movement queries local as the facet count
+grows. Mesa/crags omit flat zero-height corner facets, avoiding a rock carpet.
+
+Checks: 1,819 unit tests, production build/PWA generation, twelve wilderness GPU
+browser checks across desktop and phone viewport. Every climb is walked with
+real keys, saved/reloaded at its summit and descended in third person with camera
+clearance checks. Unit climbs cover seeds 731, 0 and 42; placement covers 100
+seeds. Old mesa/crag plots have migration coverage; indexed footing is compared
+to the full scan across cell boundaries. Phone art review uses performance mode
+and reduced motion. Captures: `tmp/highland-trial/`. Plan/art direction updated.
+Still local: user visual review and real-phone feel/performance remain before
+broader rollout. Next graphics work: review these three, then geological base
+detail/landmarks and regional composition from `graphics-improvement-plan.md`.
+
+## Natural Splitback ridge — November 26, 2026 (local)
+
+Not committed or deployed. The user asked to refine Splitback first. The ridge
+now has a continuous faceted surface, sloping shoulders, a steeper fractured
+north face and unequal 9.9/8.8-block peaks. Its central stairs and concentric
+shelves are replaced by a broad winding gravel trail to a 6.6-block resting
+shelf. Pale Table and Ember Teeth retain their existing geometry. Source:
+`src/content/splitbackRidge.ts`, dispatched from `highlandFormations.ts`.
+
+`TemplePlatform.surfacePlane` optionally describes an affine top in milliblocks.
+`platformTopAt` is shared by vertical movement, old-position recovery, mesh caps
+and map contours; footprint scaling transforms the plane and property clipping
+retains it. Ridge facets batch into one rock surface; cleared plots receive
+visible cut faces. Slate mineral seams are now broken and subdued. The existing
+third-person collision rays include the ridge so the lens stays out of uphill
+rock when facing downhill. No new camera motion effects, lighting, quests or
+resident restoration changes.
+
+Schema 124 / content 94 / world generation 19 adopt only Ironwatch through the
+same property/salvage-preserving wilderness reconciliation as the 123 trial.
+Checks: 1,817 unit tests, production build/PWA generation, eight wilderness GPU
+browser checks across desktop and phone viewport. A real-keyboard walkthrough
+ascends the bends, saves/reloads on the summit and descends in third person,
+checking camera clearance at the bends. Trial captures cover
+first/third person and admin overhead; the phone art case uses performance
+graphics and reduced motion. Physical-phone feel and user visual review remain.
+Plan and art direction are current. Next: review this ridge before applying
+natural approaches to the other formations or expanding the regional rollout.
+
+## Movement courtyard removed — November 26, 2026 (committed 3ab1654, deployed)
+
+Deployed 2026-11-26, live entry `index-DA1wJjmm.js` (byte-identical to
+`dist`), from the whole working tree including other sessions' uncommitted
+work. The main menu no longer offers "Try the movement courtyard"; the
+`?movementLab` route, `src/three/movementLab.ts` and
+`tests/e2e/movement-lab.spec.ts` are gone. `src/simulation/movementLab.ts`
+and `src/three/movementLabMotion.ts` stay: the main game's stair smoother
+(`LabStepSmoother`) and its unit tests use them. Checks: `tsc` clean,
+1,816 unit tests pass.
+
+## Ironwatch mountain variety trial — November 26, 2026 (local)
+
+Not committed or deployed. `graphics-improvement-plan.md` now describes the
+current Three.js game and prioritizes mountain silhouettes, natural approaches,
+landmarks, composition and later regional expansion. The Ironwatch (0,-3) trial
+has three distinct profiles: Splitback (long slate ridge with twin horns), Pale
+Table (broad limestone mesa), and Ember Teeth (rust crags with uneven pinnacles).
+Main walking shelves reach 6.6 / 4.4 / 8.8 blocks; rock tips reach 9.9 / 11.
+Core files: `content/highlandFormations.ts`, `content/wildernessLandforms.ts`,
+`three/highlandMaterials.ts`, `three/wildernessArt.ts`. Solid contours drive
+art, movement and map outlines together. Rock/caps merge to six material batches
+plus the existing instanced steps. Clear-weather Ironwatch uses the longer vista
+fog range at ground level; danger atmosphere still wins.
+
+Save schema 123 / content 93 / world generation 18: the 122 migration adopts
+only Ironwatch, protects construction and salvage with cleared plots and retains
+scattered object IDs and depletion state. Dry-plot backtracking with optional
+smaller footprints preserves roads, water and services across seeds. Other
+regions and gradual resident restoration are unchanged. The PWA per-entry limit
+is 5 MiB because Rollup now joins character rigs into the ~4.3 MB main bundle.
+Checks: 1,816 unit tests, production build/PWA generation, six wilderness GPU
+browser checks (desktop + phone viewport); trial captures first/third person and
+admin overhead. Phone trial uses performance graphics/reduced motion. Captures
+in `tmp/highland-trial/` were inspected. Still a local visual trial: shelves and
+ascents remain stepped, with more organic approaches next. Await the user's
+visual review and actual-phone playtest before broader rollout.
+
+## Ambience beds — November 25, 2026 (deployed, not committed)
+
+Deployed 2026-11-25, live entry `index-B27UswOx.js` (byte-identical to
+`dist`; the four ambience WAVs match too), from the whole working tree
+including other sessions' uncommitted work.
+Outdoor ambience loops follow the survival clock the sky uses
+(`src/audio/ambienceBeds.ts`, owned by `GameSoundEffects`, updated 4×/s).
+Day: wind + birds; dusk (same 0.62–0.96 safe-progress curve as
+`atmosphereCue`) hands birds to crickets; fog night: poison hiss, softened
+when `isPlayerSheltered`; storm: gale + rain; raid: low wind + crickets.
+Walk-in rooms duck the beds to 20% under their room tone; temples are
+silent (temple ambience is still a gap). Wind/gale/rain/fog are seamless
+loops cut from Elemental Forces (Wind-022/021, Water-006, Wind-020) into
+`public/audio/ambience/` (~1.9 MB WAV, fetched on first use, not
+precached). Birds and crickets are synthesised from a seeded generator,
+since the pack has neither; recorded CC0 beds from `docs/audio-sourcing.md`
+can replace them later. Picks were made by measurement, not by ear. Beds
+start on the first gesture, follow the volume slider and mute when the tab
+hides. Checks: `tsc` clean, 1,810 unit tests (`ambienceBeds.test.ts` new);
+`sound-effects.spec.ts` now counts looping starts separately and has an
+ambience case. Waiting on the user's ear test.
+
+## Over-the-shoulder third person — November 24, 2026 (deployed, not committed)
+
+Deployed 2026-11-25, live entry `index-yNLZ-ihk.js` (byte-identical to
+`dist`), from the whole working tree including other sessions' uncommitted
+work. Third person's camera now sits over the right shoulder. The first
+try (2026-11-24, `index-D3ZsGEsr.js`) scaled the shift with zoom (10°), and
+the user found the character much too far from the crosshair; Ark-style,
+the shift is now a fixed `THIRD_PERSON_SHOULDER_OFFSET` = 0.8 tiles at every
+zoom (body ~0.8 tiles across with arms, so the crosshair sits about half a
+body width clear of it), shrinking only when a wall pulls the camera in
+under `THIRD_PERSON_ZOOM_MIN` (`thirdPersonShoulderShift`).
+`thirdPersonCameraOffset` = boom × distance + shift, used for the camera
+and the renderer's wall-clearance rays.
+Free shots angle right to meet the crosshair ray (`thirdPersonAimDirection`
+beside `thirdPersonAimPitch`); build-mode aim starts from
+`thirdPersonShoulderOffset`. Standing still (150 ms after the last move) the
+drawn body turns to face the look (`updateTravelAngle`), and
+`WorldScene.bodyFacing()` returns the look while there is no move intent, so
+targeting follows the crosshair when idle. This replaces "body holds still so
+the camera can orbit to the outfit front". Checks: `tsc` clean, 1,803 unit
+tests. Not seen in-game; waiting on the user's phone check.
+
+## Shelter keeps poison fog out of sight — November 24, 2026 (deployed, not committed)
+
+Deployed 2026-11-24, live entry `index-DpGH7m7l.js` (byte-identical to
+`dist`), from the whole working tree including other sessions' uncommitted
+work. Save schema 122, unchanged. During poison fog, a player in purified
+air (`playerExposedTo` false: purifier, creature-purified or Elaris
+sanctuary) no longer sees the murk sky clouds, the green 14-tile haze or the
+mist wisps; the night stays dark. `poisonVisualStrength()` in
+`Elaris3DRenderer.ts` scales the danger fade by the eased exposure that
+already drove the screen tint, and feeds `atmosphereCue`'s new optional
+`poisonBlend`, the sky's fog event strength and `PoisonMist`. Raids and
+storms unchanged. Checks: `tsc` clean, 1,802 unit tests. Not seen in-game;
+waiting on the user's phone check.
+
+## More Elemental Forces sounds — November 24, 2026 (deployed, not committed)
+
+Deployed 2026-11-24, live entry `index-DPDkRkHx.js` (byte-identical to
+`dist`), from the whole working tree, which now carries another session's
+save schema 122. Bolt is Wind-015 pitched +6% and −6% (`bolt-2`, `bolt-3`):
+by ear the user dropped the longer Wind-002, then the unshifted original as
+the louder, longer one. The dodge cue is Wind-015 at −15%.
+New cues from the pack: raider wind-up and dodge, fishing cast/bite/landed
+(hook and snap stay synthesised), Meteor and Fireball impacts and burn ticks
+(`GameSoundEffects.impacts` on arrow and spell hits), stone/ore break on the
+yield diff, temple events, respawn. Not done: a raid-start rumble (no clean
+start signal), looping temple/storm ambience, shield absorb. Checks: `tsc`
+clean, 1,798 unit tests; `spell-sounds`, `sound-effects` and `fishing` e2e
+pass on the GPU config. Waiting on the user's ear test.
+
+## Spell sounds — November 24, 2026 (deployed, not committed)
+
+Deployed 2026-11-24, live entry `index-BITuMsal.js` (byte-identical to
+`dist`), from the whole working tree including the other sessions'
+uncommitted work. Save schema 121, unchanged. Each spell plays its own cast
+sound from the purchased Elemental Forces pack (CC0, MorphonautAudio): nine
+trimmed mono 22 kHz WAVs in `public/audio/elemental-forces/`, cues in
+`SPELL_CUES` (`src/audio/sfxCatalog.ts`). A magic strike that spent mana, or
+any Levitation toggle, plays the selected spell's cue; a staff swing keeps
+`strike-magic`. The original zip is in git-ignored `assets-src/`. Picks were
+made by measurement (length, attack, brightness), not by ear. Checks: `tsc`
+clean, 1,797 unit tests; `spell-sounds.spec.ts` (new, dev-chrome; traces a
+started buffer back to `bolt-*.wav`) and `sound-effects.spec.ts` pass on the
+GPU config.
+
+## Sound settings — November 24, 2026 (deployed, not committed)
+
+Deployed 2026-11-24, live entry `index-Xx6TnDrn.js` (byte-identical to
+`dist`), from the whole working tree. That includes combat feel Phase 1
+below and the other uncommitted work. Save schema 121, unchanged. Menu →
+Settings has a Sound section: "Sound on" and a 0–100 volume slider
+(`src/ui/soundControl.ts`), stored per device under `elaris.sound`
+(`src/audio/soundSettings.ts`, default on at 80). It scales recorded SFX
+(`SfxPlayer`), the synthesised fishing cues and the interior room tones,
+which follow the slider live. Checks: `tsc` clean, 1,799 unit tests
+(`soundSettings.test.ts` new); `sound-settings.spec.ts` (new) and
+`sound-effects.spec.ts` pass on desktop and phone (GPU config).
+
+## Combat feel Phase 1 — November 24, 2026 (deployed, not committed)
+
+Deployed 2026-11-24 to https://elaris-abb6d.web.app. The live entry
+`index-C0ZHBxTm.js` is byte-identical to `dist`. The deploy came from the
+working tree, so it also carries Codex's uncommitted work in progress at the
+time (civic build, restoration, town services, build mode). Before the
+deploy, `tsc` was clean and 1,795 unit tests passed on that tree. Not
+committed. Plan: repo-root
+`combat-feel-plan.md`. Phase 1 is the go/no-go and waits on the user's phone
+playtest before Phase 2 (all raiders and creatures). Resident questlines are
+unchanged. No save schema bump: every new field is optional.
+
+Scavenger and Drifter no longer hit on contact. In reach, they stop, mark
+the player's spot (`strikeX`/`strikeY`), and wind up for `windupTicks` (30 =
+0.5 s). At `impactTick` the hit lands only if the player is still within
+12 px of the mark (`WINDUP_DODGE_CLEAR_PX`), in reach, not behind cover,
+and huntable. Shelter and the magic shield are checked at impact. A miss
+leaves the raider open for `openTicks` (45). The next player hit in that
+window (melee, bow shot, arrow projectile or spell; burn pulses excluded)
+is a counter: 1.5× damage (`COUNTER_DAMAGE_BPS`), a "Counter!" message, and
+a 30-tick stagger (`staggerUntilTick`, no steps and no wind-up). The Drifter
+is included, not only the planned Scavenger, so the wind-up can be tried
+without waiting for a raid night. Other kinds are unchanged (no
+`windupTicks`).
+
+Code: `src/simulation/enemyWindup.ts`; `huntPlayer` and `resolveRaiderWindup`
+in `raids.ts` (both raider loops skip staggered raiders and cancel a wind-up
+once they stop hunting). Counters are wired in `firePlayerShot`,
+`strikeRaiderMelee`, `playerArrows.ts` and `spellAreas.ts`. The two new
+balance fields are optional on `EditableRaiderBalance`; absent values fall
+back to the shipped ones through `gameRaiderDefinition`. They have Admin
+fields under Raiders, and Admin validation rejects a wind-up that is not
+shorter than the attack cooldown. Save validation checks the new optional
+`RaiderState` timers.
+
+Presentation: the Scavenger rig (also used for the Drifter) has
+`windup`/`open`/`stagger` poses and turns to face the mark. Every rig's eyes
+brighten toward impact, which still shows with reduced motion on. Breaker
+and Stalker fall back to their attack/idle poses. Sounds `enemy-windup`
+(creak), `dodge` (knife slice) and `counter` (heavy metal impact) play from
+state diffs in `stateSounds.ts`. A red screen-edge pulse on a real hit
+(`src/ui/hurtVignette.ts`) stands in for screen shake; the camera never
+moves.
+
+Checks: `tsc` clean, 1,795 unit tests (`enemyWindup.test.ts` and
+`hurtVignette.test.ts` new; the raid tests now run through the wind-up),
+`npm run build` passes. Rig poses were checked in a static WebGL render. No
+E2E spec was written, and nothing was played in-game or on a phone.
+
 ## Committed and deployed — November 24, 2026
 
 Everything below marked "not committed" (charter vote, SP1–SP3, SP5, SP6,

@@ -365,7 +365,7 @@ export function reportCommission(state: GameState, key: string, board: Commissio
   }
   // Every report also pays toward rebuilding Elaris (shared-elaris-plan.md).
   grantCornerstone(state, CORNERSTONE_REWARDS.commissionReport);
-  parts.push(`${CORNERSTONE_REWARDS.commissionReport} Cornerstone`);
+  parts.push(`${CORNERSTONE_REWARDS.commissionReport} Elarium`);
   const tierAfter = standingTier(state.commissions.standing);
   const tierNote = tierAfter > tierBefore ? ` · Standing tier ${tierAfter}: commissions now reach ring ${maxCommissionRing(tierAfter)}` : '';
   return { ok: true, message: `Commission complete · ${parts.join(', ')}${tierNote}` };

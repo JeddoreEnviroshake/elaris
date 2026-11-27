@@ -88,3 +88,6 @@ __pycache__/
 
 # dataconnect generated files
 .dataconnect
+
+# Original purchased/downloaded asset packs; only converted picks ship from public/.
+assets-src/

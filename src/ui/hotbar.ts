@@ -1,5 +1,5 @@
 import { setTempleRuneIcon } from './templeIcons';
-import { MAGIC_LOADOUT_SLOTS, equippedMagic, magicAbility, magicForRuneKey, selectedMagic, type MagicAbility } from '../simulation/magicStatus';
+import { MAGIC_LOADOUT_SLOTS, equippedMagic, magicAbility, magicDescription, magicForRuneKey, selectedMagic, type MagicAbility } from '../simulation/magicStatus';
 import { SpellbookPanel } from './spellbookPanel';
 import { toolDefinition } from '../config/balance';
 import type { GameState, ResourceId } from '../simulation/state';
@@ -534,19 +534,26 @@ export class Hotbar {
     this.dragHint = null;
   }
 
+  private runeBalance: GameState['gameBalance'] | null = null;
+
   refresh(): void {
     const loadout = equippedMagic(this.state);
     const selected = selectedMagic(this.state);
+    // A published Global Values change swaps the whole balance object, so the
+    // rune tooltips re-read their costs only then, never every frame.
+    const retuned = this.runeBalance !== this.state.gameBalance;
+    this.runeBalance = this.state.gameBalance;
     this.runes.forEach((rune, index) => {
       const id = loadout[index] ?? null;
-      if (rune.dataset.magicRune !== (id ?? '')) {
+      if (retuned || rune.dataset.magicRune !== (id ?? '')) {
         rune.dataset.magicRune = id ?? '';
         rune.dataset.locked = 'false';
         const icon = rune.querySelector<HTMLElement>('[data-rune-icon]');
         if (icon) { if (id) setTempleRuneIcon(icon, id, false, 22); else { icon.replaceChildren(); icon.textContent = '+'; } }
         const ability = id ? magicAbility(id) : null;
-        rune.title = ability ? `${index + 6}: ${ability.label} · ${ability.description}` : `${index + 6}: empty · open the spellbook`;
-        rune.setAttribute('aria-label', ability ? `Select ${ability.label}: ${ability.description}` : `Empty rune slot ${index + 6}: open the spellbook`);
+        const description = id ? magicDescription(this.state, id) : '';
+        rune.title = ability ? `${index + 6}: ${ability.label} · ${description}` : `${index + 6}: empty · open the spellbook`;
+        rune.setAttribute('aria-label', ability ? `Select ${ability.label}: ${description}` : `Empty rune slot ${index + 6}: open the spellbook`);
         rune.style.opacity = id ? '1' : '.55';
       }
       const active = id !== null && id === selected;

@@ -4,6 +4,7 @@ import { createDefaultGameBalance, GARDEN_BED_GROWTH_STEP_TICKS, WOODLOT_GROWTH_
 import type { AreaTier } from '../config/areaGates';
 import { WORLD_PX } from '../config/platform';
 import type { NpcId } from '../content/npcs';
+import type { AreaSpellId } from '../content/spells';
 import { blueprintsGrantedAtLevel } from '../content/blueprintGates';
 import { fishRecord } from '../content/fish';
 import { townSupplyRecord, type TownSupplyId } from '../content/townSupplies';
@@ -166,7 +167,7 @@ export type SalvageId =
 export type FishId =
   | 'reed-minnow' | 'brook-perch' | 'mudgill' | 'stonebass'
   | 'thicket-pike' | 'silverfall-trout' | 'lantern-carp' | 'bramble-eel';
-/** Cornerstone and potions (content/townSupplies.ts, shared-elaris-plan.md). */
+/** Elarium and potions (content/townSupplies.ts, shared-elaris-plan.md). */
 export type { TownSupplyId } from '../content/townSupplies';
 export type ResourceId = GatherableResourceId | CraftedSupplyId | CreatureTrophyId | SalvageId | FishId | TownSupplyId;
 export type BagItemId = ResourceId;
@@ -631,6 +632,19 @@ export interface RaiderState {
    * the roamer quota, and a kill counts toward that site's `guardsDefeated`.
    */
   siteId?: string;
+  /**
+   * Telegraphed attack (simulation/enemyWindup). While `impactTick` is set the
+   * raider stands still and winds up; at that tick it strikes the marked spot
+   * `strikeX`/`strikeY`, where the player stood when the wind-up began.
+   */
+  windupStartTick?: number;
+  impactTick?: number;
+  strikeX?: number;
+  strikeY?: number;
+  /** After a dodged swing: a player hit before this tick is a counter. */
+  openUntilTick?: number;
+  /** Reeling from a counter: no steps and no new wind-up before this tick. */
+  staggerUntilTick?: number;
 }
 
 /** Present only on Turrets. Ammunition is arrows loaded by the player. */
@@ -753,6 +767,13 @@ export interface EditableRaiderBalance {
   /** Damage per landed hit against the player, tuned independently of `damage`. */
   playerDamage: number;
   attackCooldownTicks: number;
+  /**
+   * Telegraph before a hit on the player, in ticks; 0 hits instantly. Optional
+   * so older saves fall back to the shipped value through gameRaiderDefinition.
+   */
+  windupTicks?: number;
+  /** How long a dodged swing leaves this kind open to a counter, in ticks. */
+  openTicks?: number;
   /** Whole percent applied to damage against walls and fences; 100 is unchanged. */
   wallDamagePercent: number;
   /** First raid night this kind can appear in, counting raids rather than cycles. */
@@ -1026,6 +1047,8 @@ export interface GameBalanceState {
     /** Target scaling in basis points: 10,000 = 1×. Applied after stat bonuses. */
     damageMultiplierBpsByTarget: Record<StrikeTarget, number>;
   };
+  /** Every spell other than Bolt (which keeps `lightning` above). */
+  spells: EditableSpellBalance;
   objects: Record<ResourceNodeKind, EditableResourceBalance>;
   tools: Record<ToolDefinitionId, EditableToolBalance>;
   raiders: Record<RaiderKindId, EditableRaiderBalance>;
@@ -1037,6 +1060,54 @@ export interface GameBalanceState {
   world: EditableWorldBalance;
   blueprints: EditableBlueprintBalance;
   outlands: EditableOutlandsBalance;
+}
+
+/**
+ * One area spell's numbers. The shape (chain, self, ground) stays content in
+ * content/spells.ts; a field a shape does not use is kept but ignored, so the
+ * document has one schema for all three. Zero switches burn and stun off.
+ */
+export interface EditableAreaSpellBalance {
+  manaCost: number;
+  cooldownTicks: number;
+  /** Chain: reach to the first target. Ground: farthest aim point. Self: unused. */
+  rangePx: number;
+  /** Blast radius for self and ground spells; hop distance for chains. */
+  radiusPx: number;
+  baseDamage: number;
+  /** Multiplier on the Magic bonus, in basis points: 10,000 = 1×. */
+  bonusScaleBps: number;
+  maxTargets: number;
+  /** Ground spells: telegraph ticks between the cast and the impact. */
+  delayTicks: number;
+  /** Chains: each hop keeps this share of the previous hop's damage. */
+  hopFalloffBps: number;
+  burnDamage: number;
+  burnPulses: number;
+  stunTicks: number;
+}
+
+export interface EditableSpellBalance {
+  fireball: {
+    cooldownTicks: number;
+    rangePx: number;
+    speedPxPerSecond: number;
+    /** Damage per MP spent, in basis points: 10,000 = 1 damage per MP. */
+    damagePerManaBps: number;
+  };
+  levitation: {
+    /** Whole MP drained per second while floating; 0 floats for free. */
+    manaPerSecond: number;
+    /** Float height above the cast point, in thousandths of a block. */
+    liftMilliblocks: number;
+    cooldownTicks: number;
+  };
+  shield: {
+    manaCost: number;
+    durationTicks: number;
+    cooldownTicks: number;
+  };
+  area: Record<AreaSpellId, EditableAreaSpellBalance>;
 }
 
 /**

@@ -59,9 +59,9 @@ export default defineConfig({
         // Shared GLB textures are WebP (scripts/webp-shared-textures.py); the
         // models reference them by uri, so they must be precached for offline.
         globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2,glb,txt,hdr}', 'assets/3d/**/*.webp'],
-        // Phaser, Three.js, and the renderer-neutral interior presentation ship
-        // in the offline game bundle, above Workbox's conservative 2 MiB default.
-        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        // Rollup can join the character rigs into the main 3D game bundle
+        // (currently ~4.3 MB). Cache that entry too so offline installs work.
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         // Keep the previous build serving old clients until the user consents.
         clientsClaim: false,

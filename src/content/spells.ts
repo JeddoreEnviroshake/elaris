@@ -1,4 +1,5 @@
 import { TILE_SIZE } from '../config/platform';
+import type { EditableAreaSpellBalance, EditableSpellBalance } from '../simulation/state';
 
 /**
  * Area spells (magic-and-tools-plan.md, Phase 1). Each row is pure data; the
@@ -53,6 +54,33 @@ export const AREA_SPELLS: Readonly<Record<AreaSpellId, AreaSpellDefinition>> = {
     maxTargets: 8, delayTicks: 60, burn: { damage: 3, pulses: 3 },
   },
 };
+
+/**
+ * The shipped numbers for every spell but Bolt, as the editable balance block
+ * (Admin → Global Values → Spells). AREA_SPELLS above stays the default and the
+ * source of each spell's shape; play reads the balance through
+ * `areaSpellDefinition` in simulation/spellAreas.ts.
+ */
+export function createDefaultSpellBalance(): EditableSpellBalance {
+  const area = (spell: AreaSpellDefinition): EditableAreaSpellBalance => ({
+    manaCost: spell.manaCost, cooldownTicks: spell.cooldownTicks, rangePx: spell.rangePx, radiusPx: spell.radiusPx,
+    baseDamage: spell.baseDamage, bonusScaleBps: spell.bonusScale * 10_000, maxTargets: spell.maxTargets,
+    delayTicks: spell.delayTicks ?? 0, hopFalloffBps: spell.hopFalloffBps ?? 10_000,
+    burnDamage: spell.burn?.damage ?? 0, burnPulses: spell.burn?.pulses ?? 0, stunTicks: spell.stunTicks ?? 0,
+  });
+  return {
+    fireball: { cooldownTicks: 60, rangePx: TILE_SIZE * 3, speedPxPerSecond: TILE_SIZE * 30, damagePerManaBps: 10_000 },
+    levitation: { manaPerSecond: 5, liftMilliblocks: 1800, cooldownTicks: 30 },
+    shield: { manaCost: 10, durationTicks: 300, cooldownTicks: 30 },
+    area: {
+      'chain-lightning': area(AREA_SPELLS['chain-lightning']),
+      'flame-nova': area(AREA_SPELLS['flame-nova']),
+      meteor: area(AREA_SPELLS.meteor),
+    },
+  };
+}
+
+export const AREA_SPELL_IDS: readonly AreaSpellId[] = ['chain-lightning', 'flame-nova', 'meteor'];
 
 export function isAreaSpell(id: string): id is AreaSpellId {
   return Object.prototype.hasOwnProperty.call(AREA_SPELLS, id);

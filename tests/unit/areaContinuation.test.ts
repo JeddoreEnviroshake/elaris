@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { continuationRegions, AREA_CONTINUATION_DEPTH } from '../../src/three/areaContinuation';
-import { areaApproachLabels } from '../../src/presentation/areaApproach';
 import { createInitialState } from '../../src/simulation/state';
 import { describeArea, enterWorldArea, previewAreaActivation, previewAreaResourceNodes } from '../../src/simulation/areas';
 import { TILE_SIZE, WORLD_TILES, WORLD_PX } from '../../src/config/platform';
@@ -8,26 +7,7 @@ import { isRoadTile } from '../../src/content/roads';
 import { terrainAllows, terrainAt } from '../../src/simulation/landscape';
 import { createGridMovementState, stepMovement } from '../../src/simulation/commands';
 
-describe('area approaches', () => {
-  it('announces nearby destinations away from roads and clears in the interior', () => {
-    const state = createInitialState(42);
-    state.player.x = 151 * TILE_SIZE; state.player.y = 40 * TILE_SIZE;
-    expect(areaApproachLabels(state)).toEqual(['East: Verdant Reach ahead']);
-    state.player.x = 80 * TILE_SIZE;
-    expect(areaApproachLabels(state)).toEqual([]);
-    state.player.x = 159 * TILE_SIZE; state.player.y = 2 * TILE_SIZE;
-    expect(areaApproachLabels(state)).toHaveLength(2);
-  });
-
-  it('uses the ruined town name and never advertises travel outside the world', () => {
-    const state = createInitialState(42);
-    enterWorldArea(state, 1, 0); state.player.x = TILE_SIZE; state.player.y = 40 * TILE_SIZE;
-    state.restoration.fallenAtTick = 1;
-    expect(areaApproachLabels(state)).toEqual(['West: Ruins of Elaris ahead']);
-    enterWorldArea(state, 3, 3); state.player.x = 159 * TILE_SIZE; state.player.y = 159 * TILE_SIZE;
-    expect(areaApproachLabels(state)).toEqual([]);
-  });
-
+describe('area continuation', () => {
   it('previews all eight neighboring strips without generating or visiting them', () => {
     const state = createInitialState(42);
     const before = JSON.stringify(state);

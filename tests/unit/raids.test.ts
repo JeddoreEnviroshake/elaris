@@ -320,7 +320,7 @@ describe('hunting the player', () => {
     const definition = leveledRaiderDefinition(state, raider);
     const hpBefore = state.player.hp;
 
-    advanceRaid(state);
+    advanceThroughWindup(state);
 
     expect(state.player.hp).toBe(hpBefore - definition.playerDamage);
     expect(definition.playerDamage).not.toBe(definition.damage);
@@ -332,7 +332,7 @@ describe('hunting the player', () => {
     equipEquipment(state, state.equipment[0]!.instanceId);
     const raider = state.raiders[0]!; state.player.x = raider.x; state.player.y = raider.y; raider.nextAttackTick = state.tick;
     const damage = leveledRaiderDefinition(state, raider).playerDamage, before = state.player.hp;
-    advanceRaid(state); expect(state.player.hp).toBe(before - Math.max(1, damage - 4));
+    advanceThroughWindup(state); expect(state.player.hp).toBe(before - Math.max(1, damage - 4));
   });
 
   it('keeps raider positions whole while chasing a player on fractional pixels', () => {
@@ -366,7 +366,7 @@ describe('hunting the player', () => {
     raider.nextAttackTick = state.tick;
     state.player.hp = 1;
 
-    const result = advanceRaid(state);
+    const result = advanceThroughWindup(state);
 
     expect(result.defeat).toBeDefined();
     expect(result.defeat).toMatchObject({ cause: 'raider', pendingRespawn: true });
@@ -783,3 +783,15 @@ describe('raid targets', () => {
     expect(raidTargets(enclosedEnvironment(10, 10, 3, 2, 'indoor'))).toEqual([]);
   });
 });
+
+/**
+ * Advance the raid, and if that started a telegraphed swing (enemyWindup),
+ * run on to its impact so the test sees the hit land.
+ */
+function advanceThroughWindup(state: GameState): ReturnType<typeof advanceRaid> {
+  const first = advanceRaid(state);
+  const winding = state.raiders.find((raider) => raider.impactTick !== undefined);
+  if (!winding) return first;
+  state.tick = winding.impactTick!;
+  return advanceRaid(state);
+}

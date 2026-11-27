@@ -806,7 +806,7 @@ export function claimTempleReward(state: GameState): TempleResult {
   for (const altar of defsOf(layout, 'reward-altar')) stateOf(instance, altar).claimed = true;
   grantCornerstone(state, CORNERSTONE_REWARDS.templeComplete);
   reconcileLyraChapter(state);
-  return { ok: true, message: `You take ${temple.rewardLabel} from the ${partDef(layout, 'molten-heart')?.label ?? 'altar'}. Elemental Heart: +10 max MP. ${temple.sigil} earned. +${CORNERSTONE_REWARDS.templeComplete} Cornerstone.${temple.id === 'earth' ? ' The thick bramble on the shortcut west of the sanctum will burn now.' : ''}` };
+  return { ok: true, message: `You take ${temple.rewardLabel} from the ${partDef(layout, 'molten-heart')?.label ?? 'altar'}. Elemental Heart: +10 max MP. ${temple.sigil} earned. +${CORNERSTONE_REWARDS.templeComplete} Elarium.${temple.id === 'earth' ? ' The thick bramble on the shortcut west of the sanctum will burn now.' : ''}` };
 }
 
 // ── Defeat inside: wake at the last Attunement Shrine ───────────────────────

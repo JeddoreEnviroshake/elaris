@@ -66,15 +66,32 @@ export function ceilingBuildRayTarget(
   buildings: readonly BuildingState[], origin: { x: number; y: number; z: number },
   direction: { x: number; y: number; z: number }, maxDistance: number,
 ): { x: number; y: number } | null {
+  const hit = ceilingBuildRayHit(buildings, origin, direction, maxDistance);
+  return hit ? { x: hit.x, y: hit.y } : null;
+}
+
+/**
+ * `ceilingBuildRayTarget` plus the distance along the ray. With `standingHeight`
+ * (the height of the player's feet), a plane between the feet and the eye is
+ * skipped: looking down past a one-block wall top at the ground must aim at
+ * the ground, not at an invisible plane a few tiles short of it. Standing on a
+ * roof still aims along that roof's own level.
+ */
+export function ceilingBuildRayHit(
+  buildings: readonly BuildingState[], origin: { x: number; y: number; z: number },
+  direction: { x: number; y: number; z: number }, maxDistance: number, standingHeight?: number,
+): { x: number; y: number; distance: number } | null {
   if (Math.abs(direction.y) < 1e-9) return null;
   let nearest = maxDistance;
-  let target: { x: number; y: number } | null = null;
+  let target: { x: number; y: number; distance: number } | null = null;
   for (const level of wallSupports(buildings).keys()) {
-    const distance = (level * WALL_BLOCK_HEIGHT - origin.y) / direction.y;
+    const height = level * WALL_BLOCK_HEIGHT;
+    if (standingHeight !== undefined && height > standingHeight + 0.05 && height < origin.y) continue;
+    const distance = (height - origin.y) / direction.y;
     if (distance < 0 || distance > nearest) continue;
     const x = origin.x + direction.x * distance, y = origin.z + direction.z * distance;
     if (ceilingPlacementLevel(buildings, Math.floor(x), Math.floor(y)) !== level) continue;
-    nearest = distance; target = { x, y };
+    nearest = distance; target = { x, y, distance };
   }
   return target;
 }

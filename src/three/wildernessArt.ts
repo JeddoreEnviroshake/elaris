@@ -9,6 +9,12 @@ import { wildernessWaterDistanceAt } from '../simulation/landscape';
 import { naturalWaterGeometrySteps, silverfallCapGeometry, silverfallCliffGeometry } from './silverfallLandscapeGeometry';
 import { REGIONAL_ART } from './regionalPalette';
 import { styledWaterMaterial } from './quaterniusArt';
+import { highlandKind, type HighlandFormationKind } from '../content/highlandFormations';
+import { highlandMaterials } from './highlandMaterials';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { hasRegionalHighlands, regionalHighlandPlan } from '../content/regionalHighlands';
+import { CINDER_QUARRY_PREFIX } from '../content/cinderpostQuarry';
+import { buildCinderQuarryArt } from './cinderpostQuarryArt';
 
 export function* buildWildernessSteps(state: GameState, grass: THREE.Material): Generator<void, THREE.Group> {
   const root = new THREE.Group(); root.name = 'landscape.wilderness';
@@ -17,21 +23,53 @@ export function* buildWildernessSteps(state: GameState, grass: THREE.Material): 
   const rock = new THREE.MeshStandardMaterial({ color: state.currentArea.theme === 'marsh' ? 0x7c8874 : 0x92958a, roughness: 1, vertexColors: true });
   const stone = new THREE.MeshStandardMaterial({ color: 0x969c85, roughness: 1 });
   const platforms = wildernessPlatforms(state.seed, state.currentArea); let built = 0;
+  const highlands = new Map<HighlandFormationKind, ReturnType<typeof highlandMaterials>>();
+  const geology = hasRegionalHighlands(state.currentArea) ? regionalHighlandPlan(state.seed, state.currentArea).geology : 'mixed';
+  const highlandBatches = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const batch = (material: THREE.Material, geometry: THREE.BufferGeometry) => {
+    const geometries = highlandBatches.get(material) ?? []; geometries.push(geometry); highlandBatches.set(material, geometries);
+  };
   const stairs = platforms.filter(p => !p.outline);
   const steps = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), stone, stairs.length);
   steps.name = 'wilderness.stone-steps'; steps.receiveShadow = true; let stepIndex = 0;
   const stepMatrix = new THREE.Matrix4();
   for (const p of platforms) {
+    if (p.id.startsWith(CINDER_QUARRY_PREFIX)) continue;
     if (p.outline) {
-      const face = new THREE.Mesh(silverfallCliffGeometry(p), rock); face.castShadow = face.receiveShadow = true; face.name = `wilderness.${p.id}`; root.add(face);
-      const cap = new THREE.Mesh(silverfallCapGeometry(p), grass); cap.receiveShadow = true; cap.userData.sharedModelTextures = true; root.add(cap);
+      const kind = highlandKind(p.id);
+      let materials = kind ? highlands.get(kind) : undefined;
+      if (kind && !materials) { materials = highlandMaterials(kind, geology); highlands.set(kind, materials); }
+      if (materials) {
+        if (p.surfacePlane) {
+          const cap = silverfallCapGeometry(p), flat = cap.toNonIndexed(); cap.dispose(); batch(materials.rock, flat);
+          // Property clearings expose a cut face. Internal uncut facets share
+          // their exact edge heights and need no hidden ground-to-top walls.
+          if (p.id.includes(':')) batch(materials.rock, silverfallCliffGeometry(p));
+        }
+        else { batch(materials.rock, silverfallCliffGeometry(p)); batch(materials.cap, silverfallCapGeometry(p)); }
+      } else {
+        const face = new THREE.Mesh(silverfallCliffGeometry(p), rock); face.castShadow = face.receiveShadow = true; face.name = `wilderness.${p.id}`; root.add(face);
+        const cap = new THREE.Mesh(silverfallCapGeometry(p), grass); cap.receiveShadow = true; cap.userData.sharedModelTextures = true; root.add(cap);
+      }
     } else {
       stepMatrix.compose(new THREE.Vector3(p.x + p.w / 2, p.top / 2000, p.y + p.h / 2), new THREE.Quaternion(), new THREE.Vector3(p.w, p.top / 1000, p.h));
       steps.setMatrixAt(stepIndex++, stepMatrix);
     }
     if (++built % 8 === 0) yield;
   }
+  for (const [material, geometries] of highlandBatches) {
+    const geometry = mergeGeometries(geometries);
+    geometries.forEach(g => g.dispose());
+    if (!geometry) throw new Error(`Unable to merge ${material.name}`);
+    const mesh = new THREE.Mesh(geometry, material); mesh.castShadow = mesh.receiveShadow = true;
+    mesh.name = material.name; root.add(mesh);
+  }
+  for (const materials of highlands.values()) {
+    if (!highlandBatches.has(materials.rock)) materials.rock.dispose();
+    if (!highlandBatches.has(materials.cap)) materials.cap.dispose();
+  }
   if (stepIndex) root.add(steps);
+  if (state.currentArea.key === '-3,0') root.add(yield* buildCinderQuarryArt(state, platforms));
   const geometry = yield* naturalWaterGeometrySteps((x, z) => wildernessWaterDistanceAt(state.seed, state.currentArea, x, z));
   const palette = REGIONAL_ART[state.currentArea.theme].water;
   const waterMaterial = styledWaterMaterial(0xffffff, .96, undefined, palette), previous = waterMaterial.onBeforeCompile;
@@ -75,6 +113,7 @@ export function* buildWildernessSteps(state: GameState, grass: THREE.Material): 
     matrix.makeTranslation(x, .18, z); tufts.setMatrixAt(count++, matrix);
   }
   for (const p of wildernessBluffs(state.seed, state.currentArea)) {
+    if (p.formation || p.landmark) continue;
     const x = p.x + 15, z = p.y + (p.tiers === 3 ? 11 : 8), height = p.tiers * p.rise / 1000;
     if (!platforms.some(s => s.top === height * 1000 && platformContains(s, x + 3, z))) continue;
     for (let i = 0; i < 3; i++) {

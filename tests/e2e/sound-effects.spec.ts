@@ -10,16 +10,21 @@ async function startedBuffers(page: Page): Promise<number> {
   return page.evaluate(() => (window as unknown as { __sfxStarts: number }).__sfxStarts);
 }
 
+/** Counts one-shot starts in __sfxStarts and looping ambience beds in __loopStarts. */
+function countBufferStarts(): void {
+  const target = window as unknown as { __sfxStarts: number; __loopStarts: number };
+  target.__sfxStarts = 0;
+  target.__loopStarts = 0;
+  const start = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+    if (this.loop) target.__loopStarts += 1;
+    else target.__sfxStarts += 1;
+    return start.apply(this, args);
+  };
+}
+
 test('buttons, footsteps and gathering play recorded sounds', async ({ page }) => {
-  await page.addInitScript(() => {
-    const target = window as unknown as { __sfxStarts: number };
-    target.__sfxStarts = 0;
-    const start = AudioBufferSourceNode.prototype.start;
-    AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
-      target.__sfxStarts += 1;
-      return start.apply(this, args);
-    };
-  });
+  await page.addInitScript(countBufferStarts);
   const sounds: Array<{ url: string; status: number }> = [];
   page.on('response', (response) => {
     if (response.url().includes('/audio/kenney/')) sounds.push({ url: response.url(), status: response.status() });
@@ -55,4 +60,23 @@ test('buttons, footsteps and gathering play recorded sounds', async ({ page }) =
   await page.waitForTimeout(1_200);
   await page.keyboard.up('ArrowDown');
   await expect.poll(() => startedBuffers(page)).toBeGreaterThan(beforeWalk + 1);
+});
+
+test('the first gesture starts the daytime ambience beds', async ({ page }) => {
+  await page.addInitScript(countBufferStarts);
+  const beds: Array<{ url: string; status: number }> = [];
+  page.on('response', (response) => {
+    if (response.url().includes('/audio/ambience/')) beds.push({ url: response.url(), status: response.status() });
+  });
+
+  await openAppInStarterGrove(page);
+  const loops = () => page.evaluate(() => (window as unknown as { __loopStarts: number }).__loopStarts);
+  expect(await loops()).toBe(0);
+
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.keyboard.press('Escape');
+  // A fresh world opens in daylight: only the synthesised birds (the wind bed was removed).
+  await expect.poll(loops, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+  expect(beds.map((bed) => bed.url.split('/').pop())).not.toContain('wind.wav');
+  expect(beds.filter((bed) => bed.status !== 200)).toEqual([]);
 });

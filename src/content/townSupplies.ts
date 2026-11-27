@@ -1,5 +1,5 @@
 /**
- * Town supplies: the Cornerstone that every civic lay needs, and the potions
+ * Town supplies: the Elarium that every civic lay needs, and the potions
  * the returning residents sell (shared-elaris-plan.md, Phase 3). Registered as
  * one family, like fish, so adding them touched each bag-item list once.
  */
@@ -15,7 +15,7 @@ export type PotionVital = 'health' | 'stamina' | 'mana';
 export interface TownSupplyDefinition {
   readonly label: string;
   readonly weightHundredths: number;
-  /** What Tavi pays. Cornerstone is never sold: it would turn coins into the town. */
+  /** What Tavi pays. Elarium is never sold: it would turn coins into the town. */
   readonly sellPrice: number;
   readonly codex: string;
 }
@@ -40,7 +40,7 @@ export const POTIONS: Readonly<Record<PotionId, PotionDefinition>> = {
 };
 
 export const TOWN_SUPPLY_DEFINITIONS: Readonly<Record<TownSupplyId, TownSupplyDefinition>> = {
-  cornerstone: { label: 'Cornerstone', weightHundredths: 300, sellPrice: 0,
+  cornerstone: { label: 'Elarium', weightHundredths: 300, sellPrice: 0,
     codex: 'A shard of the old town’s foundation, scattered in the fall. Every piece laid in Elaris needs one.' },
   'minor-health-potion': { label: 'Minor Health Potion', weightHundredths: 50, sellPrice: 10,
     codex: 'Restores a third of your health at once. Garrick sells them.' },

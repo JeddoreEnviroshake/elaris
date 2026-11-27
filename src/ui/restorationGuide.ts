@@ -205,9 +205,9 @@ export class RestorationGuide {
     const state = this.state;
     const heading = document.createElement('h2'); heading.textContent = 'Rebuild the town'; this.panel.append(heading);
     const intro = document.createElement('p');
-    intro.textContent = `Each building rises in four stages. A stage needs its material and one Cornerstone, then the mortar sets until after the next danger phase. `
-      + `Cornerstone comes from commissions, strongboxes, temples, resident chapters and every 25 raiders. `
-      + `In your bag: ${state.inventory.cornerstone} Cornerstone. Pieces left today: ${civicLaysLeftToday(state)}/${CIVIC_LAYS_PER_DAY}.`;
+    intro.textContent = `Each building rises in four stages. A stage needs its material and one Elarium, then the mortar sets until after the next danger phase. `
+      + `Elarium comes from commissions, strongboxes, temples, resident chapters and every 25 raiders. `
+      + `In your bag: ${state.inventory.cornerstone} Elarium. Pieces left today: ${civicLaysLeftToday(state)}/${CIVIC_LAYS_PER_DAY}.`;
     this.panel.append(intro);
     this.renderCharterVote();
     const near = nearbyCivicBuilding(state);
@@ -247,7 +247,7 @@ export class RestorationGuide {
     const heading = document.createElement('h3'); heading.textContent = 'Charter vote'; heading.style.margin = '6px 0 0';
     const intro = document.createElement('p'); intro.style.margin = '0';
     const at = nearbyCharterStones(state);
-    intro.textContent = `Choose which district opens next. Pledge Cornerstone at its charter stone; the first charter to reach ${CHARTER_PLEDGE_TARGET} opens, and pledges at the others stay.`
+    intro.textContent = `Choose which district opens next. Pledge Elarium at its charter stone; the first charter to reach ${CHARTER_PLEDGE_TARGET} opens, and pledges at the others stay.`
       + (at ? '' : ' Stand among the charter stones in the Elaris square to pledge.');
     section.append(heading, intro);
     for (const id of open) {
@@ -259,12 +259,12 @@ export class RestorationGuide {
       const craft = document.createElement('div'); craft.textContent = district.craft; craft.style.color = '#a9b5ac'; craft.style.fontSize = '13px';
       row.append(title, craft);
       if (at) {
-        const button = uiButton(`Pledge 1 Cornerstone (${state.inventory.cornerstone} carried)`, () => {
+        const button = uiButton(`Pledge 1 Elarium (${state.inventory.cornerstone} carried)`, () => {
           const result = this.onAction({ charter: id }); this.message = result.message; this.refresh();
           (this.panel.querySelector(`[data-charter-pledge="${id}"]`) as HTMLElement | null ?? this.panel.querySelector('[data-charter-vote] button') as HTMLElement | null ?? this.panel).focus({ preventScroll: true });
         });
         button.dataset.charterPledge = id;
-        button.setAttribute('aria-label', `Pledge 1 Cornerstone to ${district.name}`);
+        button.setAttribute('aria-label', `Pledge 1 Elarium to ${district.name}`);
         button.disabled = charterPledgeBlockedReason(state, id) !== null;
         button.style.minHeight = '44px'; button.style.whiteSpace = 'normal'; button.style.marginTop = '6px';
         row.append(button);
