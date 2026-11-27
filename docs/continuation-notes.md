@@ -1,5 +1,13 @@
 # Elaris development checkpoint
 
+## Checkpoint committed — November 27, 2026
+
+Commit `b80169e` on `elemental-temples-earth` holds the whole working tree that
+produced live `index-Dtc96tAz.js` (everything since `3ab1654`). Typecheck and
+1,832 unit tests passed before the commit. Not pushed. Still waiting on the
+user's phone feedback: Old Cinder Quarry, combat feel Phase 1, magic Phase 1,
+fishing Phase 1 and the Earth temple step 5 playtest.
+
 ## Raid save fix deployed — November 27, 2026
 
 Live entry `index-Dtc96tAz.js` is byte-identical to `dist` (SHA-256
