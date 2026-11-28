@@ -1,5 +1,14 @@
 # Elaris development checkpoint
 
+## Phone HUD fixes deployed — November 28, 2026 (commit 24e182f)
+
+Portrait: the compass strip no longer spans the screen under the Menu button
+(the navigation header's inline width:100% beat the stylesheet). Short
+landscape: the admin panel scrolls as one piece with a pinned footer instead of
+a ~65px inner scroll box. Live entry `index-Bdw_zQ-9.js` is byte-identical to
+`dist` (SHA-256 `BDC89D5C9C9AB8EE2ECE88E5D6B31AA2DC17391872ECF625F3423359438BFA7C`)
+and the live service worker precaches it. Not yet checked on the user's phone.
+
 ## Checkpoint committed — November 27, 2026
 
 Commit `b80169e` on `elemental-temples-earth` holds the whole working tree that
