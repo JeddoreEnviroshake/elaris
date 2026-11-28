@@ -156,6 +156,11 @@ export class AdminPanel {
     this.pushButton.style.fontWeight = '700';
     const footer = div({ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', borderTop: '1px solid rgba(255,255,255,0.12)', background: 'rgba(15,31,22,0.98)' });
     footer.append(this.status, reset, this.pushButton);
+    // Hooks for the short-landscape layout in hudLayout.css, where the whole
+    // panel scrolls as one so the editor is not squeezed into a sliver.
+    this.panel.dataset.adminPanel = '';
+    this.content.dataset.adminContent = '';
+    footer.dataset.adminFooter = '';
     this.panel.append(header, this.systemBar, nav, this.content, footer);
     // Peeking hides everything but the camera sliders so the angle can be judged
     // against the live world instead of a menu.

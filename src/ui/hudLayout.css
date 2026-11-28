@@ -69,3 +69,19 @@
 .elaris-codex-list p {font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 [aria-label="Search Codex"] {flex:1;min-width:120px;max-width:100%;box-sizing:border-box}
 [data-codex-filter][aria-pressed=true] {border-color:#e3c37b!important;background:#456047!important}
+
+/* The header is created with an inline width:100%, which beat the width above
+   and stretched the compass under the Menu button; keep it clear of the
+   upper-right corner on every phone. */
+[data-navigation-header] {width:min(340px,calc(100vw - var(--ui-safe-left) - var(--ui-safe-right) - 150px))!important;height:auto!important}
+
+/* Short landscape: the admin editor's own scroll box was ~65px tall between
+   its header, tabs and footer. The whole panel scrolls instead (chrome rolls
+   away), the footer stays pinned, and the full height is the drag area. */
+@media(orientation:landscape) and (max-height:500px) {
+  [data-admin-panel] {height:calc(100dvh - 24px)!important;overflow-y:auto!important;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  [data-admin-panel]>:first-child {padding:6px 12px!important}
+  [data-admin-panel] [data-view-toggle] {flex-direction:row!important;min-height:40px!important;flex-shrink:0}
+  [data-admin-content] {flex:none!important;overflow:visible!important}
+  [data-admin-footer] {position:sticky;bottom:0;z-index:5;background:#0f1f16!important;padding:6px 12px!important;flex-shrink:0}
+}
