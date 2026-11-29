@@ -47,12 +47,14 @@ const ROOM_STREAM_TILES = 40;
 /** Main-thread time a frame may spend streaming entities and rooms in. */
 const STREAM_BUDGET_MS = 3;
 import { playerArrows, playerArrowDropSlope } from '../simulation/playerArrows';
+import { LOOK_TAP_MAX_MS, LOOK_TAP_MAX_TRAVEL_PX, type WorldPointerIntent, type WorldProjector } from '../presentation/tapLock';
 import {MotionTracker,turnTowards,playerStride} from './animationMotion';
 import {creatureStride} from './creatureAnimation';
 import { isRoadTile } from '../content/roads';
 import { townBuildingsInArea, type TownBuildingDefinition } from '../content/townBuildings';
-import { civicStagesDone, districtOpensWhen, hasElarisFallen, isCharterVoteOpen, isCivicRebuilt, isDistrictOpen, isTownBuildingStanding, townBuildingStatusLabel } from '../simulation/elarisFall';
-import { CHARTER_DISTRICT_IDS, CHARTER_STONES_SITE, CIVIC_BUILDINGS, DISTRICTS, civicBuilding, districtWaystone, type CivicBuildingId } from '../content/civicBuild';
+import { civicStagesDone, districtOpensWhen, hasElarisFallen, isCharterVoteOpen, isCivicRebuilt, isDistrictOpen, isElarisCoreRebuilt, isElarisProtectionRebuilt, isTownBuildingStanding, townBuildingStatusLabel } from '../simulation/elarisFall';
+import { PROTECTION_CHAPTERS } from '../content/elarisProtections';
+import { CHARTER_DISTRICT_IDS, CHARTER_STONES_SITE, CIVIC_BUILDINGS, DISTRICTS, civicBuilding, districtWaystone, protectionCivicBuilding, type CivicBuildingId } from '../content/civicBuild';
 import { openCharters } from '../simulation/civicBuild';
 import { npcTownInterior } from '../simulation/npcPresence';
 import { npcIsHostile } from '../simulation/npcConsequences';
@@ -407,10 +409,12 @@ interface LandmarkBeacon {
 type WorldPointerHandler = (
   worldX: number,
   worldY: number,
-  intent: 'tap' | 'long-press' | 'hover' | 'paint-start' | 'paint-move' | 'paint-end',
+  intent: WorldPointerIntent,
   clientX: number,
   clientY: number,
   wallHeight?: number,
+  /** Sent with `look-tap` only: where a world point is drawn on screen. */
+  project?: WorldProjector,
 ) => void;
 
 export function worldToThree(x: number, y: number): { x: number; z: number } {
@@ -561,7 +565,8 @@ export class Elaris3DRenderer {
   private pinch: { id: number; x: number; y: number; startSpread: number; startZoom: number } | null = null;
   private readonly thirdPersonRay = new THREE.Raycaster();
   /** The pointer currently dragging the first-person look, if any. */
-  private lookPointer: { id: number; x: number; y: number } | null = null;
+  /** `tap` is the press's start while it may still be a look-tap (see presentation/tapLock.ts); null once it cannot be. */
+  private lookPointer: { id: number; x: number; y: number; tap?: { x: number; y: number; at: number } | null } | null = null;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly shadowCadence: ShadowCadence;
   private readonly graphicsDevice: string;
@@ -1068,6 +1073,16 @@ export class Elaris3DRenderer {
     return { worldX: hit.x * TILE_SIZE, worldY: hit.z * TILE_SIZE };
   }
 
+  /** Where a world point, `heightTiles` above the terrain there, is drawn this frame; null when behind the camera or off screen. */
+  private readonly projectToClient = (worldX: number, worldY: number, heightTiles: number): { x: number; y: number } | null => {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const x = worldX / TILE_SIZE, z = worldY / TILE_SIZE;
+    const point = new THREE.Vector3(x, this.terrainRelief.heightAt(x, z) + heightTiles, z).project(this.activeCamera());
+    if (!(point.z > -1 && point.z < 1) || Math.abs(point.x) > 1.2 || Math.abs(point.y) > 1.2) return null;
+    return { x: rect.left + (point.x + 1) / 2 * rect.width, y: rect.top + (1 - point.y) / 2 * rect.height };
+  };
+
   private isWorldCanvas(target: EventTarget | null): boolean {
     return target instanceof HTMLCanvasElement && target === this.renderer.domElement;
   }
@@ -1096,13 +1111,14 @@ export class Elaris3DRenderer {
           const spread = Math.hypot(event.clientX - this.lookPointer.x, event.clientY - this.lookPointer.y);
           if (spread > 8) {
             this.pinch = { id: event.pointerId, x: event.clientX, y: event.clientY, startSpread: spread, startZoom: firstPersonView.zoomLevel() };
+            this.lookPointer.tap = null;
             try { this.renderer.domElement.setPointerCapture(event.pointerId); } catch { /* capture is optional */ }
             event.preventDefault();
           }
         }
         return;
       }
-      this.lookPointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      this.lookPointer = { id: event.pointerId, x: event.clientX, y: event.clientY, tap: { x: event.clientX, y: event.clientY, at: performance.now() } };
       try { this.renderer.domElement.setPointerCapture(event.pointerId); } catch { /* capture is optional */ }
       event.preventDefault();
       return;
@@ -1185,7 +1201,12 @@ export class Elaris3DRenderer {
       return;
     }
     if (this.lookPointer?.id === event.pointerId) {
+      const tap = this.lookPointer.tap;
       this.lookPointer = null;
+      if (tap && firstPersonView.active && performance.now() - tap.at <= LOOK_TAP_MAX_MS
+        && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= LOOK_TAP_MAX_TRAVEL_PX) {
+        this.worldPointerHandler?.(NaN, NaN, 'look-tap', event.clientX, event.clientY, undefined, this.projectToClient);
+      }
       return;
     }
     const held = this.heldPointer;
@@ -1816,7 +1837,9 @@ export class Elaris3DRenderer {
       );
       this.buildHeroEnvironment(environment);
       yield* buildSettlement(this, settlementBuildings);
-      this.buildTownDefences(fallen);
+      // The breaches close once the town rebuilds its walls (elaris-protections-plan.md).
+      this.buildTownDefences(fallen && !isElarisProtectionRebuilt(this.state, 'walls'));
+      this.buildProtectionProjects();
       this.buildWaterTemple();
       // The permanent sanctuary and travel network survive the fall.
       this.buildSanctuaryBeacon();
@@ -2342,6 +2365,79 @@ export class Elaris3DRenderer {
     root.add(beam, halo);
     parent.add(root);
     this.landmarkBeacon = { root, beamMaterial, halo, baseOpacity: beamMaterial.opacity };
+  }
+
+  /**
+   * The reunion projects (elaris-protections-plan.md) at their Elaris sites.
+   * Before the fall the Great Purifier and the Ward stand lit; in the ruins
+   * they are cold, broken footings; once every resident is home their outlines
+   * take pieces; complete, they stand lit again. The walls' art is the fence
+   * itself, so their site shows only a footing and a sign while being rebuilt.
+   * Baked once per area build (a phase change rebuilds the area); lights come
+   * from the worldLight pool only.
+   */
+  private buildProtectionProjects(): void {
+    if (this.state.currentArea.key !== '0,0') return;
+    const fallen = hasElarisFallen(this.state);
+    const open = isElarisCoreRebuilt(this.state);
+    const stone = new THREE.MeshStandardMaterial({ color: 0x8d8a82, roughness: .95 });
+    const timber = new THREE.MeshStandardMaterial({ color: 0xb18a54, roughness: .94 });
+    for (const chapter of PROTECTION_CHAPTERS) {
+      const building = protectionCivicBuilding(chapter.id);
+      const site = building.site!;
+      const done = !fallen || isCivicRebuilt(this.state, building.id);
+      const root = new THREE.Group();
+      root.name = `town.protection.${chapter.id}`;
+      root.position.set(site.tileX + site.tilesWide / 2, 0.02, site.tileY + site.tilesHigh / 2);
+      let text: string | null = null;
+      if (done && chapter.id === 'purifier') {
+        const column = createConstructionModel('air-purifier', true);
+        column.scale.setScalar(1.6);
+        root.add(column);
+        const vent = worldLight(0x7fe3b0, 2.4, 4, 2);
+        vent.position.y = 1.8;
+        root.add(vent);
+        text = fallen ? 'Great Purifier · Clean air' : null;
+      } else if (done && chapter.id === 'shield') {
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(.75, .95, .5, 8), stone);
+        base.position.y = .25;
+        const pylon = new THREE.Mesh(new THREE.CylinderGeometry(.22, .34, 2.6, 6), stone);
+        pylon.position.y = 1.8;
+        const focus = new THREE.Mesh(new THREE.OctahedronGeometry(.42, 0), new THREE.MeshStandardMaterial({
+          color: 0x9fd8ff, emissive: 0x4aa3ff, emissiveIntensity: 1.1, roughness: .25,
+        }));
+        focus.position.y = 3.45;
+        focus.name = 'town.protection.shield.focus';
+        for (const mesh of [base, pylon]) { mesh.castShadow = true; mesh.receiveShadow = true; }
+        root.add(base, pylon, focus);
+        const glow = worldLight(0x7fb8ff, 2.2, 4, 2);
+        glow.position.y = 3.4;
+        root.add(glow);
+        text = fallen ? 'Ward of Elaris · Storm ward' : null;
+      } else if (!done) {
+        const progress = civicStagesDone(this.state, building.id);
+        const footing = new THREE.Mesh(new THREE.BoxGeometry(site.tilesWide * .9, .3, site.tilesHigh * .9), stone);
+        footing.position.y = .15;
+        footing.rotation.y = progress === 0 && chapter.id !== 'walls' ? .12 : 0;
+        footing.receiveShadow = true;
+        root.add(footing);
+        if (progress > 0) {
+          for (const x of [-.85, .85]) {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(.14, 2.6, .14), timber);
+            post.position.set(x, 1.3, .9); post.castShadow = true; root.add(post);
+          }
+        }
+        const cold = chapter.id === 'purifier' ? 'cold' : chapter.id === 'shield' ? 'shattered' : 'breached';
+        text = !open ? `${building.name} · ${cold}`
+          : progress === 0 ? `${building.name} · Rebuild` : `${building.name} · Rising`;
+      }
+      if (text) {
+        const label = this.createWorldLabel(text);
+        label.position.set(0, 4.4, 0);
+        root.add(label);
+      }
+      if (root.children.length) this.worldRoot.add(root);
+    }
   }
 
   /** Permanent, indestructible perimeter and clean-air fixtures for Elaris. */

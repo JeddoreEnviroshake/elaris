@@ -1,5 +1,6 @@
 import type { ResidentId } from './residentRestoration';
 import type { NpcId } from './npcs';
+import { PURIFIER_SITE, SHIELD_SITE, WALLS_SITE, type ProtectionId, type ProtectionSite } from './elarisProtections';
 
 /**
  * The civic rebuild of Elaris (shared-elaris-plan.md). After the fall, the
@@ -101,7 +102,9 @@ export type DistrictCivicBuildingId =
   | 'fallowmere-waystone' | 'fallowmere-guild-hall' | 'fallowmere-map-room'
   | 'kestrel-waystone' | 'kestrel-outfitters' | 'kestrel-caravanserai'
   | 'verdant-waystone' | 'verdant-stockyards' | 'verdant-feed-barn';
-export type CivicBuildingId = CoreCivicBuildingId | DistrictCivicBuildingId;
+/** The reunion projects (elaris-protections-plan.md): each restores one town protection. */
+export type ProtectionCivicBuildingId = 'elaris-walls' | 'elaris-purifier' | 'elaris-shield';
+export type CivicBuildingId = CoreCivicBuildingId | DistrictCivicBuildingId | ProtectionCivicBuildingId;
 
 export interface CivicBuildingDefinition {
   /** The ledger key. Core ids are the Elaris placements' blueprint ids. */
@@ -116,6 +119,9 @@ export interface CivicBuildingDefinition {
   readonly district: DistrictId | null;
   /** A waystone has no town building; its outline is this tile rectangle. */
   readonly waystone?: { readonly tileX: number; readonly tileY: number; readonly tilesWide: number; readonly tilesHigh: number };
+  /** A reunion project: which protection it restores, and its outline in Elaris. Not a core shop. */
+  readonly protection?: ProtectionId;
+  readonly site?: ProtectionSite;
   readonly stages: readonly CivicStageDefinition[];
 }
 
@@ -158,6 +164,13 @@ export const CIVIC_BUILDINGS: readonly CivicBuildingDefinition[] = [
   { id: 'arena', areaKey: '0,0', name: 'Arena', npcId: 'kael-arena-master', chapter: 'kael', district: null,
     stages: stages('Clear the ring', 'Level the stone footing', 'Raise the rails', 'wood', 'Hang the banners', 'fiber') },
   // Cinderpost, the forge district (patron Mara).
+  // The reunion projects (elaris-protections-plan.md). Open once every shop above stands.
+  { id: 'elaris-walls', areaKey: '0,0', name: 'Elaris Walls', npcId: null, chapter: null, district: null, protection: 'walls', site: WALLS_SITE,
+    stages: stages('Clear the breach rubble', 'Reset the fence footings', 'Raise the palisade', 'wood', 'Hang the gates', 'iron-ingot') },
+  { id: 'elaris-purifier', areaKey: '0,0', name: 'Great Purifier', npcId: null, chapter: null, district: null, protection: 'purifier', site: PURIFIER_SITE,
+    stages: stages('Clear the choked vents', 'Reset the plinth', 'Rebuild the filter column', 'stone', 'Fit the bellows', 'iron-ingot') },
+  { id: 'elaris-shield', areaKey: '0,0', name: 'Ward of Elaris', npcId: null, chapter: null, district: null, protection: 'shield', site: SHIELD_SITE,
+    stages: stages('Sweep the shattered ward', 'Set the ward footing', 'Raise the ward pylon', 'iron-ingot', 'Crown the pylon', 'stone') },
   { id: 'cinderpost-waystone', areaKey: '-3,0', name: 'Cinderpost Waystone', npcId: null, chapter: null, district: 'cinderpost',
     waystone: DISTRICT_WAYSTONE_SITE, stages: waystoneStages },
   { id: 'cinderpost-forgeworks', areaKey: '-3,0', name: 'Cinderpost Forgeworks', npcId: 'dorran-forgemaster', chapter: null, district: 'cinderpost',
@@ -215,8 +228,16 @@ export const CIVIC_BUILDINGS: readonly CivicBuildingDefinition[] = [
     stages: stages('Clear the rotten hay', 'Lay the barn floor', 'Frame the barn', 'wood', 'Roof the barn', 'wood') },
 ];
 
+/** A district's buildings, or with null the core Elaris shops (never the reunion projects). */
 export function civicBuildingsInDistrict(district: DistrictId | null): readonly CivicBuildingDefinition[] {
-  return CIVIC_BUILDINGS.filter(building => building.district === district);
+  return CIVIC_BUILDINGS.filter(building => building.district === district && !building.protection);
+}
+
+/** The seven core shops whose rebuilding brings every resident home. */
+export const CORE_CIVIC_BUILDINGS: readonly CivicBuildingDefinition[] = CIVIC_BUILDINGS.filter(building => building.district === null && !building.protection);
+
+export function protectionCivicBuilding(id: ProtectionId): CivicBuildingDefinition {
+  return CIVIC_BUILDINGS.find(building => building.protection === id)!;
 }
 
 export function districtWaystone(district: DistrictId): CivicBuildingDefinition {

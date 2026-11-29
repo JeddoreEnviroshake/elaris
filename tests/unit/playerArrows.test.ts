@@ -172,7 +172,7 @@ describe('bow automatic targeting', () => {
     const creature = newWildCreature('selected', 'craghopper', 600, 536);
     state.wildCreatures = [creature]; const hp = creature.hp;
     const aim = autoTargetArrowAim(state, { x: 1, y: 0 }, 45, { kind: 'creature', id: creature.id });
-    expect(aim).toEqual({ direction: { x: 0, y: -1 }, pitchDegrees: 0 });
+    expect(aim).toEqual({ direction: { x: 0, y: -1 }, pitchDegrees: 0, target: { kind: 'creature', id: 'selected' } });
     fireDirectionalArrow(state, aim.direction, aim.pitchDegrees);
     expect(creature.hp).toBe(hp);
     run(state, 20); expect(creature.hp).toBeLessThan(hp);

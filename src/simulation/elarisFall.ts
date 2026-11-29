@@ -1,4 +1,5 @@
 import {
+  CORE_CIVIC_BUILDINGS, protectionCivicBuilding,
   CIVIC_LAYS_PER_STAGE, DISTRICT_IDS, civicBuilding, isCharterDistrictId, civicBuildingTotalLays, civicBuildingsInDistrict, districtDefinition,
   isCivicBuildingId, type CivicBuildingId, type DistrictId,
 } from '../content/civicBuild';
@@ -8,6 +9,7 @@ import {
   type TownBuildingDefinition,
 } from '../content/townBuildings';
 import { isElaris } from './areas';
+import { PROTECTION_IDS, type ProtectionId } from '../content/elarisProtections';
 import type { GameState } from './state';
 import { npcIsDead } from './npcConsequences';
 
@@ -28,12 +30,32 @@ export function hasElarisFallen(state: GameState): boolean {
 }
 
 /**
- * The protection Elaris grants — its fence, its purifiers, its raid immunity —
- * exists only while the town stands. Every safety check asks this rather than
- * `isElaris` so the ruins can never keep quietly sheltering a high-level player.
+ * Every resident is home: each core Elaris shop stands in the civic ledger.
+ * This opens the three reunion quests (elaris-protections-plan.md).
  */
+export function isElarisCoreRebuilt(state: GameState): boolean {
+  return hasElarisFallen(state) && CORE_CIVIC_BUILDINGS.every(building => isCivicRebuilt(state, building.id));
+}
+
+/** A reunion project is complete, so its protection is back for everyone. */
+export function isElarisProtectionRebuilt(state: GameState, id: ProtectionId): boolean {
+  return isCivicRebuilt(state, protectionCivicBuilding(id).id);
+}
+
+/**
+ * One of Elaris's three protections holds here: the walls (raids), the Great
+ * Purifier (poison fog) or the Ward (Arcane Storm). Each holds while the town
+ * stands, falls with it, and comes back on its own when the town rebuilds
+ * that project. Safety checks ask this rather than `isElaris`, so the ruins
+ * never shelter anyone from a threat the town has not answered yet.
+ */
+export function elarisProtectionHolds(state: GameState, id: ProtectionId): boolean {
+  return isElaris(state) && (!hasElarisFallen(state) || isElarisProtectionRebuilt(state, id));
+}
+
+/** All three protections hold: the town is a full sanctuary again. */
 export function isElarisSanctuary(state: GameState): boolean {
-  return isElaris(state) && !hasElarisFallen(state);
+  return PROTECTION_IDS.every(id => elarisProtectionHolds(state, id));
 }
 
 /**
@@ -50,7 +72,7 @@ export function servingTownBuildings(state: GameState): readonly TownBuildingDef
   return townBuildingsInArea(state.currentArea.key).filter((building) => isTownBuildingServing(state, building));
 }
 
-/** Restoration reopens one district; it never restores municipal immunity. */
+/** Reopening a shop never restores municipal protection; only the reunion projects do. */
 export function isTownBuildingServing(state: GameState, building: TownBuildingDefinition): boolean {
   return isTownBuildingStanding(state, building) && !npcIsDead(state, building.npcId);
 }

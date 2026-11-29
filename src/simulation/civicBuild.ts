@@ -7,7 +7,7 @@ import { BAG_ITEM_LABELS } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
 import { TOWN_BUILDINGS, type TileFootprint } from '../content/townBuildings';
 import { districtWaystone, districtDefinition } from '../content/civicBuild';
-import { districtOpensWhen, hasElarisFallen, isCharterVoteOpen, isCivicRebuilt, isDistrictComplete, isDistrictOpen } from './elarisFall';
+import { districtOpensWhen, hasElarisFallen, isCharterVoteOpen, isCivicRebuilt, isDistrictComplete, isDistrictOpen, isElarisCoreRebuilt } from './elarisFall';
 import { CHARTER_DISTRICT_IDS, CHARTER_PLEDGE_TARGET, CHARTER_REACH_TILES, CHARTER_STONES_SITE, type CharterDistrictId } from '../content/civicBuild';
 import { effectiveBuildingDimensions } from './buildingGeometry';
 import { addGroundDrop, tryAddResource } from './gameplayCommands';
@@ -82,14 +82,16 @@ export function civicLayCostAmounts(stage: CivicStageDefinition): Partial<Record
   return { [cost.material]: cost.amount, cornerstone: cost.cornerstones };
 }
 
-/** A civic building's outline: its town building's footprint, or a waystone's rectangle. */
+/** A civic building's outline: its town building's footprint, or a waystone's or reunion project's rectangle. */
 export function civicFootprint(building: CivicBuildingDefinition): TileFootprint | null {
   if (building.waystone) return building.waystone;
+  if (building.site) return building.site;
   return TOWN_BUILDINGS.find(candidate => candidate.civicId === building.id)?.footprint ?? null;
 }
 
-/** The core needs the fall; a district needs to be open. */
+/** The core needs the fall; a district needs to be open; a reunion project needs every resident home. */
 export function isCivicBuildingAvailable(state: GameState, building: CivicBuildingDefinition): boolean {
+  if (building.protection) return isElarisCoreRebuilt(state);
   return building.district ? isDistrictOpen(state, building.district) : hasElarisFallen(state);
 }
 
@@ -100,6 +102,7 @@ export function nearbyCivicBuilding(state: GameState): CivicBuildingDefinition |
   for (const building of CIVIC_BUILDINGS) {
     if (building.areaKey !== state.currentArea.key) continue;
     if (!building.district && !hasElarisFallen(state)) continue;
+    if (building.protection && !isElarisCoreRebuilt(state)) continue;
     const f = civicFootprint(building);
     if (!f) continue;
     const dx = Math.max(f.tileX - tileX, 0, tileX - (f.tileX + f.tilesWide));
@@ -141,6 +144,7 @@ export function civicLayBlockedReason(state: GameState, id: CivicBuildingId): st
     const waystone = districtWaystone(building.district);
     if (!building.waystone && !isCivicRebuilt(state, waystone.id)) return `Raise the ${waystone.name} first.`;
   } else if (!hasElarisFallen(state)) return `${building.name} still stands.`;
+  else if (building.protection && !isElarisCoreRebuilt(state)) return `The ${building.name} can be rebuilt once every Elaris resident is home.`;
   if (progress.curesOnDay !== null) return `The mortar is still setting. “${progress.nextStage!.label}” opens after the next danger phase.`;
   if (civicLaysLeftToday(state) <= 0) return `You have laid ${CIVIC_LAYS_PER_DAY} pieces today. More after the next danger phase.`;
   // Normal construction cannot claim a town footprint, but legacy or imported

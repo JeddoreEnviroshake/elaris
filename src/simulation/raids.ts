@@ -50,7 +50,7 @@ import {
   strikeReachPx,
   useCostShortfall,
 } from './strike';
-import { hasElarisFallen, isElarisSanctuary } from './elarisFall';
+import { elarisProtectionHolds, hasElarisFallen } from './elarisFall';
 import { isWithinTownSafeZoneWorldPosition } from '../content/townDefences';
 import {
   beginPlayerDefeat, dangerThreatFor, isPlayerEnclosed,
@@ -266,7 +266,7 @@ export function canRaidEmergeAt(state: GameState, x: number, y: number, clearanc
   if (silverfallGroundBlocked(state.currentArea.key, state.currentArea.landClearingTiles, x / TILE_SIZE, y / TILE_SIZE)) return false;
   if (x < TILE_SIZE || y < TILE_SIZE || x >= WORLD_PX - TILE_SIZE || y >= WORLD_PX - TILE_SIZE) return false;
   if (squaredDistance(x, y, state.player.x, state.player.y) < (clearanceTiles * TILE_SIZE) ** 2) return false;
-  if (isElarisSanctuary(state) && isWithinTownSafeZoneWorldPosition(x, y)) return false;
+  if (elarisProtectionHolds(state, 'walls') && isWithinTownSafeZoneWorldPosition(x, y)) return false;
   if (isTownPositionBlocked(state, x, y) || townBuildingContaining(state.currentArea.key, x, y)
     || enclosedEnvironmentAt(state.buildings, x, y)) return false;
   if (!terrainCapabilities(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings,
@@ -292,7 +292,7 @@ function emergenceOffsetTicks(seed: number, key: string, raid: number, index: nu
 export function spawnRaidersForCurrentArea(state: GameState): boolean {
   if (inTempleSanctuary(state)) return false;
   const balance = state.gameBalance;
-  const exposed = raidableBuildings(state.buildings, isElarisSanctuary(state));
+  const exposed = raidableBuildings(state.buildings, elarisProtectionHolds(state, 'walls'));
   const targets = raidTargets(exposed, balance.raid.targetPriority, balance);
   const timer = survivalSchedule(state);
   if (timer.phase !== 'danger' || timer.threat !== 'raid') return false;
@@ -452,7 +452,7 @@ export function playerIsHuntable(state: GameState): boolean {
 function advanceRaiders(state: GameState): RaiderAdvance {
   const balance = state.gameBalance;
   const groups = raidTargetGroups(
-    raidableBuildings(state.buildings, isElarisSanctuary(state)),
+    raidableBuildings(state.buildings, elarisProtectionHolds(state, 'walls')),
     balance.raid.targetPriority,
     balance,
   );
@@ -661,7 +661,7 @@ function raidSupportTarget(state: GameState): BuildingState | null {
 /** Preserve safe refuges without erasing the pursuing threat. */
 export function raidPursuitPoint(state: GameState, raider: RaiderState): { x: number; y: number } {
   const player = state.player;
-  if (isElarisSanctuary(state) && isWithinTownSafeZoneWorldPosition(player.x, player.y)) {
+  if (elarisProtectionHolds(state, 'walls') && isWithinTownSafeZoneWorldPosition(player.x, player.y)) {
     let best = { x: raider.x, y: raider.y };
     let score = Infinity;
     for (const segment of TOWN_PERIMETER_SEGMENTS) {
@@ -760,7 +760,7 @@ function raidGroundBlocked(state: GameState, x: number, y: number, enteringFromO
   return isTownPositionBlocked(state, x, y)
     || wildernessGroundBlocked(state.seed, state.currentArea, x / TILE_SIZE, y / TILE_SIZE)
     || silverfallGroundBlocked(state.currentArea.key, state.currentArea.landClearingTiles, x / TILE_SIZE, y / TILE_SIZE)
-    || (isElarisSanctuary(state) && isWithinTownSafeZoneWorldPosition(x, y))
+    || (elarisProtectionHolds(state, 'walls') && isWithinTownSafeZoneWorldPosition(x, y))
     || !terrainCapabilities(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings,
       Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))).walkable;
 }
@@ -968,7 +968,7 @@ export const ROAMER_KIND_IDS: readonly RaiderKindId[] = RAIDER_KIND_IDS
 
 /** Roamers stay out of town, and out of the way while a raid is running. */
 function areaAcceptsRoamers(state: GameState): boolean {
-  if (isElarisSanctuary(state) || inTempleSanctuary(state)) return false;
+  if (elarisProtectionHolds(state, 'walls') || inTempleSanctuary(state)) return false;
   const timer = survivalSchedule(state);
   return !(timer.phase === 'danger' && timer.threat === 'raid');
 }

@@ -9,8 +9,9 @@ export function completeCivic(state: GameState, id: string): void {
   state.civic.yourLays[id] = Math.min(state.civic.yourLays[id], total);
 }
 
+/** Every shop and district building. The reunion projects (town protections) stay unbuilt. */
 export function completeAllCivic(state: GameState): void {
-  for (const id of CIVIC_BUILDING_IDS) completeCivic(state, id);
+  for (const id of CIVIC_BUILDING_IDS) if (!civicBuilding(id).protection) completeCivic(state, id);
 }
 
 /** One lay short of complete, with the last stage open (not curing). */

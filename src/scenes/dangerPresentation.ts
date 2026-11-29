@@ -1,12 +1,13 @@
 import { TILE_SIZE, WORLD_TILES } from '../config/platform';
 import { isWithinTownSafeZoneWorldPosition } from '../content/townDefences';
-import { isElarisSanctuary } from '../simulation/elarisFall';
+import { elarisProtectionHolds } from '../simulation/elarisFall';
 import { creaturePurifiedCells } from '../simulation/creatureRoles';
 import { environments } from '../simulation/environmentProgress';
 import type { BuildingDefinitionId, BuildingState, GameState } from '../simulation/state';
 import {
   airPurifierProtectedCells,
   isPlayerEnclosed,
+  isPlayerStormCovered,
   isPlayerSheltered,
   type DangerThreat,
 } from '../simulation/survivalCycle';
@@ -74,7 +75,7 @@ export const DANGER_PRESENTATION: Readonly<Record<DangerThreat, DangerPresentati
  * screen tint and the badge never disagree.
  */
 export function playerExposedTo(state: GameState, threat: DangerThreat): boolean {
-  return threat === 'fog' ? !isPlayerSheltered(state) : !isPlayerEnclosed(state);
+  return threat === 'fog' ? !isPlayerSheltered(state) : threat === 'storm' ? !isPlayerStormCovered(state) : !isPlayerEnclosed(state);
 }
 
 const TOWN_SAFE_CELLS = townSafeCells();
@@ -94,7 +95,9 @@ export function dangerSafeCells(state: GameState, threat: DangerThreat): string[
       : new Set(environments(state.buildings)
         .filter((room) => room.valid && room.kind === 'indoor')
         .flatMap((room) => [...room.cells]));
-  if (isElarisSanctuary(state)) for (const cell of TOWN_SAFE_CELLS) cells.add(cell);
+  // Elaris adds its ground only where the protection for this threat holds.
+  const protection = threat === 'fog' ? 'purifier' : threat === 'storm' ? 'shield' : 'walls';
+  if (elarisProtectionHolds(state, protection)) for (const cell of TOWN_SAFE_CELLS) cells.add(cell);
   return [...cells].sort(compareCells);
 }
 

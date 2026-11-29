@@ -192,12 +192,13 @@ type CastResult = { ok: boolean; message: string };
  * Cast an area spell along an aim. Checks cooldown and MP, then spends them
  * only when the spell actually goes off.
  */
-export function castAreaSpell(state: GameState, id: AreaSpellId, aim: { x: number; y: number }, pitchDegrees = 0): CastResult {
+export function castAreaSpell(state: GameState, id: AreaSpellId, aim: { x: number; y: number }, pitchDegrees = 0,
+  lock?: { kind: string; id: string } | null): CastResult {
   const spell = areaSpellDefinition(state, id);
   if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
   if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
   if (state.player.mana < spell.manaCost) return { ok: false, message: 'Not enough MP' };
-  const result = spell.shape === 'chain' ? castChain(state, spell, aim)
+  const result = spell.shape === 'chain' ? castChain(state, spell, aim, lock)
     : spell.shape === 'self' ? castNova(state, spell)
     : castGround(state, spell, aim, pitchDegrees);
   if (!result.ok) return result;
@@ -206,13 +207,16 @@ export function castAreaSpell(state: GameState, id: AreaSpellId, aim: { x: numbe
   return result;
 }
 
-function castChain(state: GameState, spell: AreaSpellDefinition, aim: { x: number; y: number }): CastResult {
+function castChain(state: GameState, spell: AreaSpellDefinition, aim: { x: number; y: number }, lock?: { kind: string; id: string } | null): CastResult {
   const length = Math.hypot(aim.x, aim.y);
   if (!Number.isFinite(length) || length === 0) return { ok: false, message: 'Choose a direction to cast' };
   const ax = aim.x / length, ay = aim.y / length;
   const cone = Math.cos(CHAIN_AIM_CONE_DEGREES * Math.PI / 180);
   const px = state.player.x, py = state.player.y;
-  const first = hostileTargets(state)
+  // A locked enemy in reach takes the first arc wherever the aim points; otherwise the nearest in the aim cone.
+  const locked = lock ? hostileTargets(state).find(target => target.kind === lock.kind && target.id === lock.id
+    && Math.hypot(target.x - px, target.y - py) <= spell.rangePx) : undefined;
+  const first = locked ?? hostileTargets(state)
     .filter(target => {
       const dx = target.x - px, dy = target.y - py, distance = Math.hypot(dx, dy);
       return distance <= spell.rangePx && (distance === 0 || (dx * ax + dy * ay) / distance >= cone);

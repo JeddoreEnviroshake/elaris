@@ -62,7 +62,7 @@ import { logisticsRouteLabel, logisticsStorageCandidates, logisticsWorkerCandida
 import { createUiIcon, setUiIcon } from './icons';
 import {characterPortrait} from './portraits';
 import { effectiveBagCapacityHundredths, formatWeight } from '../simulation/bagWeight';
-import { clothMaskSecondsRemaining, dangerGraceTimer, exposureDamagePerSecond, formatCountdown, isPlayerEnclosed, isPlayerSheltered, raidNumberFor, survivalSchedule } from '../simulation/survivalCycle';
+import { clothMaskSecondsRemaining, dangerGraceTimer, exposureDamagePerSecond, formatCountdown, isPlayerEnclosed, isPlayerSheltered, isPlayerStormCovered, raidNumberFor, survivalSchedule } from '../simulation/survivalCycle';
 import { nextStormImpactView, stormStrikeSchedule } from '../simulation/arcaneStorm';
 import { DANGER_SANCTUARY_BADGE, DANGER_THREAT_COPY } from '../content/dangerThreats';
 import { isElarisTownSafeZone } from '../simulation/town';
@@ -1418,7 +1418,7 @@ export class GameplayHud {
       ? isElarisTownSafeZone(this.state)
       : timer.threat === 'fog'
         ? isPlayerSheltered(this.state)
-        : isPlayerEnclosed(this.state);
+        : timer.threat === 'storm' ? isPlayerStormCovered(this.state) : isPlayerEnclosed(this.state);
     const covered = timer.phase === 'danger' && safeIndoors;
     const coverLabel = copy.cover?.badge ?? DANGER_SANCTUARY_BADGE;
     const coverSpoken = copy.cover?.spoken ?? 'in sanctuary';

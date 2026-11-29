@@ -1,3 +1,4 @@
+import { createProtectionChapters } from '../../src/content/elarisProtections';
 import { interiorDefinitionById, nearestInteriorHotspot } from '../../src/content/interiors';
 import { isTownPositionBlocked } from '../../src/simulation/town';
 import { describe, expect, it } from 'vitest';
@@ -115,7 +116,7 @@ describe('the other Elaris residents', () => {
     const state = fallen(); state.restoration.maraStage = 'returned';
     const old = save(state, 103); delete (old.state.restoration as { residents?: unknown }).residents;
     const migrated = migrateToCurrent(old).save.state;
-    expect(migrated.restoration).toEqual({ fallenAtTick: 0, maraStage: 'returned', residents: createResidentChapters() });
+    expect(migrated.restoration).toEqual({ fallenAtTick: 0, maraStage: 'returned', residents: createResidentChapters(), protections: createProtectionChapters() });
     expect(migrated.buildings).toEqual(state.buildings);
   });
 

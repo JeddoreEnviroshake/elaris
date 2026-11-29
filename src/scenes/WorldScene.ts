@@ -146,6 +146,7 @@ import {
 } from '../simulation/sites';
 import { pickBuildingAlongRay } from '../presentation/buildRayPick';
 import { CROSSHAIR_CONE_DEGREES, pickCrosshairTarget, pickFacingTarget, type CrosshairCandidate } from '../presentation/crosshairTarget';
+import { distanceToSegment, TAP_LOCK_MIN_SLACK_PX, type WorldPointerIntent, type WorldProjector } from '../presentation/tapLock';
 import { creatureDefinition } from '../content/creatures';
 
 import { InteriorSessionController, type GameplayMode } from '../presentation/interiorSession';
@@ -437,6 +438,14 @@ export class WorldScene extends Phaser.Scene {
    * fractional distances the canonical state hash would reject.
    */
   private stickyTarget: CombatTarget | null = null;
+
+  /**
+   * First/third person: the raider, creature or resource the player tapped on
+   * screen. While it lasts it is the crosshair target (HUD name, focus ring,
+   * action button) and what arrows and spells curve toward; with no tap lock
+   * the crosshair auto-picks as before. A tap on nothing lets go.
+   */
+  private tapLock: CombatTarget | null = null;
 
   constructor() {
     super('world');
@@ -1108,13 +1117,13 @@ export class WorldScene extends Phaser.Scene {
     }
     // Third person picks by where the character faces, not by the crosshair:
     // the camera orbits freely, so the crosshair says little about intent.
-    const target = firstPersonView.thirdPerson
+    const target = this.tapLockCandidate() ?? (firstPersonView.thirdPerson
       ? pickFacingTarget(this.state.player, this.bodyFacing(), this.crosshairCandidates(), TILE_SIZE)
       : pickCrosshairTarget(
         this.state.player,
         groundForward(firstPersonView.look.yawDegrees),
         this.crosshairCandidates(),
-      );
+      ));
     // The HUD banner follows this through hudTargets(); writing it here as well
     // made two writers disagree every HUD refresh, and the banner flashed.
     this.crosshairTarget = target;
@@ -1130,6 +1139,62 @@ export class WorldScene extends Phaser.Scene {
           run: () => this.openBuildingItemMenu(building, window.innerWidth / 2, window.innerHeight / 2),
         }
       : null, this.crosshairTargetHealth(target, building));
+  }
+
+  /** How far a tap can lock, and how far a lock follows before it lets go. */
+  private tapLockRangePx(): number {
+    return Math.max(strikeReachPx(this.state), playerShotRangePx(this.state), this.state.gameBalance.lightning.rangePx,
+      TAMING_RANGE_PX, TILE_SIZE * 8);
+  }
+
+  /** The tap lock as a crosshair candidate, dropping it once its subject is gone or out of leash. */
+  private tapLockCandidate(): CrosshairCandidate | null {
+    const lock = this.tapLock;
+    if (!lock) return null;
+    const leash = this.tapLockRangePx() + TILE_SIZE * 3;
+    for (const candidate of this.crosshairCandidates()) {
+      if (candidate.kind !== lock.kind || candidate.id !== lock.id) continue;
+      if (Math.hypot(candidate.x - this.state.player.x, candidate.y - this.state.player.y) > leash) break;
+      return candidate;
+    }
+    this.tapLock = null;
+    return null;
+  }
+
+  /**
+   * A single tap on the first/third-person look pad: lock the raider, creature
+   * or resource drawn nearest the finger, or let go of the lock on empty ground.
+   * Picking is in screen space against each body's upright span, so a tap on
+   * a tree's crown or a raider's head both count.
+   */
+  private handleLookTap(clientX: number, clientY: number, project: WorldProjector): void {
+    if (this.buildMode.placing || this.buildMode.deleteMode || this.buildMenu.isBuildMode) return;
+    const range = this.tapLockRangePx();
+    let best: { candidate: CrosshairCandidate; score: number } | null = null;
+    for (const candidate of this.crosshairCandidates()) {
+      if (candidate.kind !== 'raider' && candidate.kind !== 'creature' && candidate.kind !== 'resource') continue;
+      if (Math.hypot(candidate.x - this.state.player.x, candidate.y - this.state.player.y) > range) continue;
+      const node = candidate.kind === 'resource' ? this.resourceNodesById.get(candidate.id) : null;
+      const top = node ? (node.kind === 'tree' ? 2.4 : node.kind === 'berry-bush' ? .9 : 1) : 1.3;
+      const base = project(candidate.x, candidate.y, 0);
+      const crown = project(candidate.x, candidate.y, top);
+      if (!base || !crown) continue;
+      const distance = distanceToSegment(clientX, clientY, base, crown);
+      // Nearer bodies draw bigger, so the tap slack grows with their on-screen height.
+      const slack = Math.max(TAP_LOCK_MIN_SLACK_PX, Math.min(90, Math.hypot(crown.x - base.x, crown.y - base.y) * .45));
+      if (distance > slack) continue;
+      const score = distance / slack;
+      if (!best || score < best.score) best = { candidate, score };
+    }
+    if (!best) {
+      if (this.tapLock) this.hud.showFeedback('Target released', true);
+      this.tapLock = null;
+      return;
+    }
+    const { kind, id, label } = best.candidate;
+    this.tapLock = { kind: kind as CombatTarget['kind'], id };
+    this.hud.showFeedback(`Locked on ${label}`, true);
+    this.updateCrosshairTarget();
   }
 
   /** The aimed target's health, shown under its name only once it has been hit. */
@@ -1771,15 +1836,21 @@ export class WorldScene extends Phaser.Scene {
   handle3DWorldPointer(
     worldX: number,
     worldY: number,
-    intent: 'tap' | 'long-press' | 'hover' | 'paint-start' | 'paint-move' | 'paint-end',
+    intent: WorldPointerIntent,
     clientX: number,
     clientY: number,
     wallHeight = 1,
+    project?: WorldProjector,
   ): void {
     if (this.state.pendingRespawn || !this.interiorSession.allowsWorldInteraction) return;
     // First person has no world taps: the canvas is the look pad, and the
-    // action button acts on the crosshair instead.
-    if (firstPersonView.active) return;
+    // action button acts on the crosshair. A still, quick tap on it locks
+    // whatever is drawn under the finger.
+    if (firstPersonView.active) {
+      if (intent === 'look-tap' && project && !this.openingPanel.isOpen) this.handleLookTap(clientX, clientY, project);
+      return;
+    }
+    if (intent === 'look-tap') return;
     if (intent === 'hover') {
       this.hoverWorldPoint = Number.isFinite(worldX) && Number.isFinite(worldY) ? { x: worldX, y: worldY } : null;
       if (!Number.isFinite(worldX) || !Number.isFinite(worldY)) return;
@@ -2433,7 +2504,7 @@ export class WorldScene extends Phaser.Scene {
     const range = this.state.gameBalance.lightning.rangePx;
     const aim = this.projectileAim(range, selectedMagic(this.state) === 'fireball' ? 'fireball' : 'lightning',
       (forward, pitch, selected) => autoTargetLightningAim(this.state, forward, pitch, selected));
-    const result = castSelectedMagic(this.state, aim.direction, aim.pitchDegrees);
+    const result = castSelectedMagic(this.state, aim.direction, aim.pitchDegrees, aim.lock);
     if (!result.ok) {
       if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, false);
       return;
@@ -2458,13 +2529,16 @@ export class WorldScene extends Phaser.Scene {
     range: number,
     projectile: 'arrow' | 'lightning' | 'fireball',
     autoAim: (forward: { x: number; y: number }, pitchDegrees: number, selected: { kind: string; id: string } | null) =>
-      { direction: { x: number; y: number }; pitchDegrees: number },
+      { direction: { x: number; y: number }; pitchDegrees: number; target?: { kind: string; id: string } },
     explicit?: CombatTarget,
-  ): { direction: { x: number; y: number }; pitchDegrees: number } {
+  ): { direction: { x: number; y: number }; pitchDegrees: number; lock: { kind: string; id: string } | null } {
     if (firstPersonView.active && !firstPersonView.thirdPerson && !explicit) {
       const forward = groundForward(firstPersonView.look.yawDegrees);
       const temple = templeAimAssist(this.state, forward, projectile, range);
-      return { direction: temple ?? forward, pitchDegrees: temple ? 0 : firstPersonView.look.pitchDegrees };
+      // Launched exactly along the look; the crosshair target (a tap lock, or
+      // the auto-picked one) only bends the flight toward itself, turn-limited.
+      return { direction: temple ?? forward, pitchDegrees: temple ? 0 : firstPersonView.look.pitchDegrees,
+        lock: temple ? null : this.crosshairTarget };
     }
     const forward = this.aimForward();
     const selected = explicit ?? (firstPersonView.active ? this.crosshairTarget : null) ?? this.stickyTarget;
@@ -2476,19 +2550,21 @@ export class WorldScene extends Phaser.Scene {
       // shot while the crosshair is on it; aiming elsewhere fires there instead.
       const onCrosshair = !thirdPerson || !point
         || point.direction.x * look.x + point.direction.y * look.y >= Math.cos(CROSSHAIR_CONE_DEGREES * Math.PI / 180);
-      if (point && onCrosshair) return point;
+      if (point && onCrosshair) return { ...point, lock: selected };
     }
     if (thirdPerson) {
       const temple = templeAimAssist(this.state, look, projectile, range);
-      if (temple) return { direction: temple, pitchDegrees: 0 };
+      if (temple) return { direction: temple, pitchDegrees: 0, lock: null };
       const { yawDegrees, pitchDegrees } = firstPersonView.look;
       const zoom = firstPersonView.thirdPersonZoom;
       return {
         direction: thirdPersonAimDirection(yawDegrees, pitchDegrees, range / TILE_SIZE, zoom),
         pitchDegrees: thirdPersonAimPitch(pitchDegrees, range / TILE_SIZE, zoom),
+        lock: null,
       };
     }
-    return autoAim(forward, 0, selected);
+    const auto = autoAim(forward, 0, selected);
+    return { direction: auto.direction, pitchDegrees: auto.pitchDegrees, lock: auto.target ?? selected };
   }
 
   /** A shot straight at a hittable target in range, dropped from a raised launch point; else null. */
@@ -2515,7 +2591,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.openingPanel.isOpen || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
     const aim = this.projectileAim(playerShotRangePx(this.state), 'arrow', (forward, pitch, selected) => autoTargetArrowAim(this.state, forward, pitch,
       selected?.kind === 'raider' || selected?.kind === 'creature' ? { kind: selected.kind, id: selected.id } : null), target);
-    const result = fireDirectionalArrow(this.state, aim.direction, aim.pitchDegrees);
+    const result = fireDirectionalArrow(this.state, aim.direction, aim.pitchDegrees, aim.lock);
     if (!result.ok) {
       if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, false);
       return;
@@ -3283,7 +3359,7 @@ export class WorldScene extends Phaser.Scene {
     this.time.removeAllEvents();
     this.buildMode.clearForAreaSwap();
     this.gatheringUntil=0; this.playerActionVisual=null; this.gatherAssistance=null;
-    this.stickyTarget=null; this.lastTargetKey=null; this.activeChunkSignature=null;
+    this.stickyTarget=null; this.tapLock=null; this.lastTargetKey=null; this.activeChunkSignature=null;
     this.entityActivationDirty=true; this.hudDirty=true;
     this.buildResourceNodes(); this.syncWildCreatures(); this.syncGroundDrops(); this.syncBuildingQueryIndex();
     this.snapRenderPoseToState();

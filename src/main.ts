@@ -181,9 +181,9 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
       game.events.off(Phaser.Core.Events.POST_STEP, renderer3d.renderFrame);
       renderer3d.dispose();
     });
-    renderer3d.setWorldPointerHandler((worldX, worldY, intent, clientX, clientY, wallHeight) => {
+    renderer3d.setWorldPointerHandler((worldX, worldY, intent, clientX, clientY, wallHeight, project) => {
       const scene = game.scene.getScene('world') as WorldScene | null;
-      scene?.handle3DWorldPointer(worldX, worldY, intent, clientX, clientY, wallHeight);
+      scene?.handle3DWorldPointer(worldX, worldY, intent, clientX, clientY, wallHeight, project);
     });
 
     // --- orientation-change scale correction ---

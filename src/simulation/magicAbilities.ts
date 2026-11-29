@@ -4,14 +4,16 @@ import { isLevitating, isMagicUnlocked, levitationPayment, magicShieldActive, se
 import { castAreaSpell } from './spellAreas';
 import { isAreaSpell } from '../content/spells';
 
-export function castSelectedMagic(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0): { ok: boolean; message: string } {
+/** `lock` is the target a Bolt or Fireball curves toward, and the first arc of Chain Lightning. */
+export function castSelectedMagic(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0,
+  lock?: { kind: string; id: string } | null): { ok: boolean; message: string } {
   if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
   const ability = selectedMagic(state);
   // No spells are usable until earned, including the initial Bolt placeholder.
   if (!isMagicUnlocked(state, ability)) return { ok: false, message: 'That spell has not been earned yet' };
-  if (ability === 'lightning') return fireLightningBolt(state, aim, pitchDegrees);
-  if (ability === 'fireball') return fireFireball(state, aim, pitchDegrees);
-  if (isAreaSpell(ability)) return castAreaSpell(state, ability, aim, pitchDegrees);
+  if (ability === 'lightning') return fireLightningBolt(state, aim, pitchDegrees, lock);
+  if (ability === 'fireball') return fireFireball(state, aim, pitchDegrees, lock);
+  if (isAreaSpell(ability)) return castAreaSpell(state, ability, aim, pitchDegrees, lock);
   if (ability === 'levitation' && isLevitating(state)) {
     state.levitationPaidUntilTick = 0;
     return { ok: true, message: 'Levitation ended' };

@@ -3,7 +3,8 @@ import type { NpcId } from './npcs';
 import { LYRA_ELARIS, LYRA_TEMPLE_STEPS, lyraTempleChapterOpen } from './lyraTempleChapter';
 import { CRAFTABLE_TOOL_DEFINITIONS, TOOL_DEFINITIONS } from '../config/balance';
 import { MARA_CHAPTER_STEPS, MARA_STAGES } from './restoration';
-import { maraChapterStepAt, residentChapterStepAt } from '../simulation/restoration';
+import { maraChapterStepAt, protectionChapterOpen, protectionChapterStepAt, residentChapterStepAt } from '../simulation/restoration';
+import { PROTECTION_CHAPTERS } from './elarisProtections';
 import { lyraMissionObjective, lyraMissionTarget } from '../simulation/npcQuestLocations';
 import { hasElarisFallen } from '../simulation/elarisFall';
 import { BUILDABLES, buildableById } from './buildingParts';
@@ -539,6 +540,17 @@ export const QUEST_DEFINITIONS: readonly QuestDefinition[] = [
     objective: state => residentChapterStepAt(state, chapter.id, index)?.objective ?? step.objective,
     available: state => hasElarisFallen(state) && state.restoration.residents[chapter.id].step >= index,
     complete: state => state.restoration.residents[chapter.id].step > index,
+  }))),
+  // Reunion quests (elaris-protections-plan.md): open once every resident is home.
+  ...PROTECTION_CHAPTERS.flatMap(chapter => chapter.steps.map((step, index): QuestDefinition => ({
+    ghostPlayable: true,
+    requiredNpc: chapter.npcId,
+    destination: state => protectionChapterStepAt(state, chapter.id, index)?.target ?? null,
+    id: `protection-${chapter.id}-${step.id}`, title: step.title, category: 'main', tier: 3,
+    mapAreaKey: step.target.areaKey, locationLabel: step.target.label,
+    objective: state => protectionChapterStepAt(state, chapter.id, index)?.objective ?? step.objective,
+    available: state => protectionChapterOpen(state) && state.restoration.protections[chapter.id].step >= index,
+    complete: state => state.restoration.protections[chapter.id].step > index,
   }))),
   // Lyra's temple chapter (elemental temples); the fade notice points here.
   ...LYRA_TEMPLE_STEPS.map((step, index): QuestDefinition => {

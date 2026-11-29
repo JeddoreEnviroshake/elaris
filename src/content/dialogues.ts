@@ -1,10 +1,13 @@
 import { RESIDENT_CHAPTERS, type ResidentId } from './residentRestoration';
+import { protectionChapterForNpc, type ProtectionId } from './elarisProtections';
 import { LYRA_TEMPLE_STEPS, LYRA_TEMPLE_WAITING } from './lyraTempleChapter';
 import type { NpcDialogueId, NpcId, NpcService } from './npcs';
 import type { MaraStage } from './restoration';
 
 export type DialogueCondition =
   | { readonly kind: 'resident-step'; readonly resident: ResidentId; readonly step: number }
+  /** A reunion quest's current conversation step (elaris-protections-plan.md); only while the quest is open. */
+  | { readonly kind: 'protection-step'; readonly protection: ProtectionId; readonly step: number }
   /** Lyra's temple chapter: matches her current step where she is (Elaris before the fall, Sylvaren after). */
   | { readonly kind: 'lyra-temple-step'; readonly step: number; readonly where: 'elaris' | 'sylvaren' }
   | { readonly kind: 'mara-stage'; readonly stage: MaraStage }
@@ -17,6 +20,7 @@ export type DialogueCondition =
 
 export type DialogueAction =
   | { readonly kind: 'resident-restoration'; readonly resident: ResidentId; readonly step: number }
+  | { readonly kind: 'protection-restoration'; readonly protection: ProtectionId; readonly step: number }
   | { readonly kind: 'lyra-temple'; readonly step: number }
   | { readonly kind: 'mara-restoration'; readonly action: 'accept' | 'forge-fittings' }
   | { readonly kind: 'open-service'; readonly service: NpcService }
@@ -150,12 +154,18 @@ function simpleDialogue(
   returning: string,
 ): DialogueDefinition {
   const chapter = RESIDENT_CHAPTERS.find(chapter => chapter.npcId === npcId);
+  // A reunion quest leader talks about it first, but only on its conversation steps.
+  const protection = protectionChapterForNpc(npcId);
+  const protectionTalks = protection ? protection.steps.flatMap((step, index) => step.conversation ? [index] : []) : [];
   // Lyra keeps the Elaris shop; after the fall she studies beside Selene at Sylvaren.
   const lyraWhere = npcId === 'lyra-apprentice' ? 'elaris' as const : npcId === 'selene-arcanist' ? 'sylvaren' as const : null;
   return {
     id,
     npcId,
     startRules: [
+      ...(protection ? protectionTalks.map(index => ({
+        nodeId: `protection-${index}`, conditions: [{ kind: 'protection-step' as const, protection: protection.id, step: index }],
+      })) : []),
       ...(lyraWhere ? LYRA_TEMPLE_STEPS.map((_step, index) => ({
         nodeId: `lyra-temple-${index}`, conditions: [{ kind: 'lyra-temple-step' as const, step: index, where: lyraWhere }],
       })) : []),
@@ -166,6 +176,18 @@ function simpleDialogue(
       { nodeId: 'welcome', conditions: [{ kind: 'first-visit' }] },
     ],
     nodes: [
+      ...(protection ? protectionTalks.map((index): DialogueNodeDefinition => {
+        const step = protection.steps[index]!;
+        return { id: `protection-${index}`, text: `${step.text}
+
+${step.objective}`,
+          choices: [
+            { id: 'protection-progress', label: step.action,
+              action: { kind: 'protection-restoration' as const, protection: protection.id, step: index } },
+            { id: 'service', label: 'Show me your services', action: { kind: 'open-service', service } },
+            { id: 'goodbye', label: 'Goodbye', action: { kind: 'close-dialogue' } },
+          ] };
+      }) : []),
       ...(lyraWhere ? Array.from({ length: LYRA_TEMPLE_STEPS.length + 1 }, (_, index): DialogueNodeDefinition => {
         const step = LYRA_TEMPLE_STEPS[index];
         const intro = lyraWhere === 'sylvaren' ? 'Lyra looks up from Selene’s star charts. ' : '';

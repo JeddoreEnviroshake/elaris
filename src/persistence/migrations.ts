@@ -49,6 +49,9 @@ import {
 } from '../content/civicBuild';
 import { createTownServicesState, KAEL_TRIALS } from '../content/townServices';
 import { legacyCharterOrder, reconcileDistrictGround } from '../simulation/civicBuild';
+import { PROTECTION_CHAPTERS, createProtectionChapters } from '../content/elarisProtections';
+
+const PROTECTION_CIVIC_IDS = PROTECTION_CHAPTERS.map(chapter => chapter.civicId);
 import { MAGIC_ABILITY_IDS, MAGIC_LOADOUT_SLOTS } from '../simulation/magicStatus';
 import { AREA_SPELL_IDS, isAreaSpell } from '../content/spells';
 import { HIGHLAND_TRIAL_AREA } from '../content/highlandFormations';
@@ -64,6 +67,22 @@ import { HIGHLAND_TRIAL_AREA } from '../content/highlandFormations';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Reunion quests (elaris-protections-plan.md): the three protection projects
+  // join the civic ledger unbuilt, and each quest starts unstarted.
+  127: raw => {
+    const state = asRecord(raw['state']);
+    const civic = asRecord(state['civic']);
+    const withProjects = (record: unknown, value: number | null) => {
+      const next = { ...asRecord(record) };
+      for (const id of PROTECTION_CIVIC_IDS) if (!(id in next)) next[id] = value;
+      return next;
+    };
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 128, contentVersion: 98 },
+      state: { ...state,
+        restoration: { ...asRecord(state['restoration']), protections: createProtectionChapters() },
+        civic: { ...civic, lays: withProjects(civic['lays'], 0), yourLays: withProjects(civic['yourLays'], 0),
+          filledOnDay: withProjects(civic['filledOnDay'], null) } } };
+  },
   // Old Cinder Quarry preserves existing Cinderpost builds and ground salvage.
   126: raw => {
     const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
@@ -2926,6 +2945,15 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       throw new SaveValidationError('missing restoration challenge baseline');
     if (restoration['fallenAtTick'] === null && progress['step'] !== 0) throw new SaveValidationError('restoration requires the fall of Elaris');
   }
+  const protections = restoration['protections'];
+  if (!isRecord(protections)) throw new SaveValidationError('invalid protection quest records');
+  for (const chapter of PROTECTION_CHAPTERS) {
+    const progress = protections[chapter.id];
+    if (!isRecord(progress)) throw new SaveValidationError('missing protection quest');
+    requireNonNegativeInteger(progress, 'step');
+    if (Number(progress['step']) > chapter.steps.length) throw new SaveValidationError('invalid protection quest step');
+    if (restoration['fallenAtTick'] === null && progress['step'] !== 0) throw new SaveValidationError('restoration requires the fall of Elaris');
+  }
   if (restoration['fallenAtTick'] !== null) {
     requireNonNegativeInteger(restoration, 'fallenAtTick');
     if (Number(restoration['fallenAtTick']) > Number(state['tick'])) throw new SaveValidationError('invalid restoration fall tick');
@@ -3198,7 +3226,11 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     for (const arrow of flight['arrows']) {
       if (!isRecord(arrow)) throw new SaveValidationError('invalid player arrow');
       if (arrow['kind'] !== undefined && arrow['kind'] !== 'lightning' && arrow['kind'] !== 'fireball') throw new SaveValidationError('invalid projectile kind');
-      if (arrow['originHeight'] !== undefined) requireNonNegativeInteger(arrow, 'originHeight');
+      // A locked projectile re-anchors its launch height as it steers, which can dip below zero.
+      if (arrow['originHeight'] !== undefined && !Number.isSafeInteger(arrow['originHeight'])) throw new SaveValidationError('invalid player arrow originHeight');
+      const homing = arrow['homing'];
+      if (homing !== undefined && (!isRecord(homing) || typeof homing['id'] !== 'string'
+        || !['raider', 'creature', 'resource'].includes(homing['kind'] as string))) throw new SaveValidationError('invalid player arrow homing');
       for (const field of ['id', 'originX', 'originY', 'x', 'y', 'height', 'dx', 'dy', 'slope', 'distance', 'range', 'damage']) {
         if (!Number.isSafeInteger(arrow[field])) throw new SaveValidationError('invalid player arrow ' + field);
       }

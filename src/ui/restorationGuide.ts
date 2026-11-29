@@ -1,16 +1,18 @@
 import { RESIDENT_CHAPTERS, type ResidentId } from '../content/residentRestoration';
 import { MARA_CHAPTER_STEPS, MARA_OLD_FORGE, MARA_STAGES } from '../content/restoration';
 import {
-  CHARTER_PLEDGE_TARGET, CIVIC_LAYS_PER_DAY, FIXED_DISTRICT_IDS, civicBuildingForChapter, civicBuildingsInDistrict, districtDefinition,
+  CHARTER_PLEDGE_TARGET, CIVIC_LAYS_PER_DAY, CORE_CIVIC_BUILDINGS, FIXED_DISTRICT_IDS, civicBuildingForChapter, civicBuildingsInDistrict, districtDefinition,
+  protectionCivicBuilding,
   type CivicBuildingDefinition, type CivicBuildingId, type DistrictId,
 } from '../content/civicBuild';
-import { districtOpensWhen, hasElarisFallen, isCharterVoteOpen, isCivicRebuilt, isDistrictOpen } from '../simulation/elarisFall';
+import { districtOpensWhen, hasElarisFallen, isCharterVoteOpen, isCivicRebuilt, isDistrictOpen, isElarisCoreRebuilt } from '../simulation/elarisFall';
+import { PROTECTION_CHAPTERS } from '../content/elarisProtections';
 import {
   charterPledgeBlockedReason, civicDay, civicLayBlockedReason, civicLayCostAmounts, civicLaysLeftToday, civicProgress,
   nearbyCharterStones, nearbyCivicBuilding, nearbyCivicWorksite, openCharters,
 } from '../simulation/civicBuild';
 import { stockedCostText } from './costs';
-import { maraChapterStep, residentChapterStepAt, withinRestorationTarget, companionVictoryCount, nearbyRestorationWorksite, type RestorationAction, type RestorationResult } from '../simulation/restoration';
+import { maraChapterStep, protectionChapterStep, residentChapterStepAt, withinRestorationTarget, companionVictoryCount, nearbyRestorationWorksite, type RestorationAction, type RestorationResult } from '../simulation/restoration';
 import type { GameState } from '../simulation/state';
 import type { InventoryPanel } from './inventoryPanel';
 import { div, uiButton } from './controls';
@@ -21,7 +23,7 @@ export class RestorationGuide {
   private readonly panel = div({ color: '#e8f0ea', font: '14px system-ui,sans-serif', lineHeight: '1.5' });
   private signature = '';
   private message = '';
-  private selected: 'town' | 'mara' | ResidentId = 'town';
+  private selected: 'town' | 'mara' | 'defences' | ResidentId = 'town';
   private lastWorksite = '';
 
   constructor(private readonly state: GameState, private readonly onAction: (action: RestorationAction) => RestorationResult) {
@@ -44,7 +46,8 @@ export class RestorationGuide {
     const civicKey = civicNear ? `civic:${civicNear.id}` : '';
     if (worksiteKey && worksiteKey !== this.lastWorksite) {
       const resident = RESIDENT_CHAPTERS.find(chapter => chapter.steps[state.restoration.residents[chapter.id].step]?.target === worksite);
-      this.selected = resident?.id ?? 'mara';
+      const defence = PROTECTION_CHAPTERS.some(chapter => protectionChapterStep(state, chapter.id)?.target === worksite);
+      this.selected = defence ? 'defences' : resident?.id ?? 'mara';
     } else if (!worksiteKey && civicKey && this.lastWorksite === '') this.selected = 'town';
     this.lastWorksite = worksiteKey || civicKey;
     const atForge = withinRestorationTarget(state, MARA_OLD_FORGE);
@@ -64,12 +67,13 @@ export class RestorationGuide {
     }
     if (hasElarisFallen(state)) {
       const picker = div({ display: 'flex', flexWrap: 'wrap', gap: '6px' });
-      for (const [id, name] of [['town', 'Town'], ['mara', 'Mara'], ...RESIDENT_CHAPTERS.map(chapter => [chapter.id, chapter.name])] as const) {
-        const button = uiButton(name!, () => { this.selected = id as 'town' | 'mara' | ResidentId; this.message = ''; this.signature = ''; this.refresh(); });
+      for (const [id, name] of [['town', 'Town'], ['mara', 'Mara'], ...RESIDENT_CHAPTERS.map(chapter => [chapter.id, chapter.name]), ['defences', 'Defences']] as const) {
+        const button = uiButton(name!, () => { this.selected = id as 'town' | 'mara' | 'defences' | ResidentId; this.message = ''; this.signature = ''; this.refresh(); });
         button.setAttribute('aria-pressed', String(this.selected === id)); button.style.minHeight = '44px'; picker.append(button);
       }
       this.panel.append(picker);
       if (this.selected === 'town') { this.renderTown(); return; }
+      if (this.selected === 'defences') { this.renderDefences(); return; }
       if (this.selected !== 'mara') { this.renderResident(this.selected); return; }
     }
     const heading = document.createElement('h2'); heading.textContent = 'A Fire for Elaris'; this.panel.append(heading);
@@ -215,12 +219,19 @@ export class RestorationGuide {
     // Elaris first, then each district in opening order: the fixed two, the
     // chartered ones in the order they filled, then the rest. A locked district shows one line.
     const order: DistrictId[] = [...FIXED_DISTRICT_IDS, ...state.civic.charterOrder, ...openCharters(state)];
-    const groups: { title: string; district: DistrictId | null }[] = [
-      { title: 'Elaris', district: null }, ...order.map(id => ({ title: `${districtDefinition(id).name} · ${districtDefinition(id).craft}`, district: id })),
+    const groups: { title: string; district: DistrictId | 'defences' | null }[] = [
+      { title: 'Elaris', district: null }, { title: 'Elaris defences', district: 'defences' as const }, ...order.map(id => ({ title: `${districtDefinition(id).name} · ${districtDefinition(id).craft}`, district: id })),
     ];
     for (const group of groups) {
       const header = document.createElement('h3'); header.textContent = group.title; header.style.margin = '10px 0 2px';
       list.append(header);
+      if (group.district === 'defences') {
+        if (!isElarisCoreRebuilt(state)) {
+          const locked = document.createElement('div'); locked.dataset.civicDefencesLocked = '';
+          locked.style.color = '#a9b5ac'; locked.textContent = this.defencesLockedLine(); list.append(locked);
+        } else for (const chapter of PROTECTION_CHAPTERS) this.renderCivicRow(list, protectionCivicBuilding(chapter.id), near);
+        continue;
+      }
       if (group.district && !isDistrictOpen(state, group.district)) {
         const locked = document.createElement('div'); locked.dataset.civicDistrictLocked = group.district;
         locked.style.color = '#a9b5ac'; locked.textContent = `Opens when ${districtOpensWhen(state, group.district)}. Travel to ${districtDefinition(group.district).name} to see its outlines.`;
@@ -287,8 +298,10 @@ export class RestorationGuide {
       stages.textContent = building.stages.map((stage, index) => `${index < progress.stagesDone ? '✓' : '○'} ${stage.label}`).join('  ');
       stages.style.color = '#a9b5ac'; stages.style.fontSize = '13px';
       const status = document.createElement('div');
+      const protection = building.protection ? PROTECTION_CHAPTERS.find(chapter => chapter.id === building.protection)! : null;
       status.textContent = progress.complete
-        ? !building.npcId ? 'Standing · linked to the waystone network'
+        ? protection ? `Standing · ${protection.restores}`
+        : !building.npcId ? 'Standing · linked to the waystone network'
           : building.district ? npcIsDead(state, building.npcId) ? `Built · ${keeper} is dead; closed` : `Built · ${keeper} is at the counter`
             : `Restored · ${npcIsDead(state, building.npcId) ? `${keeper}’s ghost keeps it` : `${keeper} is home`}`
         : progress.curesOnDay !== null ? `${progress.stagesDone}/${building.stages.length} · Mortar setting until after the next danger phase`
@@ -310,6 +323,76 @@ export class RestorationGuide {
       }
       list.append(row);
     }
+  }
+
+  private defencesLockedLine(): string {
+    const standing = CORE_CIVIC_BUILDINGS.filter(building => isCivicRebuilt(this.state, building.id)).length;
+    return `Opens when every resident is home: ${standing}/${CORE_CIVIC_BUILDINGS.length} Elaris buildings rebuilt. Then the walls, the Great Purifier and the Ward of Elaris can be rebuilt, each restoring one of the town’s protections.`;
+  }
+
+  /**
+   * The reunion quests (elaris-protections-plan.md): one section per quest,
+   * each with its steps, the current objective and an action where you stand.
+   */
+  private renderDefences(): void {
+    const state = this.state;
+    const heading = document.createElement('h2'); heading.textContent = 'Defend Elaris'; this.panel.append(heading);
+    if (!isElarisCoreRebuilt(state)) {
+      const locked = document.createElement('p'); locked.dataset.restorationDefencesLocked = ''; locked.textContent = this.defencesLockedLine();
+      this.panel.append(locked);
+      return;
+    }
+    const intro = document.createElement('p');
+    intro.textContent = 'Every resident is home. Rebuild the town’s three protections. Each one works for everyone inside the walls as soon as its project is complete.';
+    this.panel.append(intro);
+    for (const chapter of PROTECTION_CHAPTERS) {
+      const section = div({ border: '1px solid rgba(255,255,255,.16)', borderRadius: '8px', padding: '8px 10px', margin: '8px 0' });
+      section.dataset.protectionQuest = chapter.id;
+      const title = document.createElement('h3'); title.style.margin = '0 0 4px';
+      title.textContent = `${chapter.title} · ${chapter.leaderName}`;
+      const restores = document.createElement('div'); restores.style.color = '#a9b5ac'; restores.style.fontSize = '13px';
+      const projectDone = isCivicRebuilt(state, chapter.civicId);
+      restores.textContent = `${projectDone ? '✓ ' : ''}${chapter.restores}`;
+      section.append(title, restores);
+      const progress = state.restoration.protections[chapter.id];
+      const list = document.createElement('ol'); list.style.margin = '6px 0';
+      chapter.steps.forEach((step, index) => {
+        const row = document.createElement('li'); row.textContent = `${progress.step > index ? '✓' : '○'} ${step.title}`;
+        row.style.color = progress.step > index ? '#b8e6c5' : progress.step === index ? '#ffe08a' : '#a9b5ac'; list.append(row);
+      });
+      section.append(list);
+      const step = protectionChapterStep(state, chapter.id);
+      const story = document.createElement('p'); story.textContent = step ? step.objective : chapter.completedText;
+      if (step) story.setAttribute('data-restoration-objective', '');
+      section.append(story);
+      if (step && !step.conversation) {
+        const expected = progress.step;
+        const civicLay = step.id === 'rebuild' && !projectDone;
+        const waiting = step.id === 'return' && !projectDone;
+        const costs = Object.entries(step.cost ?? {});
+        const here = withinRestorationTarget(state, step.target);
+        const button = uiButton(step.action, () => {
+          const result = this.onAction({ protection: chapter.id, step: expected }); this.message = result.message; this.refresh();
+          (this.panel.querySelector(`[data-protection-quest="${chapter.id}"] button`) as HTMLElement | null ?? this.panel).focus({ preventScroll: true });
+        });
+        button.disabled = !here || !!state.pendingRespawn || waiting
+          || costs.some(([resource, amount]) => state.inventory[resource as 'wood' | 'stone' | 'fiber' | 'iron-ore'] < amount)
+          || civicLay && civicLayBlockedReason(state, chapter.civicId) !== null;
+        button.style.minHeight = '44px'; button.style.whiteSpace = 'normal';
+        const supplies = document.createElement('p');
+        supplies.textContent = !here ? `Go to ${step.target.label}: region ${step.target.areaKey}, X ${step.target.tileX}, Y ${step.target.tileY}.`
+          : civicLay ? this.civicCostLine(chapter.civicId)
+            : waiting ? `The ${civicProgress(state, chapter.civicId).building.name} needs every stage first. Use the Town tab to lay the rest.`
+              : costs.length ? `${stockedCostText(state, step.cost!)}. Spent only when you choose it.` : 'No materials needed.';
+        section.append(button, supplies);
+      } else if (step) {
+        const talk = document.createElement('p'); talk.style.color = '#a9b5ac';
+        talk.textContent = `Speak to ${chapter.leaderName}${npcIsDead(state, chapter.npcId) ? '’s ghost' : ''} in Elaris.`;
+        section.append(talk);
+      }
+      this.panel.append(section);
+    }
+    const status = document.createElement('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.textContent = this.message; this.panel.append(status);
   }
 
   private renderWaitingResident(name: string): void {

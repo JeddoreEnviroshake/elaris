@@ -3,7 +3,8 @@ import { INTERACTION_RANGE_PX } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
 import { MARA_CHAPTER_STEPS, MARA_FITTINGS_ORE, MARA_OLD_FORGE, MARA_REFUGE, MARA_STAGES, type MaraStage } from '../content/restoration';
 import { CORNERSTONE_REWARDS, civicBuilding, civicBuildingForChapter, type CharterDistrictId, type CivicBuildingId } from '../content/civicBuild';
-import { ELARIS_LAST_SAFE_LEVEL, civicStagesDone, hasElarisFallen, isCivicRebuilt } from './elarisFall';
+import { ELARIS_LAST_SAFE_LEVEL, civicStagesDone, hasElarisFallen, isCivicRebuilt, isElarisCoreRebuilt } from './elarisFall';
+import { PROTECTION_CHAPTERS, protectionChapter, type ProtectionId } from '../content/elarisProtections';
 import { reconcileResourceStacks } from './inventoryStacks';
 import { grantCornerstone, layCivicPiece, nearbyCharterStones, nearbyCivicBuilding, pledgeCharter } from './civicBuild';
 import type { GameState } from './state';
@@ -105,7 +106,9 @@ export interface ResidentAction { resident: ResidentId; step: number }
 export interface CivicAction { civic: CivicBuildingId }
 /** Pledge one Elarium at a district's charter stone in the Elaris square. */
 export interface CharterAction { charter: CharterDistrictId }
-export type RestorationAction = MaraAction | ResidentAction | CivicAction | CharterAction;
+/** A step of a reunion quest (elaris-protections-plan.md). */
+export interface ProtectionAction { protection: ProtectionId; step: number }
+export type RestorationAction = MaraAction | ResidentAction | CivicAction | CharterAction | ProtectionAction;
 export function companionVictoryCount(state: GameState): number {
   return Object.values(state.questProgress.companionWins).reduce((sum, wins) => sum + wins, 0);
 }
@@ -135,7 +138,8 @@ export function residentChapterReturned(state: GameState, id: ResidentId): boole
   return state.restoration.residents[id].step === residentChapter(id).steps.length;
 }
 export function restorationWaypoints(state: GameState): RestorationTarget[] {
-  return [maraChapterTarget(state), ...RESIDENT_CHAPTERS.map(chapter => residentChapterStep(state, chapter.id)?.target)]
+  return [maraChapterTarget(state), ...RESIDENT_CHAPTERS.map(chapter => residentChapterStep(state, chapter.id)?.target),
+    ...PROTECTION_CHAPTERS.map(chapter => protectionChapterStep(state, chapter.id)?.target)]
     .filter((target): target is RestorationTarget => !!target && target.areaKey === state.currentArea.key);
 }
 export function restorationWaypoint(state: GameState): RestorationTarget | null {
@@ -147,6 +151,10 @@ export function nearbyRestorationWorksite(state: GameState): RestorationTarget |
   if (nearbyMaraWorksite(state)) return MARA_OLD_FORGE;
   for (const chapter of RESIDENT_CHAPTERS) {
     const step = residentChapterStep(state, chapter.id);
+    if (step && !step.conversation && withinRestorationTarget(state, step.target)) return step.target;
+  }
+  for (const chapter of PROTECTION_CHAPTERS) {
+    const step = protectionChapterStep(state, chapter.id);
     if (step && !step.conversation && withinRestorationTarget(state, step.target)) return step.target;
   }
   return null;
@@ -161,6 +169,7 @@ export function performRestorationAction(state: GameState, action: RestorationAc
     if (nearbyCivicBuilding(state)?.id !== action.civic) return { ok: false, message: `Walk to the ${civicBuilding(action.civic).name} in Elaris to lay a piece.` };
     return layCivicPiece(state, action.civic);
   }
+  if ('protection' in action) return performProtectionAction(state, action);
   return performResidentAction(state, action);
 }
 /** Expected step makes replayed clicks, stale dialogue, and repeated requests harmless. */
@@ -199,4 +208,67 @@ export function performResidentAction(state: GameState, action: ResidentAction):
 export function civicUnfinishedMessage(state: GameState, id: CivicBuildingId, keeper: string): string {
   const building = civicBuilding(id);
   return `The ${building.name} is ${civicStagesDone(state, id)}/${building.stages.length} rebuilt. Lay its remaining stages before ${keeper} can come home.`;
+}
+
+/**
+ * The reunion quests (elaris-protections-plan.md). Each opens once every core
+ * Elaris shop stands, follows its leader home like a resident chapter, and
+ * ends at a civic project whose completion restores one town protection for
+ * everyone. The story steps are personal; the project is shared.
+ */
+export function protectionChapterOpen(state: GameState): boolean {
+  return isElarisCoreRebuilt(state);
+}
+
+export function protectionChapterStep(state: GameState, id: ProtectionId): ResidentStep | null {
+  return protectionChapterOpen(state) ? protectionChapterStepAt(state, id, state.restoration.protections[id].step) : null;
+}
+
+export function protectionChapterStepAt(state: GameState, id: ProtectionId, index: number): ResidentStep | null {
+  const chapter = protectionChapter(id), step = chapter.steps[index];
+  if (!step) return null;
+  if (!step.conversation) return step;
+  // Conversations happen wherever the leader is: their Elaris shop, or as a ghost.
+  const target = npcMissionConversationTarget(state, chapter.npcId, step.target);
+  if (!npcIsDead(state, chapter.npcId)) return { ...step, target };
+  return { ...step, target,
+    objective: `Speak to ${chapter.leaderName}’s ghost in Elaris about “${step.title}”.`,
+    text: `${chapter.leaderName}’s ghost waits in Elaris. The town still needs what they started. ${step.text}` };
+}
+
+export function protectionChapterFinished(state: GameState, id: ProtectionId): boolean {
+  return state.restoration.protections[id].step === protectionChapter(id).steps.length;
+}
+
+/** Expected step makes replayed clicks, stale dialogue, and repeated requests harmless. */
+export function performProtectionAction(state: GameState, action: ProtectionAction, fromConversation = false): RestorationResult {
+  const chapter = PROTECTION_CHAPTERS.find(candidate => candidate.id === action.protection);
+  if (!chapter || state.pendingRespawn) return { ok: false, message: 'That quest is not available right now.' };
+  if (!protectionChapterOpen(state)) return { ok: false, message: 'This quest opens once every Elaris resident is home.' };
+  const progress = state.restoration.protections[chapter.id];
+  const step = protectionChapterStepAt(state, chapter.id, progress.step);
+  if (!step || action.step !== progress.step) return { ok: false, message: 'That part of the quest is already finished or is not ready yet.' };
+  if (!!step.conversation !== fromConversation) return { ok: false, message: step.conversation ? `Speak to ${chapter.leaderName} to continue.` : 'Finish this step at its marker.' };
+  // Talking to the leader is the proof of place for a conversation step.
+  if (!step.conversation && !withinRestorationTarget(state, step.target)) return { ok: false, message: `Move closer to ${step.target.label} (region ${step.target.areaKey}, X ${step.target.tileX}, Y ${step.target.tileY}).` };
+  const cost = Object.entries(step.cost ?? {}) as ['wood' | 'stone' | 'fiber' | 'iron-ore', number][];
+  if (cost.some(([resource, amount]) => state.inventory[resource] < amount)) return { ok: false, message: `Bring ${cost.map(([resource, amount]) => `${amount} ${resource}`).join(' and ')} in your bag.` };
+  // The project is shared: the ceremony waits until every stage stands.
+  if (step.id === 'return' && !isCivicRebuilt(state, chapter.civicId)) return { ok: false, message: civicProjectUnfinishedMessage(state, chapter.civicId) };
+  let laid = '';
+  if (step.id === 'rebuild' && !isCivicRebuilt(state, chapter.civicId)) {
+    const result = layCivicPiece(state, chapter.civicId);
+    if (!result.ok) return result;
+    laid = `${result.message} `;
+  }
+  for (const [resource, amount] of cost) { state.inventory[resource] -= amount; reconcileResourceStacks(state, resource); }
+  progress.step++;
+  if (chapter.steps[progress.step]?.id === 'rebuild') grantCornerstone(state, CORNERSTONE_REWARDS.chapterReport);
+  if (progress.step === chapter.steps.length) grantCornerstone(state, CORNERSTONE_REWARDS.chapterComplete);
+  return { ok: true, message: `${laid}${step.result}` };
+}
+
+export function civicProjectUnfinishedMessage(state: GameState, id: CivicBuildingId): string {
+  const building = civicBuilding(id);
+  return `The ${building.name} is ${civicStagesDone(state, id)}/${building.stages.length} rebuilt. Lay its remaining stages first.`;
 }

@@ -183,7 +183,8 @@ Quest keepsakes are stored in chapter progress and survive defeat and full bags.
       and broken ward network.
 - [x] Add the five remaining original resident return questlines.
 - [ ] Add regional ally objectives and a chapter for Lyra’s newer Elaris branch.
-- [ ] Build townwide restoration milestones and the final reunion.
+- [x] Build townwide restoration milestones and the final reunion: three reunion
+      quests restore the walls, purifier and shield ([elaris-protections-plan.md](elaris-protections-plan.md)).
 - [ ] Keep useful regional activities and travel rewards after residents return.
 - [x] Validate restoration dependencies so no NPC requires a service that only
       becomes available after their own return.

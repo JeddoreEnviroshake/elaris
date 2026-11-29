@@ -99,7 +99,8 @@ restoration and NPC locations in a shared world." This plan answers it.
 
 **Kept:** the fall above level 7 (`ELARIS_LAST_SAFE_LEVEL`), refuges, every
 resident chapter's story steps, keepsakes and rewards, permanent resident
-deaths and ghosts, and no return of sanctuary or raid immunity.
+deaths and ghosts. (Sanctuary was kept out of this plan; it now returns through
+the reunion projects in [elaris-protections-plan.md](elaris-protections-plan.md).)
 
 **Changed:**
 
@@ -136,7 +137,7 @@ deaths and ghosts, and no return of sanctuary or raid immunity.
 | Cornerstone source | Counters on play, never coins, never sold | Earned, not bought |
 | Anti-cheat | The daily cap is enforced by the server. Cornerstone stays a client item | Editing a save then only saves grinding; it can never add extra pieces |
 | Who brings a resident home | The shared building completing | The user's call: players control the order |
-| Does a rebuilt wall restore sanctuary | No. `isElarisSanctuary` stays false after the fall | The ruins never shelter a high-level player |
+| Does a rebuilt wall restore sanctuary | **Changed 2026-11-29:** yes, one protection at a time. Once every resident is home, three reunion projects (walls, Great Purifier, Ward) each restore one protection inside the walls ([elaris-protections-plan.md](elaris-protections-plan.md)) | The user chose total protection inside the walls as the endgame reward for rebuilding the town |
 | What comes after the core | Districts, one per resident's craft | The user's call |
 | Where districts live | Spread across the world: each grows around its patron's refuge settlement, not in or beside Elaris (user, 2026-11-23) | Sends players across the map; refuges are already authored areas with dry precincts; a phone still draws one area at a time |
 | Armour repair | No armour durability. Armour is **reinforced** in ranks instead | `outlands-and-bases-plan.md` decided worn gear has no durability |

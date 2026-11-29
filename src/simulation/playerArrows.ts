@@ -39,6 +39,30 @@ export interface PlayerArrow {
   distance: number;
   range: number;
   damage: number;
+  /**
+   * The locked target this projectile curves toward. Steering is turn-rate
+   * limited (HOMING_DEGREES_PER_TILE) and gives up once the target falls
+   * outside HOMING_CONE_DEGREES of the flight, so a lock guides, never guarantees.
+   */
+  homing?: HomingTarget;
+}
+
+/** What a projectile can curve toward. Bow arrows only follow raiders and creatures. */
+export interface HomingTarget { kind: 'raider' | 'creature' | 'resource'; id: string }
+
+/** How hard a locked projectile turns, in degrees per tile flown (yaw and pitch alike). */
+export const HOMING_DEGREES_PER_TILE = 10;
+/** Past this angle off the flight the projectile has missed and flies straight on. */
+export const HOMING_CONE_DEGREES = 75;
+/** The body height, in tiles, a locked projectile aims its pitch at. */
+const HOMING_AIM_HEIGHT_TILES = .8;
+
+/** A lock a given projectile can follow, or nothing. */
+export function homingFor(target: { kind: string; id: string } | null | undefined, projectile: 'arrow' | 'lightning' | 'fireball'): HomingTarget | undefined {
+  if (!target) return undefined;
+  if (target.kind === 'raider' || target.kind === 'creature') return { kind: target.kind, id: target.id };
+  if (target.kind === 'resource' && projectile !== 'arrow') return { kind: 'resource', id: target.id };
+  return undefined;
 }
 
 export interface PlayerArrowHit {
@@ -106,7 +130,7 @@ export function autoTargetArrowAim(
   preferred?: { kind: 'raider' | 'creature'; id: string } | null,
   range = playerShotRangePx(state),
   projectile: 'arrow' | 'lightning' | 'fireball' = 'arrow',
-): { direction: { x: number; y: number }; pitchDegrees: number } {
+): { direction: { x: number; y: number }; pitchDegrees: number; target?: { kind: 'raider' | 'creature'; id: string } } {
   const selected = preferred?.kind === 'raider'
     ? state.raiders.find((enemy) => enemy.id === preferred.id)
     : preferred?.kind === 'creature'
@@ -118,21 +142,24 @@ export function autoTargetArrowAim(
   // (after a deliberately selected enemy), so camera-relative and phone aim can hit them.
   const templeAim = inRange ? null : templeAimAssist(state, fallback, projectile, range);
   if (templeAim) return { direction: templeAim, pitchDegrees: 0 };
-  const target = (inRange ? selected : null)
-    ?? nearestRaiderInRange(state, range)
-    ?? nearestHostileNpc(state, range)
-    ?? nearestHuntableCreature(state, range);
+  const raider = inRange ? null : nearestRaiderInRange(state, range);
+  const npc = inRange || raider ? null : nearestHostileNpc(state, range);
+  const creature = inRange || raider || npc ? null : nearestHuntableCreature(state, range);
+  const target = (inRange ? selected : null) ?? raider ?? npc ?? creature;
   if (!target) return { direction: fallback, pitchDegrees };
+  const lock = inRange ? preferred! : raider ? { kind: 'raider' as const, id: raider.id }
+    : creature ? { kind: 'creature' as const, id: creature.id } : null;
   const x = target.x - state.player.x; const y = target.y - state.player.y;
   const length = Math.hypot(x, y);
   // Overhead/phone targeting must account for the raised launch point too.
   const elevation = state.player.elevation ?? 0;
   const targetPitch = elevation > 0 && length > 0 ? Math.atan2(-elevation / 1000, length / TILE_SIZE) * 180 / Math.PI : 0;
-  return { direction: length > 0 ? { x: x / length, y: y / length } : fallback, pitchDegrees: targetPitch };
+  return { direction: length > 0 ? { x: x / length, y: y / length } : fallback, pitchDegrees: targetPitch, ...(lock ? { target: lock } : {}) };
 }
 
 /** Shoot along aim once. No target lookup, steering, or melee fallback. */
-export function fireDirectionalArrow(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0): { ok: boolean; message: string } {
+export function fireDirectionalArrow(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0,
+  lock?: { kind: string; id: string } | null): { ok: boolean; message: string } {
   if (state.pendingRespawn) return { ok: false, message: 'Cannot shoot while defeated' };
   if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
   const bow = equippedBow(state);
@@ -150,6 +177,7 @@ export function fireDirectionalArrow(state: GameState, aim: { x: number; y: numb
     dx: Math.round(aim.x / length * 1000), dy: Math.round(aim.y / length * 1000),
     slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
     distance: 0, range: playerShotRangePx(state), damage: playerShotDamage(state, null),
+    ...homingField(lock, 'arrow'),
   });
   payUseCost(state, definition.useCost);
   state.actionCooldownUntilTick = state.tick + state.gameBalance.defense.playerShotCooldownTicks;
@@ -160,7 +188,7 @@ export function fireDirectionalArrow(state: GameState, aim: { x: number; y: numb
 
 /** A deliberate resource/building lock takes precedence over automatic hostile aim. */
 export function autoTargetLightningAim(state: GameState, fallback: { x: number; y: number }, pitchDegrees = 0,
-  preferred?: { kind: string; id: string } | null): { direction: { x: number; y: number }; pitchDegrees: number } {
+  preferred?: { kind: string; id: string } | null): { direction: { x: number; y: number }; pitchDegrees: number; target?: { kind: string; id: string } } {
   const range = state.gameBalance.lightning.rangePx;
   const node = preferred?.kind === 'resource' ? state.resourceNodes.find(n => n.id === preferred.id && n.hp > 0) : null;
   const building = preferred && ['building', 'facility', 'garden', 'woodlot', 'structure'].includes(preferred.kind)
@@ -169,7 +197,7 @@ export function autoTargetLightningAim(state: GameState, fallback: { x: number; 
   if (point) {
     const x = point.x - state.player.x, y = point.y - state.player.y;
     const distance = Math.hypot(x, y);
-    if (distance > 0 && distance <= range) return { direction: { x: x / distance, y: y / distance }, pitchDegrees: 0 };
+    if (distance > 0 && distance <= range) return { direction: { x: x / distance, y: y / distance }, pitchDegrees: 0, ...(node ? { target: { kind: 'resource', id: node.id } } : {}) };
   }
   const enemy: { kind: 'raider' | 'creature'; id: string } | null = preferred?.kind === 'raider' || preferred?.kind === 'creature'
     ? { kind: preferred.kind, id: preferred.id } : null;
@@ -184,7 +212,8 @@ export function lightningDamage(state: GameState, target: StrikeTarget): number 
     spell.damageMultiplierBpsByTarget[target]);
 }
 
-export function fireLightningBolt(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0): { ok: boolean; message: string } {
+export function fireLightningBolt(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0,
+  lock?: { kind: string; id: string } | null): { ok: boolean; message: string } {
   if (!isMagicUnlocked(state, 'lightning')) return { ok: false, message: 'Learn Bolt by talking to Lyra' };
   if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
   if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
@@ -200,6 +229,7 @@ export function fireLightningBolt(state: GameState, aim: { x: number; y: number 
     dx: Math.round(aim.x / length * 1000), dy: Math.round(aim.y / length * 1000),
     slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
     distance: 0, range: spell.rangePx, damage: lightningDamage(state, 'creature'),
+    ...homingField(lock, 'lightning'),
   });
   state.player.mana -= spell.manaCost;
   state.actionCooldownUntilTick = state.tick + spell.cooldownTicks;
@@ -212,7 +242,8 @@ function fireballBalance(state: GameState): GameState['gameBalance']['spells']['
 }
 
 /** Fireball snapshots its damage before spending the player's entire mana pool. */
-export function fireFireball(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0): { ok: boolean; message: string } {
+export function fireFireball(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0,
+  lock?: { kind: string; id: string } | null): { ok: boolean; message: string } {
   if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
   if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
   if (state.player.mana < 1) return { ok: false, message: 'Not enough MP' };
@@ -225,10 +256,63 @@ export function fireFireball(state: GameState, aim: { x: number; y: number }, pi
     ...((state.player.elevation ?? 0) > 0 ? { originHeight: 1050 + state.player.elevation! } : {}),
     dx: Math.round(aim.x / length * 1000), dy: Math.round(aim.y / length * 1000),
     slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
-    distance: 0, range: fireball.rangePx, damage: Math.max(1, Math.floor(state.player.mana * fireball.damagePerManaBps / 10_000)) });
+    distance: 0, range: fireball.rangePx, damage: Math.max(1, Math.floor(state.player.mana * fireball.damagePerManaBps / 10_000)),
+    ...homingField(lock, 'fireball') });
   state.player.mana = 0;
   state.actionCooldownUntilTick = state.tick + fireball.cooldownTicks;
   return { ok: true, message: 'Fireball fired' };
+}
+
+function homingField(lock: { kind: string; id: string } | null | undefined, projectile: 'arrow' | 'lightning' | 'fireball'): { homing?: HomingTarget } {
+  const homing = homingFor(lock, projectile);
+  return homing ? { homing } : {};
+}
+
+function homingPoint(state: GameState, homing: HomingTarget): { x: number; y: number } | null {
+  if (homing.kind === 'raider') return state.raiders.find(raider => raider.id === homing.id && raider.hp > 0) ?? null;
+  if (homing.kind === 'creature') return state.wildCreatures.find(creature => creature.id === homing.id && creature.hp > 0) ?? null;
+  return state.resourceNodes.find(node => node.id === homing.id && node.hp > 0) ?? null;
+}
+
+const wrapRadians = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+/**
+ * Turn a locked projectile toward its target before this step's sweep. The
+ * flight stays a straight line from (originX, originY) through `distance`, so
+ * after turning, the origin (and the launch height) is re-anchored behind the
+ * current position: every swept collision, temple check and the renderer keep
+ * working unchanged. A lost target, or one now too far off the flight, ends
+ * the homing for good.
+ */
+function steerTowardLock(state: GameState, arrow: PlayerArrow, before: number, step: number): void {
+  if (!arrow.homing) return;
+  const target = homingPoint(state, arrow.homing);
+  if (!target) { delete arrow.homing; return; }
+  const x = arrow.originX + arrow.dx / 1000 * before, y = arrow.originY + arrow.dy / 1000 * before;
+  const tx = target.x - x, ty = target.y - y, remaining = Math.hypot(tx, ty);
+  if (remaining < 1) return;
+  const heading = Math.atan2(arrow.dy, arrow.dx);
+  const off = wrapRadians(Math.atan2(ty, tx) - heading);
+  if (Math.abs(off) > HOMING_CONE_DEGREES * Math.PI / 180) { delete arrow.homing; return; }
+  const budget = HOMING_DEGREES_PER_TILE * Math.PI / 180 * step / TILE_SIZE;
+  const yaw = heading + Math.max(-budget, Math.min(budget, off));
+  arrow.dx = Math.round(Math.cos(yaw) * 1000);
+  arrow.dy = Math.round(Math.sin(yaw) * 1000);
+  arrow.originX = Math.round(x - arrow.dx / 1000 * before);
+  arrow.originY = Math.round(y - arrow.dy / 1000 * before);
+  // Pitch: the slope that brings the flight to body height at the target,
+  // counting the bow's remaining gravity drop, approached at the same rate.
+  const nowHeight = heightAt(arrow, before);
+  const range = Math.max(1, arrow.range);
+  const futureDrop = arrow.kind ? 0
+    : PLAYER_ARROW_DROP_AT_RANGE_TILES * (((before + remaining) / range) ** 2 - (before / range) ** 2);
+  const wanted = Math.atan((HOMING_AIM_HEIGHT_TILES - nowHeight + futureDrop) / (remaining / TILE_SIZE));
+  const pitch = Math.atan(arrow.slope / 1000);
+  const nextPitch = pitch + Math.max(-budget, Math.min(budget, wanted - pitch));
+  const slope = Math.max(-1733, Math.min(1733, Math.round(Math.tan(nextPitch) * 1000)));
+  // Keep the height continuous: the launch height absorbs the slope change.
+  arrow.originHeight = Math.round((arrow.originHeight ?? 1050) + (arrow.slope - slope) * before / TILE_SIZE);
+  arrow.slope = slope;
 }
 
 function heightAt(arrow: PlayerArrow, distance: number): number {
@@ -256,6 +340,7 @@ export function advancePlayerArrows(state: GameState): boolean {
     const magicProjectile = arrow.kind !== undefined;
     const spellDamage = (target: StrikeTarget) => arrow.kind === 'fireball' ? arrow.damage : lightningDamage(state, target);
     const after = magicProjectile ? Math.min(arrow.range, before + (arrow.kind === 'fireball' ? fireballBalance(state) : state.gameBalance.lightning).speedPxPerSecond / 60) : before + TILE_SIZE * 18 / 60;
+    steerTowardLock(state, arrow, before, after - before);
     let hit: { kind: PlayerArrowHit['kind']; id: string; distance: number } | null = null;
     if (magicProjectile) {
       for (const node of state.resourceNodes) {

@@ -3,8 +3,9 @@ import { civicBuildingForChapter, type CivicBuildingId } from '../content/civicB
 import { isCivicRebuilt } from '../simulation/elarisFall';
 import { civicLayBlockedReason, civicLayCostAmounts, civicProgress, nearbyCivicWorksite } from '../simulation/civicBuild';
 import {
-  companionVictoryCount, nearbyMaraWorksite, residentChapterStepAt, withinRestorationTarget, type RestorationAction,
+  companionVictoryCount, nearbyMaraWorksite, protectionChapterStep, residentChapterStepAt, withinRestorationTarget, type RestorationAction,
 } from '../simulation/restoration';
+import { PROTECTION_CHAPTERS } from '../content/elarisProtections';
 import type { GameState } from '../simulation/state';
 import { canAffordCost, stockedCostText as rawCostText } from '../ui/costs';
 
@@ -82,6 +83,21 @@ export function restorationWalkUp(state: GameState): RestorationWalkUp | null {
       return { ...lay, detail: costText ? `${costText} + ${lay.detail}` : lay.detail, ready: lay.ready && affordable };
     }
     return { action, label, detail: costText || 'No materials needed', ready: canAffordCost(state, cost) };
+  }
+  // Reunion quests (elaris-protections-plan.md): the same shape as a resident chapter.
+  for (const chapter of PROTECTION_CHAPTERS) {
+    const step = protectionChapterStep(state, chapter.id);
+    if (!step || step.conversation || !withinRestorationTarget(state, step.target)) continue;
+    const action: RestorationAction = { protection: chapter.id, step: state.restoration.protections[chapter.id].step };
+    if (step.id === 'return' && !isCivicRebuilt(state, chapter.civicId)) {
+      const progress = civicProgress(state, chapter.civicId);
+      return { action, label: step.action, ready: false,
+        detail: `${progress.building.name} ${progress.stagesDone}/${progress.building.stages.length} rebuilt · needs every stage` };
+    }
+    if (step.id === 'rebuild' && !isCivicRebuilt(state, chapter.civicId)) return civicLay(state, chapter.civicId, step.action, action);
+    const cost = step.cost ?? {};
+    const costText = Object.keys(cost).length ? stockedCostText(state, cost) : '';
+    return { action, label: step.action, detail: costText || 'No materials needed', ready: canAffordCost(state, cost) };
   }
   const civic = nearbyCivicWorksite(state);
   if (civic) {

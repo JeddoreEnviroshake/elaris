@@ -1,5 +1,83 @@
 # Elaris development checkpoint
 
+## Reunion quests deployed — November 29, 2026
+
+Firebase Hosting only, whole working tree, no commit. Live entry
+`index-CTRcI8zp.js` is byte-identical to `dist` (SHA-256
+`0F01C0B80225867E29A0128D4E8CB8EDF5603C493D24D40F07BD4528A48C93CC`) and the
+live service worker precaches it. Schema 128 / content 98 are live. On the
+phone choose "Save & update" when "Update ready" appears. Waiting on the
+user's phone test; the quests only open once all seven Elaris shops stand.
+
+## Reunion quests: walls, purifier, shield — November 29, 2026 (local)
+
+Plan: [elaris-protections-plan.md](../elaris-protections-plan.md). When every
+core Elaris shop stands (the last resident is home), three quests open, each a
+personal story then a shared civic project: Garrick's **Hold the Line** (Elaris
+Walls, west gate), Elowen's **Air Fit to Breathe** (Great Purifier, lane between
+forge and magic shop) and Lyra's **A Sky That Holds** (Ward of Elaris, south lane
+between market and tavern). A complete project restores one protection inside
+the walls for everyone: walls → raids and fence collision, purifier → fog
+shelter, ward → storm strikes. This reverses the shared plan's "no sanctuary
+after the fall" decision at the user's request.
+
+Code: `src/content/elarisProtections.ts` (quests and sites); civic buildings
+with `protection`/`site` in `content/civicBuild.ts` (`CORE_CIVIC_BUILDINGS`
+excludes them, so Cinderpost still opens on the seven shops);
+`elarisProtectionHolds` / `isElarisCoreRebuilt` in `simulation/elarisFall.ts`;
+`isInsideElarisProtection` (town.ts), `isPlayerStormCovered` (survivalCycle.ts);
+quest steps in `simulation/restoration.ts`; dialogue nodes `protection-N`; a
+Defences page and an "Elaris defences" Town group in the Rebuild Elaris tab;
+18 journal quests; worksite art in `Elaris3DRenderer.buildProtectionProjects`.
+Save schema 128 / content 98 (migration 127 adds `restoration.protections` and
+the three ledger keys).
+
+Checks: typecheck, 1,858 unit tests (16 new in `tests/unit/elarisProtections.test.ts`),
+production build, and `tests/e2e/elaris-protections.spec.ts` (3 passed, GPU
+config, desktop). Screenshots in `tmp/protections/`. Not committed, not
+deployed, not played on a phone.
+
+## Phone playtest script — November 29, 2026
+
+`docs/playtest-script.md` collects every feature waiting on the user's phone
+verdict (combat feel, tap-lock, fishing, magic, camera, Cinder Quarry, sound,
+and an optional Earth temple run) as try-this-then-answer sections. Record the
+answers here when they come back; they decide Phase 2 work and what gets cut.
+The reunion quests are now built (see the entry above); the Fire temple grey
+version is the next planned build.
+
+## Transparent iOS status bar deployed — November 28, 2026
+
+The installed PWA's status bar had gone opaque: iOS ignores the manifest's
+`display: fullscreen`, and index.html never had the Apple metas. Added
+`apple-mobile-web-app-capable`, `mobile-web-app-capable`,
+`apple-mobile-web-app-status-bar-style: black-translucent` and
+`apple-mobile-web-app-title`. Deployed (Firebase Hosting only, whole working
+tree, no commit); live entry `index-D9Eoys6k.js` and the live index.html carries
+the metas. iOS reads these at Add to Home Screen, so the icon may need
+re-adding. Not yet checked on the user's phone.
+
+## Tap-to-lock and homing deployed — November 28, 2026
+
+Firebase Hosting only, whole working tree, no commit. Live entry `index-BL_4eisn.js`
+is byte-identical to `dist` (SHA-256
+`CDAD5AC0902A9CD737369C53AA662320111DA6275ACF31AF26BE89435D66B045`) and the live
+service worker precaches it. Waiting on the user's phone test.
+
+## Tap-to-lock and homing projectiles — November 28, 2026
+
+First/third person: a still, quick tap (<=10 px, <=300 ms) on the look pad locks the
+raider, creature or resource drawn nearest the finger (`WorldScene.handleLookTap`,
+projector `Elaris3DRenderer.projectToClient`, helpers in `src/presentation/tapLock.ts`);
+a tap on nothing releases it. The tap lock becomes the crosshair target, so the HUD
+name, focus ring and action button follow it; with no tap lock the crosshair auto-picks
+as before. Arrows, Bolt and Fireball launch along the look and curve toward the lock
+(`steerTowardLock` in playerArrows.ts: 10 deg per tile flown, yaw and pitch, gives up
+past 75 deg off) so it guides, never guarantees; bow arrows ignore resource locks.
+Chain Lightning arcs to a locked enemy in reach first. Saves: optional `homing` on
+player arrows; `originHeight` may now be negative. Typecheck, 1,842 unit tests and
+the new tests/e2e/tap-lock.spec.ts (dev-chrome, GPU config) pass. Not committed.
+
 ## Phone HUD fixes deployed — November 28, 2026 (commit 24e182f)
 
 Portrait: the compass strip no longer spans the screen under the Menu button

@@ -2,7 +2,7 @@ import { dialogueDefinition, type DialogueAction, type DialogueCondition, type D
 import { npcDefinition, type NpcId, type NpcService } from '../content/npcs';
 import type { GameState } from '../simulation/state';
 import { hasElarisFallen } from '../simulation/elarisFall';
-import { performResidentAction, performMaraAction, maraChapterStep, residentChapterStep } from '../simulation/restoration';
+import { performProtectionAction, performResidentAction, performMaraAction, maraChapterStep, protectionChapterStep, residentChapterStep } from '../simulation/restoration';
 import { lyraLocation, performLyraTempleAction } from '../simulation/temples';
 import { unlockMagic } from '../simulation/magicStatus';
 import { lyraTempleChapterOpen } from '../content/lyraTempleChapter';
@@ -88,6 +88,17 @@ export class NpcDialogueController {
       const view = this.view();
       return { kind: 'view', view: { ...view, text: `${result.message}\n\n${view.text}` } };
     }
+    // Reunion quests (elaris-protections-plan.md): after a step, pick up wherever the conversation now stands.
+    if (choice.action?.kind === 'protection-restoration') {
+      const result = performProtectionAction(active.state, { protection: choice.action.protection, step: choice.action.step }, true);
+      const context = { state: active.state, visitsBefore: active.visitsBefore + 1, context: active.context, npcId: active.npcId };
+      const rule = definition.startRules.find(candidate => candidate.conditions.every(condition => conditionMatches(condition, context)));
+      if (rule) active.node = requireNode(definition.nodes, rule.nodeId);
+      const view = this.view();
+      return { kind: 'view', view: { ...view, text: `${result.message}
+
+${view.text}` } };
+    }
     // Elemental temples: Lyra's chapter (simulation/temples.ts).
     if (choice.action?.kind === 'lyra-temple') {
       const result = performLyraTempleAction(active.state, choice.action.step);
@@ -119,7 +130,7 @@ ${view.text}` } };
     const candidates = Array.isArray(active.node.text) ? active.node.text : [active.node.text];
     let text = candidates[(active.state.tick + active.visitsBefore) % candidates.length] ?? '';
     const ghost = npcIsDead(active.state, npc.id);
-    if (ghost && active.node.id !== 'ghost') {
+    if (ghost && active.node.id !== 'ghost' && !active.node.id.startsWith('protection-')) {
       if (npc.id === 'mara-smith') text = maraChapterStep(active.state)?.objective ?? 'Mara’s forge is restored. Her story is complete, but she remains a ghost and smithing stays closed.';
       const resident = RESIDENT_CHAPTERS.find(chapter => chapter.npcId === npc.id);
       if (resident) {
@@ -130,7 +141,7 @@ ${view.text}` } };
       text = `${ghostLine(active.state, npc.id)}\n\n${text}`;
     }
     const anger = npcAngerLine(active.state, npc.id);
-    const chapter = /^(mara-|restoration-|lyra-temple-)/.test(active.node.id);
+    const chapter = /^(mara-|restoration-|lyra-temple-|protection-)/.test(active.node.id);
     return {
       npcId: npc.id,
       npcName: npc.name,
@@ -142,7 +153,7 @@ ${view.text}` } };
       text: npcIsDead(active.state, npc.id) ? text : [anger, npcServiceBlockedReason(active.state, npc.id), !anger || chapter ? text : null].filter(Boolean).join('\n\n'),
       choices: active.node.choices
         .filter((choice) => (choice.conditions ?? []).every((condition) => conditionMatches(condition, active))
-          && (!ghost || choice.action && ['resident-restoration', 'mara-restoration', 'lyra-temple', 'close-dialogue'].includes(choice.action.kind))
+          && (!ghost || choice.action && ['resident-restoration', 'protection-restoration', 'mara-restoration', 'lyra-temple', 'close-dialogue'].includes(choice.action.kind))
           && !(choice.action?.kind === 'open-service' && npcServiceBlockedReason(active.state, npc.id)))
         .map(choice => ({ id: choice.id, label: anger && choice.action?.kind === 'open-service' ? 'Browse services' : choice.label }))
         .concat(npcIsDead(active.state, npc.id) ? [] : [{ id: 'attack-resident', label: npcIsHostile(active.state, npc.id)
@@ -173,6 +184,8 @@ interface ConditionContext {
 export function conditionMatches(condition: DialogueCondition, context: ConditionContext): boolean {
   switch (condition.kind) {
     case 'resident-step': return hasElarisFallen(context.state) && context.state.restoration.residents[condition.resident].step === condition.step;
+    case 'protection-step': return protectionChapterStep(context.state, condition.protection) !== null
+      && context.state.restoration.protections[condition.protection].step === condition.step;
     case 'lyra-temple-step': return npcCanGiveMissions(context.state, 'lyra-apprentice') && context.state.elementalTemples.lyraStep === condition.step
       && (context.npcId === 'lyra-apprentice' || lyraLocation(context.state) === condition.where)
       && (npcIsDead(context.state, 'lyra-apprentice') || lyraTempleChapterOpen(context.state.elementalTemples.lyraStep, context.state.player.level));

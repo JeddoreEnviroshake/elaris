@@ -1,3 +1,4 @@
+import { createProtectionChapters, type ProtectionId, type ProtectionProgress } from './elarisProtections';
 import { createResidentChapters, type ResidentId, type ResidentProgress } from './residentRestoration';
 /** Ordered, durable events in Mara's first restoration chapter. */
 export const MARA_STAGES = ['unmet', 'tools', 'fittings', 'rebuild', 'hearth', 'returned'] as const;
@@ -7,10 +8,12 @@ export interface RestorationState {
   fallenAtTick: number | null;
   maraStage: MaraStage;
   residents: Record<ResidentId, ResidentProgress>;
+  /** The reunion quests (elaris-protections-plan.md): one personal step counter each. */
+  protections: Record<ProtectionId, ProtectionProgress>;
 }
 
 export function createRestorationState(): RestorationState {
-  return { fallenAtTick: null, maraStage: 'unmet', residents: createResidentChapters() };
+  return { fallenAtTick: null, maraStage: 'unmet', residents: createResidentChapters(), protections: createProtectionChapters() };
 }
 
 export const MARA_REFUGE = { areaKey: '-3,0', tileX: 79, tileY: 73, label: 'Mara at Cinderpost Forge' } as const;

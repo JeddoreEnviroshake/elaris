@@ -19,7 +19,7 @@ import { enterVisitedArea, enterWorldArea, isElaris } from './areas';
 import { inTempleSanctuary, resetTempleAfterDefeat, templeRespawnPoint } from './temples';
 import { creaturePurifiedCells } from './creatureRoles';
 import { hasElarisFallen } from './elarisFall';
-import { isElarisTownSafeZone, isPlayerInsideTownBuilding } from './town';
+import { isInsideElarisProtection, isPlayerInsideTownBuilding } from './town';
 import { isWithinPermanentPurifierWorldPosition } from '../content/townDefences';
 import { reconcileResourceStacks } from './inventoryStacks';
 import { purifierRadiusTiles } from './facilityLevels';
@@ -402,7 +402,7 @@ export function exposureDamagePerSecond(raid: EditableRaidBalance, exposedSecond
 export function isPlayerSheltered(state: GameState): boolean {
   const cell = worldCellKey(state.player.x, state.player.y);
   return inTempleSanctuary(state)
-    || isElarisTownSafeZone(state)
+    || isInsideElarisProtection(state, 'purifier')
     || isPermanentPurifierShelter(state)
     || airPurifierProtectedCells(state.buildings).has(cell)
     || creaturePurifiedCells(state).has(cell);
@@ -451,7 +451,17 @@ export function enclosedEnvironmentAt(
  * stepping into one is still stepping indoors.
  */
 export function isPlayerEnclosed(state: GameState): boolean {
-  return isElarisTownSafeZone(state)
+  return isInsideElarisProtection(state, 'walls')
+    || isPlayerInsideTownBuilding(state)
+    || enclosedEnvironmentAt(state.buildings, state.player.x, state.player.y) !== null;
+}
+
+/**
+ * Out of the Arcane Storm's aim: under any roof, or inside Elaris while the
+ * Ward holds. The walls alone do not stop a strike from the sky.
+ */
+export function isPlayerStormCovered(state: GameState): boolean {
+  return isInsideElarisProtection(state, 'shield')
     || isPlayerInsideTownBuilding(state)
     || enclosedEnvironmentAt(state.buildings, state.player.x, state.player.y) !== null;
 }

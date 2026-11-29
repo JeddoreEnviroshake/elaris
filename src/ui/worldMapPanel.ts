@@ -1,4 +1,4 @@
-import { CIVIC_BUILDINGS, DISTRICTS } from '../content/civicBuild';
+import { CIVIC_BUILDINGS, CORE_CIVIC_BUILDINGS, DISTRICTS } from '../content/civicBuild';
 import { isCivicRebuilt, isDistrictOpen } from '../simulation/elarisFall';
 import { drawAtlasSettlement, drawMapRelief, drawPlayerArrow } from './mapArt';
 import { drawWildernessContours } from './geographyMap';
@@ -452,7 +452,7 @@ export class WorldMapPanel {
     for (const [areaKey, views] of discoveredSitesByArea(this.state)) this.drawSites(areaKey, views);
     const journeys = questViews(this.state).filter(quest => !quest.complete && quest.mapAreaKey);
     const journey = journeys[0];
-    const rebuilding = journeys.filter(quest => quest.id.startsWith('mara-')
+    const rebuilding = journeys.filter(quest => quest.id.startsWith('mara-') || quest.id.startsWith('protection-')
       || RESIDENT_CHAPTERS.some(chapter => quest.id.startsWith(`${chapter.id}-restoration-`)));
     for (const areaKey of new Set((rebuilding.length ? rebuilding : journeys.slice(0, 1)).map(quest => quest.mapAreaKey!))) {
       this.drawQuestDestination(areaKey);
@@ -503,7 +503,7 @@ export class WorldMapPanel {
       + `${areaDisplayName(this.state)} · ${knownCount}/${WORLD_AREA_COUNT} regions discovered · ${beds.length} bed${beds.length === 1 ? '' : 's'}`
       + (journey?.locationLabel ? ` · Next journey: ${journey.locationLabel}` : '');
     // The civic rebuild decides which buildings stand (shared-elaris-plan.md).
-    const core = CIVIC_BUILDINGS.filter(building => building.district === null);
+    const core = CORE_CIVIC_BUILDINGS;
     const rebuilt = core.filter(building => isCivicRebuilt(this.state, building.id));
     if (rebuilt.length) this.summary.textContent += ` · Elaris rebuilt ${rebuilt.length}/${core.length}: ${rebuilt.map(building =>
       `${building.name}${building.npcId && npcIsDead(this.state, building.npcId) ? ' (keeper dead; closed)' : ''}`).join(', ')}`;
@@ -693,7 +693,7 @@ export class WorldMapPanel {
     const y = this.areaTop(0) + CELL_HEIGHT / 2;
     // The atlas glyph has six lots: the forge and the five resident shops.
     const restored = ['weaponsmith', ...RESIDENT_CHAPTERS.map(chapter => chapter.buildingId)].map(id => isCivicRebuilt(this.state, id));
-    const core = CIVIC_BUILDINGS.filter(building => building.district === null);
+    const core = CORE_CIVIC_BUILDINGS;
     const restoredCount = core.filter(building => isCivicRebuilt(this.state, building.id)).length;
     drawAtlasSettlement(ctx, x, y, 'Elaris', fallen ? restored : undefined);
     this.drawMapLabel(restoredCount > 0 ? `ELARIS (${restoredCount}/${core.length})` : fallen ? 'ELARIS · RUINS' : 'ELARIS', x, y + 26);
