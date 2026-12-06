@@ -10,6 +10,7 @@
 
 export type CrosshairTargetKind =
   | 'restoration'
+  | 'npc'
   | 'raider'
   | 'creature'
   | 'resource'

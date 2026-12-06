@@ -6,7 +6,7 @@ import { creatureStride } from './creatureAnimation';
 import type { ModelLibrary } from './modelLibrary';
 import { QuaterniusArt } from './quaterniusArt';
 import {
-  interiorDefinitionById,
+  townInteriorDefinition,
   isInsideTownShell,
   shellDoorstep,
   townBuildingShell,
@@ -102,7 +102,7 @@ export class TownRoom {
 
   constructor(models: ModelLibrary, readonly building: TownBuildingDefinition, readonly ruined: boolean, deferBuild = false, interiorOverride?: InteriorDefinition | null) {
     this.shell = townBuildingShell(building);
-    this.interior = interiorOverride === undefined ? ruined ? null : interiorDefinitionById(building.interiorId) : interiorOverride;
+    this.interior = interiorOverride === undefined ? ruined ? null : townInteriorDefinition(building) : interiorOverride;
     this.root.name = `town-room:${building.id}`;
     this.root.position.set(building.footprint.tileX, 0, building.footprint.tileY);
     this.art = new QuaterniusArt(models, this.root);
@@ -148,7 +148,8 @@ export class TownRoom {
         ? visual.activity === 'arcane-study' ? 'cast'
           : ['hammering', 'armour-drill', 'coaching'].includes(visual.activity) ? 'gather' : 'idle'
         : 'idle';
-      visual.rig.animate(timeMs, hostile ? 'melee' : acknowledged ? 'idle' : motion, reducedMotion);
+      const defense = Math.hypot(localX - visual.rig.root.position.x, localZ - visual.rig.root.position.z) <= 2.5 ? 'melee' : 'throw';
+      visual.rig.animate(timeMs, hostile && this.playerInside ? defense : acknowledged ? 'idle' : motion, reducedMotion);
       if (visual.ghost) visual.rig.root.position.y = reducedMotion ? .12 : .12 + Math.sin(timeMs * .0011) * .06;
       const desired = acknowledged || hostile
         ? Math.atan2(localX - visual.rig.root.position.x, localZ - visual.rig.root.position.z)
@@ -291,7 +292,8 @@ export class TownRoom {
       propRoot.rotation.y = THREE.MathUtils.degToRad(prop.rotationDegrees);
       // Scale fits furniture to the room's floor plan; a smaller table is not a lower one.
       propRoot.scale.set(prop.scale ?? 1, 1, prop.scale ?? 1);
-      this.buildProp(propRoot, prop.prefab, { accent: accentColor, glow: glowColor });
+      this.animatedObjects.push(...buildCraftedFurniture(propRoot, prop.prefab, { accent: accentColor, glow: glowColor },
+        prop.prefab !== 'forge' || this.interior.ambience.effects.includes('forge-sparks')));
       this.root.add(propRoot);
       if (prop.prefab === 'animal-pen' && this.interior.ambience.effects.includes('animal-idles')) {
         const rig = createCreatureRig('tuftle');
@@ -378,10 +380,6 @@ export class TownRoom {
     points.frustumCulled = false;
     this.root.add(points);
     this.embers = { points, bases, rise: fiery ? 1.5 : 2.2 };
-  }
-
-  private buildProp(root: THREE.Group, prefab: InteriorPropPrefab, colors: { accent: number; glow: number }): void {
-    this.animatedObjects.push(...buildCraftedFurniture(root, prefab, colors));
   }
 
   private addNpc(npcId: NpcId, activity: InteriorNpcActivity, x: number, z: number, facing: Facing, ghost = false): void {

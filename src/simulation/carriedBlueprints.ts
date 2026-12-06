@@ -9,6 +9,9 @@ import {
   type BlueprintQuality,
 } from '../content/blueprintQuality';
 import { reconcileResourceStacks } from './inventoryStacks';
+import { SCROLL_SPELL, isSpellScrollId } from '../content/spells';
+import { isGlyphRecipeId } from '../content/glyphs';
+import { magicAbility, unlockMagic } from './magicStatus';
 import { createRng } from './rng';
 import {
   FACILITY_INTERACTION_RANGE_PX, addGroundDrop, tryAddResource, usedInventorySlots,
@@ -98,6 +101,17 @@ export function registerCarriedBlueprint(state: GameState, instanceId: string): 
 
   const carried = removeCarriedBlueprint(state, instanceId)!;
   const name = carried.blueprintId.replace(/-/g, ' ');
+  if (isSpellScrollId(carried.blueprintId)) {
+    const spell = magicAbility(SCROLL_SPELL[carried.blueprintId]).label;
+    if (knowsBlueprint(state, carried.blueprintId)) return { ok: true, message: `Filed a duplicate ${name} — you already know ${spell}` };
+    learnBlueprint(state, carried.blueprintId);
+    unlockMagic(state, SCROLL_SPELL[carried.blueprintId]);
+    return { ok: true, message: `Studied the ${name} — ${spell} is in your spellbook` };
+  }
+  if (isGlyphRecipeId(carried.blueprintId) && !knowsBlueprint(state, carried.blueprintId)) {
+    learnBlueprint(state, carried.blueprintId);
+    return { ok: true, message: `Learned the ${name} — craft it in the spellbook at a Workbench` };
+  }
   if (knowsBlueprint(state, carried.blueprintId)) {
     return { ok: true, message: `Filed a duplicate ${name} blueprint` };
   }
@@ -165,7 +179,7 @@ export function stashBlueprintInBox(
   contents.blueprints.push(carried);
   return {
     ok: true,
-    message: `Stashed ${carried.blueprintId.replace(/-/g, ' ')} — the box draws raiders while it holds it`,
+    message: `Stashed ${carried.blueprintId.replace(/-/g, ' ')} · the box draws the Hollow while it holds the blueprint`,
   };
 }
 

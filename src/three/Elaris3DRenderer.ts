@@ -3,6 +3,10 @@ import { areaFrame } from './areaFrame';
 import { worldPlatforms } from '../simulation/silverfall';
 import { SILVERFALL, isSilverfallReserved } from '../content/silverfall';
 import { SilverfallArt } from './silverfallArt';
+import { StillwaterCausewayArt } from './stillwaterCausewayArt';
+import { isStillwaterDeckTile, STILLWATER_CAUSEWAY } from '../content/stillwaterCauseway';
+import { DUNGEONS, SOUTHWATCH_BREAKER, SOUTHWATCH_VAULT, dungeonBossFor, dungeonBossId, dungeonForInstance, isDungeonTreasure } from '../content/dungeons';
+import { buildDungeonInterior, buildTreasureChest, dressDungeonBoss, dungeonMouth } from './dungeonArt';
 import { RouteScenery } from './routeScenery';
 import { disposeRouteSurfaces } from './routeSurfaces';
 import { buildWildernessSteps } from './wildernessArt';
@@ -105,8 +109,10 @@ import {
   type CreatureRig,
   type PlayerRig,
 } from './characterRigs';
-import { createRaiderRig, RAIDER_CHEST_HEIGHT, type RaiderRig } from './raiderRigs';
-import { raiderOpen, raiderStaggered, raiderWindupProgress } from '../simulation/enemyWindup';
+import { createRaiderRig, type RaiderRig } from './raiderRigs';
+import { RAIDER_BODY } from '../content/raiders';
+import { HOLLOW_SHARD_HEIGHT, hollowShardPosition } from '../simulation/hollowShards';
+import { raiderCharging, raiderOpen, raiderStaggered, raiderWindupProgress } from '../simulation/enemyWindup';
 import {
   arrowArcHeight,
   arrowFlightSeconds,
@@ -130,6 +136,9 @@ import { activeStormStrikes, stormImpactRadiusPx } from '../simulation/arcaneSto
 import { pendingSpellImpacts } from '../simulation/spellStatus';
 import { takeSpellVisuals } from '../simulation/spellAreas';
 import { SPELL_COLORS } from '../content/spells';
+import { spellTint } from '../simulation/spellMastery';
+/** The colours Bolt, Fireball, Shield and Levitation ship with; a signature colour replaces them. */
+const BOLT_COLOR = 0xb8edff, FIREBALL_COLOR = 0xff7518, SHIELD_COLOR = 0x8fcfff, LEVITATION_COLOR = 0xcfe8ff;
 import { workerCreaturePlacements, workerCreaturePose } from '../presentation/workerCreatures';
 import { easeFollowerToward, followerCreaturePlacements, followerAssistanceLift, followerRadiusTiles, type GatherAssistancePresentation } from '../presentation/followerCreatures';
 import { COMPANION_ASSIST_MS, COMPANION_STRIKE_AT, companionAssistTarget, companionLungePosition, detectCompanionAssist } from '../presentation/companionAssist';
@@ -490,6 +499,7 @@ class WorldSlot {
   landmarkBeacon: LandmarkBeacon | null = null;
   templeExterior: TempleExterior | null = null;
   silverfall: SilverfallArt | null = null;
+  stillwater: StillwaterCausewayArt | null = null;
   routeScenery: RouteScenery | null = null;
   /** Each field-site container's closed and searched meshes, keyed `${siteId}#${index}`. */
   readonly siteCrates = new Map<string, { closed: THREE.Object3D; searched: THREE.Object3D }>();
@@ -673,8 +683,11 @@ export class Elaris3DRenderer {
   private readonly fishingLine = new FishingLineVisual();
   private rodTip: THREE.Object3D | null = null;
   private readonly playerRing: THREE.Mesh;
-  private readonly magicShield = new THREE.Mesh(new THREE.SphereGeometry(.85, 24, 16),
-    new THREE.MeshBasicMaterial({ color: 0x8fcfff, transparent: true, opacity: .23, depthWrite: false, wireframe: true }));
+  private readonly magicShield = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16),
+    new THREE.MeshBasicMaterial({ color: SHIELD_COLOR, transparent: true, opacity: .23, depthWrite: false, wireframe: true }));
+  /** Levitation's hover glow under the feet, in the spell's colour. */
+  private readonly levitationGlow = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.62, 28),
+    new THREE.MeshBasicMaterial({ color: LEVITATION_COLOR, transparent: true, opacity: .45, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
   private targetStatus: THREE.Sprite | null = null;
   private readonly resizeObserver: ResizeObserver;
   private worldRevision = 0;
@@ -714,6 +727,7 @@ export class Elaris3DRenderer {
   private readonly raiderRoot = new THREE.Group();
   private readonly raidEmergenceArt = new RaidEmergenceArt();
   private readonly raiderVisuals = new Map<string, RaiderVisual>();
+  private readonly hollowShardMeshes = new Map<number, THREE.Group>();
   // Working creatures live outside entityRoot for the same reason as raiders:
   // they walk their worksite loop every frame.
   private readonly workerRoot = new THREE.Group();
@@ -779,6 +793,7 @@ export class Elaris3DRenderer {
   constructor(
     private readonly container: HTMLElement,
     state: GameState,
+    private readonly hideRaiderNameplates = false,
   ) {
     this.liveState = state;
     this.state = state;
@@ -845,9 +860,12 @@ export class Elaris3DRenderer {
     this.scene.add(this.focusRing);
     this.scene.add(this.fishingLine.root);
     this.playerRoot.add(this.playerRing);
-    this.magicShield.position.y = .8;
     this.magicShield.visible = false;
     this.playerRoot.add(this.magicShield);
+    this.levitationGlow.rotation.x = -Math.PI / 2;
+    this.levitationGlow.position.y = 0.04;
+    this.levitationGlow.visible = false;
+    this.playerRoot.add(this.levitationGlow);
 
     const start = worldToThree(state.player.x, state.player.y);
     this.cameraTarget.set(start.x, 0, start.z);
@@ -1331,6 +1349,7 @@ export class Elaris3DRenderer {
     this.clearGroup(this.stormRoot);
     this.clearGroup(this.arrowRoot);
     this.playerArrowMeshes.clear();
+    this.hollowShardMeshes.clear();
     this.combatEffects.clear();this.lastCombatActionId=Number.NEGATIVE_INFINITY;this.lastTameThrowId=Number.NEGATIVE_INFINITY;
     this.stormVisuals.clear();
     this.workerRigs.clear();
@@ -1573,9 +1592,11 @@ export class Elaris3DRenderer {
     rig.root.name = raider.id;
     rig.root.position.set(position.x, 0, position.z);
     rig.root.rotation.y = heading;
-    const plate = this.createLevelPlate(raider.level);
-    plate.position.set(0, RAIDER_CHEST_HEIGHT[raider.kindId] + 1.1, 0);
-    rig.root.add(plate);
+    if (!this.hideRaiderNameplates) {
+      const plate = this.createLevelPlate(raider.level);
+      plate.position.set(0, (RAIDER_BODY[raider.kindId].top + .30) / rig.root.scale.y, 0);
+      rig.root.add(plate);
+    }
     return { rig, x: position.x, z: position.z, heading, moving: false };
   }
 
@@ -1759,6 +1780,13 @@ export class Elaris3DRenderer {
     const relief = yield* this.terrainRelief.compute(this.state);
     this.world.reliefData = relief;
     this.terrainRelief.sampling = relief;
+    const dungeon = dungeonForInstance(this.state.currentArea.key);
+    if (dungeon) {
+      this.worldRoot.add(buildDungeonInterior(dungeon));
+      yield;
+      yield* this.syncEntitySteps(true, ahead);
+      return;
+    }
     if (!ahead && this.templePlaceholders.rebuild(this.state, this.worldRoot)) { yield* this.syncEntitySteps(true, ahead); return; }
     const groundGeometry = yield* this.terrainRelief.groundGeometrySteps(WORLD_TILES, WORLD_TILES, WORLD_TILES / 2, WORLD_TILES / 2);
     yield;
@@ -1793,8 +1821,11 @@ export class Elaris3DRenderer {
     }));
     this.vegetation = new VegetationStream(this.models, this.state, [
       ...settlementBuildings.map((building) => building.footprint), ...siteFootprints,
+      ...DUNGEONS.filter(dungeon => dungeon.entrance.areaKey === this.state.currentArea.key)
+        .map(({ entrance }) => ({ tileX: entrance.x - 4, tileY: entrance.y - 4, tilesWide: 9, tilesHigh: 9 })),
       ...(TEMPLE_CORNERS[this.state.currentArea.key] ? [{ tileX:12,tileY:12,tilesWide:136,tilesHigh:136 }] : []),
       ...(this.state.currentArea.key === SILVERFALL.areaKey ? [{ tileX:23,tileY:32,tilesWide:129,tilesHigh:116 }] : []),
+      ...(this.state.currentArea.key === STILLWATER_CAUSEWAY.areaKey ? [STILLWATER_CAUSEWAY.footprint] : []),
       ...wildernessBluffs(this.state.seed, this.state.currentArea).map(p => ({ tileX: p.x - 2, tileY: p.y - 2, tilesWide: p.w + 4, tilesHigh: p.h + 8 })),
     ]);
     this.worldRoot.add(this.vegetation.root);
@@ -1867,6 +1898,10 @@ export class Elaris3DRenderer {
       this.world.silverfall = new SilverfallArt(this.state);
       this.worldRoot.add(this.world.silverfall.root);
     }
+    if (this.state.currentArea.key === STILLWATER_CAUSEWAY.areaKey) {
+      this.world.stillwater = new StillwaterCausewayArt(this.state);
+      this.worldRoot.add(this.world.stillwater.root);
+    }
     if (this.state.currentArea.key === '0,0' || this.state.currentArea.key === SILVERFALL.areaKey) {
       this.world.routeScenery = new RouteScenery(this.state);
       yield* this.world.routeScenery.build();
@@ -1877,6 +1912,9 @@ export class Elaris3DRenderer {
     if (templeElement) {
       this.templeExterior = new TempleExterior(templeElement);
       this.worldRoot.add(this.templeExterior.root);
+    }
+    for (const { entrance, style } of DUNGEONS) {
+      if (entrance.areaKey === this.state.currentArea.key) this.worldRoot.add(dungeonMouth(entrance.x, entrance.y, style));
     }
     yield;
     yield* this.syncEntitySteps(true, ahead);
@@ -1899,6 +1937,7 @@ export class Elaris3DRenderer {
         // The authored ziggurat already renders these solid tiles; do not add ridge rocks over it.
         if(kind==='rock-wall'&&this.state.currentArea.key==='3,3'&&earthExteriorSolidTile(tileX,tileZ))continue;
         depthMask[tileZ*WORLD_TILES+tileX]=kind==='deep-water'?255:kind==='shallow-water'?128:kind==='bridge'?190:0;
+        if (kind === 'bridge' && isStillwaterDeckTile(this.state.currentArea.key, tileX, tileZ)) continue;
         // Silverfall has a continuous bank-clipped lake, not overlapping tile boxes.
         if ((kind === 'shallow-water' || kind === 'deep-water') && isSilverfallReserved(this.state.currentArea.key, tileX, tileZ)) continue;
         if ((kind === 'shallow-water' || kind === 'deep-water') && isWildernessArea(this.state.currentArea)) continue;
@@ -2046,6 +2085,7 @@ export class Elaris3DRenderer {
     const paving: Array<{ x: number; y: number; z: number }> = [];
     for (let y = 0; y < WORLD_TILES; y++) for (let x = 0; x < WORLD_TILES; x++) {
       if (!isRoadTile(this.state.currentArea.key, x, y) || terrainAt(this.state.seed, this.state.currentArea, x, y) !== 'ground') continue;
+      if (isStillwaterDeckTile(this.state.currentArea.key, x, y) && !this.state.currentArea.landClearingTiles?.includes(`${x},${y}`)) continue;
       if (isElarisStoneStreetTile(this.state.currentArea.key, x, y)) paving.push({ x: x + .5, y: .002, z: y + .5 });
       else tiles.push({ x, y });
     }
@@ -2708,12 +2748,17 @@ export class Elaris3DRenderer {
         for (const material of Array.isArray(child.material) ? child.material : [child.material]) material.clippingPlanes = [cut];
       });
     });
-    this.townGatePivots.set(id, {
-      pivot,
-      cx: group.position.x + door.centreX,
-      cz: group.position.z + door.centreZ,
-      angle: TOWN_DOOR_OPEN_ANGLE,
-    });
+    const cx = group.position.x + door.centreX;
+    const cz = group.position.z + door.centreZ;
+    if (building.areaKey === '0,0' && building.id === 'weaponsmith' && this.liveState.currentArea.key === building.areaKey) {
+      // The shell is rebuilt when the fittings go in. Keep the open approach
+      // visible during that swap, even if the new door mesh arrives a frame later.
+      const player = worldToThree(this.liveState.player.x, this.liveState.player.y);
+      const openness = doorSwingTarget(Math.hypot(player.x - cx, player.z - cz), 0, firstPersonView.active);
+      this.townGateOpenness.set(id, openness);
+      pivot.rotation.y = openness * TOWN_DOOR_OPEN_ANGLE;
+    }
+    this.townGatePivots.set(id, { pivot, cx, cz, angle: TOWN_DOOR_OPEN_ANGLE });
   }
 
   /**
@@ -2902,6 +2947,8 @@ export class Elaris3DRenderer {
       if (sync(`creature:${creature.id}`, `${creature.speciesId}:${creature.level}`, () => {
       const position = worldToThree(creature.x, creature.y);
       const rig = createCreatureRig(creature.speciesId);
+      const boss = dungeonBossFor(this.state.currentArea.key, creature.id);
+      if (boss) dressDungeonBoss(rig.root, boss);
       rig.root.position.set(position.x, 0, position.z);
       rig.root.name = creature.id;
       rig.root.userData.speciesId = creature.speciesId;
@@ -2912,7 +2959,8 @@ export class Elaris3DRenderer {
       // Parented to the rig root, so the plate travels with the creature for
       // free. The offset is straight up the rotation axis, which is why a
       // turning creature does not swing its own label around.
-      const plate = this.createLevelPlate(creature.level);
+      const plate = boss ? this.createWorldLabel(boss.name) : this.createLevelPlate(creature.level);
+      if (boss) plate.name = 'dungeon.boss-name';
       plate.position.set(0, Math.max(CREATURE_PLATE_HEIGHT, Number(rig.root.userData.modelHeight ?? 0) + .22), 0);
       rig.root.add(plate);
       this.creatureRigs.set(creature.id, rig);
@@ -2941,8 +2989,12 @@ export class Elaris3DRenderer {
     }
     for (const container of this.state.containers) {
       sync(`container:${container.id}`, `${container.kind}:${container.x}:${container.y}:${container.opened}`, () => {
-        this.buildWorldPickup(container.id, container.x, container.y, 0x987044,
-          container.kind.replaceAll('-', ' '), container.opened);
+        if (isDungeonTreasure(container.kind)) {
+          this.entityRoot.add(buildTreasureChest(container.id, container.x, container.y, container.opened));
+        } else {
+          this.buildWorldPickup(container.id, container.x, container.y, 0x987044,
+            container.kind.replaceAll('-', ' '), container.opened);
+        }
       }, container.x, container.y);
     }
     for (const drop of this.state.equipmentDrops) {
@@ -3631,10 +3683,12 @@ export class Elaris3DRenderer {
   }
 
   private updateTargetStatus(target: InteractionTargetPresentation | null): void {
+    if (this.hideRaiderNameplates && target?.kind === 'raider') target = null;
     const position=target?worldToThree(target.x,target.y):null;
     const modelHeight=target?.kind==='creature'?Number(this.creatureRigs.get(target.id)?.root.userData.modelHeight??0):0;
+    const raider = target?.kind === 'raider' ? this.state.raiders.find(candidate => candidate.id === target.id) : undefined;
     const height=target?.kind==='resource'?2.35:target?.kind==='creature'
-      ?Math.max(CREATURE_PLATE_HEIGHT,modelHeight+.22)+.55:1.55;
+      ?Math.max(CREATURE_PLATE_HEIGHT,modelHeight+.22)+.55:raider ? RAIDER_BODY[raider.kindId].top + .65 : 1.55;
     const signature = target
       ? `${target.kind}|${target.id}|${target.label}|${target.value ?? ''}|${target.maxValue ?? ''}|${target.tameBps ?? ''}`
       : '';
@@ -3792,7 +3846,7 @@ export class Elaris3DRenderer {
     for (const impact of impacts) {
       let visual = this.spellImpactVisuals.get(impact.id);
       if (!visual) {
-        const color = SPELL_COLORS[impact.spell];
+        const color = spellTint(this.state, impact.spell, SPELL_COLORS[impact.spell]);
         visual = createArcaneStrikeVisual(impact.radiusPx / WORLD_UNIT_PX, false, { ring: color, countdown: 0xffd27a, column: color });
         const position = worldToThree(impact.x, impact.y);
         visual.root.position.set(position.x, 0, position.z);
@@ -3812,7 +3866,7 @@ export class Elaris3DRenderer {
       return { x: position.x, y: height, z: position.z };
     };
     for (const visual of takeSpellVisuals(this.state)) {
-      const color = SPELL_COLORS[visual.spell];
+      const color = spellTint(this.state, visual.spell, SPELL_COLORS[visual.spell]);
       const radius = visual.radiusPx / WORLD_UNIT_PX;
       if (visual.kind === 'chain') {
         const from = { x: this.playerRoot.position.x, y: 1.05 + this.actorRoot.position.y, z: this.playerRoot.position.z };
@@ -3879,6 +3933,7 @@ export class Elaris3DRenderer {
       // A wind-up turns to face the spot it marked, so the player can see
       // exactly where the hit will land and which way to step.
       const windup = raiderWindupProgress(this.state, raider);
+      const charging = raiderCharging(this.state, raider);
       const facing = windup !== null && raider.strikeX !== undefined && raider.strikeY !== undefined
         ? worldToThree(raider.strikeX, raider.strikeY)
         : null;
@@ -3889,20 +3944,49 @@ export class Elaris3DRenderer {
         visual.heading += delta * (1 - Math.pow(RAIDER_TURN_RATE, deltaSeconds));
       }
       const rise = raider.emergedAtTick === undefined ? 1 : Math.min(1, Math.max(0, (this.state.tick - raider.emergedAtTick) / RAID_RISE_TICKS));
-      visual.rig.root.position.set(visual.x, reducedMotion ? 0 : -1.8 * (1 - rise), visual.z);
+      visual.rig.root.position.set(visual.x, reducedMotion ? 0 : -RAIDER_BODY[raider.kindId].top * (1 - rise), visual.z);
       visual.rig.root.rotation.y = visual.heading;
       // Attacking is the sim's own read: a raider stops walking the moment it
       // has a structure in reach, and that is exactly when it swings. The
       // telegraph states (simulation/enemyWindup) take priority over both.
       visual.rig.animate(
         time,
-        windup !== null ? 'windup'
+        windup !== null ? 'windup' : charging ? 'charge'
           : raiderStaggered(this.state, raider) ? 'stagger'
             : raiderOpen(this.state, raider) ? 'open'
               : raider.targetBuildingId ? 'attack' : visual.moving ? 'walk' : 'idle',
         reducedMotion,
         windup ?? 0,
       );
+    }
+  }
+
+  private syncHollowShards(): void {
+    const shards = this.state.hollowShards ?? [];
+    for (const [id, visual] of this.hollowShardMeshes) {
+      if (shards.some(shard => shard.id === id)) continue;
+      this.arrowRoot.remove(visual);
+      this.disposeObject(visual);
+      this.hollowShardMeshes.delete(id);
+    }
+    for (const shard of shards) {
+      let visual = this.hollowShardMeshes.get(shard.id);
+      if (!visual) {
+        visual = new THREE.Group();
+        visual.name = 'hollow.shard';
+        const tip = new THREE.Mesh(new THREE.OctahedronGeometry(.15), new THREE.MeshBasicMaterial({ color: 0xcaffdb }));
+        tip.scale.z = 2.1;
+        const wake = new THREE.Mesh(new THREE.ConeGeometry(.12, .75, 5), new THREE.MeshBasicMaterial({ color: 0x44eca4 }));
+        wake.rotation.x = -Math.PI / 2;
+        wake.position.z = -.36;
+        visual.add(tip, wake);
+        visual.rotation.y = Math.atan2(shard.toX - shard.fromX, shard.toY - shard.fromY);
+        this.hollowShardMeshes.set(shard.id, visual);
+        this.arrowRoot.add(visual);
+      }
+      const point = hollowShardPosition(shard, this.state.tick);
+      const position = worldToThree(point.x, point.y);
+      visual.position.set(position.x, HOLLOW_SHARD_HEIGHT, position.z);
     }
   }
 
@@ -4077,14 +4161,15 @@ export class Elaris3DRenderer {
       let mesh = this.playerArrowMeshes.get(arrow.id);
       if (!mesh) {
         mesh = arrow.kind ? new THREE.Group() : createArrowMesh();
-        if (arrow.kind === 'fireball') mesh.add(new THREE.Mesh(new THREE.SphereGeometry(.18, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff7518, toneMapped: false })));
+        if (arrow.kind === 'fireball') mesh.add(new THREE.Mesh(new THREE.SphereGeometry(.18, 12, 8),
+          new THREE.MeshBasicMaterial({ color: spellTint(this.state, 'fireball', FIREBALL_COLOR), toneMapped: false })));
         if (arrow.kind === 'lightning') {
           const points = [new THREE.Vector3(0,0,-.65), new THREE.Vector3(.12,0,-.25),
             new THREE.Vector3(-.1,0,-.1), new THREE.Vector3(.1,0,.2), new THREE.Vector3(0,0,.55)];
           const curve = new THREE.CurvePath<THREE.Vector3>();
           for (let index = 1; index < points.length; index++) curve.add(new THREE.LineCurve3(points[index-1]!, points[index]!));
           mesh.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, .035, 5, false),
-            new THREE.MeshBasicMaterial({color: 0xb8edff, toneMapped: false})));
+            new THREE.MeshBasicMaterial({color: spellTint(this.state, 'lightning', BOLT_COLOR), toneMapped: false})));
         }
         this.playerArrowMeshes.set(arrow.id, mesh);
         this.arrowRoot.add(mesh);
@@ -4120,7 +4205,7 @@ export class Elaris3DRenderer {
     const from = worldToThree(shot.fromX, shot.fromY);
     const to = worldToThree(shot.toX, shot.toY);
     const target = this.state.raiders.find((raider) => raider.id === shot.targetId);
-    const chest = target ? RAIDER_CHEST_HEIGHT[target.kindId] : 0.8;
+    const chest = target ? RAIDER_BODY[target.kindId].chest : 0.8;
     const start = new THREE.Vector3(from.x, shot.source === 'turret' ? TURRET_MUZZLE_Y : PLAYER_DRAW_Y, from.z);
     const end = new THREE.Vector3(to.x, chest, to.z);
     const distance = start.distanceTo(end);
@@ -4219,6 +4304,10 @@ export class Elaris3DRenderer {
     for (const wild of this.state.wildCreatures) {
       const id=wild.id,rig=this.creatureRigs.get(id);if(!rig)continue;
       const targeted = target?.kind === 'creature' && target.id === id;
+      if (dungeonBossFor(this.state.currentArea.key, id)) {
+        const plate = rig.root.getObjectByName('dungeon.boss-name');
+        if (plate) plate.visible = !targeted;
+      }
       const phase = Number(rig.root.userData.idlePhase ?? 0);
       const x=wild.x/TILE_SIZE,z=wild.y/TILE_SIZE,dx=x-rig.root.position.x,dz=z-rig.root.position.z;
       const approach=Math.hypot(dx,dz)>3?1:1-Math.exp(-deltaSeconds*20);
@@ -4329,7 +4418,6 @@ export class Elaris3DRenderer {
     const elevation = presentation?.playerElevation ?? (this.state.player.elevation ?? 0) / 1000;
     const airborne = !isLevitating(this.state) && (this.state.player.verticalVelocity ?? 0) !== 0;
     this.playerRoot.position.set(player.x, PLAYER_Y + elevation, player.z);
-    this.magicShield.visible = magicShieldActive(this.state);
     this.updateTravelAngle(player.x, player.z, time);
     const action=presentation?.playerAction;
     // A cast line turns the angler to face the bobber.
@@ -4356,6 +4444,25 @@ export class Elaris3DRenderer {
     const mountFrame=this.mountRig&&this.mountSpecies?this.motionTracker.sample(this.mountRig.root,time,player.x,player.z,desiredFacing,creatureStride(this.mountSpecies,this.motionTracker.speed(this.mountRig.root))):null;
     this.mountRig?.animate(time,(mountFrame?.speed??0)>2?'run':(mountFrame?.speed??0)>.06?'walk':'idle',reducedMotion,mountFrame??undefined);
     if(riding&&seat&&this.mountRig)this.actorRoot.position.y=seat.y-RIDER_HIP_HEIGHT+this.mountRig.root.position.y+(this.mountRig.joints.body?.position.y??.5)-.5;
+    this.magicShield.visible = magicShieldActive(this.state);
+    this.levitationGlow.visible = isLevitating(this.state);
+    if (this.levitationGlow.visible) {
+      (this.levitationGlow.material as THREE.MeshBasicMaterial).color.setHex(spellTint(this.state, 'levitation', LEVITATION_COLOR));
+      this.levitationGlow.position.y = 0.04 + this.actorRoot.position.y;
+    }
+    if (this.magicShield.visible) {
+      (this.magicShield.material as THREE.MeshBasicMaterial).color.setHex(spellTint(this.state, 'shield', SHIELD_COLOR));
+      if (riding) {
+        // Split the rider's rise between the centre and the vertical radius so
+        // the shell clears both the mount's hooves and the rider's head.
+        const halfRiderRise = this.actorRoot.position.y / 2;
+        this.magicShield.position.set(0, 1.08 + halfRiderRise, .12);
+        this.magicShield.scale.set(1.2, 1.5 + halfRiderRise, 1.78);
+      } else {
+        this.magicShield.position.set(0, 1.02 + this.actorRoot.position.y, 0);
+        this.magicShield.scale.set(1.05, 1.19, 1.05);
+      }
+    }
     const riderFrame=riding?{...(mountFrame??playerFrame),mounted:true}:playerFrame;
     const equipped = this.state.tools.find((tool) => tool.instanceId === this.state.equippedToolId);
     const holdingStaff = equipped !== undefined
@@ -4497,9 +4604,41 @@ export class Elaris3DRenderer {
     const insideRoom = this.updateTownRooms(player, firstPerson,
       activeTarget?.kind === 'town-hotspot' ? activeTarget.id : null, time, deltaSeconds, reducedMotion, thirdPerson);
     this.syncRaiders(time, deltaSeconds, reducedMotion);
+    this.syncHollowShards();
+    if (this.state.currentArea.key === SOUTHWATCH_VAULT.instance.key) {
+      const lane = this.worldRoot.getObjectByName('dungeon.breaker-warning');
+      const breaker = this.state.raiders.find(raider => raider.id === SOUTHWATCH_BREAKER.id);
+      if (lane) {
+        lane.visible = false;
+        if (breaker?.chargeOriginX !== undefined && breaker.chargeOriginY !== undefined
+          && breaker.strikeX !== undefined && breaker.strikeY !== undefined) {
+          const from = worldToThree(breaker.chargeOriginX, breaker.chargeOriginY);
+          const to = worldToThree(breaker.strikeX, breaker.strikeY);
+          const dx = to.x - from.x;
+          const dz = to.z - from.z;
+          lane.position.set((from.x + to.x) / 2, .03, (from.z + to.z) / 2);
+          lane.rotation.y = Math.atan2(dx, dz);
+          lane.scale.z = Math.hypot(dx, dz);
+          lane.visible = true;
+        }
+      }
+    }
     this.syncWorkerCreatures(time, reducedMotion);
     this.syncFollowerCreatures(time,deltaSeconds,pose,reducedMotion,presentation?.gatherAssistance,presentation?.playerAction);
     this.syncArcaneStrikes(reducedMotion);
+    const bossWarning = dungeonForInstance(this.state.currentArea.key)?.boss
+      ? this.worldRoot.getObjectByName('dungeon.boss-warning') : undefined;
+    if (bossWarning) {
+      const bossId = dungeonBossId(this.state.currentArea.key);
+      const slam = this.state.wildCreatures.find(creature => creature.id === bossId)?.bossSlam;
+      bossWarning.visible = !!slam;
+      if (slam) {
+        bossWarning.position.set(slam.x / TILE_SIZE, .025, slam.y / TILE_SIZE);
+        for (const mark of bossWarning.children) {
+          if (mark.userData.coreWarning !== undefined) mark.visible = mark.userData.coreWarning === (slam.core === true);
+        }
+      }
+    }
     this.syncSpellImpacts(reducedMotion);
     this.updateArrows(deltaSeconds, reducedMotion);
     this.updateCombatEffects(presentation,time,reducedMotion);
@@ -4802,13 +4941,15 @@ export class Elaris3DRenderer {
   private updateAtmosphere(time: number, reducedMotion: boolean): void {
     const timer = survivalSchedule(this.state);
     const cue = atmosphereCue(timer, this.state.gameBalance.raid.safePhaseSeconds, this.dangerFogStrength, this.poisonVisualStrength());
+    this.world.stillwater?.update(this.state, timer.phase, cue.safeProgress, time / 1000, reducedMotion);
     const pulse = reducedMotion ? 0 : Math.sin(time * 0.00018) * 0.055;
     const palette = this.regionPalette();
     // A danger night takes most of the sky: the horizon (and so the distance
     // haze that fades into it) wears the event's own colour.
     const tintWeight = 0.16 + cue.twilight * 0.42 + cue.night * 0.72;
     const sky = new THREE.Color(palette.sky).lerp(new THREE.Color(cue.skyTint), tintWeight);
-    this.woodlandSky.mesh.visible=!this.state.templeInstance;
+    const inCave = !!dungeonForInstance(this.state.currentArea.key);
+    this.woodlandSky.mesh.visible = !this.state.templeInstance && !inCave;
     this.scene.background = sky;
     this.woodlandSky.update(
       this.firstPersonCamera,
@@ -4835,8 +4976,8 @@ export class Elaris3DRenderer {
     this.fill.intensity = cue.fillIntensity - pulse * 0.35;
     this.playerLight.intensity = 0.28 + cue.twilight * 0.48 + cue.night * 1.08;
     snapSunToTexels(this.sun, this.cameraTarget, SUN_OFFSET);
-    if(this.state.templeInstance) {
-      const chamberSky=new THREE.Color(0x263a30);
+    if (this.state.templeInstance || inCave) {
+      const chamberSky = new THREE.Color(inCave ? 0x101b23 : 0x263a30);
       this.scene.background=chamberSky;
       if(this.scene.fog instanceof THREE.Fog) {
         this.scene.fog.color.copy(chamberSky);this.scene.fog.near=18;this.scene.fog.far=78;
@@ -4887,7 +5028,7 @@ export class Elaris3DRenderer {
     reducedMotion: boolean,
   ): void {
     const timer = survivalSchedule(this.state);
-    const active = timer.phase === 'danger';
+    const active = timer.phase === 'danger' && !dungeonForInstance(this.state.currentArea.key);
     if (timer.phase === 'danger') this.dangerThreat = timer.threat;
     const fadeSeconds = active ? DANGER_FOG_FADE_IN_SECONDS : DANGER_FOG_FADE_OUT_SECONDS;
     this.dangerFogStrength = THREE.MathUtils.clamp(

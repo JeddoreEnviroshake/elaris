@@ -7,6 +7,7 @@ import { BLUEPRINT_QUALITY_WEIGHTS } from '../content/blueprintQuality';
 import { isRegionalLandmarkTileClear } from '../content/regions';
 import { isSilverfallReserved } from '../content/silverfall';
 import { isRoadPosition } from '../content/roads';
+import { isWithinWorldBounds } from '../content/world';
 import {
   ORDINARY_UNCOMMON_BPS, RARE_STRONGBOX_MIN_RING, RARE_STRONGBOX_SALVAGE, SITE_KIND_IDS, siteKind,
   type SiteKindId, type SiteLootEntry,
@@ -92,9 +93,10 @@ const candidateCache = new Map<string, readonly SiteDefinition[]>();
 
 /**
  * The sites of one area, in id order. Pure: the same seed and area always give
- * the same list. Elaris has none, and neither does any theme no kind lists.
+ * the same list. Elaris and underground instances have no surface sites.
  */
 export function areaSites(worldSeed: number, area: SiteArea, count = OUTLANDS_BALANCE.sitesPerArea): readonly SiteDefinition[] {
+  if (!isWithinWorldBounds(area.x, area.y)) return [];
   const cacheKey = `${worldSeed >>> 0}|${area.key}`;
   let candidates = candidateCache.get(cacheKey);
   if (!candidates) {
@@ -396,7 +398,7 @@ export function siteContainerLoot(
     const rareChance = ring >= 3 ? 0.30 : ring >= 2 ? 0.15 : 0.05;
     const commonChance = ring >= 3 ? 0.25 : ring >= 2 ? 0.45 : 0.70;
     const quality: EquipmentDefinition['quality'] = qualityRoll < rareChance ? 'rare' : qualityRoll < rareChance + commonChance ? 'common' : 'uncommon';
-    const pool = EQUIPMENT.filter(item => item.quality === quality);
+    const pool = EQUIPMENT.filter(item => item.quality === quality && !item.templeRelic);
     equipmentId = pool[Math.min(pool.length - 1, Math.floor(roll(0x4745_4152, 2) * pool.length))]!.id;
   }
   return { resources: [...totals.entries()], coins, carriesBlueprint, blueprintRoll: roll(0x5449_4552, 0), equipmentId };

@@ -36,7 +36,8 @@ export const WARDEN = {
 } as const;
 
 export function createStoneWarden(layout: TempleLayout): StoneWardenState {
-  const start = layout.boss!.start;
+  const boss = layout.boss;
+  const start = boss && 'start' in boss ? boss.start : layout.spawn;
   return {
     x: (start.x + .5) * TILE_SIZE, y: (start.y + .5) * TILE_SIZE, phase: 'idle', phaseUntilTick: 0,
     dirX: 0, dirY: 1000, seamsBroken: 0, seamHitThisStun: false,

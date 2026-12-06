@@ -4,6 +4,7 @@ import {
   INTERIOR_INTERACTION_RANGE_TILES,
   isInsideTownShell,
   reachableShellPoints,
+  townInteriorDefinition,
   townBuildingShell,
   type InteriorDefinition,
   type RoomPoint,
@@ -34,13 +35,15 @@ export function interiorContentValidationErrors(
     if (interior.buildingId !== building.id) {
       errors.push(`building:${building.id} interior:${interior.id} belongs to building:${interior.buildingId}`);
     }
-    const spawn = interior.npcSpawns.find((candidate) => candidate.npcId === building.npcId);
+    const room = interiors === INTERIOR_DEFINITIONS ? townInteriorDefinition(building) : interior;
+    if (room !== interior) errors.push(...validateInteriorDefinition(room, knownNpcs));
+    const spawn = room.npcSpawns.find((candidate) => candidate.npcId === building.npcId);
     if (!spawn) errors.push(`building:${building.id} interior:${interior.id} is missing NPC:${building.npcId}`);
-    const service = interior.hotspots.find((hotspot) =>
+    const service = room.hotspots.find((hotspot) =>
       hotspot.kind === 'service' && hotspot.npcId === building.npcId && hotspot.service === building.service,
     );
     if (!service) errors.push(`building:${building.id} interior:${interior.id} is missing its ${building.service} service hotspot`);
-    errors.push(...validateInteriorPlacement(interior, building));
+    errors.push(...validateInteriorPlacement(room, building));
   }
 
   const buildingIds = new Set(buildings.map((building) => building.id));

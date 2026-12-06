@@ -1,6 +1,8 @@
 import { setTempleRuneIcon } from './templeIcons';
 import { MAGIC_LOADOUT_SLOTS, equippedMagic, magicAbility, magicDescription, magicForRuneKey, selectedMagic, type MagicAbility } from '../simulation/magicStatus';
 import { SpellbookPanel } from './spellbookPanel';
+import type { InventoryPanel } from './inventoryPanel';
+import { anyPendingPathPick } from '../simulation/spellMastery';
 import { toolDefinition } from '../config/balance';
 import type { GameState, ResourceId } from '../simulation/state';
 import { isHotbarItem } from '../simulation/hotbarItems';
@@ -68,6 +70,9 @@ export class Hotbar {
   private readonly runes: HTMLButtonElement[] = [];
   /** Every spell; the rune bar carries four of them. */
   readonly spellbook: SpellbookPanel;
+  /** The same spellbook, embedded as the menu's Magic tab. */
+  private menuSpellbook: SpellbookPanel | null = null;
+  private readonly spellbookButton: HTMLButtonElement;
   private readonly slots: SlotElements[] = [];
   private readonly slotSignatures:string[]=Array(HOTBAR_SLOTS).fill('');
   private quiverSignature='';
@@ -251,6 +256,7 @@ export class Hotbar {
       this.spellbook.toggle();
     });
     runeBar.appendChild(book);
+    this.spellbookButton = book;
     this.spellbook = new SpellbookPanel(parent, state, (message, ok) => {
       this.actions.onLoadoutChanged?.(message, ok);
       this.refresh();
@@ -562,6 +568,16 @@ export class Hotbar {
       rune.style.background = active ? '#344b78' : 'rgba(9,20,14,.9)';
     });
     this.spellbook.render();
+    this.menuSpellbook?.render();
+    // A spell rank waiting on its path marks the spellbook button.
+    const pathWaiting = anyPendingPathPick(this.state);
+    if (this.spellbookButton.dataset.pathWaiting !== String(pathWaiting)) {
+      this.spellbookButton.dataset.pathWaiting = String(pathWaiting);
+      this.spellbookButton.textContent = pathWaiting ? '📖!' : '📖';
+      this.spellbookButton.title = pathWaiting
+        ? 'Spellbook · a spell rank is waiting · choose its path at a Workbench'
+        : 'Spellbook · choose the four spells on your rune bar';
+    }
     const entries = this.entries();
     this.refreshQuiver();
     for (let index = 0; index < HOTBAR_SLOTS; index += 1) {
@@ -707,11 +723,22 @@ export class Hotbar {
     }
   }
 
+  /** Mount the spellbook as the menu's Magic tab: the same spells, paths, glyphs and signatures, plus the full path trees. */
+  attachMagicTab(menu: InventoryPanel): void {
+    const holder = document.createElement('div');
+    this.menuSpellbook = new SpellbookPanel(holder, this.state, (message, ok) => {
+      this.actions.onLoadoutChanged?.(message, ok);
+      this.refresh();
+    }, true);
+    menu.registerTab('magic', 'Magic', this.menuSpellbook.element, () => this.menuSpellbook?.open());
+  }
+
   destroy(): void {
     this.cancelSwipe();
     this.cancelHold();
     this.column.remove();
     this.spellbook.destroy();
+    this.menuSpellbook?.destroy();
   }
 }
 

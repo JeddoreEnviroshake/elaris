@@ -1,6 +1,6 @@
 import { TILE_SIZE, WORLD_PX } from '../config/platform';
 import { coordinateHash } from './biomes';
-import { generateAreaContainers, generateAreaResourceNodes, generateWildCreatures, starterResourceNodes } from './worldGeneration';
+import { generateAreaContainers, generateAreaResourceNodes, generateWildCreatures, newWildCreature, starterResourceNodes } from './worldGeneration';
 import { isResourceClearOfRoad } from '../content/roads';
 import { effectiveBuildingDimensions } from './buildingGeometry';
 import type { AreaDescriptor, AreaSnapshot, AreaThemeId, Facing, GameState, RaiderState, ResourceNodeKind, ResourceNodeState } from './state';
@@ -11,6 +11,9 @@ import { regionalIdentityForArea } from '../content/regions';
 import { isElarisWaterSceneryReservedTile } from '../content/elarisWaters';
 import { releaseOpeningProtection } from './openingFog';
 import { templeForInstanceArea } from '../content/temples';
+import { dungeonBossId, dungeonForInstance, SOUTHWATCH_BREAKER, SOUTHWATCH_VAULT } from '../content/dungeons';
+import { clampLevel } from './enemyLevels';
+import { cancelRaiderWindup } from './enemyWindup';
 
 export interface AreaPalette {
   base: number;
@@ -115,6 +118,8 @@ export function areaKey(x: number, y: number): string {
 }
 
 export function describeArea(worldSeed: number, x: number, y: number): AreaDescriptor {
+  const dungeon = dungeonForInstance(areaKey(x, y));
+  if (dungeon) return { ...dungeon.instance, name: dungeon.name, theme: 'mountain', seed: (worldSeed ^ 0x7e3c_9a11 ^ x) >>> 0 };
   // Elemental temple interiors live off the map and are only reached through their doors.
   const temple = templeForInstanceArea(x, y);
   if (temple) return { key: areaKey(x, y), x, y, name: `${temple.name} · ${temple.title}`, theme: 'mountain',
@@ -136,6 +141,17 @@ export function describeArea(worldSeed: number, x: number, y: number): AreaDescr
 }
 
 export function saveCurrentArea(state: GameState): void {
+  const archiveBreaker = state.currentArea.key === SOUTHWATCH_VAULT.instance.key
+    ? state.raiders.find(raider => raider.id === SOUTHWATCH_BREAKER.id) : undefined;
+  const restingBreaker = archiveBreaker ? { ...archiveBreaker } : null;
+  if (restingBreaker) {
+    cancelRaiderWindup(restingBreaker);
+    restingBreaker.chasingPlayer = false;
+    restingBreaker.x = restingBreaker.homeX!;
+    restingBreaker.y = restingBreaker.homeY!;
+    delete restingBreaker.openUntilTick;
+    delete restingBreaker.staggerUntilTick;
+  }
   state.visitedAreas[state.currentArea.key] = {
     ...state.currentArea,
     resourceNodes: state.resourceNodes,
@@ -146,9 +162,10 @@ export function saveCurrentArea(state: GameState): void {
     // Only resident, resting hostiles belong to this area. Chasers travel with
     // the player; returning visitors still have a home outside this frame.
     // Wave raiders belong to their danger minute and are never frozen here.
-    raiders: state.raiders.filter((raider) => raider.roaming === true && !raider.chasingPlayer
+    raiders: [...state.raiders.filter((raider) => raider !== archiveBreaker && raider.roaming === true && !raider.chasingPlayer
       && (raider.homeX === undefined || (raider.homeX >= 0 && raider.homeX <= WORLD_PX))
       && (raider.homeY === undefined || (raider.homeY >= 0 && raider.homeY <= WORLD_PX))),
+      ...(restingBreaker ? [restingBreaker] : [])],
   };
 }
 
@@ -172,8 +189,26 @@ export function restoreVisitedArea(state: GameState, key: string): boolean {
 
 /** Teleport to a bounded surface area, creating it deterministically if needed. */
 export function enterWorldArea(state: GameState, x: number, y: number): boolean {
-  if (x === state.currentArea.x && y === state.currentArea.y) return true;
   if (!isWithinWorldBounds(x, y)) return false;
+  return enterArea(state, x, y);
+}
+
+export function enterDungeonArea(state: GameState, key: string): boolean {
+  const dungeon = dungeonForInstance(key);
+  return !!dungeon && enterArea(state, dungeon.instance.x, dungeon.instance.y);
+}
+
+export function createSouthwatchBreaker(state: Pick<GameState, 'gameBalance'>): RaiderState {
+  const { id, x: tileX, y: tileY } = SOUTHWATCH_BREAKER;
+  const x = (tileX + .5) * TILE_SIZE;
+  const y = (tileY + .5) * TILE_SIZE;
+  const maxHp = state.gameBalance.raiders.breaker.maxHp;
+  return { id, kindId: 'breaker', x, y, homeX: x, homeY: y, hp: maxHp, maxHp,
+    level: 1, targetBuildingId: null, nextAttackTick: 0, roaming: true };
+}
+
+function enterArea(state: GameState, x: number, y: number): boolean {
+  if (x === state.currentArea.x && y === state.currentArea.y) return true;
   const descriptor = describeArea(state.seed, x, y);
   const area = state.visitedAreas[descriptor.key] ?? createAreaSnapshot(state, descriptor);
   saveCurrentArea(state);
@@ -200,11 +235,34 @@ function activateArea(state: GameState, area: AreaSnapshot, carriedRaiders: Raid
   // Keep the saved roster independent of live movement and pursuit changes.
   state.raiders = [...structuredClone(area.raiders), ...carriedRaiders];
   state.raidEmergences = [];
+  state.hollowShards = [];
   reconcileRoadResources(state);
-  recordAreaVisit(state);
+  if (isWithinWorldBounds(area.x, area.y)) recordAreaVisit(state);
 }
 
 function createAreaSnapshot(state: GameState, descriptor: AreaDescriptor): AreaSnapshot {
+  const dungeon = dungeonForInstance(descriptor.key);
+  if (dungeon) {
+    const world = state.gameBalance.world;
+    const wildCreatures = (dungeon.enemies ?? []).map((enemy, index) => newWildCreature(
+      `${descriptor.key}-guard-${index + 1}`, enemy.speciesId, (enemy.x + .5) * TILE_SIZE, (enemy.y + .5) * TILE_SIZE,
+      world, descriptor.key, clampLevel(enemy.level, world.maxEnemyLevel),
+    ));
+    if (dungeon.boss) {
+      const boss = dungeon.boss;
+      const creature = newWildCreature(dungeonBossId(descriptor.key), boss.speciesId,
+        (boss.x + .5) * TILE_SIZE, (boss.y + .5) * TILE_SIZE, world, descriptor.key, clampLevel(boss.level, world.maxEnemyLevel));
+      creature.maxHp += boss.bonusHp ?? 0;
+      creature.hp = creature.maxHp;
+      wildCreatures.push(creature);
+    }
+    const containers: AreaSnapshot['containers'] = dungeon.treasure ? [{
+      id: `${descriptor.key}-treasure`, kind: dungeon.treasureKind ?? (dungeon.boss ? 'boss-treasure' : 'dungeon-treasure'), opened: false,
+      x: (dungeon.treasure.x + .5) * TILE_SIZE, y: (dungeon.treasure.y + .5) * TILE_SIZE,
+    }] : [];
+    const raiders = dungeon === SOUTHWATCH_VAULT ? [createSouthwatchBreaker(state)] : [];
+    return { ...descriptor, resourceNodes: [], wildCreatures, groundDrops: [], containers, buildings: [], raiders };
+  }
   const weights = regionalIdentityForArea(descriptor.key)?.resourceWeights ?? THEMES[descriptor.theme].weights;
   const containsSettlement = townBuildingsInArea(descriptor.key).length > 0;
   return {

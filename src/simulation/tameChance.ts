@@ -1,3 +1,5 @@
+import { dungeonBossFor, inDungeonBossArena } from '../content/dungeons';
+
 /**
  * Taming in the world (taming-chance-plan.md).
  *
@@ -113,9 +115,11 @@ export function tameChance(state: GameState, wild: WildCreatureState, snareItemI
  * meal — food is not worth standing still for while being struck.
  */
 export function damageWildCreature(state: GameState, wild: WildCreatureState, damage: number): { staggered: boolean } {
+  const boss = dungeonBossFor(state.currentArea.key, wild.id);
+  if (boss && !inDungeonBossArena(boss, state.player.y)) return { staggered: false };
   wild.hp = Math.max(0, wild.hp - damage);
   if (wild.eatingUntilTick) wild.eatingUntilTick = 0;
-  if (wild.hp === 0 || wild.staggerSpent) return { staggered: false };
+  if (boss || wild.hp === 0 || wild.staggerSpent) return { staggered: false };
   if (wild.hp * 10_000 > wild.maxHp * TAME_STAGGER_HP_BPS) return { staggered: false };
   wild.staggerSpent = 1;
   wild.staggerUntilTick = state.tick + TAME_STAGGER_TICKS;
@@ -152,6 +156,8 @@ export function snareThrowBlockedReason(
   if (snareItemId ? state.inventory[snareItemId] <= 0 : !activeSnare(state)) return 'Craft a Taming Snare first';
   const wild = findWild(state, creatureId);
   if (!wild || wild.hp <= 0) return 'Move closer to a wild creature';
+  const boss = dungeonBossFor(state.currentArea.key, wild.id);
+  if (boss) return `${boss.name} cannot be tamed.`;
   if (isOpeningTuftle(state, wild.id)) return 'Choose Help Tuftle to earn its trust.';
   if (distanceTo(state, wild) > range) return 'Move closer to a wild creature';
   return rosterBlockedReason(state, wild);
@@ -174,6 +180,8 @@ export function offerBlockedReason(state: GameState, creatureId: string, range =
   if (state.pendingRespawn) return 'Not right now';
   const wild = findWild(state, creatureId);
   if (!wild || wild.hp <= 0) return 'Move closer to a wild creature';
+  const boss = dungeonBossFor(state.currentArea.key, wild.id);
+  if (boss) return `${boss.name} ignores food.`;
   if (isOpeningTuftle(state, wild.id)) return 'Choose Help Tuftle to earn its trust.';
   if (distanceTo(state, wild) > range) return 'Move closer to offer food';
   if (wild.fleeUntilTick > state.tick) return 'It is too spooked to eat';

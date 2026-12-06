@@ -48,7 +48,7 @@ export const BRANNOC_ARMOUR_PRICE = 400;
 export const ARMOUR_REINFORCE_MAX_RANK = 3;
 export const ARMOUR_REINFORCE_BASE_COST = 120;
 
-export const BRANNOC_ARMOUR_STOCK: readonly string[] = EQUIPMENT.filter(item => item.quality === 'uncommon').map(item => item.id);
+export const BRANNOC_ARMOUR_STOCK: readonly string[] = EQUIPMENT.filter(item => item.quality === 'uncommon' && !item.templeRelic).map(item => item.id);
 
 /** Why this district keeper cannot serve right now, or null. */
 export function districtKeeperBlockedReason(state: GameState, npcId: NpcId): string | null {

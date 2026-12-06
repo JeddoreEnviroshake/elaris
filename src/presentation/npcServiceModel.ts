@@ -1,3 +1,6 @@
+import { magicAbility, type MagicAbility } from '../simulation/magicStatus';
+import { reattuneBlockedReason, reattuneCost, reattuneSpell, reattunableSpells } from '../simulation/spellGlyphs';
+import { chosenPaths } from '../simulation/spellMastery';
 import { BAG_ITEM_IDS, BAG_ITEM_LABELS, toolDefinition } from '../config/balance';
 import { commissionBoardOffers } from './commissionBoard';
 import { CREATURE_DEFINITIONS } from '../content/creatures';
@@ -146,7 +149,9 @@ function serviceOffers(state: GameState, service: NpcService, npcId: NpcId): rea
     case 'farm': return [...farmOffers(state), ...expeditionOffers(state), ...townResourceOffers(state, 'farm')];
     case 'church': return [potionOffer(state, 'church'), safeguardCharmOffer(state)];
     case 'armoury': return [...armourOffers(state), potionOffer(state, 'armoury')];
-    case 'magic-shop': return npcId === 'lyra-apprentice' ? [potionOffer(state, 'magic-shop')] : [...magicShopOffers(state), arcaneStudyOffer(state)];
+    case 'magic-shop': return npcId === 'lyra-apprentice'
+      ? [potionOffer(state, 'magic-shop'), ...reattuneOffers(state)]
+      : [...magicShopOffers(state), arcaneStudyOffer(state), ...reattuneOffers(state)];
     case 'tavern': return [...commissionBoardOffers(state, { kind: 'tavern' }), ...bramFishOffers(state), rumourOffer(state)];
     case 'arena': return kaelOffers(state);
   }
@@ -343,15 +348,15 @@ function kaelOffers(state: GameState): readonly NpcServiceOfferModel[] {
   const progress = kaelTrialProgress(state);
   if (progress) {
     const left = progress.deadlineDay - civicDay(state);
-    offers.push(offer('kael-trial-active', `${progress.definition.name} · ${progress.defeated}/${progress.definition.raiders} raiders`,
+    offers.push(offer('kael-trial-active', `${progress.definition.name} · ${progress.defeated}/${progress.definition.raiders} Hollow`,
       progress.expired ? 'Out of time. Report to clear it.' : `${left <= 0 ? 'Ends after this danger phase' : `${left + 1} danger phases left`} · pays ${progress.definition.reward} coins`,
-      [action('report-trial', 'Report', 'Report the trial to Kael', progress.done || progress.expired ? null : `${progress.defeated}/${progress.definition.raiders} raiders defeated`,
-        progress.done ? 'Collect the reward' : progress.expired ? 'Clear the expired trial' : 'Defeat more raiders first', () => reportTrial(state))]));
+      [action('report-trial', 'Report', 'Report the trial to Kael', progress.done || progress.expired ? null : `${progress.defeated}/${progress.definition.raiders} Hollow defeated`,
+        progress.done ? 'Collect the reward' : progress.expired ? 'Clear the expired trial' : 'Defeat more of the Hollow first', () => reportTrial(state))]));
   }
   for (const trial of KAEL_TRIALS) {
     const blocked = acceptTrialBlockedReason(state, trial.tier);
     offers.push(offer(`kael-trial-${trial.tier}`, `${trial.name} · ${trial.fee} coins`,
-      `Defeat ${trial.raiders} raiders anywhere within ${KAEL_TRIAL_DAYS + 1} danger phases · pays ${trial.reward} coins, and an Elarium for the first win each day`,
+      `Defeat ${trial.raiders} Hollow anywhere within ${KAEL_TRIAL_DAYS + 1} danger phases · pays ${trial.reward} coins, and an Elarium for the first win each day`,
       [action(`accept-trial-${trial.tier}`, 'Accept', `Accept the ${trial.name}`, blocked, blocked ?? `Pay ${trial.fee} coins to begin`, () => acceptTrial(state, trial.tier))]));
   }
   const drillCost = companionDrillCost(state);
@@ -747,6 +752,33 @@ function farmOffers(state: GameState): readonly NpcServiceOfferModel[] {
         unavailable,
         unavailable ?? `Score after purchase: ${state.coins - cost}`,
         () => orderTrainedCreature(state, definition.speciesId),
+      )],
+    );
+  });
+}
+
+/**
+ * Re-attuning (magic-and-tools-plan.md, Phase 3b): coins clear a spell's
+ * picked paths so its ranks can be spent again at a Workbench. One row per
+ * spell that has a path; nothing shows until one does.
+ */
+function reattuneOffers(state: GameState): NpcServiceOfferModel[] {
+  return reattunableSpells(state).map(spell => {
+    const label = magicAbility(spell as MagicAbility).label;
+    const cost = reattuneCost(state, spell);
+    const blocked = reattuneBlockedReason(state, spell);
+    const paths = chosenPaths(state, spell).map(option => option.label).join(', ');
+    return offer(
+      `reattune-${spell}`,
+      `Re-attune ${label} · ${cost} coins`,
+      `Clears ${paths}. Choose its paths again at a Workbench. Glyphs stay set.`,
+      [action(
+        `reattune-${spell}`,
+        `Re-attune${blocked === null ? ` · score → ${state.coins - cost}` : ''}`,
+        `Re-attune ${label}`,
+        blocked,
+        blocked ?? `Clear ${label}'s paths for ${cost} coins`,
+        () => reattuneSpell(state, spell),
       )],
     );
   });

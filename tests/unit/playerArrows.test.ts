@@ -22,7 +22,7 @@ function world(): GameState {
   return state;
 }
 function raider(state: GameState, offsetX: number, offsetY = 0): RaiderState {
-  const enemy: RaiderState = { id: `raider-${state.raiders.length}`, kindId: 'scavenger', x: 600 + offsetX, y: 600 + offsetY, hp: 100, maxHp: 100, level: 1, targetBuildingId: null, nextAttackTick: 0 };
+  const enemy: RaiderState = { id: `raider-${state.raiders.length}`, kindId: 'drifter', x: 600 + offsetX, y: 600 + offsetY, hp: 100, maxHp: 100, level: 1, targetBuildingId: null, nextAttackTick: 0 };
   state.raiders.push(enemy);
   return enemy;
 }
@@ -34,6 +34,22 @@ function portable(state: GameState, version = SAVE_SCHEMA_VERSION) {
 }
 
 describe('directional bow arrows', () => {
+  it('can shoot over a knee-high Scavenger or target its body', () => {
+    const levelShot = world();
+    const missed = raider(levelShot, 32);
+    missed.kindId = 'scavenger';
+    fireDirectionalArrow(levelShot, { x: 1, y: 0 });
+    run(levelShot, 32);
+    expect(missed.hp).toBe(100);
+
+    const aimedShot = world();
+    const target = raider(aimedShot, 32);
+    target.kindId = 'scavenger';
+    const aim = autoTargetArrowAim(aimedShot, { x: 1, y: 0 });
+    fireDirectionalArrow(aimedShot, aim.direction, aim.pitchDegrees);
+    run(aimedShot, 32);
+    expect(target.hp).toBeLessThan(100);
+  });
   it.each(['arrow', 'lightning'] as const)('aims an elevated %s down toward a selected ground enemy', (kind) => {
     const state = world(), enemy = raider(state, 48); state.player.elevation = 2200;
     const aim = autoTargetArrowAim(state, { x: 1, y: 0 }, 0, { kind: 'raider', id: enemy.id }, playerShotRangePx(state), kind);

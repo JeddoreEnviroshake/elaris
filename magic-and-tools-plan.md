@@ -1,5 +1,96 @@
 # Magic and Tools Expansion Plan
 
+## Status — 2026-12-06: colour echoes (deployed)
+
+Signature colours now tint all seven spells and each carries a small echo of
+one glyph (Verdant→Ward, Ember→Blood, Frost→Quiet, Storm→Reach,
+Gilded→Siphon). A socketed glyph replaces its echo. Numbers are in
+`src/content/glyphs.ts`; the table is in `docs/continuation-notes.md`. Colours
+are no longer purely cosmetic: watch for one being an obvious pick. Deployed
+2026-12-06 (live entry `index-BDUSZz2l.js`), not committed.
+
+## Status — 2026-12-06: menu Magic tab (deployed)
+
+The player menu's **Magic** tab embeds the spellbook (everything it can do)
+plus each spell's full path tree, how ranks / glyphs / re-attuning /
+signatures work, every glyph and every colour unlock. Deployed 2026-12-06 (live entry
+`index-DSXznyR6.js`), not committed.
+
+## Status — 2026-12-06: Phase 3b deployed
+
+**Phase 3b (glyphs, re-attuning, signatures) deployed 2026-12-06 (live entry
+`index-Blm46tCM.js`) — not committed, not yet played.** Save schema 140 / content 110 (migration 139 adds
+`glyphStash: {}`; a spell's mastery entry gains optional `glyphs`, `tint`,
+`name`). Data in `src/content/glyphs.ts`, commands in
+`src/simulation/spellGlyphs.ts`, all surfaced in the spellbook.
+
+- **Glyph recipes are found paper**, like spell scrolls: carried-blueprint
+  items (`siphon-glyph`, `ward-glyph`, `blood-glyph`, `quiet-glyph`,
+  `reach-glyph`) registered at a Workbench. Pools: Quiet from thicket nodes,
+  Ward from mountain nodes and raiders, Blood from raiders (epic), Siphon and
+  Reach from storm caches and site strongboxes. Never drafted, sold, sent home
+  or handed out by a fallback pool. The plan's "enchanter's resident
+  questline" source was not built; found paper keeps the rebuilding
+  questlines untouched.
+- **Crafting:** in the spellbook's Glyphs section at a Workbench, from bag
+  materials (arcane dust plus a creature part). Crafted glyphs wait in a stash
+  (up to 9 of each).
+- **Slots:** Rank II opens one, Rank III a second. Set and remove at a
+  Workbench, out of combat; removing returns the glyph to the stash.
+  - Siphon: +2 MP when the spell defeats an enemy.
+  - Ward: casting grants a 0.5 s shield, then rests 3 s (Chain, Nova, Meteor).
+  - Blood: a mana shortfall is paid at 2 HP per MP; refunded if the cast fails.
+  - Quiet: hits don't stir calm creatures.
+  - Reach: +25% range (Bolt, Chain, Fireball, Meteor).
+- **Re-attuning:** the magic shop's keepers (Selene, Lyra) offer "Re-attune"
+  for 30 coins per chosen path. It clears the paths, keeps glyphs and uses,
+  and is closed when the shop's keepers are dead or furious.
+- **Signatures:** a per-spell tint (Verdant / Ember / Frost / Storm unlocked
+  by the matching temple guardian, Gilded by any Rank III) colours rings,
+  impacts and arcs; a custom name (letters, digits, spaces, `'` and `-`, up to
+  20) shows on the cast button and hit lines.
+- Tests: `tests/unit/spellGlyphs.test.ts` (7), a second test in
+  `tests/e2e/spell-mastery.spec.ts`.
+
+## Status — 2026-12-06: Phase 3 deployed
+
+**Phase 3 (earning) deployed 2026-12-06 — not committed, not yet played.**
+Save schema 139 / content 109 (migration 138 adds `spellMastery: {}` and marks
+the scroll of every already-earned spell as known). Phase 2 (Air Temple, the
+rest of the spell table) is still unbuilt, so Phase 3 covers the seven spells
+that exist.
+
+- **Mastery ranks:** `state.spellMastery[spell] = { uses, paths }`. Uses are
+  landed hits on enemies (Bolt, Fireball, area spells; burn ticks excluded),
+  casts in combat (Shield) and seconds aloft (Levitation). Thresholds and paths
+  are data in `src/content/spellPaths.ts`; logic in
+  `src/simulation/spellMastery.ts`. A toast says when a rank opens; the 📖
+  button reads 📖! while a pick waits.
+- **Paths:** picked in the spellbook while a Workbench (own or Elaris public)
+  is in reach (`src/simulation/spellPathChoice.ts`). One-way until re-attuning
+  (Phase 3b). `spellBalance(state)` / `boltBalance(state)` fold the picks into
+  the published numbers, so every caster, the rune bar and the spellbook agree;
+  Admin still edits the raw balance. Behaviour paths: Meteor Shower (three
+  meteors), Meteor Impact (stun instead of burn), Flame Nova Phoenix (heal per
+  hit), Shield Mending (heal on cast). Fireball paths never lower damage per MP
+  (Fire Temple tuning).
+- **Workbench, not lectern:** studying scrolls and picking paths both happen
+  at a Workbench, the same place blueprints are registered. No new building.
+- **Spell scrolls:** `chain-lightning-scroll`, `flame-nova-scroll`,
+  `meteor-scroll` are carried-blueprint items, so they take a bag slot, draw
+  raiders, drop on death and store like blueprints. Registering one at a
+  Workbench teaches the spell; a storm cache teaches on the spot. Pools:
+  Flame Nova from mountain nodes and raiders; Meteor from raiders and storm
+  caches; Chain Lightning from storm caches and site strongboxes. Scrolls are
+  never drafted, sold (Selene's Arcane Study), sent home by expeditions or
+  handed out by a fallback pool.
+- **Resident teachers:** `src/simulation/spellTeachers.ts`. Kael teaches Flame
+  Nova the first time you talk to him after his homecoming; Vaela (Sylvaren
+  lyceum) teaches Chain Lightning. Furious residents and ghosts don't teach.
+  Meteor is scroll-only.
+- Tests: `tests/unit/spellMastery.test.ts` (11), `tests/e2e/spell-mastery.spec.ts`
+  (dev-chrome, GPU config).
+
 ## Status — 2026-11-22
 
 **Phase 1 built locally (not committed, not deployed).** Save schema 118 /
@@ -42,7 +133,8 @@ so non-mages get area damage and the first-person world has more to do.
   One rune is selected at a time; keys 6–9 map to unlocked runes in bar order.
 - `src/simulation/magicAbilities.ts` casts the selected rune. Bolt and Fireball
   fly as projectiles from `src/simulation/playerArrows.ts`.
-- The Air Temple (`src/content/temples.ts`, "The Storm Crown") grants no rune yet.
+- The Air Temple (`src/content/temples.ts`, "The Storm Crown") grants no rune yet. Its reward
+  is **Gale** (wind-dash, confirmed 2026-12-06), not Thunderclap; see `elemental-temples-plan.md`.
 - Mana pool, Magic / Mana / Mana Regeneration stats
   (`src/simulation/characterProgression.ts`), Magic Staff (1 MP per swing,
   adds spell power), and arcane equipment with mana bonuses already exist.
@@ -146,21 +238,98 @@ balance sliders.
 | Water | ★Frost Breath | cone | Channel; chills, low damage |
 | Water | Shield | self buff | Existing |
 | Water | ★Healing Circle | zone | Heals the caster (and party online) per second |
-| Air | ★Thunderclap | self | Damage + knockback; the Air Temple reward |
+| Air | ★Thunderclap | self | Damage + knockback; from a scroll or a resident (Air's temple reward is Gale) |
+| Air | Gale | dash | About 5 tiles for 15 MP; the Air Temple reward; opens the backtrack secrets |
 | Air | Gust | cone | Big knockback; clears poison fog in the cone briefly |
 | Air | Featherfall | toggle | No fall damage, slow descent |
 | Air | Haste | self buff | +speed for 8 s |
 
-### Spell ranks
+### Spell upgrades (proposed 2026-12-06)
 
-Each spell has ranks I–III. Rank-ups come from **casting experience** (a
-per-spell use counter, integer) or a rare **tome**. Ranks change numbers only:
-radius, damage, duration, extra chain hops. No new rules per rank.
+Goal: two players with the same spell at the same rank can play it very
+differently. Upgrades change **behaviour**, not mostly power. The Magic stat
+and staff spell power already scale damage ("one stat per promise"), so ranks
+add little or no raw damage.
+
+Three layers, each earned a different way:
+
+| Layer | What it gives | How it is earned |
+|---|---|---|
+| Mastery ranks I → II → III | A choice point | Per-spell integer counter that counts **hits on real enemies** only (casting into the air does not count). A rare tome can grant one rank. |
+| Paths | One pick per rank that changes how the spell behaves | Free; chosen at a lectern when the rank opens |
+| Glyphs | Swappable modifiers that work on any spell; one slot opens per rank-up (0 / 1 / 2) | Crafted at the workbench from temple materials and trophies, using found glyph recipes (blueprint rule) |
+
+Coins never buy power ("earned, not purchased"). Coins pay for **re-attuning**
+a path at a resident and for cosmetics, a repeatable coin sink.
+
+#### Paths
+
+The table below was the first sketch. The built list (every spell, numbers
+included) lives in `src/content/spellPaths.ts`; chill-based paths such as
+Conductor and zone paths such as Scorched Earth wait for chill and zones.
+
+Each pick is a trade-off, never a straight upgrade. Picks are 2–3 cards, not
+free sliders (sliders collapse into one correct build and read badly on a
+phone). Starting examples:
+
+| Spell | Rank II | Rank III |
+|---|---|---|
+| Meteor | **Shower** (3 small, scattered) / **Cataclysm** (one huge, longer telegraph) / **Swift** (half telegraph, smaller radius) | **Scorched Earth** (leaves a burn zone) / **Impact** (knockback instead of burn) |
+| Chain Lightning | **Forked** (more hops, less each) / **Focused** (2 hops, damage grows per hop) | **Static** (stuns the last target) / **Conductor** (prefers chilled targets) |
+| Flame Nova | **Wide** (bigger ring, weaker) / **Inferno** (small ring, stronger burn) | **Phoenix** (heals per enemy hit) / **Rocket** (launches you up; combos with Levitation) |
+| Levitation | **Glide** / **Long hover** | — |
+| Shield | **Reflect** / **Absorb to mana** | — |
+| Blink | **Two short hops** / **One long hop** | — |
+
+Trade-off axes to build paths and glyphs from: power vs. mana cost; size vs.
+speed (radius vs. telegraph or cast time); one big hit vs. many small ones;
+instant vs. lingering zone; damage vs. status potency; cooldown vs. charges
+(2 stored casts, slower recharge); range vs. area; mana vs. HP cost.
+
+#### Glyphs
+
+Starting set: **Echo** (recast at 40% one second later), **Siphon** (mana back
+on kill), **Tether** (pulls enemies toward the impact), **Ward** (cast also
+gives a small shield), **Quiet** (enemies don't aggro from it), **Blood** (cast
+from HP when out of mana). Glyph crafting and re-attuning are restored by a
+returning resident's questline (an enchanter), keeping the gradual rebuilding
+of Elaris.
+
+#### Spell signature
+
+Cosmetic identity: a tint or trail per spell, plus a custom variant name
+("Ash Rain" instead of "Meteor II-Shower"). Signatures are unlocked from
+temples and achievements, not the shop.
+
+#### Element reactions
+
+Statuses react across spells, so the 4-slot loadout becomes the build:
+Gust spreads burn, Ice Shard on a burning target makes a blinding steam cloud,
+Chain Lightning hits harder on chilled targets. This may matter more for
+"uniquely mine" than any single spell's paths.
+
+#### Guardrails
+
+- **Telegraphs survive every path.** Shower, Swift and Echo still show
+  readable rings; wind-ups stay dodgeable. Homing paths stay missable (locks
+  guide, never guarantee).
+- **Lag budget.** Every path and glyph states its cost. Keep the 8-target
+  cap, cap active zones per player, and Echo never stacks with Shower.
+- **Temples key on element, not exact behaviour.** A path must never
+  soft-lock a puzzle (Fire is tuned around Fireball spending all MP at 40 max
+  MP).
+- **Readable online.** Each path changes the visual (colour, shape, count).
+  Effects stay on the `worldLight` pool.
+- **Wands** found in loot may carry a random path, so players can try one
+  before committing.
+- **Save shape.** Per spell: rank, one choice index per rank, glyph ids, all
+  small integers, with a migration. Deterministic for the host.
+- Every path and glyph number goes on the Admin balance sliders.
 
 ## 5. How spells are earned
 
-- **Temples:** each temple grants its element's headline spell (Air:
-  Thunderclap).
+- **Temples:** each temple grants its element's headline spell (Air: Gale,
+  decided 2026-11-18 and confirmed 2026-12-06).
 - **Residents:** rebuilding questlines teach one spell each (keeps the agreed
   gradual rebuilding of Elaris). Furious residents refuse to teach, as Lyra
   already does.
@@ -192,10 +361,15 @@ recipes are found blueprints.
    status effects, telegraph ring rig. Ship Chain Lightning, Flame Nova and
    Meteor (one chain, one self, one ground spell). Unit tests per shape;
    e2e cast spec on the GPU Playwright config.
-2. **Air Temple + element sets** — Thunderclap as the Air reward, then the rest
+2. **Air Temple + element sets** — Gale as the Air reward (✅ built 2026-12-06; Thunderclap from a scroll or resident), then the rest
    of the table. Admin balance sliders for every spell row.
 3. **Earning** — spell scrolls on counters, lectern study, resident teachers,
-   ranks from cast counters.
+   mastery ranks from hit counters, paths chosen at the lectern.
+3b. **Glyphs** — glyph recipes + crafting, one glyph slot per rank-up
+   (0 / 1 / 2), re-attuning for coins, spell signatures. Deployed
+   2026-12-06; recipes are found paper rather than a questline.
+3c. **Element reactions** — only after paths have shipped and been phone
+   tested.
 4. **Tools** — spear, hand shield, bombs and potions first; wands, grappling
    hook, lantern, spyglass after.
 
@@ -207,3 +381,8 @@ Each phase ends with a deploy and the user's phone test before the next.
 - AoE on resources: **no** harvesting by area spells.
 - Loadout size: **4** slots.
 - Loadout swaps: **outside danger phases and combat only**.
+- Re-attuning a path: **coins at a resident** (alternatives: free, or never).
+- Glyph slots: **one per rank-up** — 0 at Rank I, 1 at Rank II, 2 at Rank III
+  (decided 2026-12-06).
+- Element reactions: **after paths ship**, as their own phase (decided
+  2026-12-06).

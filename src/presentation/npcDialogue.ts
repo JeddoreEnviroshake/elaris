@@ -5,9 +5,9 @@ import { hasElarisFallen } from '../simulation/elarisFall';
 import { performProtectionAction, performResidentAction, performMaraAction, maraChapterStep, protectionChapterStep, residentChapterStep } from '../simulation/restoration';
 import { lyraLocation, performLyraTempleAction } from '../simulation/temples';
 import { unlockMagic } from '../simulation/magicStatus';
+import { teachSpellOnMeeting } from '../simulation/spellTeachers';
 import { lyraTempleChapterOpen } from '../content/lyraTempleChapter';
-import { beginNpcFight } from '../simulation/npcCombat';
-import { ghostLine, npcAngerLine, npcIsDead, npcIsHostile, npcServiceBlockedReason } from '../simulation/npcConsequences';
+import { ghostLine, npcAngerLine, npcIsDead, npcServiceBlockedReason } from '../simulation/npcConsequences';
 import { npcCanGiveMissions, lyraMissionObjective } from '../simulation/npcQuestLocations';
 import { RESIDENT_CHAPTERS } from '../content/residentRestoration';
 
@@ -31,8 +31,7 @@ export interface DialogueView {
 export type DialogueChoiceResult =
   | { readonly kind: 'view'; readonly view: DialogueView }
   | { readonly kind: 'open-service'; readonly npcId: NpcId; readonly service: NpcService }
-  | { readonly kind: 'close' }
-  | { readonly kind: 'fight'; readonly npcId: NpcId; readonly ok: boolean; readonly message: string };
+  | { readonly kind: 'close' };
 
 export interface DialogueStartContext {
   readonly recentPurchaseService?: NpcService;
@@ -65,17 +64,16 @@ export class NpcDialogueController {
       || (npcId === 'selene-arcanist' && !npcIsDead(state, 'lyra-apprentice') && lyraLocation(state) === 'sylvaren');
     const learnedBolt = meetsLyra && (ghost || !npcServiceBlockedReason(state, npcId)) && unlockMagic(state, 'lightning');
     if (learnedBolt) state.selectedMagic = 'lightning';
+    // Resident teachers: a resident home again teaches their spell once.
+    const taught = learnedBolt ? null : teachSpellOnMeeting(state, npcId);
     const view = this.view();
+    if (taught) return { ...view, text: `${taught.line}\n\n${taught.spell} learned! It is in your spellbook.\n\n${view.text}` };
     return learnedBolt ? { ...view, text: `Lyra guides a spark into your palm. “Your first spell: Bolt. Aim, then let it fly.”\n\nBolt learned!\n\n${view.text}` } : view;
   }
 
   choose(choiceId: string): DialogueChoiceResult {
     const active = this.requireActive();
     if (npcIsDead(active.state, active.npcId) && (!npcCanGiveMissions(active.state, active.npcId) || active.node.id === 'ghost')) return { kind: 'close' };
-    if (choiceId === 'attack-resident') {
-      if (npcIsDead(active.state, active.npcId)) return { kind: 'close' };
-      return { kind: 'fight', npcId: active.npcId, ...beginNpcFight(active.state, active.npcId) };
-    }
     const definition = dialogueDefinition(npcDefinition(active.npcId).dialogueId);
     const choice = active.node.choices.find((candidate) => candidate.id === choiceId
       && (candidate.conditions ?? []).every((condition) => conditionMatches(condition, active)));
@@ -155,9 +153,7 @@ ${view.text}` } };
         .filter((choice) => (choice.conditions ?? []).every((condition) => conditionMatches(condition, active))
           && (!ghost || choice.action && ['resident-restoration', 'protection-restoration', 'mara-restoration', 'lyra-temple', 'close-dialogue'].includes(choice.action.kind))
           && !(choice.action?.kind === 'open-service' && npcServiceBlockedReason(active.state, npc.id)))
-        .map(choice => ({ id: choice.id, label: anger && choice.action?.kind === 'open-service' ? 'Browse services' : choice.label }))
-        .concat(npcIsDead(active.state, npc.id) ? [] : [{ id: 'attack-resident', label: npcIsHostile(active.state, npc.id)
-          ? `Continue fighting ${npc.name}` : `Attack ${npc.name} — death is permanent` }]),
+        .map(choice => ({ id: choice.id, label: anger && choice.action?.kind === 'open-service' ? 'Browse services' : choice.label })),
     };
   }
 

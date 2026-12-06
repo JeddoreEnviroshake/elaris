@@ -1,4 +1,5 @@
-import { advanceMagic, isLevitating } from './magicStatus';
+import { advanceMagic, galeDashing, isLevitating, spellBalance } from './magicStatus';
+import { GALE } from '../content/spells';
 import { advanceNpcCombat } from './npcCombat';
 import { reconcileCodexDiscoveries } from './codex';
 import { SLOW_WALK_FACTOR, TILE_SIZE, WORLD_PX } from '../config/platform';
@@ -14,7 +15,7 @@ import { resolveTownMovement } from './town';
 import { advanceFurnaces } from './processing';
 import {
   authoredPlatformsAt, boundaryStepBlockedAt, buildVerticalIndex, floorAt, stairStepBlockedAt, surfacesAt,
-  BODY_HEIGHT, COYOTE_TICKS, GRAVITY, JUMP_BUFFER_TICKS, JUMP_VELOCITY, LEVITATION_LIFT, MAX_FALL_SPEED, STEP_UP,
+  BODY_HEIGHT, COYOTE_TICKS, GRAVITY, JUMP_BUFFER_TICKS, JUMP_VELOCITY, MAX_FALL_SPEED, STEP_UP,
   type VerticalIndex,
 } from './verticalMovement';
 import { buildOccupancy, type Occupancy } from './environmentProgress';
@@ -35,7 +36,10 @@ import { advanceOpeningFog } from './openingFog';
 import { advanceSiteSearch, discoverNearbySites, siteById, type SiteSearchResult } from './sites';
 import { advanceCommissions, recordCommissionSearch } from './commissions';
 import { advanceFishing, type FishingEvent } from './fishing';
-import { advanceTemples, templeJumpNeedsRecovery, templeRespawnPoint, templeTileBlocked, templeTileBridged, templeTileJumpable, tryTemplePush } from './temples';
+import {
+  advanceTemples, templeFlowPush, templeTileWindWall, templeJumpNeedsRecovery, templeRespawnPoint, templeTileBlocked, templeTileBridged, templeTileDrowns,
+  templeTileFlooded, templeTileJumpable, templeTileUnsafeFooting, tryTemplePush,
+} from './temples';
 import { worldPlatforms, silverfallMissedJump } from './silverfall';
 import { SILVERFALL } from '../content/silverfall';
 import { platformContains, platformTopAt } from '../content/templeElevation';
@@ -314,7 +318,13 @@ export function stepMovement(
   const sprintSpent = state.player.stamina !== staminaBeforeSprint;
 
   if (intent.continuous) movement.slow = intent.slow;
-  advanceFreeMovement(state, intent, Math.max(0, stepMs), sprinting, movement);
+  // Mid-Gale the dash carries the player; their own steps and any wind or current wait.
+  if (galeDashing(state)) advanceGale(state, movement);
+  else {
+    if (state.galeDash) delete state.galeDash;
+    advanceFreeMovement(state, intent, Math.max(0, stepMs), sprinting, movement);
+    if (state.templeInstance) advanceTempleFlow(state);
+  }
   advanceVertical(state, movement);
   const exposureStartedAtTick = state.dangerExposureStartedAtTick;
   const hpBeforeExposure = state.player.hp;
@@ -363,6 +373,8 @@ interface StepContext {
   allowance: number;
   /** Walkability by tile, memoised for the pixels stepped in one tick. */
   tiles: Map<string, boolean>;
+  /** A Gale dash: airborne over water and gaps, straight through wind walls. */
+  gale?: boolean;
 }
 
 /**
@@ -466,6 +478,43 @@ function advanceFreeMovement(
   }
 }
 
+/**
+ * One tick of a Gale dash: move toward where the dash should be by now, through
+ * the same collision as walking (airborne, and wind walls let it pass). Stone,
+ * a closed door or the world edge ends it early.
+ */
+function advanceGale(state: GameState, movement: GridMovementState): void {
+  const dash = state.galeDash!;
+  const elapsed = Math.min(GALE.ticks, state.tick - dash.startTick);
+  const along = Math.floor(elapsed * GALE.distancePx / GALE.ticks);
+  const wantX = dash.originX + Math.round(dash.dx * along / 1000) - state.player.x;
+  const wantY = dash.originY + Math.round(dash.dy * along / 1000) - state.player.y;
+  const context: StepContext = {
+    occupancy: buildOccupancy(state.buildings), vertical: buildVerticalIndex(state.buildings, worldPlatforms(state)), tiles: new Map(),
+    feet: state.player.elevation ?? 0, allowance: 0, gale: true,
+  };
+  resetGridMovement(movement);
+  const areaKey = state.currentArea.key;
+  const movedX = stepAxis(state, true, wantX, context);
+  const movedY = state.currentArea.key === areaKey ? stepAxis(state, false, wantY, context) : 0;
+  if (state.currentArea.key !== areaKey || movedX !== wantX || movedY !== wantY) delete state.galeDash;
+}
+
+/**
+ * Temple currents carry the player after their own step, through the same
+ * collision, so a current presses you against a wall rather than through it.
+ */
+function advanceTempleFlow(state: GameState): void {
+  const push = templeFlowPush(state, isLevitating(state));
+  if (!push.x && !push.y) return;
+  const context: StepContext = {
+    occupancy: buildOccupancy(state.buildings), vertical: buildVerticalIndex(state.buildings, worldPlatforms(state)), tiles: new Map(),
+    feet: state.player.elevation ?? 0, allowance: 0,
+  };
+  stepAxis(state, true, push.x, context);
+  stepAxis(state, false, push.y, context);
+}
+
 /** Step whole pixels along one axis until done or blocked; returns the signed distance moved. */
 function stepAxis(state: GameState, horizontal: boolean, pixels: number, context: StepContext): number {
   const player = state.player;
@@ -524,12 +573,15 @@ function tileAllows(state: GameState, tileX: number, tileY: number, context: Ste
   let allowed = context.tiles.get(key);
   if (allowed === undefined) {
     const terrain = terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, tileX, tileY);
-    const water = terrain === 'shallow-water' || terrain === 'deep-water';
+    // A flooded temple pool is deep water over its floor.
+    const flooded = !!state.templeInstance && templeTileFlooded(state, tileX, tileY);
+    const water = terrain === 'shallow-water' || terrain === 'deep-water' || flooded;
     // Off the ground (a jump or Levitation) the player passes over water; temples keep theirs solid.
-    allowed = (water && (isLevitating(state) || (context.feet > 0 && (!state.templeInstance || templeTileJumpable(state, tileX, tileY)))))
-      || terrainAllows(terrain, state.player.traversalMode ?? 'foot');
+    allowed = (water && (isLevitating(state) || context.gale || (context.feet > 0 && (!state.templeInstance || templeTileJumpable(state, tileX, tileY)))))
+      || (!flooded && terrainAllows(terrain, state.player.traversalMode ?? 'foot'));
     // Temple parts: closed doors, barriers and blocks are solid; a lowered bridge spans the chasm.
-    if (state.templeInstance) allowed = !templeTileBlocked(state, tileX, tileY) && (allowed || templeTileBridged(state, tileX, tileY));
+    if (state.templeInstance) allowed = !templeTileBlocked(state, tileX, tileY) && (allowed || templeTileBridged(state, tileX, tileY))
+      && (!!context.gale || !templeTileWindWall(state, tileX, tileY));
     context.tiles.set(key, allowed);
   }
   return allowed;
@@ -590,7 +642,7 @@ function advanceVertical(state: GameState, movement: GridMovementState): void {
       .map(p => platformTopAt(p, player.x / TILE_SIZE, player.y / TILE_SIZE)).filter(top => top > STEP_UP);
     if (embedded.length) feet = Math.max(...embedded);
   }
-  if (levitating && player.hoverElevation === undefined) player.hoverElevation = feet + (state.gameBalance.spells?.levitation.liftMilliblocks ?? LEVITATION_LIFT);
+  if (levitating && player.hoverElevation === undefined) player.hoverElevation = feet + spellBalance(state).levitation.liftMilliblocks;
   if (!levitating && player.hoverElevation !== undefined) delete player.hoverElevation;
   let velocity = player.verticalVelocity ?? 0;
 
@@ -632,14 +684,19 @@ function advanceVertical(state: GameState, movement: GridMovementState): void {
   movement.grounded = grounded;
   writeVertical(state, Math.max(0, next), velocity);
 
+  // Mid-Gale the player is airborne: footing is judged where the dash ends.
+  if (galeDashing(state)) return;
   const missedTempleJump = !levitating && (templeJumpNeedsRecovery(state, Math.max(0, next)) || silverfallMissedJump(state, Math.max(0, next)));
   if (!grounded && !missedTempleJump) return;
   const elevation = Math.max(0, next);
   const tileX = Math.floor(player.x / TILE_SIZE), tileY = Math.floor(player.y / TILE_SIZE);
-  const onFoot = !missedTempleJump && (elevation > 0 || templeTileBridged(state, tileX, tileY)
+  // Rising temple water (or a gate closing on you) takes the footing away too.
+  const drowned = elevation === 0 && !!state.templeInstance && templeTileDrowns(state, tileX, tileY);
+  const onFoot = !missedTempleJump && !drowned && (elevation > 0 || templeTileBridged(state, tileX, tileY)
     || terrainAllows(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, tileX, tileY), 'foot'));
   if (onFoot) {
-    movement.lastSafe = { areaKey: state.currentArea.key, x: player.x, y: player.y, elevation };
+    // A lava crust melts again, water rises, a float sinks: a fall returns you to the stone you stepped off.
+    if (!templeTileUnsafeFooting(state, tileX, tileY)) movement.lastSafe = { areaKey: state.currentArea.key, x: player.x, y: player.y, elevation };
     return;
   }
   // Came down in water: back to the last footing, like a missed courtyard jump.

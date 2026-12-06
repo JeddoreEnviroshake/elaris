@@ -6,7 +6,7 @@ import { Sculpt, surface, type Point } from './characterSculpt';
 export interface FurnitureMotion { readonly object:THREE.Object3D; readonly kind:'float'|'rune'|'flame'|'banner'; readonly baseY:number; readonly phase:number }
 
 /** Original furniture, built to the authoritative collider and merged per motion group. */
-export function buildCraftedFurniture(root:THREE.Group,prefab:InteriorPropPrefab,colors:{accent:number;glow:number}):FurnitureMotion[] {
+export function buildCraftedFurniture(root:THREE.Group,prefab:InteriorPropPrefab,colors:{accent:number;glow:number}, hearthLit = true):FurnitureMotion[] {
   const s=new CraftGeometry(),motions:FurnitureMotion[]=[],size=INTERIOR_PROP_FOOTPRINTS[prefab];
   const box=s.box.bind(s),iron=(at:Point,dimensions:Point,color=C.iron)=>s.box(at,dimensions,color,[0,0,0],true);
   const animate=(object:THREE.Object3D,kind:FurnitureMotion['kind'],phase=0):void=>{
@@ -32,7 +32,7 @@ export function buildCraftedFurniture(root:THREE.Group,prefab:InteriorPropPrefab
       box([0,.25,.06],[width*.68,.06,depth*.53],0x3b3028);
       for(const x of [-.24,.16]) {
         s.add(new THREE.CylinderGeometry(.075,.09,.55,7),C.wood,[x,.28,.02],[1,1,1],[Math.PI/2,.35,0]);
-        glow([x,.47,.10],.20,0xe9b66e);
+        if (hearthLit) glow([x,.47,.10],.20,0xe9b66e);
       }
       s.add(new THREE.CylinderGeometry(width*.20,width*.42,.62,4).rotateY(Math.PI/4),0x8b7960,[0,1.58,-.09],[1,1,depth/width]);
       box([0,2.03,-.12],[width*.33,.43,depth*.48],C.dark);

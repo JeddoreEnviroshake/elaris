@@ -1,6 +1,6 @@
 import { INTERACTION_RANGE_PX } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
-import { interiorDefinitionById } from '../content/interiors';
+import { townInteriorDefinition } from '../content/interiors';
 import { npcDefinition, type NpcId } from '../content/npcs';
 import type { RestorationTarget } from '../content/residentRestoration';
 import { TOWN_BUILDINGS } from '../content/townBuildings';
@@ -19,7 +19,7 @@ const GHOST_TARGETS = new Map<NpcId, RestorationTarget>();
 const HOME_TARGETS = new Map<NpcId, RestorationTarget>();
 for (const building of TOWN_BUILDINGS) {
   if (building.areaKey !== '0,0') continue;
-  const interior = interiorDefinitionById(building.interiorId);
+  const interior = townInteriorDefinition(building);
   const hotspot = interior.hotspots.find(point => point.kind === 'service' && point.npcId === building.npcId);
   if (!hotspot) continue;
   const at = { areaKey: '0,0', tileX: Math.floor(building.footprint.tileX + hotspot.x), tileY: Math.floor(building.footprint.tileY + hotspot.y) };

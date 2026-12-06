@@ -29,6 +29,10 @@ export function hasElarisFallen(state: GameState): boolean {
   return state.restoration.fallenAtTick !== null || state.player.level > ELARIS_LAST_SAFE_LEVEL;
 }
 
+export function isMaraForgeLit(state: GameState): boolean {
+  return !npcIsDead(state, 'mara-smith') && (!hasElarisFallen(state) || state.restoration.maraStage === 'returned');
+}
+
 /**
  * Every resident is home: each core Elaris shop stands in the civic ledger.
  * This opens the three reunion quests (elaris-protections-plan.md).

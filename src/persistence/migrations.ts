@@ -1,6 +1,7 @@
 import { EQUIPMENT, EQUIPMENT_SLOTS, type EquipmentSlot } from '../content/equipment';
 import { createResidentChapters, RESIDENT_CHAPTERS } from '../content/residentRestoration';
 import { createElementalTempleState, TEMPLE_IDS, templeDefinition } from '../content/temples';
+import { initialPartState } from '../simulation/templeParts';
 import { LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
 import { createArcaneStormState, createCartDockState, createInitialState, createLogisticsHubState, createNpcMemoryState, createQuestProgressState, createRegionalProgressState, createWorkerHousingState, createWorkerProducerState, createWoodlotPlanterState, type Facing } from '../simulation/state';
 import { AREA_TIERS } from '../config/areaGates';
@@ -15,7 +16,7 @@ import type { PortableSave } from './types';
 import { SAVE_VERSION } from './types';
 import {
   BAG_ITEM_IDS, createDefaultGameBalance, DANGER_PHASE_SECONDS, RESOURCE_BALANCE, RESOURCE_NODE_KINDS, RESOURCE_STACK_SIZE,
-  STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, WALL_MATERIAL_IDS,
+  STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, WALL_MATERIAL_IDS, upgradeDrifterTiming,
 } from '../config/balance';
 import { DANGER_THREAT_IDS } from '../content/dangerThreats';
 import {
@@ -53,8 +54,13 @@ import { PROTECTION_CHAPTERS, createProtectionChapters } from '../content/elaris
 
 const PROTECTION_CIVIC_IDS = PROTECTION_CHAPTERS.map(chapter => chapter.civicId);
 import { MAGIC_ABILITY_IDS, MAGIC_LOADOUT_SLOTS } from '../simulation/magicStatus';
-import { AREA_SPELL_IDS, isAreaSpell } from '../content/spells';
+import { AREA_SPELL_IDS, SPELL_SCROLL_FOR, isAreaSpell } from '../content/spells';
+import { SPELL_MASTERY, isMasterySpell } from '../content/spellPaths';
+import { GLYPH_STASH_CAP, SPELL_NAME_PATTERN, isGlyphId, isSignatureTintId } from '../content/glyphs';
 import { HIGHLAND_TRIAL_AREA } from '../content/highlandFormations';
+import { isStillwaterCausewayArea, STILLWATER_CAUSEWAY } from '../content/stillwaterCauseway';
+import { SOUTHWATCH_BREAKER, SOUTHWATCH_VAULT } from '../content/dungeons';
+import { createSouthwatchBreaker } from '../simulation/areas';
 
 /**
  * Save migrations. Each entry upgrades a save from version N to N+1. The chain
@@ -67,6 +73,100 @@ import { HIGHLAND_TRIAL_AREA } from '../content/highlandFormations';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // The backtrack secrets (elemental-temples-plan.md, step 8b): Earth, Fire and
+  // Water each gain a secret room. A save standing inside one of those temples
+  // gets the new parts in their starting state; nothing else changes.
+  142: raw => {
+    const state = asRecord(raw['state']);
+    const instance = state['templeInstance'];
+    let templeInstance = instance;
+    if (isRecord(instance) && TEMPLE_ID_SET.has(String(instance['templeId'])) && isRecord(instance['parts'])) {
+      const layout = templeDefinition(instance['templeId'] as typeof TEMPLE_IDS[number]).layout;
+      const parts: Record<string, unknown> = { ...instance['parts'] };
+      const tick = Number.isSafeInteger(state['tick']) ? state['tick'] as number : 0;
+      for (const def of layout?.parts ?? []) if (!(def.id in parts)) parts[def.id] = initialPartState(def, false, tick);
+      templeInstance = { ...instance, parts };
+    }
+    return { ...raw, state: { ...state, templeInstance },
+      meta: { ...asRecord(raw['meta']), saveVersion: 143, contentVersion: 113 } };
+  },
+  // The Air Temple's grey version and Gale (elemental-temples-plan.md, step 8):
+  // a stamp. No save can hold an Air instance or a Gale dash yet.
+  141: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 142, contentVersion: 112 } }),
+  // The Water Temple's grey version (elemental-temples-plan.md, step 7): a stamp.
+  // No save can hold a Water instance yet, since its layout did not exist.
+  140: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 141, contentVersion: 111 } }),
+  // Magic Phase 3b (magic-and-tools-plan.md): an empty glyph stash. Socketed
+  // glyphs, tints and names are optional on each spell's mastery entry.
+  139: raw => ({ ...raw, state: { ...asRecord(raw['state']), glyphStash: {} },
+    meta: { ...asRecord(raw['meta']), saveVersion: 140, contentVersion: 110 } }),
+  // Magic Phase 3 (magic-and-tools-plan.md): no spell has mastery yet, and a
+  // spell already earned marks its scroll known so no pool hands it over again.
+  138: raw => {
+    const state = asRecord(raw['state']);
+    const unlockedMagic = Array.isArray(state['unlockedMagic']) ? state['unlockedMagic'] as string[] : [];
+    const unlockedItemIds = Array.isArray(state['unlockedItemIds']) ? [...state['unlockedItemIds'] as string[]] : [];
+    for (const spell of unlockedMagic) {
+      const scroll = SPELL_SCROLL_FOR[spell];
+      if (scroll && !unlockedItemIds.includes(scroll)) unlockedItemIds.push(scroll);
+    }
+    return { ...raw, state: { ...state, spellMastery: {}, unlockedItemIds },
+      meta: { ...asRecord(raw['meta']), saveVersion: 139, contentVersion: 109 } };
+  },
+  137: raw => {
+    const state = asRecord(raw['state']);
+    const gameBalance = asRecord(state['gameBalance']);
+    const raiders = asRecord(gameBalance['raiders']);
+    return { ...raw,
+      state: { ...state, gameBalance: { ...gameBalance, raiders: { ...raiders, spitter: createDefaultGameBalance().raiders.spitter } } },
+      meta: { ...asRecord(raw['meta']), saveVersion: 138, contentVersion: 108 },
+    };
+  },
+  // Update old default Drifter timing and add the optional east archive fight.
+  136: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    upgradeDrifterTiming(state.gameBalance.raiders.drifter);
+    const vaultKey = SOUTHWATCH_VAULT.instance.key;
+    const addBreaker = (raiders: GameState['raiders']) => {
+      if (!raiders.some(raider => raider.id === SOUTHWATCH_BREAKER.id)) raiders.push(createSouthwatchBreaker(state));
+    };
+    if (state.currentArea.key === vaultKey) addBreaker(state.raiders);
+    if (state.visitedAreas[vaultKey]) addBreaker(state.visitedAreas[vaultKey].raiders);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 137, contentVersion: 107 } };
+  },
+  // Shape Stillwater's crossing around existing structures and ground salvage.
+  135: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileWildernessGeography(state, STILLWATER_CAUSEWAY.areaKey, isStillwaterCausewayArea);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 136, contentVersion: 106, worldGenVersion: 23 } };
+  },
+  // Keep each wounded resident at the same proportion of their expanded health.
+  134: raw => {
+    const state = asRecord(raw['state']);
+    const consequences = state['npcConsequences'];
+    if (isRecord(consequences) && isRecord(consequences['lives'])) {
+      const lives = Object.fromEntries(Object.entries(consequences['lives']).map(([id, life]) => [
+        id, isRecord(life) && Number.isSafeInteger(life['hp']) ? { ...life, hp: (life['hp'] as number) * 5 } : life,
+      ]));
+      return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 135, contentVersion: 105 },
+        state: { ...state, npcConsequences: { ...consequences, lives } } };
+    }
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 135, contentVersion: 105 } };
+  },
+  // Hollow evidence uses the existing journal completion ledger.
+  133: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 134, contentVersion: 104 } }),
+  // Rimegate Bastion is generated on entry. Existing warnings are unchanged.
+  132: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 133, contentVersion: 103 } }),
+  // Moonglass Crypt is generated when first entered.
+  131: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 132, contentVersion: 102 } }),
+  // Briarhold starts fresh on entry. Older creatures have no pending boss slam.
+  130: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 131, contentVersion: 101 } }),
+  // Southwatch is generated on first entry. Existing area snapshots need no changes.
+  129: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 130, contentVersion: 100 } }),
+  // Fire Temple grey version (elemental-temples-plan.md step 6). Nothing to move:
+  // no Fire instance could be saved before its layout existed, and Lyra's chapter
+  // simply carries on past its old end into the Fire steps.
+  128: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 129, contentVersion: 99 } }),
   // Reunion quests (elaris-protections-plan.md): the three protection projects
   // join the civic ledger unbuilt, and each quest starts unstarted.
   127: raw => {
@@ -2711,7 +2811,7 @@ const OUTLANDS_NON_NEGATIVE_FIELDS = ['sitesPerArea', 'guardsPerSite', 'strongbo
 const WORLD_CONTAINER_KINDS: ReadonlySet<string> = new Set([
   'hollow-log', 'supply-cache', 'collapsed-cellar',
   // Transient: only ever present in a save written mid-storm.
-  'storm-cache',
+  'storm-cache', 'dungeon-treasure', 'boss-treasure', 'crypt-treasure', 'bastion-treasure',
 ]);
 const TOOL_DEFINITION_IDS = new Set([
   'wooden-axe', 'wooden-pick', 'wooden-sickle',
@@ -2783,6 +2883,9 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     }
     for (const container of rawArea['containers']) validateWorldContainer(container);
     for (const raider of rawArea['raiders']) validateRaider(raider);
+    for (const creature of rawArea['wildCreatures']) {
+      if (isRecord(creature)) validateBossSlam(creature['bossSlam']);
+    }
   }
 
   const player = state['player'];
@@ -3196,6 +3299,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     }
     requireNumber(creature, 'x'); requireNumber(creature, 'y');
     requireNonNegativeInteger(creature, 'encounterCooldownUntilTick');
+    validateBossSlam(creature['bossSlam']);
     requirePositiveInteger(creature, 'level');
     for (const field of [
       'hp', 'maxHp', 'homeX', 'homeY',
@@ -3214,6 +3318,14 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   for (const field of ['levitationPaidUntilTick', 'magicShieldUntilTick']) {
     if (state[field] !== undefined) requireNonNegativeInteger(state, field);
   }
+  const gale = state['galeDash'];
+  if (gale !== undefined) {
+    if (!isRecord(gale)) throw new SaveValidationError('invalid Gale dash');
+    for (const field of ['originX', 'originY', 'startTick', 'untilTick']) requireNonNegativeInteger(gale, field);
+    for (const field of ['dx', 'dy']) {
+      if (!Number.isInteger(gale[field]) || Math.abs(gale[field] as number) > 1000) throw new SaveValidationError('invalid Gale dash');
+    }
+  }
   validateElementalTemples(state);
   const flight = state['playerArrowFlight'];
   if (flight !== null) {
@@ -3230,7 +3342,8 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       if (arrow['originHeight'] !== undefined && !Number.isSafeInteger(arrow['originHeight'])) throw new SaveValidationError('invalid player arrow originHeight');
       const homing = arrow['homing'];
       if (homing !== undefined && (!isRecord(homing) || typeof homing['id'] !== 'string'
-        || !['raider', 'creature', 'resource'].includes(homing['kind'] as string))) throw new SaveValidationError('invalid player arrow homing');
+        || !['raider', 'creature', 'resource', 'npc'].includes(homing['kind'] as string)
+        || (homing['kind'] === 'npc' && !isNpcId(homing['id'])))) throw new SaveValidationError('invalid player arrow homing');
       for (const field of ['id', 'originX', 'originY', 'x', 'y', 'height', 'dx', 'dy', 'slope', 'distance', 'range', 'damage']) {
         if (!Number.isSafeInteger(arrow[field])) throw new SaveValidationError('invalid player arrow ' + field);
       }
@@ -3261,6 +3374,19 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     }
   }
   if (state['raidCycleIndex'] !== null) requireNonNegativeInteger(state, 'raidCycleIndex');
+  if (state['hollowShards'] !== undefined) {
+    if (!Array.isArray(state['hollowShards'])) throw new SaveValidationError('invalid Hollow shards');
+    const ids = new Set<unknown>();
+    for (const shard of state['hollowShards']) {
+      if (!isRecord(shard) || ids.has(shard['id'])) throw new SaveValidationError('invalid Hollow shard');
+      requirePositiveInteger(shard, 'id');
+      requireNonNegativeInteger(shard, 'damage');
+      requireNonNegativeInteger(shard, 'firedAtTick');
+      if (!['fromX', 'fromY', 'toX', 'toY'].every(key => Number.isSafeInteger(shard[key]))
+        || (shard['fromX'] === shard['toX'] && shard['fromY'] === shard['toY'])) throw new SaveValidationError('invalid Hollow shard path');
+      ids.add(shard['id']);
+    }
+  }
   if (!Array.isArray(state['raidSettledAreaKeys']) || state['raidSettledAreaKeys'].some((key) => typeof key !== 'string')) {
     throw new SaveValidationError('invalid raidSettledAreaKeys');
   }
@@ -3593,8 +3719,12 @@ function validateRaider(raider: unknown): void {
   for (const key of ['windupStartTick', 'impactTick', 'openUntilTick', 'staggerUntilTick']) {
     if (raider[key] !== undefined) requireNonNegativeInteger(raider, key);
   }
-  for (const key of ['strikeX', 'strikeY']) {
+  for (const key of ['strikeX', 'strikeY', 'chargeOriginX', 'chargeOriginY']) {
     if (raider[key] !== undefined && !Number.isSafeInteger(raider[key])) throw new SaveValidationError('invalid raider ' + key);
+  }
+  if ((raider['chargeOriginX'] !== undefined || raider['chargeOriginY'] !== undefined)
+    && ['chargeOriginX', 'chargeOriginY', 'strikeX', 'strikeY', 'windupStartTick', 'impactTick'].some(key => raider[key] === undefined)) {
+    throw new SaveValidationError('incomplete raider charge');
   }
   if (raider['raidWaypoint'] !== undefined) {
     const waypoint = raider['raidWaypoint'];
@@ -3874,6 +4004,13 @@ function validateDeathCache(cache: unknown): void {
 }
 
 /** Containers persist only identity, position, and whether they were opened. */
+function validateBossSlam(slam: unknown): void {
+  if (slam === undefined) return;
+  if (!isRecord(slam)) throw new SaveValidationError('invalid boss slam');
+  for (const field of ['x', 'y', 'impactTick']) requireNonNegativeInteger(slam, field);
+  if (slam['core'] !== undefined && slam['core'] !== true) throw new SaveValidationError('invalid boss warning phase');
+}
+
 function validateWorldContainer(container: unknown): void {
   if (!isRecord(container) || typeof container['id'] !== 'string') {
     throw new SaveValidationError('invalid container id');
@@ -4171,6 +4308,38 @@ function validateSpellField(field: unknown): void {
   }
 }
 
+/** Per-spell uses and path picks; a pick must name a real option of a rank already reached. */
+function validateSpellMastery(raw: unknown): void {
+  if (!isRecord(raw)) throw new SaveValidationError('invalid spell mastery');
+  for (const [spell, entry] of Object.entries(raw)) {
+    // Mastery outlives an Admin un-grant, so an entry need not name a spell still known.
+    if (!isMasterySpell(spell) || !isRecord(entry)) throw new SaveValidationError('invalid spell mastery');
+    requireNonNegativeInteger(entry, 'uses');
+    const paths = entry['paths'];
+    const definition = SPELL_MASTERY[spell];
+    const reached = Number(entry['uses']) >= definition.rankUses[1] ? 2 : Number(entry['uses']) >= definition.rankUses[0] ? 1 : 0;
+    if (!Array.isArray(paths) || paths.length > reached
+      || paths.some((choice, index) => !Number.isInteger(choice) || choice < 0 || choice >= definition.ranks[index]!.length)) {
+      throw new SaveValidationError('invalid spell paths');
+    }
+    const glyphs = entry['glyphs'];
+    if (glyphs !== undefined && (!Array.isArray(glyphs) || glyphs.length === 0 || glyphs.length > reached
+      || glyphs.some(glyph => typeof glyph !== 'string' || !isGlyphId(glyph)) || new Set(glyphs).size !== glyphs.length)) {
+      throw new SaveValidationError('invalid spell glyphs');
+    }
+    if (entry['tint'] !== undefined && (typeof entry['tint'] !== 'string' || !isSignatureTintId(entry['tint']))) throw new SaveValidationError('invalid spell tint');
+    if (entry['name'] !== undefined && (typeof entry['name'] !== 'string' || !SPELL_NAME_PATTERN.test(entry['name']))) throw new SaveValidationError('invalid spell name');
+  }
+}
+
+/** Crafted glyphs waiting in the stash: a positive count per known glyph, capped. */
+function validateGlyphStash(raw: unknown): void {
+  if (!isRecord(raw)) throw new SaveValidationError('invalid glyph stash');
+  for (const [glyph, count] of Object.entries(raw)) {
+    if (!isGlyphId(glyph) || !Number.isSafeInteger(count) || (count as number) < 1 || (count as number) > GLYPH_STASH_CAP) throw new SaveValidationError('invalid glyph stash');
+  }
+}
+
 /** Spell unlocks, per-player temple progress, and the temple instance (if any). */
 function validateElementalTemples(state: Record<string, unknown>): void {
   const unlocked = state['unlockedMagic'];
@@ -4181,6 +4350,8 @@ function validateElementalTemples(state: Record<string, unknown>): void {
     || equipped.some(id => typeof id !== 'string' || !unlocked.includes(id))
     || new Set(equipped).size !== equipped.length) throw new SaveValidationError('invalid equipped magic');
   validateSpellField(state['spellField']);
+  validateSpellMastery(state['spellMastery']);
+  validateGlyphStash(state['glyphStash']);
   const temples = state['elementalTemples'];
   if (!isRecord(temples) || typeof temples['fadeNoticePending'] !== 'boolean') throw new SaveValidationError('invalid elemental temples');
   requireNonNegativeInteger(temples, 'lyraStep');
@@ -4223,7 +4394,40 @@ function validateElementalTemples(state: Record<string, unknown>): void {
     }
   }
   const boss = instance['boss'];
-  if (boss !== null) {
+  if (isRecord(boss) && boss['kind'] === 'storm-sovereign') {
+    if (!['storm', 'islands', 'fog', 'stuck', 'defeated'].includes(String(boss['phase'])) || typeof boss['awake'] !== 'boolean')
+      throw new SaveValidationError('invalid temple boss');
+    for (const field of ['x', 'y', 'stuckUntilTick', 'nextStrikeTick']) requireNonNegativeInteger(boss, field);
+    const anchors = boss['anchors'];
+    if (!Array.isArray(anchors) || anchors.length > 8 || anchors.some(anchor => typeof anchor !== 'boolean')) throw new SaveValidationError('invalid storm anchors');
+    const strikes = boss['strikes'];
+    if (!Array.isArray(strikes) || strikes.length > 8) throw new SaveValidationError('invalid storm strikes');
+    for (const strike of strikes) {
+      if (!isRecord(strike)) throw new SaveValidationError('invalid storm strike');
+      for (const field of ['x', 'y', 'impactAtTick']) requireNonNegativeInteger(strike, field);
+    }
+  } else if (isRecord(boss) && boss['kind'] === 'tide-serpent') {
+    if (!['submerged', 'stranded', 'defeated'].includes(String(boss['phase'])) || typeof boss['awake'] !== 'boolean' || typeof boss['gillOpen'] !== 'boolean')
+      throw new SaveValidationError('invalid temple boss');
+    for (const field of ['x', 'y', 'wounds', 'circuitPx', 'nextJetTick', 'nextThrashTick']) requireNonNegativeInteger(boss, field);
+    if (boss['thrashAtTick'] !== null) requireNonNegativeInteger(boss, 'thrashAtTick');
+    const jets = boss['jets'];
+    if (!Array.isArray(jets) || jets.length > 8) throw new SaveValidationError('invalid water-jets');
+    for (const jet of jets) {
+      if (!isRecord(jet)) throw new SaveValidationError('invalid water-jet');
+      for (const field of ['x', 'y', 'impactAtTick']) requireNonNegativeInteger(jet, field);
+    }
+  } else if (isRecord(boss) && boss['kind'] === 'cinder-colossus') {
+    if (!['armored', 'overheated', 'defeated'].includes(String(boss['phase'])) || typeof boss['awake'] !== 'boolean')
+      throw new SaveValidationError('invalid temple boss');
+    for (const field of ['x', 'y', 'phaseUntilTick', 'cracks', 'nextSlagTick', 'contactReadyTick']) requireNonNegativeInteger(boss, field);
+    const slag = boss['slag'];
+    if (!Array.isArray(slag) || slag.length > 8) throw new SaveValidationError('invalid slag rings');
+    for (const ring of slag) {
+      if (!isRecord(ring)) throw new SaveValidationError('invalid slag ring');
+      for (const field of ['x', 'y', 'impactAtTick']) requireNonNegativeInteger(ring, field);
+    }
+  } else if (boss !== null) {
     if (!isRecord(boss) || !['idle', 'windup', 'charge', 'stunned', 'recover', 'defeated'].includes(String(boss['phase'])))
       throw new SaveValidationError('invalid temple boss');
     for (const field of ['x', 'y', 'phaseUntilTick', 'seamsBroken', 'nextSlamTick']) requireNonNegativeInteger(boss, field);

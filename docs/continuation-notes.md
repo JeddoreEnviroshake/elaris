@@ -1,5 +1,241 @@
 # Elaris development checkpoint
 
+## Water Temple with graphics — December 6, 2026 (deployed)
+
+The Drowned Choir and its graphics are live on Firebase Hosting. This release
+adds Water on top of the previous live Fire Temple build, with Air, Gale, and
+later local work excluded. Live save schema 141 / content 111. Live entry
+`index-CekrbwT3.js` matches the isolated build at
+`tmp/water-only-release/stage-final/dist` (SHA-256
+`97B29E2645942FFD2B7B1F1EC0435D89B058F52D19819B83DBF5A338A8998AAB`) and is
+precached by the live service worker. Hosting only, no commit.
+
+The release passed all 1,940 unit tests and both Water Temple browser checks
+in Performance mode at a phone viewport. The prior art review matched all
+68 triangle and draw-call comparisons against the Water grey version. Physical
+phone review is pending. Choose **Save & update**, set **Menu → Settings →
+Graphics → Performance**, and levitate to the lake island in region (-3, 3).
+
+## Full Fire Temple art — December 6, 2026 (deployed)
+
+The Forge Hall art now extends through every Fire Temple chamber. The new
+wing palettes, lava surfaces, and Cinder Colossus armor reuse existing meshes.
+All 64 Performance mode draw-call and triangle comparisons matched the
+baseline in the art review (`tests/perf/forge-hall.perf.ts`). The isolated
+production build passed four Fire Temple browser checks and both phone viewport
+checks in Performance mode. Physical phone review is pending.
+
+Firebase Hosting only, no commit. Built on the previous live source with only
+the Fire art changes. The Water Temple remains local and the live release
+still uses save schema 140 / content 110. Live entry `index-Bf4PQwpD.js` matches
+the staged build (SHA-256
+`A408707E227E590A21430FA95885D26B673662876AD9C945D64506EF480CEA4A`) and is
+precached by the live service worker. On the phone choose **Save & update**,
+then **Menu → Settings → Graphics → Performance**.
+
+## Temple backtrack secrets — December 6, 2026 (not committed, not deployed)
+
+Elemental temples step 8b: each earlier temple has a secret room that needs a
+later spell, with a unique relic (new part `secret-relic`, sets
+`secretClaimed`). Earth: the Lava Vault north of the hub, across an 11-tile
+lava moat (Levitation; Deepstone Greaves). Fire: the Slag Gallery south of the
+Forge Hall, slag every second (Shield; Slagforged Gauntlets). Water: the Choir
+Loft east of the Cloister, behind two wind walls (Gale; Choirsilk Hood). The
+three pieces are `templeRelic` gear, kept out of shops, caches and drops. Save
+schema 143 / content 113; migration 142 fills new parts into a saved temple
+instance. Unit tests `tests/unit/templeSecrets.test.ts` (each room fails
+without its spell and works with it); screenshots in `tmp/temple-secrets/`
+from `tests/e2e/templeSecrets.spec.ts`. Unit suite 1,964 passed. The Fire art
+does not dress the new gallery yet. Details: "Backtrack secrets" in
+`elemental-temples-plan.md`.
+
+**Next:** the finale (elemental temples step 9).
+
+## Air Temple grey version and Gale — December 6, 2026 (not committed, not deployed)
+
+Elemental temples step 8: "The Storm Crown" is playable start to finish
+(layout `src/content/airTemple.ts`, boss `src/simulation/stormSovereign.ts`).
+**Gale** is built: 15 MP, a 5-tile airborne dash (crosses water and chasm,
+passes wind walls, ignores vents and currents; `state.galeDash`). New part
+`wind-wall` blocks feet and Levitation but not Gale. Wind vents now push and
+take `activeWhen`. Conditions accept boss pseudo-terms `boss:whole`,
+`boss:islands`, `boss:fog`. The Storm Sovereign: charge four pylons at once,
+then the floor falls into islands (ride vents, Bolt three anchors), then its
+fog (light three braziers, arrow its eye while stuck). The Storm Crown grants
+Gale; the exit is two wind walls with a headwind between. Lyra's chapter gains
+`air-door`, `air-crown`, `air-report` (hints at the backtrack secrets). The HUD
+shows Gale's 15 MP. Save schema 142 / content 112 (migration 141: version stamp
+only, plus Storm Sovereign and `galeDash` validation). Full solo solve
+unit-tested at the minimum 60 max MP (`tests/unit/airTemple.test.ts`); browser
+screenshots in `tmp/air-temple/` from `tests/e2e/airTemple.spec.ts` (GPU
+config). Unit suite 1,955 passed. Rules and the art contract: "Air grey
+version" in `elemental-temples-plan.md`.
+
+**Next:** the backtrack secrets (Earth lava vault needs Levitation, Fire slag
+room needs Shield, Water choir loft needs Gale), then the finale. An Air
+playtest section is in `docs/playtest-script.md`; it needs a deploy first.
+
+## Water Temple grey version — December 6, 2026 (not committed, not deployed)
+
+Elemental temples step 7: "The Drowned Choir" is playable start to finish
+(layout `src/content/waterTemple.ts`, boss `src/simulation/tideSerpent.ts`).
+Water floors (passage / pool / pontoon) read a valve's level; flooded passages
+are solid even to Levitation; valves can self-refill (`resetTicks`); conditions
+accept `valve=level` and `valve@level`; currents push after movement and a
+`crushing` current hurts unless shielded. The Tide Serpent is stranded by
+draining its basin, gill-opened by an arrow and wounded by a 20+ Fireball,
+three times. The Pressure Bell grants Shield. Lyra's chapter gains three steps
+(`water-door`, `water-bell`, `water-report`, which hints at Air). Save schema
+141 / content 111 (migration 140: version stamp only, plus Tide Serpent
+validation). Full solo solve unit-tested at the minimum 50 max MP
+(`tests/unit/waterTemple.test.ts`); browser screenshots in `tmp/water-temple/`
+from `tests/e2e/waterTemple.spec.ts` (GPU config). Unit suite 1,940 passed.
+Rules, deviations and the art contract: "Water grey version" in
+`elemental-temples-plan.md`.
+
+**Next:** the Air Temple with **Gale** as its reward (decided 2026-11-18,
+confirmed 2026-12-06; Thunderclap comes from a scroll or a resident), then the
+backtrack secrets in Earth, Fire and Water. A Water playtest section is in
+`docs/playtest-script.md`; it needs a deploy first.
+
+## Forge Hall art — December 6, 2026 (deployed)
+
+The Fire Temple's Forge Hall uses soot-darkened masonry, colored floor inlays,
+and a molten seam texture on the existing lava plane. First- and third-person
+Performance mode counts matched the original scene on desktop and at a phone
+viewport (`tests/perf/forge-hall.perf.ts`). All 1,926 unit tests, four Fire
+Temple browser checks, and the production build passed. Physical phone review
+is pending. Choose **Save & update** when prompted, then **Menu → Settings →
+Graphics → Performance**.
+
+Firebase Hosting only, no commit. Live entry `index-0jAiTNzI.js` matches the
+verified local build (SHA-256
+`8352B0064D3D307CAEB3623D667F0EE52859D50D45298765AEE1BB1B3EF374F2`) and the
+live service worker precaches it. Save schema 140 / content 110.
+
+## Colour echoes — December 6, 2026 (deployed)
+
+Signature colours now tint every spell (Bolt and Fireball projectiles, the
+Shield shell, a new Levitation hover ring, plus the area spells as before),
+and each colour carries a small **echo** of one glyph (data in
+`src/content/glyphs.ts`, `glyphPower` / `leavesCreatureCalm` in
+`src/simulation/spellMastery.ts`). A socketed glyph of the same kind replaces
+its echo; they never stack.
+
+| Colour | Echo | Works on |
+|---|---|---|
+| Verdant | Ward: 0.2 s shield after a cast, every 6 s | every spell |
+| Ember | Blood: up to 2 MP short, paid at 3 HP each | Bolt, Chain, Nova, Meteor, Shield |
+| Frost | Quiet: creatures over 4 tiles away stay calm | damage spells |
+| Storm | Reach: +10% range | Bolt, Chain, Fireball, Meteor |
+| Gilded | Siphon: +1 MP per defeat | damage spells |
+
+The spellbook and Magic tab show each colour's echo and say when it does
+nothing for a spell. No save change (tints already saved). Deployed to Firebase
+Hosting only, no commit: live entry `index-BDUSZz2l.js` is byte-identical to
+`dist` (SHA-256
+`05271B86E3B9D21C80671E9B93A0FB74DCA6F3C2BA788E71993D3BC298CA2EBE`) and
+precached by the live service worker. Unit suite 1,926 passed; spell-mastery e2e 4 passed (screenshots
+`output/echo-*.png`).
+
+## Menu Magic tab — December 6, 2026 (deployed)
+
+The player menu has a **Magic** tab (after Blueprints): the spellbook embedded
+(`SpellbookPanel` with `embedded = true`, mounted by `Hotbar.attachMagicTab`).
+It does everything the 📖 dialog does (rune bar, path picks at a Workbench,
+glyph crafting and setting, tint, name) and adds every spell's full path tree
+(locked spells included, the taken path marked ✓), a "How magic grows"
+summary, every glyph with what it fits, and every colour with its unlock. The
+📖 button stays as the quick way in. Deployed to Firebase Hosting only, no
+commit: live entry `index-DSXznyR6.js` is byte-identical to `dist` (SHA-256
+`AA63EFFC6E0ACB6565105D15259DE29FE8CEC805053C5F8D5BE94C7CF1B103F8`) and
+precached by the live service worker; schema 140 / content 110. Tests: third
+test in `tests/e2e/spell-mastery.spec.ts`; unit suite 1,922 passed.
+
+## Magic Phase 3b: glyphs, re-attuning, signatures — December 6, 2026 (deployed)
+
+Deployed to Firebase Hosting only, whole working tree, no commit. Live entry
+`index-Blm46tCM.js` is byte-identical to `dist` (SHA-256
+`C186AD6FFF5E7B14A856719B88AF2CDCB08A0F17E8441560706F63E23207CC56`) and the
+live service worker precaches it. Not yet played on a phone; choose **Save &
+update** when prompted. Save schema 140 / content 110 (migration 139). Plan: "Phase 3b built
+locally" in [magic-and-tools-plan.md](../magic-and-tools-plan.md). Glyph
+recipes are found paper registered at a Workbench; glyphs are crafted from bag
+materials in the spellbook and set into slots (Rank II one, Rank III two) at a
+Workbench out of combat. Five glyphs: Siphon, Ward, Blood, Quiet, Reach. The
+magic shop re-attunes a spell for 30 coins per path. Each spell can take a
+signature tint (temple guardians, any Rank III) and a custom name. Resident
+questlines are unchanged. Unit suite 1,922 passed; spell-mastery e2e (2
+tests) passed. Playtest: section 4c of `docs/playtest-script.md`. Next: the user's
+phone verdict before Phase 3c (element reactions).
+
+## Magic Phase 3: spell mastery, paths, scrolls, teachers — December 6, 2026 (deployed)
+
+Deployed to Firebase Hosting only, whole working tree, no commit. Live entry
+`index-CibKD6iS.js` is byte-identical to `dist` (SHA-256
+`8FBBCEDA86EF827F8B27610C691BD0B39EB24380A99B62AAF73EA6ACA8D82FE5`) and the
+live service worker precaches it. Schema 139 / content 109 are live. On the
+phone choose **Save & update** when prompted; try section 4b of
+`docs/playtest-script.md`. Not committed, not yet played on a phone. Plan: the Status section of
+[magic-and-tools-plan.md](../magic-and-tools-plan.md) ("Phase 3 built
+locally"), which also records the user's upgrade decisions (earned ranks, one
+path pick per rank, glyph slots 0/1/2 later in Phase 3b, element reactions
+after paths ship in Phase 3c). Spells rank I → III from landed hits (Shield:
+casts in combat; Levitation: seconds aloft); each rank is spent on a
+trade-off path at a Workbench in the spellbook. Spell scrolls ride the
+carried-blueprint pipeline and teach their spell when registered. Kael (after
+his homecoming) teaches Flame Nova, Vaela teaches Chain Lightning; Meteor is
+scroll-only. Resident questlines are otherwise unchanged. Save schema 139 /
+content 109 (migration 138). Next: Phase 3b (glyphs, coin re-attuning at a
+resident, spell signatures) after the user's phone verdict.
+
+## The Hollow quests deployed — December 5, 2026
+
+Published the current build to Firebase Hosting for `elaris-abb6d`. The live
+entry `index-C9lipeC0.js` matches `dist` byte for byte (SHA-256
+`E60644A391F234688FA633146057E83542B7730B53970B181C49EF2B5038A303`), and
+the live service worker precaches it. Save schema 134 and content 104 are
+live. The [rebuilding plan](../elaris-rebuilding-plan.md#the-hollow-and-elarium)
+covers the story route, the raid changes and the Cinderpost Waystone epilogue.
+On the installed phone app, choose **Save & update** when prompted. Start at
+**Missing Farm Shipments**, or follow Tavi's dispatch book to **The Empty
+Nest** in Glowstone Cave if Elaris has already fallen. The user's phone
+playtest is pending.
+
+## Fire Temple deployed — November 29, 2026
+
+Firebase Hosting only, whole working tree, no commit. Live entry
+`index-l6pHeDgK.js` is byte-identical to `dist` (SHA-256
+`8E68BC69BF46801E9EBE614A9CDDD6D94164586D244A6964BBB01CF92CD732EA`) and the
+live service worker precaches it. Schema 129 / content 99 are live. Waiting on
+the user's phone playtest of the Fire Temple.
+
+## Fire Temple grey version — November 29, 2026 (local)
+
+Build order step 6 of [elemental-temples-plan.md](../elemental-temples-plan.md)
+(see its "Fire grey version" section for every room and number). "The Unbanked
+Forge" is playable start to finish: Ash Seal → three wings (braziers with
+slits, an ordered mural row and a bramble fire-chain; seal windows 20–26, 8–12,
+36+; cooling-valve lava crusts and a push block) → Forge Floor → the Cinder
+Colossus (overheat with three braziers, crack the core three times with 30+
+Fireballs, dodge slag, Bolt the imps) → Levitation at the Updraft → out over
+the lava moat. Tuned for the minimum 40 max MP.
+
+New rules: brazier `sequence`, bramble burn-out lights a touching brazier,
+bridge `latch: false` (crust), sinking push blocks, crust tiles never become the
+safe footing (commands.ts). New files: `content/fireTemple.ts`,
+`simulation/cinderColossus.ts`, `three/templePlaceholders/cinderColossus.ts`.
+Lyra's chapter gains fire-seal / fire-updraft / fire-report (Water hint).
+Save schema 129 / content 99 (stamp-only migration 128).
+
+Checks: typecheck, 1,868 unit tests (10 new in `tests/unit/fireTemple.test.ts`,
+including a full solo solve with real movement), production build, and
+`tests/e2e/fireTemple.spec.ts` (2 passed, GPU config). Screenshots in
+`tmp/fire-temple/`. Not committed, not deployed, not playtested.
+`tests/e2e/earthTemple.spec.ts` fails 2 of 3 only on its final no-page-errors
+check (`reading 'isReady'`, `client does not hold the writer lease`); the same 2
+fail identically on commit c6de437 without the Fire work, so it predates it.
+
 ## Reunion quests deployed — November 29, 2026
 
 Firebase Hosting only, whole working tree, no commit. Live entry

@@ -15,6 +15,7 @@ import {
   shellDoorstep,
   shellThreshold,
   townBuildingShell,
+  townInteriorDefinition,
   townShellBlocks,
   type InteriorDefinition,
 } from '../../src/content/interiors';
@@ -48,7 +49,7 @@ describe('walk-in town interiors', () => {
     expect(INTERIOR_DEFINITIONS).toHaveLength(TOWN_BUILDING_BLUEPRINTS.length + 1 + 16);
     expect(interiorContentValidationErrors()).toEqual([]);
     for (const building of TOWN_BUILDINGS) {
-      const interior = interiorDefinitionById(building.interiorId);
+      const interior = townInteriorDefinition(building);
       expect(interior.buildingId).toBe(building.id);
       expect(interiorDefinitionForBuilding(building.id).buildingId).toBe(building.id);
       expect(interior.npcSpawns.some((spawn) => spawn.npcId === building.npcId)).toBe(true);
@@ -169,7 +170,7 @@ describe('walk-in town interiors', () => {
 
   it('lets a player stuck inside something solid walk free', () => {
     const state = createInitialState(45);
-    const anvil = interiorDefinitionForBuilding('weaponsmith').props.find((prop) => prop.id === 'anvil')!;
+    const anvil = townInteriorDefinition(weaponsmith).props.find((prop) => prop.id === 'anvil')!;
     const stuck = worldPoint(weaponsmith, anvil);
     state.player.x = stuck.x;
     state.player.y = stuck.y;

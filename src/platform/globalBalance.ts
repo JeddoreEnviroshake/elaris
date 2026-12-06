@@ -8,12 +8,14 @@ import {
   type DocumentSnapshot,
 } from 'firebase/firestore';
 import { validateGameBalance } from '../simulation/admin';
-import { createDefaultGameBalance } from '../config/balance';
+import { createDefaultGameBalance, upgradeDrifterTiming } from '../config/balance';
+import { CONTENT_VERSION } from '../config/versions';
 import type { GameBalanceState } from '../simulation/state';
 import { firebaseIsConfigured, getFirebaseServices } from './firebase';
 
 const LOAD_TIMEOUT_MS = 5_000;
 const GLOBAL_BALANCE_PATH = ['gameConfig', 'globalBalance'] as const;
+const DRIFTER_TIMING_CONTENT_VERSION = 107;
 
 export type GlobalBalanceSource = 'firebase' | 'firebase-cache' | 'local-fallback';
 
@@ -118,7 +120,7 @@ export class GlobalBalanceService {
       transaction.set(reference, {
         schemaVersion: 1,
         revision,
-        values: structuredClone(values),
+        values: { ...structuredClone(values), contentVersion: CONTENT_VERSION },
         updatedAt: serverTimestamp(),
         updatedBy: user.uid,
       });
@@ -183,7 +185,12 @@ function parseGlobalBalanceSnapshot(snapshot: DocumentSnapshot): GlobalBalanceDo
  * unit tests, which pin the shapes an old document can arrive in.
  */
 export function fillMissingBalanceFields(stored: unknown): GameBalanceState {
-  return withDefaults(createDefaultGameBalance(), stored);
+  const values = withDefaults(createDefaultGameBalance(), stored);
+  const storedVersion = asRecordOrEmpty(stored)['contentVersion'];
+  if (typeof storedVersion !== 'number' || storedVersion < DRIFTER_TIMING_CONTENT_VERSION) {
+    upgradeDrifterTiming(values.raiders.drifter);
+  }
+  return values;
 }
 
 function withDefaults<T>(defaults: T, stored: unknown): T {

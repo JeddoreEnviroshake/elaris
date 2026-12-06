@@ -13,10 +13,10 @@ import { enterWorldArea } from '../../src/simulation/areas';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
 import { isTownBuildingServing, isTownBuildingStanding, townBuildingStatusLabel } from '../../src/simulation/elarisFall';
 import { sellResource } from '../../src/simulation/economy';
-import { beginNpcFight, damageNpc, advanceNpcCombat, npcHp, NPC_VITALS, strikeNpc } from '../../src/simulation/npcCombat';
+import { damageNpc, advanceNpcCombat, npcHp, NPC_VITALS, strikeNpc } from '../../src/simulation/npcCombat';
 import { npcIsDead, npcAngerLine, npcServiceBlockedReason, residentAnger } from '../../src/simulation/npcConsequences';
 import { livingNpcsInArea, npcTownInterior } from '../../src/simulation/npcPresence';
-import { advancePlayerArrows, fireLightningBolt, takePlayerArrowHits } from '../../src/simulation/playerArrows';
+import { advancePlayerArrows, autoTargetArrowAim, fireDirectionalArrow, fireLightningBolt, takePlayerArrowHits } from '../../src/simulation/playerArrows';
 import { activeQuests, questViews, reconcileQuestProgress } from '../../src/simulation/progression';
 import { performMaraAction, performResidentAction, restorationWaypoints } from '../../src/simulation/restoration';
 import { createInitialState, type GameState } from '../../src/simulation/state';
@@ -39,7 +39,6 @@ function approach(state: GameState, id: NpcId) {
 }
 function kill(state: GameState, id: NpcId) {
   const building = approach(state, id);
-  expect(beginNpcFight(state, id).ok).toBe(true);
   expect(damageNpc(state, id, 1000, 'hands').killed).toBe(true);
   return building;
 }
@@ -66,15 +65,16 @@ describe('permanent residents, anger, and ghosts', () => {
 
   it('uses a deliberate assault, normal strike costs, permanent wounds, and a defending resident', () => {
     const state = createInitialState(731); approach(state, 'mara-smith');
-    expect(strikeNpc(state, 'mara-smith').ok).toBe(false);
-    expect(damageNpc(state, 'mara-smith', 100, 'fireball').damage).toBe(0);
-    expect(beginNpcFight(state, 'mara-smith').ok).toBe(true);
+    expect(state.npcConsequences.lives['mara-smith']).toBeUndefined();
+    expect(npcHp(state, 'mara-smith')).toBe(300);
     const before = state.player.stamina;
     expect(strikeNpc(state, 'mara-smith').ok).toBe(true);
     expect(npcHp(state, 'mara-smith')).toBeLessThan(NPC_VITALS['mara-smith'].hp);
     expect(state.player.stamina).toBeLessThan(before);
     expect(strikeNpc(state, 'mara-smith').ok).toBe(false);
     const life = state.npcConsequences.lives['mara-smith']!;
+    expect(life.hostile).toBe(true);
+    expect(advanceNpcCombat(state).changed).toBe(false);
     state.tick = life.nextAttackTick; state.player.hp = 1;
     expect(advanceNpcCombat(state).defeat?.cause).toBe('npc');
     expect(npcIsDead(state, 'mara-smith')).toBe(false);
@@ -82,7 +82,7 @@ describe('permanent residents, anger, and ghosts', () => {
   });
 
   it('never attacks from another region or through a shop wall', () => {
-    const state = createInitialState(731); approach(state, 'mara-smith'); beginNpcFight(state, 'mara-smith');
+    const state = createInitialState(731); approach(state, 'mara-smith'); expect(strikeNpc(state, 'mara-smith').ok).toBe(true);
     state.player.x = 0; state.player.y = 0; state.tick = 200;
     const hp = state.player.hp;
     expect(advanceNpcCombat(state).changed).toBe(false);
@@ -160,19 +160,50 @@ describe('permanent residents, anger, and ghosts', () => {
     expect(npcServiceModel(state, 'magic-shop', 'lyra-apprentice').offers[0]?.id).not.toBe('shop-closed');
   });
 
-  it('lands magic on an explicitly hostile resident while protecting neutral NPCs and ghosts', () => {
+  it('starts a fight when Bolt hits a neutral resident and passes harmlessly through their ghost', () => {
     const state = createInitialState(731); approach(state, 'mara-smith'); state.unlockedMagic = ['lightning'];
     state.gameBalance.lightning.damageByTarget.creature = 200;
     const target = livingNpcsInArea(state).find(npc => npc.id === 'mara-smith')!;
     const aim = { x: target.x - state.player.x, y: target.y - state.player.y };
-    fireLightningBolt(state, aim); for (let i = 0; i < 20; i++) { state.tick++; advancePlayerArrows(state); }
-    expect(npcHp(state, target.id)).toBe(NPC_VITALS[target.id].hp);
-    state.actionCooldownUntilTick = 0; state.player.mana = state.player.maxMana;
-    beginNpcFight(state, target.id); fireLightningBolt(state, aim);
-    for (let i = 0; i < 20; i++) { state.tick++; advancePlayerArrows(state); }
-    expect(npcIsDead(state, target.id)).toBe(true);
-    expect(takePlayerArrowHits(state).some(hit => hit.kind === 'npc' && hit.killed)).toBe(true);
+    function cast() {
+      state.actionCooldownUntilTick = 0; state.player.mana = state.player.maxMana;
+      expect(fireLightningBolt(state, aim).ok).toBe(true);
+      for (let i = 0; i < 20; i++) { state.tick++; advancePlayerArrows(state); }
+      return takePlayerArrowHits(state).find(hit => hit.kind === 'npc');
+    }
+    expect(cast()).toMatchObject({ id: target.id, damage: 200, killed: false });
+    expect(npcHp(state, target.id)).toBe(100);
+    expect(state.npcConsequences.lives[target.id]?.hostile).toBe(true);
+    expect(cast()).toMatchObject({ id: target.id, damage: 100, killed: true });
     expect(state.npcConsequences.deaths[target.id]?.weapon).toBe('lightning');
+    state.restoration.fallenAtTick = state.tick;
+    expect(cast()).toBeUndefined();
+  });
+
+  it('can lock a neutral resident with a bow and save the shot in flight', () => {
+    const state = createInitialState(731);
+    approach(state, 'mara-smith');
+    state.tools = [{ instanceId: 'bow', definitionId: 'bow', durability: 100, maxDurability: 100,
+      powerRank: 0, speedRank: 0, durabilityRank: 0 }];
+    state.equippedToolId = 'bow';
+    state.inventory.arrow = 1;
+    const lock = { kind: 'npc', id: 'mara-smith' } as const;
+    const aim = autoTargetArrowAim(state, { x: 0, y: 1 }, 0, lock);
+    expect(aim.target).toEqual(lock);
+    expect(fireDirectionalArrow(state, aim.direction, aim.pitchDegrees, aim.target).ok).toBe(true);
+    const loaded = migrateToCurrent(portable(state)).save.state;
+    expect(loaded.playerArrowFlight?.arrows[0]?.homing).toEqual(lock);
+    for (let i = 0; i < 20; i++) { loaded.tick++; advancePlayerArrows(loaded); }
+    expect(takePlayerArrowHits(loaded).find(hit => hit.kind === 'npc')).toMatchObject({ id: lock.id, killed: false });
+    expect(npcHp(loaded, lock.id)).toBeLessThan(NPC_VITALS[lock.id].hp);
+    expect(loaded.npcConsequences.lives[lock.id]?.hostile).toBe(true);
+  });
+
+  it('preserves the health fraction and retaliation timing of wounded residents from older saves', () => {
+    const state = createInitialState(731);
+    state.npcConsequences.lives['mara-smith'] = { hp: 24, hostile: true, nextAttackTick: 90 };
+    const loaded = migrateToCurrent(portable(state, 134)).save.state;
+    expect(loaded.npcConsequences.lives['mara-smith']).toEqual({ hp: 120, hostile: true, nextAttackTick: 90 });
   });
 
   it('migrates existing worlds with all residents alive and rejects malformed or contradictory death records', () => {

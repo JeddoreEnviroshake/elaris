@@ -10,6 +10,9 @@ import { awardCreatureDefeat } from './creatureDefeat';
 import { stunTempleAdd } from './temples';
 import { currentSpellField, type SpellFieldState, type SpellStatusEffect, type SpellTargetKind } from './spellStatus';
 import type { GameState } from './state';
+import { spellBalance } from './magicStatus';
+import { leavesCreatureCalm, healCaster, meteorCount, novaHealPerHit, recordSpellUse, siphonMana } from './spellMastery';
+import { METEOR_SHOWER_SPREAD_TILES } from '../content/spellPaths';
 
 /**
  * The one resolver behind every area spell (magic-and-tools-plan.md §2).
@@ -89,7 +92,8 @@ export function areaSpellDamage(state: GameState, spell: AreaSpellDefinition): n
  * stun switches that effect off.
  */
 export function areaSpellDefinition(state: GameState, id: AreaSpellId): AreaSpellDefinition {
-  const tuned = state.gameBalance.spells?.area?.[id];
+  // Published numbers with the player's mastery paths folded in.
+  const tuned = spellBalance(state).area?.[id];
   if (!tuned) return AREA_SPELLS[id];
   return {
     id, shape: AREA_SPELLS[id].shape, manaCost: tuned.manaCost, cooldownTicks: tuned.cooldownTicks,
@@ -136,29 +140,39 @@ function ensureField(state: GameState): SpellFieldState {
   return fresh;
 }
 
-/** Apply spell damage to one body; returns the HP actually removed. */
+/** Apply spell damage to one body. A direct hit that lands counts toward the spell's mastery. */
 function strike(state: GameState, spell: AreaSpellId, target: SpellTarget, damage: number, burn = false): void {
-  if (damage <= 0) return;
+  const removed = strikeBody(state, spell, target, damage, burn);
+  if (removed > 0 && !burn) recordSpellUse(state, spell);
+  // Siphon glyph: a defeat pays mana back.
+  if (removed > 0 && !stillAlive(state, target)) siphonMana(state, spell);
+}
+
+/** Returns the HP actually removed. */
+function strikeBody(state: GameState, spell: AreaSpellId, target: SpellTarget, damage: number, burn: boolean): number {
+  if (damage <= 0) return 0;
   if (target.kind === 'raider') {
     const raider = state.raiders.find(entry => entry.id === target.id);
-    if (!raider || raider.hp <= 0) return;
+    if (!raider || raider.hp <= 0) return 0;
     const before = raider.hp, x = raider.x, y = raider.y;
     // A burn pulse is the spell's afterglow, not a fresh hit, so it never
     // spends an opening the player earned by dodging.
     const counter = burn ? { damage, countered: false } : counterRaiderHit(state, raider, damage);
     const result = damageRaider(state, raider, counter.damage);
     pushHit(state, { spell, kind: 'raider', id: target.id, x, y, damage: before - raider.hp, killed: result.killed, ...(burn ? { burn } : {}), ...(counter.countered ? { countered: true } : {}) });
-    return;
+    return before - raider.hp;
   }
   const creature = state.wildCreatures.find(entry => entry.id === target.id);
-  if (!creature || creature.hp <= 0) return;
+  if (!creature || creature.hp <= 0) return 0;
   const before = creature.hp, x = creature.x, y = creature.y;
   damageWildCreature(state, creature, damage);
-  provokeCreature(state, creature);
+  // Quiet glyph (or Frost's echo): the spell's hits leave wild creatures calm.
+  if (!leavesCreatureCalm(state, spell, creature)) provokeCreature(state, creature);
   const removed = before - creature.hp;
   const killed = creature.hp === 0;
   if (killed) awardCreatureDefeat(state, creature);
   pushHit(state, { spell, kind: 'creature', id: target.id, x, y, damage: removed, killed, ...(burn ? { burn } : {}) });
+  return removed;
 }
 
 function stillAlive(state: GameState, target: SpellTarget): boolean {
@@ -253,6 +267,8 @@ function castNova(state: GameState, spell: AreaSpellDefinition): CastResult {
     strike(state, spell.id, target, damage);
     if (spell.burn) applyBurn(state, target, spell.burn);
   }
+  // Phoenix path: the burst gives back a little for every enemy it touched.
+  healCaster(state, novaHealPerHit(state) * targets.length);
   return { ok: true, message: targets.length ? `Flame Nova hit ${targets.length}` : 'Flame Nova' };
 }
 
@@ -288,11 +304,22 @@ function castGround(state: GameState, spell: AreaSpellDefinition, aim: { x: numb
   const point = groundSpellPoint(state, spell, aim, pitchDegrees);
   if (!point) return { ok: false, message: 'Choose a direction to cast' };
   const field = ensureField(state);
-  if (field.impacts.length >= 16) return { ok: false, message: 'Too many spells already falling' };
-  field.impacts.push({ id: ++field.nextId, spell: spell.id, x: point.x, y: point.y,
-    castAtTick: state.tick, landsAtTick: state.tick + (spell.delayTicks ?? 0), radiusPx: spell.radiusPx, damage: areaSpellDamage(state, spell) });
-  pushVisual(state, { spell: spell.id, kind: 'meteor-cast', points: [point], radiusPx: spell.radiusPx });
-  return { ok: true, message: 'Meteor called' };
+  const count = meteorCount(state);
+  if (field.impacts.length + count > 16) return { ok: false, message: 'Too many spells already falling' };
+  // Shower path: the extra meteors fall evenly round the aim, a fixed spread, so a replay lands them identically.
+  const spread = METEOR_SHOWER_SPREAD_TILES * TILE_SIZE;
+  const points = count <= 1 ? [point] : Array.from({ length: count }, (_, index) => {
+    const angle = (index / count) * Math.PI * 2;
+    return { x: Math.max(0, Math.min(WORLD_PX - 1, Math.round(point.x + Math.cos(angle) * spread))),
+      y: Math.max(0, Math.min(WORLD_PX - 1, Math.round(point.y + Math.sin(angle) * spread))) };
+  });
+  const damage = areaSpellDamage(state, spell);
+  for (const at of points) {
+    field.impacts.push({ id: ++field.nextId, spell: spell.id, x: at.x, y: at.y,
+      castAtTick: state.tick, landsAtTick: state.tick + (spell.delayTicks ?? 0), radiusPx: spell.radiusPx, damage });
+    pushVisual(state, { spell: spell.id, kind: 'meteor-cast', points: [at], radiusPx: spell.radiusPx });
+  }
+  return { ok: true, message: count > 1 ? `${count} meteors called` : 'Meteor called' };
 }
 
 /**
@@ -313,6 +340,8 @@ export function advanceSpellField(state: GameState): boolean {
       for (const target of targetsInRadius(state, impact.x, impact.y, impact.radiusPx, spell.maxTargets)) {
         strike(state, spell.id, target, impact.damage);
         if (spell.burn) applyBurn(state, target, spell.burn);
+        // Impact path: a meteor that stuns instead of burning.
+        if (spell.stunTicks) applyStun(state, target, spell.stunTicks);
       }
     }
     changed = true;

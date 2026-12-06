@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { TILE_SIZE } from '../../src/config/platform';
+import { FIXED_STEP_MS, TILE_SIZE } from '../../src/config/platform';
 import { raiderDefinition } from '../../src/content/raiders';
 import { advanceRoamers, strikeRaiderMelee } from '../../src/simulation/raids';
 import {
   COUNTER_DAMAGE_BPS,
   COUNTER_STAGGER_TICKS,
-  WINDUP_DODGE_CLEAR_PX,
+  DRIFTER_DODGE_CLEAR_PX,
   raiderOpen,
   raiderStaggered,
   raiderWindupProgress,
 } from '../../src/simulation/enemyWindup';
 import { multipliedDamage } from '../../src/simulation/strike';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
+import { createGridMovementState, NO_MOVE, stepMovement } from '../../src/simulation/commands';
 import { createInitialState, type GameState, type RaiderKindId, type RaiderState } from '../../src/simulation/state';
 
 const SEED = 5150;
@@ -74,16 +75,17 @@ function windUp(state: GameState, roamer: RaiderState): number {
 function dodge(state: GameState, roamer: RaiderState): void {
   windUp(state, roamer);
   const homeY = state.player.y;
-  state.player.y = homeY + WINDUP_DODGE_CLEAR_PX + 2;
+  state.player.y = homeY + DRIFTER_DODGE_CLEAR_PX + 2;
   advanceRoamers(state);
   state.player.y = homeY;
 }
 
 describe('telegraphed raider attacks', () => {
-  it('Scavenger and Drifter wind up; the other kinds keep instant hits for now', () => {
-    expect(raiderDefinition('scavenger').windupTicks).toBeGreaterThan(0);
-    expect(DRIFTER.windupTicks).toBeGreaterThan(0);
-    for (const kindId of ['breaker', 'stalker', 'poacher'] as const) {
+  it('Scavengers, Drifters, Stalkers and Spitters wind up their attacks', () => {
+    for (const kindId of ['scavenger', 'drifter', 'stalker', 'spitter'] as const) {
+      expect(raiderDefinition(kindId).windupTicks).toBeGreaterThan(0);
+    }
+    for (const kindId of ['breaker', 'poacher'] as const) {
       expect(raiderDefinition(kindId).windupTicks ?? 0).toBe(0);
     }
   });
@@ -133,7 +135,7 @@ describe('telegraphed raider attacks', () => {
     const roamer = addRoamer(state);
     const hp = state.player.hp;
     windUp(state, roamer);
-    state.player.y += WINDUP_DODGE_CLEAR_PX - 2;
+    state.player.y += DRIFTER_DODGE_CLEAR_PX - 2;
     advanceRoamers(state);
     expect(state.player.hp).toBeLessThan(hp);
   });
@@ -183,6 +185,26 @@ describe('telegraphed raider attacks', () => {
     expect(strikeRaiderMelee(state, roamer.id).countered).toBeUndefined();
   });
 
+  it('gives a held movement-pad input time to clear the Drifter swing and return for a counter', () => {
+    const state = inTheWild();
+    const drifter = addRoamer(state);
+    drifter.x += 7;
+    const hp = state.player.hp;
+    const movement = createGridMovementState();
+    stepMovement(state, NO_MOVE, FIXED_STEP_MS, movement);
+    const impact = drifter.impactTick!;
+    while (state.tick < impact - 12) stepMovement(state, NO_MOVE, FIXED_STEP_MS, movement);
+    const backAway = { x: -1, y: 0, slow: false, continuous: true };
+    while (state.tick < impact) stepMovement(state, backAway, FIXED_STEP_MS, movement);
+    expect(state.player.hp).toBe(hp);
+    expect(raiderOpen(state, drifter)).toBe(true);
+    const position = drifter.x;
+    for (let tick = 0; tick < 40; tick++) stepMovement(state, NO_MOVE, FIXED_STEP_MS, movement);
+    expect(drifter.x).toBe(position);
+    for (let tick = 0; tick < 12; tick++) stepMovement(state, { ...backAway, x: 1 }, FIXED_STEP_MS, movement);
+    expect(strikeRaiderMelee(state, drifter.id).countered).toBe(true);
+  });
+
   it('kinds without a wind-up still hit on contact', () => {
     const state = inTheWild();
     const roamer = addRoamer(state, 'poacher');
@@ -201,7 +223,7 @@ describe('telegraphed raider attacks', () => {
     // The player's own fractional walk position is out of scope here.
     state.player.x = Math.round(state.player.x);
     expect(() => canonicalizeGameState(state)).not.toThrow();
-    state.player.y += WINDUP_DODGE_CLEAR_PX + 2;
+    state.player.y += DRIFTER_DODGE_CLEAR_PX + 2;
     state.tick = roamer.impactTick!;
     advanceRoamers(state);
     expect(raiderOpen(state, roamer)).toBe(true);

@@ -153,7 +153,7 @@ export function sellToolToSmith(state: GameState, instanceId: string): CommandRe
 
 /* ------------------------------------------------------- Garrick's armour -- */
 
-export const GARRICK_ARMOUR_STOCK: readonly string[] = EQUIPMENT.filter(item => item.quality === 'common').map(item => item.id);
+export const GARRICK_ARMOUR_STOCK: readonly string[] = EQUIPMENT.filter(item => item.quality === 'common' && !item.templeRelic).map(item => item.id);
 
 export function buyArmourBlockedReason(state: GameState, id: string): string | null {
   const closed = serviceUnavailable(state, 'armoury'); if (closed) return closed;
@@ -264,7 +264,7 @@ export function acceptTrial(state: GameState, tier: KaelTrialDefinition['tier'])
   const transaction = spendCoins(state, definition.fee, '');
   if (!transaction.ok) return transaction;
   state.townServices.trial = { tier, baseline: state.townServices.raidersDefeated, deadlineDay: civicDay(state) + KAEL_TRIAL_DAYS };
-  return { ok: true, message: `${definition.name}: defeat ${definition.raiders} raiders before the deadline, then report to Kael` };
+  return { ok: true, message: `${definition.name} · Defeat ${definition.raiders} Hollow before the deadline, then report to Kael` };
 }
 
 /** Report a finished trial: coins, and an Elarium for the first win each day. */
@@ -273,7 +273,7 @@ export function reportTrial(state: GameState): CommandResult {
   const progress = kaelTrialProgress(state);
   if (!progress) return { ok: false, message: 'No trial in progress' };
   if (progress.expired) { state.townServices.trial = null; return { ok: false, message: `${progress.definition.name} ran out of time. Accept another when ready.` }; }
-  if (!progress.done) return { ok: false, message: `${progress.defeated}/${progress.definition.raiders} raiders defeated` };
+  if (!progress.done) return { ok: false, message: `${progress.defeated}/${progress.definition.raiders} Hollow defeated` };
   state.townServices.trial = null;
   state.townServices.trialsWon += 1;
   creditCoins(state, progress.definition.reward, '');

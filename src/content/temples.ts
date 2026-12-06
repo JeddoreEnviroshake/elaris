@@ -1,6 +1,9 @@
 import type { MagicAbility } from '../simulation/magicStatus';
-import type { TemplePartDefinition, TemplePartState, TileRect } from './templeParts';
+import type { TemplePartDefinition, TemplePartState, TempleWaterFloor, TileRect } from './templeParts';
 import { EARTH_TEMPLE_LAYOUT } from './earthTemple';
+import { FIRE_TEMPLE_LAYOUT } from './fireTemple';
+import { WATER_TEMPLE_LAYOUT } from './waterTemple';
+import { AIR_TEMPLE_LAYOUT } from './airTemple';
 import { EARTH_EXTERIOR } from './earthTempleExterior';
 import type { TempleJumpGap, TemplePlatform } from './templeElevation';
 
@@ -85,6 +88,85 @@ export interface StoneWardenState {
   awake: boolean;
 }
 
+export type CinderColossusPhase = 'armored' | 'overheated' | 'defeated';
+
+/** The Fire boss. Pixels and ticks; see simulation/cinderColossus.ts for the rules. */
+export interface CinderColossusState {
+  kind: 'cinder-colossus';
+  x: number;
+  y: number;
+  phase: CinderColossusPhase;
+  /** While overheated: the shell closes again at this tick. */
+  phaseUntilTick: number;
+  /** Core cracks out of three. One per overheat. */
+  cracks: number;
+  awake: boolean;
+  /** The next slag ring is telegraphed under the player at this tick. */
+  nextSlagTick: number;
+  /** Telegraphed slag rings, in pixels; each lands at impactAtTick. */
+  slag: Array<{ x: number; y: number; impactAtTick: number }>;
+  /** Touching the colossus burns again from this tick. */
+  contactReadyTick: number;
+}
+
+export type TideSerpentPhase = 'submerged' | 'stranded' | 'defeated';
+
+/** The Water boss. Pixels and ticks; see simulation/tideSerpent.ts for the rules. */
+export interface TideSerpentState {
+  kind: 'tide-serpent';
+  x: number;
+  y: number;
+  phase: TideSerpentPhase;
+  /** Wounds out of three. One per stranding. */
+  wounds: number;
+  /** An arrow has split the gill plate during this stranding: a Fireball can wound now. */
+  gillOpen: boolean;
+  awake: boolean;
+  /** Distance travelled along its circuit under the water, in pixels. */
+  circuitPx: number;
+  /** The next water-jet is telegraphed under the player at this tick. */
+  nextJetTick: number;
+  /** Telegraphed water-jets, in pixels; each lands at impactAtTick. */
+  jets: Array<{ x: number; y: number; impactAtTick: number }>;
+  /** While stranded: the next thrash is telegraphed around its body at this tick. */
+  nextThrashTick: number;
+  /** Non-null while a thrash is telegraphed; it lands at this tick. */
+  thrashAtTick: number | null;
+}
+
+export type StormSovereignPhase = 'storm' | 'islands' | 'fog' | 'stuck' | 'defeated';
+
+/** The Air boss. Pixels and ticks; see simulation/stormSovereign.ts for the rules. */
+export interface StormSovereignState {
+  kind: 'storm-sovereign';
+  x: number;
+  y: number;
+  phase: StormSovereignPhase;
+  awake: boolean;
+  /** Islands phase: which storm anchors Bolt has struck (one per outer island). */
+  anchors: boolean[];
+  /** While stuck: it breaks free (and the braziers die) at this tick. */
+  stuckUntilTick: number;
+  /** The next lightning strike is telegraphed under the player at this tick. */
+  nextStrikeTick: number;
+  /** Telegraphed strikes, in pixels; each lands at impactAtTick. */
+  strikes: Array<{ x: number; y: number; impactAtTick: number }>;
+}
+
+export type TempleBossState = StoneWardenState | CinderColossusState | TideSerpentState | StormSovereignState;
+export function isCinderColossus(boss: TempleBossState | null | undefined): boss is CinderColossusState {
+  return !!boss && 'kind' in boss && boss.kind === 'cinder-colossus';
+}
+export function isTideSerpent(boss: TempleBossState | null | undefined): boss is TideSerpentState {
+  return !!boss && 'kind' in boss && boss.kind === 'tide-serpent';
+}
+export function isStormSovereign(boss: TempleBossState | null | undefined): boss is StormSovereignState {
+  return !!boss && 'kind' in boss && boss.kind === 'storm-sovereign';
+}
+export function isStoneWarden(boss: TempleBossState | null | undefined): boss is StoneWardenState {
+  return !!boss && !('kind' in boss);
+}
+
 export interface TempleInstanceState {
   templeId: TempleId;
   /** Where "Leave the temple" returns the player: the outside door. */
@@ -99,7 +181,7 @@ export interface TempleInstanceState {
   companionPlateId: string | null;
   /** Which companion is holding that plate (absent on instances saved before v105's fix). */
   companionHolderId?: string | null;
-  boss: StoneWardenState | null;
+  boss: TempleBossState | null;
   /** Ids of boss adds (wild creatures) spawned so far, for unique ids. */
   addsSpawned: number;
 }
@@ -132,13 +214,50 @@ export interface TempleLayout {
   readonly spawn: { readonly x: number; readonly y: number };
   readonly chambers: readonly TempleChamber[];
   readonly parts: readonly TemplePartDefinition[];
-  readonly boss?: {
-    readonly kind: 'stone-warden';
-    readonly arena: TileRect;
-    readonly start: { readonly x: number; readonly y: number };
-    /** Clean-air circles that stay clear when the slam erupts the arena's fog. */
-    readonly cleanRings: readonly { readonly x: number; readonly y: number; readonly r: number }[];
-  };
+  /** Which chasms are lava: the same pits for every rule, drawn molten instead of dark. */
+  readonly lava?: readonly TileRect[];
+  /** Tiles whose footing follows a water valve (the Water temple). Passages and pools sit on floors; pontoons on chasms. */
+  readonly waterFloors?: readonly TempleWaterFloor[];
+  readonly boss?: StoneWardenBoss | CinderColossusBoss | TideSerpentBoss | StormSovereignBoss;
+}
+
+export interface StoneWardenBoss {
+  readonly kind: 'stone-warden';
+  readonly arena: TileRect;
+  readonly start: { readonly x: number; readonly y: number };
+  /** Clean-air circles that stay clear when the slam erupts the arena's fog. */
+  readonly cleanRings: readonly { readonly x: number; readonly y: number; readonly r: number }[];
+}
+export interface CinderColossusBoss {
+  readonly kind: 'cinder-colossus';
+  readonly arena: TileRect;
+  readonly start: { readonly x: number; readonly y: number };
+  /** The arena braziers: all lit at once overheat the colossus and open its shell. */
+  readonly braziers: readonly string[];
+}
+
+export interface TideSerpentBoss {
+  readonly kind: 'tide-serpent';
+  readonly arena: TileRect;
+  /** The pool it circles in; drained, it lies stranded. */
+  readonly basin: string;
+  /** The sluice valve that drains the basin; a wound floods it again. */
+  readonly sluice: string;
+  /** The rectangle (tiles) it swims around while submerged. */
+  readonly circuit: TileRect;
+}
+
+export interface StormSovereignBoss {
+  readonly kind: 'storm-sovereign';
+  readonly arena: TileRect;
+  /** Where it hovers (tile), over the central island. */
+  readonly center: { readonly x: number; readonly y: number };
+  /** Phase 1: conduit crystals that, all charged at once, ground its storm. */
+  readonly pylons: readonly string[];
+  /** Phase 2: storm anchors (tiles), one on each outer island; Bolt strikes each. */
+  readonly anchors: readonly { readonly x: number; readonly y: number }[];
+  /** Phase 3: braziers that, all lit, burn off its fog and leave it stuck. */
+  readonly braziers: readonly string[];
 }
 
 export interface TempleDefinition {
@@ -153,7 +272,6 @@ export interface TempleDefinition {
   readonly gate: TempleGate;
   /** The spell you need before the gate lets you in, if any. */
   readonly requires: MagicAbility | null;
-  /** Null for Air until Gale exists (build order step 8). */
   readonly reward: MagicAbility | null;
   readonly rewardLabel: string;
   readonly sigil: string;
@@ -172,13 +290,13 @@ export const TEMPLES: readonly TempleDefinition[] = [
     suggestedLevel: 10, layout: EARTH_TEMPLE_LAYOUT },
   { id: 'fire', name: 'Fire Temple', title: 'The Unbanked Forge', areaKey: '-3,-3', door: { tileX: 80, tileY: 132 },
     instance: { x: 66, y: 64 }, gate: 'fire-seal', requires: 'fireball', reward: 'levitation', rewardLabel: 'Levitation', sigil: 'Ember Sigil',
-    suggestedLevel: 14, layout: null },
+    suggestedLevel: 14, layout: FIRE_TEMPLE_LAYOUT },
   { id: 'water', name: 'Water Temple', title: 'The Drowned Choir', areaKey: '-3,3', door: { tileX: 80, tileY: 112 },
     instance: { x: 68, y: 64 }, gate: 'water-lake', requires: 'levitation', reward: 'shield', rewardLabel: 'Shield', sigil: 'Tide Sigil',
-    suggestedLevel: 18, layout: null },
+    suggestedLevel: 18, layout: WATER_TEMPLE_LAYOUT },
   { id: 'air', name: 'Air Temple', title: 'The Storm Crown', areaKey: '3,-3', door: { tileX: 80, tileY: 132 },
-    instance: { x: 70, y: 64 }, gate: 'air-storm', requires: 'shield', reward: null, rewardLabel: 'Gale', sigil: 'Crown Sigil',
-    suggestedLevel: 22, layout: null },
+    instance: { x: 70, y: 64 }, gate: 'air-storm', requires: 'shield', reward: 'gale', rewardLabel: 'Gale', sigil: 'Crown Sigil',
+    suggestedLevel: 22, layout: AIR_TEMPLE_LAYOUT },
 ];
 
 export function templeDefinition(id: TempleId): TempleDefinition {

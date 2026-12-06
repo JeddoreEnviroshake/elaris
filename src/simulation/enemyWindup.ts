@@ -17,6 +17,12 @@ import type { GameState, RaiderState } from './state';
 
 /** How far from the marked spot the player must be at impact to dodge. */
 export const WINDUP_DODGE_CLEAR_PX = 12;
+export const DRIFTER_DODGE_CLEAR_PX = 10;
+export const BREAKER_CHARGE_WINDUP_TICKS = 54;
+export const BREAKER_CHARGE_TRAVEL_TICKS = 16;
+export const BREAKER_CHARGE_REACH_PX = 48;
+export const BREAKER_CHARGE_HALF_WIDTH_PX = 11;
+export const BREAKER_CHARGE_OPEN_TICKS = 100;
 /** A counter hit's damage multiplier, in basis points (1.5×). */
 export const COUNTER_DAMAGE_BPS = 15_000;
 /** How long a countered raider stands reeling: no steps, no new wind-up. */
@@ -29,8 +35,13 @@ export function raiderWindingUp(raider: RaiderState): boolean {
 /** 0 at the start of the wind-up and 1 at impact; null when not winding up. */
 export function raiderWindupProgress(state: GameState, raider: RaiderState): number | null {
   if (raider.impactTick === undefined || raider.windupStartTick === undefined) return null;
+  if (raiderCharging(state, raider)) return null;
   const span = Math.max(1, raider.impactTick - raider.windupStartTick);
   return Math.min(1, Math.max(0, (state.tick - raider.windupStartTick) / span));
+}
+
+export function raiderCharging(state: GameState, raider: RaiderState): boolean {
+  return raider.chargeOriginX !== undefined && raider.impactTick !== undefined && state.tick >= raider.impactTick;
 }
 
 export function raiderOpen(state: GameState, raider: RaiderState): boolean {
@@ -61,6 +72,8 @@ export function cancelRaiderWindup(raider: RaiderState): boolean {
   delete raider.impactTick;
   delete raider.strikeX;
   delete raider.strikeY;
+  delete raider.chargeOriginX;
+  delete raider.chargeOriginY;
   return true;
 }
 
@@ -68,7 +81,8 @@ export function cancelRaiderWindup(raider: RaiderState): boolean {
 export function playerOnStrikeMark(state: GameState, raider: RaiderState): boolean {
   const dx = state.player.x - (raider.strikeX ?? state.player.x);
   const dy = state.player.y - (raider.strikeY ?? state.player.y);
-  return dx * dx + dy * dy <= WINDUP_DODGE_CLEAR_PX * WINDUP_DODGE_CLEAR_PX;
+  const clearance = raider.kindId === 'drifter' ? DRIFTER_DODGE_CLEAR_PX : WINDUP_DODGE_CLEAR_PX;
+  return dx * dx + dy * dy <= clearance ** 2;
 }
 
 /** Leave the raider open after a missed swing. */

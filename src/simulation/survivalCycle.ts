@@ -16,7 +16,7 @@ import { DANGER_ONBOARDING_THREATS, DANGER_ROTATION_THREATS } from '../content/d
 import { effectiveBuildingDimensions } from './buildingGeometry';
 import { cellKey, environments, type EnvironmentInfo } from './environmentProgress';
 import { enterVisitedArea, enterWorldArea, isElaris } from './areas';
-import { inTempleSanctuary, resetTempleAfterDefeat, templeRespawnPoint } from './temples';
+import { inUndergroundSanctuary, resetTempleAfterDefeat, templeRespawnPoint } from './temples';
 import { creaturePurifiedCells } from './creatureRoles';
 import { hasElarisFallen } from './elarisFall';
 import { isInsideElarisProtection, isPlayerInsideTownBuilding } from './town';
@@ -401,7 +401,7 @@ export function exposureDamagePerSecond(raid: EditableRaidBalance, exposedSecond
  */
 export function isPlayerSheltered(state: GameState): boolean {
   const cell = worldCellKey(state.player.x, state.player.y);
-  return inTempleSanctuary(state)
+  return inUndergroundSanctuary(state)
     || isInsideElarisProtection(state, 'purifier')
     || isPermanentPurifierShelter(state)
     || airPurifierProtectedCells(state.buildings).has(cell)
@@ -461,7 +461,8 @@ export function isPlayerEnclosed(state: GameState): boolean {
  * Ward holds. The walls alone do not stop a strike from the sky.
  */
 export function isPlayerStormCovered(state: GameState): boolean {
-  return isInsideElarisProtection(state, 'shield')
+  return inUndergroundSanctuary(state)
+    || isInsideElarisProtection(state, 'shield')
     || isPlayerInsideTownBuilding(state)
     || enclosedEnvironmentAt(state.buildings, state.player.x, state.player.y) !== null;
 }

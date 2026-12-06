@@ -5,7 +5,7 @@ import { buildInfo } from '../platform/buildInfo';
  * seed→world mapping changes and CONTENT_VERSION when content definitions
  * change in a way that affects saved references.
  */
-export const WORLD_GEN_VERSION = 22;
-export const CONTENT_VERSION = 98;
-export const SAVE_SCHEMA_VERSION = 128;
+export const WORLD_GEN_VERSION = 23;
+export const CONTENT_VERSION = 113;
+export const SAVE_SCHEMA_VERSION = 143;
 export const APP_VERSION = buildInfo.commit;

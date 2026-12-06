@@ -15,8 +15,8 @@
 export const TEMPLE_PART_KINDS = [
   'target-sigil', 'pressure-plate', 'push-block', 'cracked-wall', 'root-barrier', 'bramble',
   'temple-fog', 'purifier-vent', 'brazier', 'conduit-crystal', 'seal-stone', 'mana-well',
-  'bridge', 'water-valve', 'current', 'wind-vent', 'storm-ring', 'attunement-shrine',
-  'shortcut-door', 'door', 'reward-altar', 'temple-exit',
+  'bridge', 'water-valve', 'current', 'wind-vent', 'wind-wall', 'storm-ring', 'attunement-shrine',
+  'shortcut-door', 'door', 'reward-altar', 'secret-relic', 'temple-exit',
 ] as const;
 export type TemplePartKind = typeof TEMPLE_PART_KINDS[number];
 
@@ -27,10 +27,23 @@ export interface TileRect { readonly x: number; readonly y: number; readonly w: 
  * A condition over other parts. `all` is satisfied when every named part is
  * "active" (see partActive): a lit sigil or brazier, a pressed plate, a broken
  * wall, a cut root, a burned bramble, an open door, a broken seal.
+ *
+ * A water valve is tested by level instead: `valve=mid` holds while that valve
+ * stands exactly at mid; `valve@mid` holds while the water is at least that
+ * high (mid or high), which is how a float gate rises with the water.
  */
 export interface PartCondition { readonly all: readonly string[] }
 /** Pseudo part id usable in a condition: true once the temple boss is defeated. */
 export const BOSS_DEFEATED = 'boss:defeated';
+/**
+ * Pseudo part ids for the Storm Sovereign's arena (the Air temple):
+ *   boss:whole   the arena floor is whole (every temple but Air, always);
+ *   boss:islands the Sovereign has broken its arena into islands;
+ *   boss:fog     the Sovereign is breathing fog from its lung.
+ */
+export const BOSS_WHOLE = 'boss:whole';
+export const BOSS_ISLANDS = 'boss:islands';
+export const BOSS_FOG = 'boss:fog';
 
 interface PartBase {
   readonly id: string;
@@ -62,22 +75,42 @@ export type TemplePartDefinition =
   | PartBase & { readonly kind: 'temple-fog'; readonly rects: readonly TileRect[]; readonly activeWhen?: PartCondition }
   /** Clears `fog` for `ticks` when its valve is shot; also held open while `plate` is pressed. */
   | PartBase & { readonly kind: 'purifier-vent'; readonly fog: string; readonly ticks: number; readonly plate?: string }
-  /** Lightning or Fireball lights it; stays lit. */
-  | PartBase & { readonly kind: 'brazier' }
+  /**
+   * Lightning or Fireball lights it; stays lit. A `sequence` brazier belongs to an
+   * ordered group (the Fire temple's mural): lit out of order, the whole group goes dark.
+   * A bramble burning out beside any brazier lights it too (fire spreads).
+   */
+  | PartBase & { readonly kind: 'brazier'; readonly sequence?: { readonly group: string; readonly index: number } }
   /** Lightning charges it; a charged crystal relays the charge to `next` for `ticks`. */
   | PartBase & { readonly kind: 'conduit-crystal'; readonly next?: string; readonly ticks: number }
   /** One hit of at least `minDamage` (and at most `maxDamage`, when set) breaks it. */
   | PartBase & { readonly kind: 'seal-stone'; readonly minDamage: number; readonly maxDamage?: number }
   /** Standing in it refills MP. */
   | PartBase & { readonly kind: 'mana-well'; readonly rect: TileRect; readonly manaPerSecond: number }
-  /** Covers chasm/lava/deep water while `when` holds. */
-  | PartBase & { readonly kind: 'bridge'; readonly rect: TileRect; readonly when: PartCondition }
-  /** Shot or plate cycles the room level high → mid → low → high. */
-  | PartBase & { readonly kind: 'water-valve'; readonly room: string; readonly initial: WaterLevel }
-  /** Pushes the player along (dx, dy) by `pxPerSecond`; doubled while levitating. */
-  | PartBase & { readonly kind: 'current'; readonly rect: TileRect; readonly dx: -1 | 0 | 1; readonly dy: -1 | 0 | 1; readonly pxPerSecond: number }
-  /** Like a current; Gale passes straight through it. */
-  | PartBase & { readonly kind: 'wind-vent'; readonly rect: TileRect; readonly dx: -1 | 0 | 1; readonly dy: -1 | 0 | 1; readonly pxPerSecond: number }
+  /**
+   * Covers chasm/lava/deep water while `when` holds. A bridge stays down once lowered
+   * unless `latch` is false: then it is a cooling crust that holds only while `when` does.
+   */
+  | PartBase & { readonly kind: 'bridge'; readonly rect: TileRect; readonly when: PartCondition; readonly latch?: boolean }
+  /**
+   * An arrow cycles its water high → mid → low → high. The layout's waterFloors
+   * name the tiles it floods. With `resetTicks`, water moved off `initial` flows
+   * back to it that long after the last shot (a sluice that refills itself).
+   * `solvedLevel` is where it starts once its chamber is solved.
+   */
+  | PartBase & { readonly kind: 'water-valve'; readonly initial: WaterLevel; readonly resetTicks?: number; readonly solvedLevel?: WaterLevel }
+  /**
+   * Pushes the player along (dx, dy) by `pxPerSecond`; doubled while levitating.
+   * `crushing` is HP lost per second inside it unless a Shield is up.
+   */
+  | PartBase & { readonly kind: 'current'; readonly rect: TileRect; readonly dx: -1 | 0 | 1; readonly dy: -1 | 0 | 1; readonly pxPerSecond: number; readonly crushing?: number }
+  /**
+   * Like a current (doubled while levitating); Gale passes straight through it.
+   * With `activeWhen` it blows only while that holds.
+   */
+  | PartBase & { readonly kind: 'wind-vent'; readonly rect: TileRect; readonly dx: -1 | 0 | 1; readonly dy: -1 | 0 | 1; readonly pxPerSecond: number; readonly activeWhen?: PartCondition }
+  /** A wall of wind: solid to walking and Levitation, and to nothing else. Only a Gale dash goes through. */
+  | PartBase & { readonly kind: 'wind-wall'; readonly rect: TileRect }
   /** Telegraphs then strikes the tiles in `rect` on a fixed rhythm; Shield blocks it. */
   | PartBase & { readonly kind: 'storm-ring'; readonly rect: TileRect; readonly periodTicks: number; readonly warningTicks: number; readonly damage: number }
   /** Touch: checkpoint plus a full MP refill. */
@@ -88,11 +121,39 @@ export type TemplePartDefinition =
   | PartBase & { readonly kind: 'door'; readonly when: PartCondition; readonly latch: boolean }
   /** The sanctum altar that grants the temple's reward once the boss is down. */
   | PartBase & { readonly kind: 'reward-altar' }
+  /**
+   * The backtrack secret: a relic behind a room that needs a later temple's
+   * spell. Taking it grants the equipment piece `equipment` once per player
+   * (progress.secretClaimed).
+   */
+  | PartBase & { readonly kind: 'secret-relic'; readonly equipment: string }
   /** Leave the instance and return to the temple door outside. */
   | PartBase & { readonly kind: 'temple-exit' };
 
 export type WaterLevel = 'high' | 'mid' | 'low';
 export const WATER_LEVELS: readonly WaterLevel[] = ['high', 'mid', 'low'];
+
+/**
+ * Tiles whose footing depends on a water valve (the Water temple).
+ *   passage: a low tunnel. Dry and walkable while the water stands at or below
+ *     `floor`; flooded to the ceiling above it, and then solid to everyone,
+ *     levitating or not, and to every projectile.
+ *   pool: an open basin. Dry at or below `floor`; deep water above it
+ *     (Levitation crosses, feet do not). Braziers in it are doused.
+ *   pontoon: a float moored in a deep shaft. Afloat and walkable while the
+ *     water is at or above `floor`; below that it has sunk and the shaft is a
+ *     pit. A push block on it rides it down, and a plate under it is pressed
+ *     only while it rests at the bottom.
+ * None of these tiles is ever a safe footing: water that rises under you (or a
+ * float that sinks) puts you back where you last stood on stone, unhurt.
+ */
+export interface TempleWaterFloor {
+  readonly id: string;
+  readonly valve: string;
+  readonly kind: 'passage' | 'pool' | 'pontoon';
+  readonly floor: WaterLevel;
+  readonly rect: TileRect;
+}
 
 /**
  * Saved state per part kind. This is the rendering contract: a placeholder (and
@@ -113,8 +174,9 @@ export const WATER_LEVELS: readonly WaterLevel[] = ['high', 'mid', 'low'];
  * | seal-stone        | broken, lastDamage (shown as "28 / 30")                             |
  * | mana-well         | — (definition only)                                                 |
  * | bridge            | lowered                                                             |
- * | water-valve       | level 'high' / 'mid' / 'low'                                        |
+ * | water-valve       | level 'high' / 'mid' / 'low', resetAtTick (null = stays put)        |
  * | current, wind-vent| — (definition only)                                                 |
+ * | wind-wall         | — (definition only)                                                 |
  * | storm-ring        | nextStrikeTick, warning (telegraph showing)                         |
  * | attunement-shrine | attuned (this is the player's last shrine)                          |
  * | shortcut-door     | open                                                                |
@@ -136,14 +198,16 @@ export type TemplePartState =
   | { kind: 'seal-stone'; broken: boolean; lastDamage: number }
   | { kind: 'mana-well' }
   | { kind: 'bridge'; lowered: boolean }
-  | { kind: 'water-valve'; level: WaterLevel }
+  | { kind: 'water-valve'; level: WaterLevel; resetAtTick: number | null }
   | { kind: 'current' }
   | { kind: 'wind-vent' }
+  | { kind: 'wind-wall' }
   | { kind: 'storm-ring'; nextStrikeTick: number; warning: boolean }
   | { kind: 'attunement-shrine'; attuned: boolean }
   | { kind: 'shortcut-door'; open: boolean }
   | { kind: 'door'; open: boolean }
   | { kind: 'reward-altar'; claimed: boolean }
+  | { kind: 'secret-relic'; claimed: boolean }
   | { kind: 'temple-exit' };
 
 export type PlateHolder = 'player' | 'companion' | 'block' | 'weight';

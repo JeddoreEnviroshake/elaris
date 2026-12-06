@@ -456,7 +456,7 @@ export function createArcaneStormState(): ArcaneStormState {
  * persisted — they are derived at open time from the container's stable id, so
  * a save carries one boolean per container rather than a loot table.
  */
-export type WorldContainerKind = 'hollow-log' | 'supply-cache' | 'collapsed-cellar' | 'storm-cache';
+export type WorldContainerKind = 'hollow-log' | 'supply-cache' | 'collapsed-cellar' | 'storm-cache' | 'dungeon-treasure' | 'boss-treasure' | 'crypt-treasure' | 'bastion-treasure';
 
 export interface WorldContainerState {
   /** Stable, seed-derived identifier; also the seed for its contents. */
@@ -557,6 +557,8 @@ export interface WildCreatureState {
   /** Tick until which the creature stays hostile; 0 while it is placid. */
   aggroUntilTick: number;
   nextAttackTick: number;
+  /** Where and when a dungeon boss's warned slam will land. */
+  bossSlam?: { x: number; y: number; impactTick: number; core?: true };
   /** Skittish species only: tick until which it runs from the player. */
   fleeUntilTick: number;
   /** Tame chance accumulated by offering food, in basis points. Halved by a missed snare. */
@@ -583,7 +585,17 @@ export interface WildCreatureState {
  * purified base and break whatever stands between them and its facilities.
  * Every field is an integer so the canonical state hash stays valid mid-raid.
  */
-export type RaiderKindId = 'scavenger' | 'breaker' | 'stalker' | 'drifter' | 'poacher';
+export type RaiderKindId = 'scavenger' | 'breaker' | 'stalker' | 'spitter' | 'drifter' | 'poacher';
+
+export interface HollowShard {
+  id: number;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  firedAtTick: number;
+  damage: number;
+}
 
 /** A saved, finite wave entry; no hostile exists until its ground warning finishes. */
 export interface RaidEmergenceState {
@@ -641,6 +653,9 @@ export interface RaiderState {
   impactTick?: number;
   strikeX?: number;
   strikeY?: number;
+  /** A charge uses the strike mark as its endpoint and the impact tick as its launch. */
+  chargeOriginX?: number;
+  chargeOriginY?: number;
   /** After a dodged swing: a player hit before this tick is a counter. */
   openUntilTick?: number;
   /** Reeling from a counter: no steps and no new wind-up before this tick. */
@@ -1479,6 +1494,18 @@ export interface BlueprintProgress {
  * The single serializable authoritative game state. Resource HP, inventory,
  * tools, and cooldowns live here so gathering is deterministic and reload-safe.
  */
+/** One spell's mastery: uses toward the next rank, and the path chosen at each rank reached. */
+export interface SpellMasteryState {
+  uses: number;
+  paths: number[];
+  /** Socketed glyphs, at most one per rank-up (Phase 3b). */
+  glyphs?: import('../content/glyphs').GlyphId[];
+  /** Signature tint for the spell's rings and arcs; absent is the spell's own colour. */
+  tint?: import('../content/glyphs').SignatureTintId;
+  /** The player's own name for the spell; absent is its book name. */
+  name?: string;
+}
+
 export interface GameState {
   /** Optional authored surface-adventure progress; absent means undiscovered. */
   silverfall?: import('./silverfall').SilverfallProgress;
@@ -1618,6 +1645,14 @@ export interface GameState {
   unlockedMagic: import('./magicStatus').MagicAbility[];
   /** The rune bar: up to four earned spells, in slot order (magic-and-tools-plan.md). */
   equippedMagic: import('./magicStatus').MagicAbility[];
+  /**
+   * Spell mastery (magic-and-tools-plan.md, "Spell upgrades"): per spell, the
+   * uses counted toward its next rank and the path picked at each rank so far
+   * (index into that rank's options). Absent spells have no uses yet.
+   */
+  spellMastery: Partial<Record<import('./magicStatus').MagicAbility, SpellMasteryState>>;
+  /** Crafted glyphs not socketed into any spell, by glyph (Phase 3b). */
+  glyphStash: Partial<Record<import('../content/glyphs').GlyphId, number>>;
   /** Burns, stuns and ground spells mid-telegraph in the current area; null before the first area spell. */
   spellField: import('./spellStatus').SpellFieldState | null;
   /** Per-player temple progress and Lyra's temple chapter (durable). */
@@ -1629,12 +1664,15 @@ export interface GameState {
   templeInstance: import('../content/temples').TempleInstanceState | null;
   levitationPaidUntilTick?: number;
   magicShieldUntilTick?: number;
+  /** A Gale dash under way: from the origin along (dx, dy) thousandths, ending at untilTick. */
+  galeDash?: { originX: number; originY: number; dx: number; dy: number; startTick: number; untilTick: number };
   playerArrowFlight: PlayerArrowFlightState | null;
   /** Scheduled arcane strikes for the storm currently running, if any. */
   arcaneStorm: ArcaneStormState;
   /** Survival cycle index the raid bookkeeping below belongs to; null before any raid. */
   /** Optional for saves written before staggered ground emergence. */
   raidEmergences?: RaidEmergenceState[];
+  hollowShards?: HollowShard[];
   raidCycleIndex: number | null;
   /**
    * Area keys already settled this cycle, live or abstractly. An area the
@@ -1740,6 +1778,8 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     playerArrowFlight: null,
     unlockedMagic: [],
     equippedMagic: [],
+    spellMastery: {},
+    glyphStash: {},
     spellField: null,
     elementalTemples: createElementalTempleState(),
     templeInstance: null,

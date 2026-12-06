@@ -1,8 +1,9 @@
 import { prepareCompanionAttack, finishCompanionAttack } from './companionCombat';
 import { TILE_SIZE } from '../config/platform';
-import { createDefaultSpellBalance } from '../content/spells';
+import { dungeonBossFor, dungeonPathClear } from '../content/dungeons';
 import { gameToolDefinition, PLAYER_ARROW_DROP_AT_RANGE_TILES, type StrikeTarget } from '../config/balance';
 import { isOpeningTuftle } from '../content/onboarding';
+import { RAIDER_BODY } from '../content/raiders';
 import { equippedBow, damageResourceNode, damageStructure, structureHp, structureMaxHp } from './gameplayCommands';
 import { buildingCenterPx, effectiveBoundaryEdge, effectiveBuildingDimensions } from './buildingGeometry';
 import { buildableById } from '../content/buildingParts';
@@ -14,11 +15,11 @@ import { nearestHuntableCreature } from './creatureStrike';
 import { damageWildCreature } from './tameChance';
 import { provokeCreature } from './creatureCombat';
 import { awardCreatureDefeat } from './creatureDefeat';
-import type { GameState } from './state';
+import type { GameState, RaiderState } from './state';
 import { stunTempleAdd, templeAimAssist, templeProjectileHit } from './temples';
-import { isMagicUnlocked, selectedMagic } from './magicStatus';
-import { livingNpcsInArea, nearestHostileNpc } from './npcPresence';
-import { npcIsHostile } from './npcConsequences';
+import { boltBalance, isMagicUnlocked, selectedMagic, spellBalance } from './magicStatus';
+import { leavesCreatureCalm, recordSpellUse, siphonMana } from './spellMastery';
+import { livingNpcsInRoom, nearestHostileNpc } from './npcPresence';
 import { damageNpc } from './npcCombat';
 
 export interface PlayerArrow {
@@ -47,8 +48,8 @@ export interface PlayerArrow {
   homing?: HomingTarget;
 }
 
-/** What a projectile can curve toward. Bow arrows only follow raiders and creatures. */
-export interface HomingTarget { kind: 'raider' | 'creature' | 'resource'; id: string }
+/** What a projectile can curve toward. Resource locks are for spells. */
+export interface HomingTarget { kind: 'raider' | 'creature' | 'npc' | 'resource'; id: string }
 
 /** How hard a locked projectile turns, in degrees per tile flown (yaw and pitch alike). */
 export const HOMING_DEGREES_PER_TILE = 10;
@@ -60,7 +61,7 @@ const HOMING_AIM_HEIGHT_TILES = .8;
 /** A lock a given projectile can follow, or nothing. */
 export function homingFor(target: { kind: string; id: string } | null | undefined, projectile: 'arrow' | 'lightning' | 'fireball'): HomingTarget | undefined {
   if (!target) return undefined;
-  if (target.kind === 'raider' || target.kind === 'creature') return { kind: target.kind, id: target.id };
+  if (target.kind === 'raider' || target.kind === 'creature' || target.kind === 'npc') return { kind: target.kind, id: target.id };
   if (target.kind === 'resource' && projectile !== 'arrow') return { kind: 'resource', id: target.id };
   return undefined;
 }
@@ -127,16 +128,18 @@ export function autoTargetArrowAim(
   state: GameState,
   fallback: { x: number; y: number },
   pitchDegrees = 0,
-  preferred?: { kind: 'raider' | 'creature'; id: string } | null,
+  preferred?: { kind: 'raider' | 'creature' | 'npc'; id: string } | null,
   range = playerShotRangePx(state),
   projectile: 'arrow' | 'lightning' | 'fireball' = 'arrow',
-): { direction: { x: number; y: number }; pitchDegrees: number; target?: { kind: 'raider' | 'creature'; id: string } } {
+): { direction: { x: number; y: number }; pitchDegrees: number; target?: { kind: 'raider' | 'creature' | 'npc'; id: string } } {
   const selected = preferred?.kind === 'raider'
     ? state.raiders.find((enemy) => enemy.id === preferred.id)
     : preferred?.kind === 'creature'
       ? state.wildCreatures.find((enemy) => enemy.id === preferred.id && !isOpeningTuftle(state, enemy.id))
-      : null;
-  const inRange = selected && selected.hp > 0
+      : preferred?.kind === 'npc'
+        ? livingNpcsInRoom(state).find(npc => npc.id === preferred.id)
+        : null;
+  const inRange = selected && (!('hp' in selected) || selected.hp > 0)
     && Math.hypot(selected.x - state.player.x, selected.y - state.player.y) <= range;
   // Elemental temples: a sigil, valve, brazier, seal or bramble near the aim takes the shot
   // (after a deliberately selected enemy), so camera-relative and phone aim can hit them.
@@ -148,12 +151,14 @@ export function autoTargetArrowAim(
   const target = (inRange ? selected : null) ?? raider ?? npc ?? creature;
   if (!target) return { direction: fallback, pitchDegrees };
   const lock = inRange ? preferred! : raider ? { kind: 'raider' as const, id: raider.id }
-    : creature ? { kind: 'creature' as const, id: creature.id } : null;
+    : npc ? { kind: 'npc' as const, id: npc.id } : creature ? { kind: 'creature' as const, id: creature.id } : null;
   const x = target.x - state.player.x; const y = target.y - state.player.y;
   const length = Math.hypot(x, y);
   // Overhead/phone targeting must account for the raised launch point too.
   const elevation = state.player.elevation ?? 0;
-  const targetPitch = elevation > 0 && length > 0 ? Math.atan2(-elevation / 1000, length / TILE_SIZE) * 180 / Math.PI : 0;
+  const body = 'kindId' in target ? RAIDER_BODY[target.kindId] : undefined;
+  const heightOffset = body ? body.chest - 1.05 + (projectile === 'arrow' ? PLAYER_ARROW_DROP_AT_RANGE_TILES * (length / Math.max(1, range)) ** 2 : 0) : 0;
+  const targetPitch = length > 0 ? Math.atan2(heightOffset - elevation / 1000, length / TILE_SIZE) * 180 / Math.PI : 0;
   return { direction: length > 0 ? { x: x / length, y: y / length } : fallback, pitchDegrees: targetPitch, ...(lock ? { target: lock } : {}) };
 }
 
@@ -189,7 +194,7 @@ export function fireDirectionalArrow(state: GameState, aim: { x: number; y: numb
 /** A deliberate resource/building lock takes precedence over automatic hostile aim. */
 export function autoTargetLightningAim(state: GameState, fallback: { x: number; y: number }, pitchDegrees = 0,
   preferred?: { kind: string; id: string } | null): { direction: { x: number; y: number }; pitchDegrees: number; target?: { kind: string; id: string } } {
-  const range = state.gameBalance.lightning.rangePx;
+  const range = boltBalance(state).rangePx;
   const node = preferred?.kind === 'resource' ? state.resourceNodes.find(n => n.id === preferred.id && n.hp > 0) : null;
   const building = preferred && ['building', 'facility', 'garden', 'woodlot', 'structure'].includes(preferred.kind)
     ? state.buildings.find(b => b.id === preferred.id && structureMaxHp(b, state.gameBalance) !== null) : null;
@@ -199,14 +204,14 @@ export function autoTargetLightningAim(state: GameState, fallback: { x: number; 
     const distance = Math.hypot(x, y);
     if (distance > 0 && distance <= range) return { direction: { x: x / distance, y: y / distance }, pitchDegrees: 0, ...(node ? { target: { kind: 'resource', id: node.id } } : {}) };
   }
-  const enemy: { kind: 'raider' | 'creature'; id: string } | null = preferred?.kind === 'raider' || preferred?.kind === 'creature'
+  const enemy: { kind: 'raider' | 'creature' | 'npc'; id: string } | null = preferred?.kind === 'raider' || preferred?.kind === 'creature' || preferred?.kind === 'npc'
     ? { kind: preferred.kind, id: preferred.id } : null;
   return autoTargetArrowAim(state, fallback, pitchDegrees, enemy, range, selectedMagic(state) === 'fireball' ? 'fireball' : 'lightning');
 }
 
 /** Base spell damage plus Magic and a usable staff, scaled for the target. */
 export function lightningDamage(state: GameState, target: StrikeTarget): number {
-  const spell = state.gameBalance.lightning;
+  const spell = boltBalance(state);
   const base = spell.damageByTarget[target];
   return multipliedDamage(base > 0 ? base + magicDamageBonus(state) + magicStaffPowerBonus(state) : 0,
     spell.damageMultiplierBpsByTarget[target]);
@@ -217,7 +222,7 @@ export function fireLightningBolt(state: GameState, aim: { x: number; y: number 
   if (!isMagicUnlocked(state, 'lightning')) return { ok: false, message: 'Learn Bolt by talking to Lyra' };
   if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
   if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
-  const spell = state.gameBalance.lightning;
+  const spell = boltBalance(state);
   if (state.player.mana < spell.manaCost) return { ok: false, message: 'Not enough MP' };
   const length = Math.hypot(aim.x, aim.y);
   if (!Number.isFinite(length) || length === 0 || !Number.isFinite(pitchDegrees)) return { ok: false, message: 'Choose a direction to cast' };
@@ -236,9 +241,9 @@ export function fireLightningBolt(state: GameState, aim: { x: number; y: number 
   return { ok: true, message: 'Bolt fired' };
 }
 
-/** Admin → Global Values → Spells → Fireball, or the shipped numbers on a document that predates them. */
+/** Admin → Global Values → Spells → Fireball with the player's mastery paths folded in. */
 function fireballBalance(state: GameState): GameState['gameBalance']['spells']['fireball'] {
-  return state.gameBalance.spells?.fireball ?? createDefaultSpellBalance().fireball;
+  return spellBalance(state).fireball;
 }
 
 /** Fireball snapshots its damage before spending the player's entire mana pool. */
@@ -268,9 +273,10 @@ function homingField(lock: { kind: string; id: string } | null | undefined, proj
   return homing ? { homing } : {};
 }
 
-function homingPoint(state: GameState, homing: HomingTarget): { x: number; y: number } | null {
+function homingPoint(state: GameState, homing: HomingTarget): { x: number; y: number; kindId?: RaiderState['kindId'] } | null {
   if (homing.kind === 'raider') return state.raiders.find(raider => raider.id === homing.id && raider.hp > 0) ?? null;
   if (homing.kind === 'creature') return state.wildCreatures.find(creature => creature.id === homing.id && creature.hp > 0) ?? null;
+  if (homing.kind === 'npc') return livingNpcsInRoom(state).find(npc => npc.id === homing.id) ?? null;
   return state.resourceNodes.find(node => node.id === homing.id && node.hp > 0) ?? null;
 }
 
@@ -306,7 +312,8 @@ function steerTowardLock(state: GameState, arrow: PlayerArrow, before: number, s
   const range = Math.max(1, arrow.range);
   const futureDrop = arrow.kind ? 0
     : PLAYER_ARROW_DROP_AT_RANGE_TILES * (((before + remaining) / range) ** 2 - (before / range) ** 2);
-  const wanted = Math.atan((HOMING_AIM_HEIGHT_TILES - nowHeight + futureDrop) / (remaining / TILE_SIZE));
+  const targetHeight = target.kindId ? RAIDER_BODY[target.kindId].chest : HOMING_AIM_HEIGHT_TILES;
+  const wanted = Math.atan((targetHeight - nowHeight + futureDrop) / (remaining / TILE_SIZE));
   const pitch = Math.atan(arrow.slope / 1000);
   const nextPitch = pitch + Math.max(-budget, Math.min(budget, wanted - pitch));
   const slope = Math.max(-1733, Math.min(1733, Math.round(Math.tan(nextPitch) * 1000)));
@@ -339,7 +346,7 @@ export function advancePlayerArrows(state: GameState): boolean {
     const before = arrow.distance / 1000;
     const magicProjectile = arrow.kind !== undefined;
     const spellDamage = (target: StrikeTarget) => arrow.kind === 'fireball' ? arrow.damage : lightningDamage(state, target);
-    const after = magicProjectile ? Math.min(arrow.range, before + (arrow.kind === 'fireball' ? fireballBalance(state) : state.gameBalance.lightning).speedPxPerSecond / 60) : before + TILE_SIZE * 18 / 60;
+    const after = magicProjectile ? Math.min(arrow.range, before + (arrow.kind === 'fireball' ? fireballBalance(state) : boltBalance(state)).speedPxPerSecond / 60) : before + TILE_SIZE * 18 / 60;
     steerTowardLock(state, arrow, before, after - before);
     let hit: { kind: PlayerArrowHit['kind']; id: string; distance: number } | null = null;
     if (magicProjectile) {
@@ -361,8 +368,10 @@ export function advancePlayerArrows(state: GameState): boolean {
         if (entry !== null && (!hit || entry < hit.distance)) hit = { kind: 'structure', id: building.id, distance: entry };
       }
     }
-    for (const npc of livingNpcsInArea(state)) {
-      if (!npcIsHostile(state, npc.id)) continue;
+    const npcDamage = magicProjectile ? spellDamage('creature')
+      : multipliedDamage(arrow.damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget.creature);
+    const residents = npcDamage > 0 ? livingNpcsInRoom(state, arrow.x / 1000, arrow.y / 1000) : [];
+    for (const npc of residents) {
       const entry = circleEntry(arrow, npc.x, npc.y, TILE_SIZE * .3, before, after);
       if (entry !== null && (!hit || entry < hit.distance)) hit = { kind: 'npc', id: npc.id, distance: entry };
     }
@@ -374,15 +383,24 @@ export function advancePlayerArrows(state: GameState): boolean {
         const x = entity.x - arrow.originX; const y = entity.y - arrow.originY;
         const along = (x * arrow.dx + y * arrow.dy) / 1000;
         const side = (x * arrow.dy - y * arrow.dx) / 1000;
-        const radius = TILE_SIZE * 0.3;
+        const boss = kind === 'creature' && !!dungeonBossFor(state.currentArea.key, entity.id);
+        const body = 'kindId' in entity ? RAIDER_BODY[entity.kindId] : undefined;
+        const radius = TILE_SIZE * (body?.radius ?? (boss ? .48 : .3));
         if (Math.abs(side) > radius) continue;
         const reach = Math.sqrt(radius * radius - side * side);
         const entry = Math.max(before, along - reach);
         if (along + reach < before || entry > after || entry < 0) continue;
         const height = heightAt(arrow, entry);
-        if (height < 0.15 || height > 1.6) continue;
+        if (height < 0.15 || height > (body?.top ?? (boss ? 2.05 : 1.6))) continue;
         if (!hit || entry < hit.distance) hit = { kind, id: entity.id, distance: entry };
       }
+    }
+    const end = hit?.distance ?? after;
+    if (!dungeonPathClear(state.currentArea.key,
+      arrow.originX + arrow.dx * before / 1000, arrow.originY + arrow.dy * before / 1000,
+      arrow.originX + arrow.dx * end / 1000, arrow.originY + arrow.dy * end / 1000)) {
+      changed = true;
+      return false;
     }
     // Elemental temples: sigils, valves, braziers, seals, brambles, the boss, and walls that stop everything.
     const temple = templeProjectileHit(state, arrow, before, after);
@@ -413,9 +431,8 @@ export function advancePlayerArrows(state: GameState): boolean {
       return false;
     }
     if (hit?.kind === 'npc') {
-      const npc = livingNpcsInArea(state).find(npc => npc.id === hit!.id)!;
-      const damage = magicProjectile ? spellDamage('creature') : multipliedDamage(arrow.damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget.creature);
-      const result = damageNpc(state, npc.id, damage, arrow.kind ?? 'arrow');
+      const npc = residents.find(npc => npc.id === hit!.id)!;
+      const result = damageNpc(state, npc.id, npcDamage, arrow.kind ?? 'arrow');
       const hits = hitEvents.get(state) ?? []; hitEvents.set(state, hits);
       hits.push({ kind: 'npc', id: npc.id, x: npc.x, y: npc.y, ...result, ...(arrow.kind ? { projectileKind: arrow.kind } : {}) });
       changed = true; return false;
@@ -438,12 +455,16 @@ export function advancePlayerArrows(state: GameState): boolean {
       } else {
         const creature = state.wildCreatures.find((wild) => wild.id === hit.id)!;
         damageWildCreature(state, creature, damage + assist.damage);
-        provokeCreature(state, creature);
+        // Quiet glyph (or Frost's echo): a quiet spell leaves wild creatures calm.
+        if (!(magicProjectile && leavesCreatureCalm(state, arrow.kind === 'fireball' ? 'fireball' : 'lightning', creature))) provokeCreature(state, creature);
         // Elemental temples: Lightning stuns the Stone Warden's Pebble-mites.
         if (arrow.kind === 'lightning') stunTempleAdd(state, creature);
         if (creature.hp === 0) awardCreatureDefeat(state, creature);
       }
       finishCompanionAttack(state, assist, entity.hp === 0);
+      // Bolt and Fireball master by landing on real enemies.
+      if (magicProjectile && hp - entity.hp > 0) recordSpellUse(state, arrow.kind === 'fireball' ? 'fireball' : 'lightning');
+      if (magicProjectile && hp > 0 && entity.hp === 0) siphonMana(state, arrow.kind === 'fireball' ? 'fireball' : 'lightning');
       const hits = hitEvents.get(state) ?? [];
       hitEvents.set(state, hits);
       hits.push({ ...(magicProjectile ? { projectileKind: arrow.kind } : {}), kind: hit.kind, id: hit.id, x: entity.x, y: entity.y, damage: hp - entity.hp, killed: entity.hp === 0, ...(countered ? { countered: true } : {}) });

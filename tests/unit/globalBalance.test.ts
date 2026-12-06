@@ -27,6 +27,15 @@ function storedDefaults(): StoredDocument {
  * rather than fail.
  */
 describe('fillMissingBalanceFields', () => {
+  it('updates legacy Drifter defaults while honoring timing published by the current client', () => {
+    const old = createDefaultGameBalance();
+    old.raiders.drifter.windupTicks = 30;
+    old.raiders.drifter.openTicks = 45;
+    expect(fillMissingBalanceFields(old).raiders.drifter).toMatchObject({ windupTicks: 45, openTicks: 75 });
+    const republished = { ...old, contentVersion: 107 };
+    expect(fillMissingBalanceFields(republished).raiders.drifter).toMatchObject({ windupTicks: 30, openTicks: 45 });
+  });
+
   it('fills strike targets a document published before the combat overhaul lacks', () => {
     const defaults = createDefaultGameBalance();
     const stored = storedDefaults();

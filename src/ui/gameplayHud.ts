@@ -1,8 +1,9 @@
 import { equipmentDefinition } from '../content/equipment';
 import { commissionBoardOffers } from '../presentation/commissionBoard';
 import { NpcServiceActions } from './npcServiceActions';
-import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, selectedMagic, isLevitating, magicShieldActive, levitationPayment, magicDescription, spellBalance } from '../simulation/magicStatus';
-import { isAreaSpell } from '../content/spells';
+import { spellCustomName } from '../simulation/spellMastery';
+import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, selectedMagic, isLevitating, magicShieldActive, levitationPayment, magicDescription, spellBalance, boltBalance } from '../simulation/magicStatus';
+import { GALE, isAreaSpell } from '../content/spells';
 import { areaSpellDefinition } from '../simulation/spellAreas';
 import { lightningDamage } from '../simulation/playerArrows';
 import { CodexPanel } from './codexPanel';
@@ -14,7 +15,6 @@ import { producerForSpecies } from '../content/producers';
 import { FOLLOWER_ACTION_SPEED_CAP_BPS } from '../simulation/creatureRoles';
 import { creatureBondLevel } from '../content/companionAbilities';
 import { eligibleCreatureWorksites, fieldCache, ROWBOAT_CRAFT_COST, rowboatActionLabel, toolUnlockReason, usedInventorySlots } from '../simulation/gameplayCommands';
-import { homesteadRating } from '../simulation/scoring';
 import { tameChance } from '../simulation/tameChance';
 import {
   ATTRIBUTE_DESCRIPTIONS,
@@ -66,7 +66,7 @@ import { clothMaskSecondsRemaining, dangerGraceTimer, exposureDamagePerSecond, f
 import { nextStormImpactView, stormStrikeSchedule } from '../simulation/arcaneStorm';
 import { DANGER_SANCTUARY_BADGE, DANGER_THREAT_COPY } from '../content/dangerThreats';
 import { isElarisTownSafeZone } from '../simulation/town';
-import { nearestRaiderInRange, raidWaveFor } from '../simulation/raids';
+import { currentAreaRaidWave, hollowAttraction, nearestRaiderInRange } from '../simulation/raids';
 import { spawnLevel } from '../simulation/enemyLevels';
 import { raiderBounty } from '../content/raiders';
 import { equippedBow, isStructureDamaged } from '../simulation/gameplayCommands';
@@ -132,7 +132,7 @@ function passiveEffectText(passive: CreatureWorkPassiveDefinition): string {
     case 'rebuild-walls':
       return `repairs ${passive.amount} HP on one damaged structure`;
     case 'defend-base':
-      return `hits one raider for ${passive.amount} damage`;
+      return `hits one Hollow for ${passive.amount} damage`;
     case 'restock-turrets':
       return `carries ${passive.amount} arrows into a low turret`;
     case 'purified-zone':
@@ -407,6 +407,7 @@ export class GameplayHud {
     parent: HTMLElement,
     private readonly state: GameState,
     private readonly actions: GameplayHudActions,
+    private readonly showQuestCelebrations = true,
   ) {
     this.root = div({ position: 'absolute', inset: '0', pointerEvents: 'none', zIndex: '11' });
     this.root.dataset.gameplayHud = '';
@@ -742,7 +743,7 @@ export class GameplayHud {
       withdraw.appendChild(button);
     }
     const abilityHint = div({ fontSize: '11px', opacity: '0.8' });
-    abilityHint.textContent = 'Your Battle Companion uses its selected ability only when you hit a creature or Raider. It never attacks on its own.';
+    abilityHint.textContent = 'When you hit a wild creature or one of the Hollow, your Battle Companion follows up with its selected ability.';
     this.creaturePanel.append(
       workerHeading, this.creatureRoster, this.creatureStatus,
       paletteSection('Assignment'), assignments,
@@ -1498,7 +1499,7 @@ export class GameplayHud {
     this.refreshConsumableRecipes();
     this.refreshTools();
     this.progressionGuide.refresh();
-    this.questCelebration.sync();
+    if (this.showQuestCelebrations) this.questCelebration.sync();
     this.blueprintCelebration.sync();
     this.refreshTargets(targetNode, targetDrop, targetCreature, lockedTarget, tameTarget);
     this.refreshCreatures();
@@ -1917,7 +1918,7 @@ export class GameplayHud {
       card.replaceChildren(
         title,
         this.cardDetail(blocked ?? (known
-          ? 'You already have this blueprint. Registering files the duplicate so raiders stop tracking it.'
+          ? 'You already have this blueprint. Register the duplicate to stop the Hollow tracking it.'
           : 'Register to learn it for good.')),
       );
       card.setAttribute('aria-label', `Register ${name} blueprint, ${known ? 'already known' : 'new'}`);
@@ -1990,15 +1991,8 @@ export class GameplayHud {
     // Raids fall on every other cycle now, so the War Table reports the danger
     // phase actually coming next. Previewing a raid during a fog cycle would be
     // telling the player to stock arrows for a night that wants filters.
-    const cycleIndex = survivalSchedule(this.state).cycleIndex;
     const wave = timer.threat === 'raid'
-      ? raidWaveFor(
-        this.state.seed,
-        this.state.currentArea.key,
-        raidNumberFor(cycleIndex),
-        Math.max(0, Math.round(homesteadRating(this.state.buildings).total * 10)),
-        balance,
-      )
+      ? currentAreaRaidWave(this.state, raidNumberFor(timer.cycleIndex))
       : [];
     // Bounties are the reason to open the door, so they are quoted up front
     // rather than discovered after the first kill. Levelled at the base's own
@@ -2030,10 +2024,13 @@ export class GameplayHud {
           : `Poison fog in ${timer.label} · check the Air Purifier, not the turrets`
         : timer.phase === 'danger'
           ? `Night raid · ${timer.label} remaining · ${bounty} coins still out there`
-          : `Night raid in ${timer.label} · expect ${wave.length} raiders worth ${bounty} coins`;
+          : `Night raid in ${timer.label} · expect ${wave.length} Hollow worth ${bounty} coins`;
 
     this.facilityDefenceStatus.replaceChildren(
       defenceLine(headline),
+      ...(timer.threat === 'raid' && hollowAttraction(this.state) > 0
+        ? [defenceLine('Your Elarium magic is drawing more of the Hollow.')]
+        : []),
       defenceLine(`Turrets: ${armed}/${placed} loaded`),
       defenceLine(damaged > 0
         ? `${damaged} damaged structure${damaged === 1 ? '' : 's'} · repair before the raid, because anything destroyed is gone for good`
@@ -2077,11 +2074,12 @@ export class GameplayHud {
       this.target.style.display = 'none';
       return;
     }
-    const spell = this.state.gameBalance.lightning;
+    const spell = boltBalance(this.state);
     const ability = MAGIC_ABILITIES.find(entry => entry.id === selectedMagic(this.state))!;
     const levitating = isLevitating(this.state);
     const shielded = magicShieldActive(this.state);
-    this.magicButton.firstChild!.textContent = `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : ability.label}`;
+    // Spell signature: the player's own name for the spell, if they gave it one.
+    this.magicButton.firstChild!.textContent = `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : spellCustomName(this.state, ability.id) ?? ability.label}`;
     this.magicButton.setAttribute('aria-label', ability.id === 'lightning' ? 'Cast Bolt' : `${ability.id === 'levitation' && levitating ? 'End' : 'Cast'} ${ability.label}`);
     const area = isAreaSpell(ability.id) ? areaSpellDefinition(this.state, ability.id) : null;
     const tunedSpells = spellBalance(this.state);
@@ -2089,11 +2087,12 @@ export class GameplayHud {
       : area ? `${area.manaCost} MP`
       : ability.id === 'fireball' ? `${this.state.player.mana} MP / DMG`
       : ability.id === 'levitation' ? `${levitating ? 'Active · ' : ''}${tunedSpells.levitation.manaPerSecond} MP/s`
+      : ability.id === 'gale' ? `${GALE.manaCost} MP`
       : shielded ? `${Math.ceil(((this.state.magicShieldUntilTick ?? 0) - this.state.tick) / 60)}s left` : `${tunedSpells.shield.manaCost} MP`;
     this.magicButton.title = ability.id === 'lightning'
       ? `Bolt · ${lightningDamage(this.state, 'creature')} damage vs creatures · ${spell.manaCost} MP · hold to repeat`
       : magicDescription(this.state, ability.id);
-    const cost = ability.id === 'lightning' ? spell.manaCost : area ? area.manaCost : ability.id === 'shield' ? tunedSpells.shield.manaCost : ability.id === 'levitation' ? levitating ? 0 : levitationPayment(this.state).mana : 1;
+    const cost = ability.id === 'lightning' ? spell.manaCost : area ? area.manaCost : ability.id === 'shield' ? tunedSpells.shield.manaCost : ability.id === 'gale' ? GALE.manaCost : ability.id === 'levitation' ? levitating ? 0 : levitationPayment(this.state).mana : 1;
     this.magicButton.disabled = !isMagicUnlocked(this.state, ability.id);
     if (this.magicButton.disabled) this.magicButton.title = MAGIC_UNLOCK_SOURCE[ability.id] ?? magicDescription(this.state, ability.id);
     this.magicButton.style.opacity = !this.magicButton.disabled && this.state.player.mana >= cost ? '1' : '0.55';
@@ -2562,7 +2561,7 @@ export class GameplayHud {
     }, unlocked ? 5000 : 2200);
   }
 
-  showFeedback(message: string, success: boolean): void {
+  showFeedback(message: string, success: boolean, durationMs = 1300): void {
     if (this.feedbackTimer) clearTimeout(this.feedbackTimer);
     this.feedback.textContent = message;
     this.feedback.style.color = success ? '#e8f0ea' : '#ffd18a';
@@ -2570,7 +2569,7 @@ export class GameplayHud {
     this.feedbackTimer = setTimeout(() => {
       this.feedback.style.opacity = '0';
       this.feedbackTimer = null;
-    }, 1300);
+    }, durationMs);
   }
 
   /** Amount collected and the resulting Bag total, beneath the active bars. */

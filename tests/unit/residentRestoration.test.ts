@@ -71,7 +71,10 @@ describe('the other Elaris residents', () => {
     expect(state.restoration.maraStage).toBe('unmet');
     for (const other of RESIDENT_CHAPTERS.filter(c => c.id !== chapter.id)) expect(state.restoration.residents[other.id].step).toBe(0);
     travel(state, chapter.home); expect(isElarisSanctuary(state)).toBe(false);
-    expect(new NpcDialogueController().start(state, chapter.npcId).text).toBe(chapter.returnedText);
+    // A resident teacher (Kael) opens with the spell they teach, then the homecoming line.
+    const greeting = new NpcDialogueController().start(state, chapter.npcId).text;
+    expect(greeting.endsWith(chapter.returnedText)).toBe(true);
+    expect(greeting === chapter.returnedText).toBe(chapter.npcId !== 'kael-arena-master');
     reconcileQuestProgress(state);
     expect(chapter.steps.every(step => state.completedQuestIds.includes(`${chapter.id}-restoration-${step.id}`))).toBe(true);
     state.player.level = 1; expect(isTownBuildingServing(state, home)).toBe(true);

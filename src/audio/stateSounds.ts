@@ -37,6 +37,7 @@ export interface SoundFrame {
   readonly latestWindupTick: number;
   readonly latestOpenTick: number;
   readonly latestStaggerTick: number;
+  readonly latestShardId?: number;
   readonly mana: number;
   /** The rune a magic strike casts. */
   readonly spell: string;
@@ -56,7 +57,7 @@ export function soundFrameFrom(state: GameState, context: SoundFrameContext): So
   let latestWindupTick = 0, latestOpenTick = 0, latestStaggerTick = 0;
   for (const raider of state.raiders) {
     latestWindupTick = Math.max(latestWindupTick, raider.windupStartTick ?? 0);
-    latestOpenTick = Math.max(latestOpenTick, raider.openUntilTick ?? 0);
+    if (raider.kindId !== 'spitter') latestOpenTick = Math.max(latestOpenTick, raider.openUntilTick ?? 0);
     latestStaggerTick = Math.max(latestStaggerTick, raider.staggerUntilTick ?? 0);
   }
   return {
@@ -79,6 +80,7 @@ export function soundFrameFrom(state: GameState, context: SoundFrameContext): So
     latestWindupTick,
     latestOpenTick,
     latestStaggerTick,
+    latestShardId: (state.hollowShards ?? []).reduce((latest, shard) => Math.max(latest, shard.id), 0),
     mana: player.mana,
     spell: selectedMagic(state),
     strikeId: context.strike?.id ?? null,
@@ -130,6 +132,7 @@ export class StateSoundWatcher {
       cues.push(cast ? spellCue : `strike-${frame.strikeKind}`);
     }
     if (frame.latestWindupTick > before.latestWindupTick) cues.push('enemy-windup');
+    if ((frame.latestShardId ?? 0) > (before.latestShardId ?? 0)) cues.push('hollow-shard');
     if (frame.latestOpenTick > before.latestOpenTick) cues.push('dodge');
     if (frame.latestStaggerTick > before.latestStaggerTick) cues.push('counter');
     if (frame.gatheredWood > before.gatheredWood) cues.push('gather-wood');

@@ -1,4 +1,5 @@
 import { BLUEPRINT_ITEM_IDS, type BlueprintItemId } from '../simulation/blueprintKnowledge';
+import { isFoundOnlyMagicPaper } from './glyphs';
 
 /**
  * How rare a blueprint is.
@@ -69,6 +70,11 @@ const QUALITY_BY_ID: Readonly<Partial<Record<BlueprintItemId, BlueprintQuality>>
   barn: 'epic', 'stone-yard': 'epic', 'cart-dock': 'epic', 'war-table': 'epic',
   turret: 'epic', 'air-purifier': 'epic', 'reinforced-snare': 'epic',
 
+  // Spell scrolls: the two smaller spells are Rare, Meteor is Epic.
+  'chain-lightning-scroll': 'rare', 'flame-nova-scroll': 'rare', 'meteor-scroll': 'epic',
+  // Glyph recipes: Rare, except Blood, which bends the rules most.
+  'siphon-glyph': 'rare', 'ward-glyph': 'rare', 'quiet-glyph': 'rare', 'reach-glyph': 'rare', 'blood-glyph': 'epic',
+
   // Legendary — the logistics endgame and the two things that answer a siege.
   warehouse: 'legendary', 'logistics-hub': 'legendary',
 
@@ -88,5 +94,6 @@ export function blueprintQuality(id: string): BlueprintQuality {
 
 /** Every blueprint at one tier, sorted so rolls over it stay reproducible. */
 export function blueprintsOfQuality(quality: BlueprintQuality): readonly string[] {
-  return BLUEPRINT_ITEM_IDS.filter((id) => blueprintQuality(id) === quality).slice().sort();
+  // Spell scrolls are found, never drafted from parchment.
+  return BLUEPRINT_ITEM_IDS.filter((id) => !isFoundOnlyMagicPaper(id) && blueprintQuality(id) === quality).slice().sort();
 }

@@ -44,7 +44,7 @@ describe('RespawnPanel', () => {
     const overlay = document.querySelector<HTMLElement>('[data-respawn-overlay]')!;
     expect(overlay.style.display).toBe('flex');
     expect(overlay.textContent).toContain('Choose where to awaken');
-    expect(overlay.textContent).toContain('Raiders cut you down');
+    expect(overlay.textContent).toContain('The Hollow cut you down');
     expect(overlay.textContent).toContain('Elaris Sanctuary');
     expect(overlay.textContent).toContain('Bed 1 — Elaris');
     expect(overlay.textContent).toContain('Exposed bed');

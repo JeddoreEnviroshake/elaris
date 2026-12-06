@@ -41,6 +41,58 @@ async function expectStage(page: Page, stage: string) {
   await expect.poll(async () => ((await readSavedState(page)) as unknown as GameState)?.restoration?.maraStage).toBe(stage);
 }
 
+test('the forge reopens from the street and both stations answer touch movement', async ({ page, isMobile }, testInfo) => {
+  test.skip(!isMobile, 'Checks the portrait touch controls');
+  test.setTimeout(150_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openApp(page, '', 45_000);
+  await page.evaluate(() => localStorage.setItem('elaris.adminViewMode', 'first-person'));
+  const state = createInitialState(415);
+  state.onboarding = createOpeningChapter(415, true);
+  state.player.level = 8;
+  state.restoration = { ...state.restoration, fallenAtTick: 0, maraStage: 'hearth' };
+  state.civic.lays.weaponsmith = 4;
+  state.gameBalance.camera.yawTenths = 0;
+  state.player.x = 76 * 16;
+  state.player.y = 82.5 * 16;
+  state.wildCreatures = [];
+  state.raiders = [];
+  state.claimedQuestRewardIds.push('level-5');
+  await loadState(page, state);
+
+  async function step(direction: string) {
+    const arrow = await page.locator(`[data-dpad-arrow="${direction}"]`).boundingBox();
+    expect(arrow).not.toBeNull();
+    await page.touchscreen.tap(arrow!.x + arrow!.width / 2, arrow!.y + arrow!.height / 2);
+    await page.waitForTimeout(250);
+  }
+
+  const action = page.locator('[data-action-button]');
+  await expect(action).toHaveText('Install fittings');
+  await page.screenshot({ path: testInfo.outputPath('forge-before.png') });
+  await action.tap();
+  await expectStage(page, 'returned');
+  await expect(action).not.toHaveText('Install fittings');
+  await page.screenshot({ path: testInfo.outputPath('forge-reopened.png') });
+
+  await step('up');
+  await step('up');
+  await step('up');
+  await step('up');
+  await expect(action).toHaveText('Talk to Mara');
+  await page.screenshot({ path: testInfo.outputPath('forge-interior.png') });
+  await action.tap();
+  await expect(page.getByRole('dialog', { name: 'Conversation with Mara' })).toContainText('one familiar sound');
+  await page.keyboard.press('Escape');
+  await step('down');
+  await step('down');
+  await step('left');
+  await step('left');
+  await expect(action).toHaveText('Craft');
+  await action.tap();
+  await expect(page.locator('[data-facility-surface]')).toContainText('Workbench');
+});
+
 test('Mara’s quests restore her forge, survive reloads, and bring her home', async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   const errors: string[] = []; page.on('pageerror', (error) => errors.push(error.message));

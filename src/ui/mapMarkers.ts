@@ -30,6 +30,23 @@ export function drawSiteMarker(
 
 export const BEACON_COLOR = '#8fd9ff';
 export const BEACON_GLOW = 'rgba(143, 217, 255, 0.35)';
+export const PASSAGE_COLOR = '#b0eed1';
+
+export function drawPassageMarker(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x - radius, y + radius * .75);
+  ctx.lineTo(x - radius, y);
+  ctx.arc(x, y, radius, Math.PI, 2 * Math.PI);
+  ctx.lineTo(x + radius, y + radius * .75);
+  ctx.closePath();
+  ctx.fillStyle = '#173039';
+  ctx.fill();
+  ctx.strokeStyle = PASSAGE_COLOR;
+  ctx.lineWidth = Math.max(1.2, radius * .22);
+  ctx.stroke();
+  ctx.restore();
+}
 
 /**
  * A halo, a flame, and a stake. Deliberately unlike every other marker on the

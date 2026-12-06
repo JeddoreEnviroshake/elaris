@@ -120,9 +120,6 @@ export class NpcDialogue {
     this.view.choices.forEach((choice, index) => {
       const button = uiButton(`${index + 1}. ${choice.label}`, () => this.callbacks.onChoice(choice.id));
       button.dataset.choiceId = choice.id;
-      if (choice.id === 'attack-resident') {
-        button.style.borderColor = '#b96c61'; button.style.color = '#f4c4bb';
-      }
       button.style.minHeight = '44px';
       this.choices.append(button);
     });

@@ -1,18 +1,21 @@
-import { equipmentBonuses } from './equipment';
+import { equipmentBonuses, grantEquipment } from './equipment';
+import { equipmentDefinition } from '../content/equipment';
 import { INTERACTION_RANGE_PX, CLOTH_MASK_PROTECTION_SECONDS, gameToolDefinition } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
+import { dungeonForInstance } from '../content/dungeons';
 import { npcIsDead } from './npcConsequences';
 import { npcCanGiveMissions, lyraMissionTarget, nearNpcMissionTarget } from './npcQuestLocations';
 import { LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
 import {
-  PUSH_BLOCK_COOLDOWN_TICKS,
+  BOSS_DEFEATED, BOSS_FOG, BOSS_ISLANDS, BOSS_WHOLE, PUSH_BLOCK_COOLDOWN_TICKS,
   type TemplePartDefinition, type TemplePartDefinitionOf, type TemplePartState, type TemplePartStateOf,
 } from '../content/templeParts';
 import {
   AIR_STORM_FIELD, FIRE_SEAL_MIN_DAMAGE, TEMPLE_DISCOVERY_RADIUS_TILES, TEMPLES, templeDefinition,
-  templeForInstanceKey, templeForOverworldArea,
-  type TempleDefinition, type TempleId, type TempleInstanceState, type TempleLayout, type TempleProgress,
+  templeForInstanceKey, templeForOverworldArea, isCinderColossus, isStoneWarden, isStormSovereign, isTideSerpent,
+  type TempleBossState, type TempleDefinition, type TempleId, type TempleInstanceState, type TempleLayout, type TempleProgress,
 } from '../content/temples';
+import type { TempleWaterFloor } from '../content/templeParts';
 import { saveCurrentArea, restoreVisitedArea } from './areas';
 import { hasElarisFallen } from './elarisFall';
 import { equippedTool } from './gameplayCommands';
@@ -21,12 +24,15 @@ import { CORNERSTONE_REWARDS } from '../content/civicBuild';
 import { grantCornerstone } from './civicBuild';
 import { isMagicUnlocked, magicAbility, magicShieldActive, unlockMagic } from './magicStatus';
 import { advanceStoneWarden, createStoneWarden, hitStoneWarden, WARDEN, wardenFogActive } from './stoneWarden';
+import { advanceCinderColossus, colossusImpsAfterCrack, COLOSSUS, createCinderColossus, hitCinderColossus } from './cinderColossus';
+import { advanceTideSerpent, createTideSerpent, hitTideSerpent, SERPENT } from './tideSerpent';
+import { advanceStormSovereign, createStormSovereign, hitStormSovereign, SOVEREIGN, strikeSovereignAnchor } from './stormSovereign';
 import { beginPlayerDefeat, isRespawnProtected, type PlayerDefeatResult } from './survivalCycle';
 import {
-  advanceBrambles, advanceConduit, advanceSigil, advanceStormRing, advanceVent, chargeConduit, conditionMet,
-  cycleWaterValve, fogCovers, hitSeal, hitSigil, igniteBramble, initialPartState, latchSigil, lightBrazier,
+  advanceBrambles, advanceConduit, advanceSigil, advanceStormRing, advanceVent, advanceWaterValve, chargeConduit, conditionMet,
+  conditionTermMet, cycleWaterValve, flowPush, fogCovers, hitSeal, hitSigil, igniteBramble, initialPartState, latchSigil, lightBrazier,
   manaWellGain, openShortcut, openVent, partActive, partTiles, rectContainsTile, resolveDoor, resolveFog,
-  resolvePlate, strikeBarrier, templeFogDamage, barrierClear, barrierTool,
+  resolvePlate, strikeBarrier, templeFogDamage, barrierClear, barrierTool, touching, waterFloorState,
 } from './templeParts';
 import { newWildCreature } from './worldGeneration';
 import { creatureDefinition } from '../content/creatures';
@@ -75,6 +81,11 @@ function activeLayout(state: GameState): { temple: TempleDefinition; layout: Tem
 export function inTempleSanctuary(state: GameState): boolean {
   return activeTemple(state) !== null || templeForInstanceKey(state.currentArea.key) !== null;
 }
+
+export function inUndergroundSanctuary(state: GameState): boolean {
+  return !!dungeonForInstance(state.currentArea.key) || inTempleSanctuary(state);
+}
+
 export function templeProgress(state: GameState, id: TempleId): TempleProgress {
   return state.elementalTemples.temples[id];
 }
@@ -98,6 +109,31 @@ function distanceToRect(x: number, y: number, rect: { x: number; y: number; w: n
 
 // ── Instance lifecycle ──────────────────────────────────────────────────────
 
+/** A fresh guardian for this layout: the Stone Warden, the Cinder Colossus or the Tide Serpent. */
+function createTempleBoss(layout: TempleLayout): TempleBossState {
+  if (layout.boss?.kind === 'cinder-colossus') return createCinderColossus(layout.boss);
+  if (layout.boss?.kind === 'tide-serpent') return createTideSerpent(layout.boss);
+  if (layout.boss?.kind === 'storm-sovereign') return createStormSovereign(layout.boss);
+  return createStoneWarden(layout);
+}
+
+/**
+ * The boss pseudo terms that hold now (content/templeParts.ts): defeated, and
+ * for the Storm Sovereign whether its arena is whole, in islands or in fog.
+ */
+export function templeBossTerms(instance: TempleInstanceState, bossDefeated: boolean): ReadonlySet<string> {
+  const terms = new Set<string>();
+  if (bossDefeated) terms.add(BOSS_DEFEATED);
+  const boss = instance.boss;
+  const phase = isStormSovereign(boss) && boss.awake ? boss.phase : null;
+  if (phase === 'islands') terms.add(BOSS_ISLANDS); else terms.add(BOSS_WHOLE);
+  if (phase === 'fog') terms.add(BOSS_FOG);
+  return terms;
+}
+function activeBossTerms(state: GameState, active: { temple: TempleDefinition; instance: TempleInstanceState }): ReadonlySet<string> {
+  return templeBossTerms(active.instance, templeProgress(state, active.temple.id).bossDefeated);
+}
+
 export function createTempleInstance(state: GameState, temple: TempleDefinition): TempleInstanceState {
   const layout = temple.layout!;
   const progress = templeProgress(state, temple.id);
@@ -108,6 +144,7 @@ export function createTempleInstance(state: GameState, temple: TempleDefinition)
     const part = parts[def.id]!;
     if (part.kind === 'attunement-shrine') part.attuned = progress.lastShrine === def.id;
     if (part.kind === 'reward-altar') part.claimed = progress.rewardClaimed;
+    if (part.kind === 'secret-relic') part.claimed = progress.secretClaimed;
   }
   return {
     templeId: temple.id,
@@ -119,7 +156,7 @@ export function createTempleInstance(state: GameState, temple: TempleDefinition)
     fogDamageDealt: 0,
     companionPlateId: null,
     companionHolderId: null,
-    boss: layout.boss && !progress.bossDefeated ? createStoneWarden(layout) : null,
+    boss: layout.boss && !progress.bossDefeated ? createTempleBoss(layout) : null,
     addsSpawned: 0,
   };
 }
@@ -187,10 +224,88 @@ export function leaveTemple(state: GameState): TempleResult {
 
 // ── Dynamic collision (closed doors, barriers, blocks, bridges) ────────────
 
+// ── Water floors (the Water temple) ─────────────────────────────────────────
+
+/** The water floor on this tile and what the water has made of it, or null. */
+function waterFloorAt(layout: TempleLayout, instance: TempleInstanceState, tileX: number, tileY: number):
+  { floor: TempleWaterFloor; now: ReturnType<typeof waterFloorState> } | null {
+  for (const floor of layout.waterFloors ?? []) {
+    if (!rectContainsTile(floor.rect, tileX, tileY)) continue;
+    const valve = instance.parts[floor.valve];
+    if (valve?.kind !== 'water-valve') continue;
+    return { floor, now: waterFloorState(floor, valve.level) };
+  }
+  return null;
+}
+/** An open pool is under water here: deep water for every rule (Levitation crosses, feet do not). */
+export function templeTileFlooded(state: GameState, tileX: number, tileY: number): boolean {
+  const active = activeLayout(state);
+  const water = active && waterFloorAt(active.layout, active.instance, tileX, tileY);
+  return !!water && water.floor.kind === 'pool' && water.now === 'flooded';
+}
+/**
+ * Never a safe footing to return to: a lava crust, any tile whose water can
+ * rise or whose float can sink, and a gate that closes again on its own.
+ */
+export function templeTileUnsafeFooting(state: GameState, tileX: number, tileY: number): boolean {
+  const active = activeLayout(state);
+  if (!active) return false;
+  if (templeTileCrusted(state, tileX, tileY)) return true;
+  if ((active.layout.waterFloors ?? []).some(floor => rectContainsTile(floor.rect, tileX, tileY))) return true;
+  return defsOf(active.layout, 'door').some(def => !def.latch && rectContainsTile(partTiles(def), tileX, tileY));
+}
+/** Standing here is impossible right now: the water has risen over it, or a door has closed on it. */
+export function templeTileDrowns(state: GameState, tileX: number, tileY: number): boolean {
+  const active = activeLayout(state);
+  if (!active) return false;
+  const water = waterFloorAt(active.layout, active.instance, tileX, tileY);
+  if (water && water.now === 'flooded') return true;
+  return active.layout.parts.some(def => (def.kind === 'door' || def.kind === 'shortcut-door')
+    && rectContainsTile(partTiles(def), tileX, tileY) && !partActive(active.instance.parts[def.id], state.tick));
+}
+/**
+ * The pixels the temple's currents move the player this tick (doubled while
+ * levitating), summed over every current under the player.
+ */
+export function templeFlowPush(state: GameState, levitating: boolean): { x: number; y: number } {
+  const active = activeLayout(state);
+  if (!active) return { x: 0, y: 0 };
+  const tile = playerTile(state);
+  let x = 0, y = 0;
+  for (const def of defsOf(active.layout, 'current')) {
+    if (!rectContainsTile(def.rect, tile.x, tile.y)) continue;
+    const push = flowPush(def, state.tick, levitating);
+    x += push.x; y += push.y;
+  }
+  let terms: ReadonlySet<string> | null = null;
+  for (const def of defsOf(active.layout, 'wind-vent')) {
+    if (!rectContainsTile(def.rect, tile.x, tile.y)) continue;
+    if (def.activeWhen && !conditionMet(def.activeWhen, active.instance.parts, state.tick, terms ??= activeBossTerms(state, active))) continue;
+    const push = flowPush(def, state.tick, levitating);
+    x += push.x; y += push.y;
+  }
+  return { x, y };
+}
+/** A wind wall stands on this tile: solid to feet and Levitation, open to a Gale dash. */
+export function templeTileWindWall(state: GameState, tileX: number, tileY: number): boolean {
+  const active = activeLayout(state);
+  return !!active && defsOf(active.layout, 'wind-wall').some(def => rectContainsTile(def.rect, tileX, tileY));
+}
+/** Whether a wind vent blows right now (for the placeholders). */
+export function templeVentBlowing(state: GameState, id: string): boolean {
+  const active = activeLayout(state);
+  const def = active?.layout.parts.find(part => part.id === id);
+  if (!active || def?.kind !== 'wind-vent') return false;
+  return !def.activeWhen || conditionMet(def.activeWhen, active.instance.parts, state.tick, activeBossTerms(state, active));
+}
+
 /** A temple part makes this tile solid right now. */
 export function templeTileBlocked(state: GameState, tileX: number, tileY: number): boolean {
   const active = activeLayout(state);
   if (!active) return false;
+  // A flooded passage is water to the ceiling: solid to everyone and everything.
+  const water = waterFloorAt(active.layout, active.instance, tileX, tileY);
+  if (water?.floor.kind === 'passage' && water.now === 'flooded') return true;
   for (const def of active.layout.parts) {
     const part = active.instance.parts[def.id]!;
     if (part.kind === 'push-block') { if (part.tileX === tileX && part.tileY === tileY) return true; continue; }
@@ -204,7 +319,14 @@ export function templeTileBlocked(state: GameState, tileX: number, tileY: number
 export function templeTileBridged(state: GameState, tileX: number, tileY: number): boolean {
   const active = activeLayout(state);
   if (!active) return false;
+  if (waterFloorAt(active.layout, active.instance, tileX, tileY)?.now === 'afloat') return true;
   return defsOf(active.layout, 'bridge').some(def => stateOf(active.instance, def).lowered && rectContainsTile(def.rect, tileX, tileY));
+}
+/** A cooling crust (a bridge that melts again) covers this tile: walkable, but never a safe footing. */
+export function templeTileCrusted(state: GameState, tileX: number, tileY: number): boolean {
+  const active = activeLayout(state);
+  if (!active) return false;
+  return defsOf(active.layout, 'bridge').some(def => def.latch === false && stateOf(active.instance, def).lowered && rectContainsTile(def.rect, tileX, tileY));
 }
 export function templePlatforms(state: GameState): readonly TemplePlatform[] {
   return activeLayout(state)?.layout.platforms ?? [];
@@ -219,7 +341,8 @@ export function templeJumpNeedsRecovery(state: GameState, elevation: number): bo
 function tileWalkableForBlock(state: GameState, layout: TempleLayout, tileX: number, tileY: number): boolean {
   const floor = layout.floors.some(rect => rectContainsTile(rect, tileX, tileY)) && !layout.walls.some(rect => rectContainsTile(rect, tileX, tileY));
   const chasm = layout.chasms.some(rect => rectContainsTile(rect, tileX, tileY));
-  return floor && (!chasm || templeTileBridged(state, tileX, tileY)) && !templeTileBlocked(state, tileX, tileY);
+  return floor && (!chasm || templeTileBridged(state, tileX, tileY)) && !templeTileBlocked(state, tileX, tileY)
+    && !templeTileFlooded(state, tileX, tileY);
 }
 
 /**
@@ -322,12 +445,17 @@ function advanceInstance(state: GameState, temple: TempleDefinition, layout: Tem
   const tile = playerTile(state);
   // What was on at the end of the last tick, so every change below can be said plainly.
   const before = activeSnapshot(layout, parts, tick - 1);
+  const terms = templeBossTerms(instance, progress.bossDefeated);
 
   // Clocks.
   for (const def of layout.parts) {
     const part = parts[def.id]!;
     if (part.kind === 'target-sigil') changed = advanceSigil(part, tick) || changed;
     else if (part.kind === 'conduit-crystal') changed = advanceConduit(part, tick) || changed;
+    else if (part.kind === 'water-valve' && def.kind === 'water-valve' && advanceWaterValve(def, part, tick)) {
+      changed = true;
+      pushTempleEvent(state, `${def.label ?? 'The valve'}: the water flows back to ${part.level}.`);
+    }
     else if (part.kind === 'storm-ring' && def.kind === 'storm-ring') {
       const ring = advanceStormRing(def, part, tick);
       changed = ring.changed || changed;
@@ -337,7 +465,15 @@ function advanceInstance(state: GameState, temple: TempleDefinition, layout: Tem
       }
     }
   }
+  const burning = defsOf(layout, 'bramble').filter(def => stateOf(instance, def).phase === 'burning');
   changed = advanceBrambles(defsOf(layout, 'bramble'), parts, tick) || changed;
+  // Fire spreads: a bramble burning out beside a brazier lights it.
+  for (const bramble of burning) {
+    if (stateOf(instance, bramble).phase !== 'gone') continue;
+    for (const brazier of defsOf(layout, 'brazier')) {
+      if (touching(partTiles(bramble), partTiles(brazier))) changed = lightBrazier(stateOf(instance, brazier), 'fireball') || changed;
+    }
+  }
 
   // Plates, then everything derived from conditions (twice, for short chains).
   if (instance.companionPlateId && !holdingCompanion(state, instance)) {
@@ -347,25 +483,30 @@ function advanceInstance(state: GameState, temple: TempleDefinition, layout: Tem
   const blocks = defsOf(layout, 'push-block').map(def => stateOf(instance, def));
   for (const def of defsOf(layout, 'pressure-plate')) {
     const rect = partTiles(def);
+    // A plate at the bottom of a pontoon shaft is pressed only by what the sunk float carries down.
+    const shaft = waterFloorAt(layout, instance, def.x, def.y);
+    const reachable = !shaft || shaft.floor.kind !== 'pontoon' || shaft.now === 'sunk';
     changed = resolvePlate(stateOf(instance, def), {
-      player: (state.player.elevation ?? 0) === 0 && rectContainsTile(rect, tile.x, tile.y),
-      companion: instance.companionPlateId === def.id,
-      block: blocks.some(block => rectContainsTile(rect, block.tileX, block.tileY)),
-      weight: !!def.heldWhen && conditionMet(def.heldWhen, parts, tick, progress.bossDefeated),
+      player: reachable && !shaft && (state.player.elevation ?? 0) === 0 && rectContainsTile(rect, tile.x, tile.y),
+      companion: reachable && instance.companionPlateId === def.id,
+      block: reachable && blocks.some(block => rectContainsTile(rect, block.tileX, block.tileY)),
+      weight: reachable && !!def.heldWhen && conditionMet(def.heldWhen, parts, tick, terms),
     }) || changed;
   }
   for (let pass = 0; pass < 2; pass++) {
     for (const def of layout.parts) {
       const part = parts[def.id]!;
       if (def.kind === 'door' && part.kind === 'door') {
-        const opened = resolveDoor(def, part, conditionMet(def.when, parts, tick, progress.bossDefeated));
+        const opened = resolveDoor(def, part, conditionMet(def.when, parts, tick, terms));
         if (opened && part.open && def.latch) {
           // Timed sigils that opened a latch door stay lit with it.
           for (const id of def.when.all) { const sigil = parts[id]; if (sigil?.kind === 'target-sigil') latchSigil(sigil); }
         }
         changed = opened || changed;
       } else if (def.kind === 'bridge' && part.kind === 'bridge') {
-        const lowered = part.lowered || conditionMet(def.when, parts, tick, progress.bossDefeated);
+        const holds = conditionMet(def.when, parts, tick, terms);
+        // A cooling crust (latch: false) holds only while its valve does.
+        const lowered = def.latch === false ? holds : part.lowered || holds;
         if (lowered !== part.lowered) { part.lowered = lowered; changed = true; }
       } else if (def.kind === 'purifier-vent' && part.kind === 'purifier-vent') {
         changed = advanceVent(part, !!def.plate && partActive(parts[def.plate], tick), tick) || changed;
@@ -373,9 +514,22 @@ function advanceInstance(state: GameState, temple: TempleDefinition, layout: Tem
     }
   }
   for (const def of defsOf(layout, 'temple-fog')) {
-    const released = !def.activeWhen || conditionMet(def.activeWhen, parts, tick, progress.bossDefeated);
+    const released = !def.activeWhen || conditionMet(def.activeWhen, parts, tick, terms);
     const cleared = defsOf(layout, 'purifier-vent').some(vent => vent.fog === def.id && partActive(parts[vent.id], tick));
     changed = resolveFog(stateOf(instance, def), released, cleared) || changed;
+  }
+  // A push block left on lava when its crust melts sinks; another slides out of its chute.
+  for (const def of defsOf(layout, 'push-block')) {
+    const block = stateOf(instance, def);
+    if (waterFloorAt(layout, instance, block.tileX, block.tileY)?.floor.kind === 'pontoon') continue;
+    const sunk = layout.chasms.some(rect => rectContainsTile(rect, block.tileX, block.tileY)) && !templeTileBridged(state, block.tileX, block.tileY);
+    if (!sunk || (tile.x === def.x && tile.y === def.y)) continue;
+    block.tileX = def.x; block.tileY = def.y; block.lastPushTick = tick; changed = true;
+    pushTempleEvent(state, `The ${(def.label ?? 'block').toLowerCase()} sinks into the lava. Another slides out of its chute.`);
+  }
+  for (const def of defsOf(layout, 'brazier')) {
+    const brazier = stateOf(instance, def);
+    if (brazier.lit && waterFloorAt(layout, instance, def.x, def.y)?.now === 'flooded') { brazier.lit = false; changed = true; }
   }
   for (const chamber of layout.chambers) {
     if (chamber.solvedBy && !progress.solvedChambers.includes(chamber.id) && partActive(parts[chamber.solvedBy], tick)) {
@@ -384,9 +538,62 @@ function advanceInstance(state: GameState, temple: TempleDefinition, layout: Tem
   }
   reportPartChanges(state, layout, parts, before, tick);
 
+  // Crushing currents: only a Shield survives them.
+  for (const def of defsOf(layout, 'current')) {
+    if (!def.crushing || !rectContainsTile(def.rect, tile.x, tile.y) || magicShieldActive(state) || isRespawnProtected(state)) continue;
+    const damage = Math.floor((tick + 1) * def.crushing / TICKS_PER_SECOND) - Math.floor(tick * def.crushing / TICKS_PER_SECOND);
+    if (damage <= 0) continue;
+    state.player.hp = Math.max(0, state.player.hp - damage); changed = true;
+    if (state.player.hp === 0) return { changed: true, defeat: beginPlayerDefeat(state, 'exposure') };
+  }
+
   // The boss.
   const boss = instance.boss;
-  if (boss && layout.boss) {
+  if (isCinderColossus(boss) && layout.boss?.kind === 'cinder-colossus') {
+    const colossus = advanceColossusTick(state, layout, instance, boss, progress);
+    changed = colossus.changed || changed;
+    if (colossus.defeat) return { changed: true, defeat: colossus.defeat };
+  } else if (isTideSerpent(boss) && layout.boss?.kind === 'tide-serpent') {
+    const serpentBoss = layout.boss;
+    const basin = (layout.waterFloors ?? []).find(floor => floor.id === serpentBoss.basin);
+    const sluice = parts[serpentBoss.sluice];
+    const step = advanceTideSerpent(boss, serpentBoss, {
+      tick, playerX: state.player.x, playerY: state.player.y,
+      playerInArena: rectContainsTile(serpentBoss.arena, tile.x, tile.y),
+      basinDry: !!basin && sluice?.kind === 'water-valve' && waterFloorState(basin, sluice.level) === 'dry',
+    });
+    changed = step.changed || changed;
+    if (step.playerDamage > 0 && !magicShieldActive(state) && !isRespawnProtected(state)) {
+      state.player.hp = Math.max(0, state.player.hp - Math.max(1, step.playerDamage - equipmentBonuses(state).armour));
+      changed = true;
+      if (state.player.hp === 0) return { changed: true, defeat: beginPlayerDefeat(state, 'creature') };
+    }
+    if (boss.phase === 'defeated' && !progress.bossDefeated) { progress.bossDefeated = true; changed = true; }
+  } else if (isStormSovereign(boss) && layout.boss?.kind === 'storm-sovereign') {
+    const sovereign = layout.boss;
+    const step = advanceStormSovereign(boss, sovereign, {
+      tick, playerX: state.player.x, playerY: state.player.y,
+      playerInArena: rectContainsTile(sovereign.arena, tile.x, tile.y),
+      pylonsCharged: sovereign.pylons.every(id => partActive(parts[id], tick)),
+      braziersLit: sovereign.braziers.every(id => partActive(parts[id], tick)),
+    });
+    changed = step.changed || changed;
+    if (step.event === 'grounded') {
+      for (const id of sovereign.pylons) { const pylon = parts[id]; if (pylon?.kind === 'conduit-crystal') pylon.chargedUntilTick = null; }
+      pushTempleEvent(state, 'The four pylons ground its storm. The arena floor falls away into islands: Bolt the storm anchor on each outer island.');
+    } else if (step.event === 'stuck') {
+      pushTempleEvent(state, `The fire burns its fog away and the Sovereign is caught in the open for ${SOVEREIGN.stuckTicks / TICKS_PER_SECOND} s. An arrow in its eye!`);
+    } else if (step.event === 'unstuck') {
+      quenchArenaBraziers(instance, sovereign.braziers);
+      pushTempleEvent(state, 'The Sovereign tears free. Its fog rolls back and the braziers die.');
+    }
+    if (step.playerDamage > 0 && !magicShieldActive(state) && !isRespawnProtected(state)) {
+      state.player.hp = Math.max(0, state.player.hp - Math.max(1, step.playerDamage - equipmentBonuses(state).armour));
+      changed = true;
+      if (state.player.hp === 0) return { changed: true, defeat: beginPlayerDefeat(state, 'arcane-storm') };
+    }
+    if (boss.phase === 'defeated' && !progress.bossDefeated) { progress.bossDefeated = true; changed = true; }
+  } else if (isStoneWarden(boss) && layout.boss?.kind === 'stone-warden') {
     const arena = layout.boss.arena;
     const adds = state.wildCreatures.filter(creature => creature.id.startsWith('temple-add-') && creature.hp > 0);
     const step = advanceStoneWarden(boss, {
@@ -399,16 +606,7 @@ function advanceInstance(state: GameState, temple: TempleDefinition, layout: Tem
       addsAlive: adds.length,
     });
     changed = step.changed || changed;
-    for (let index = 0; index < step.addsToSpawn; index++) {
-      const angle = (instance.addsSpawned * 2.3) % (Math.PI * 2);
-      const add = newWildCreature(`temple-add-${++instance.addsSpawned}`, 'craghopper',
-        Math.round(boss.x + Math.cos(angle) * TILE_SIZE * 2.5), Math.round(boss.y + Math.sin(angle) * TILE_SIZE * 2.5),
-        // Pebble-mites are small adds: always spawned at the starter level so Lightning clears them fast.
-        state.gameBalance.world, '0,0');
-      add.aggroUntilTick = tick + 60 * 60 * 10;
-      add.maxHp = PEBBLE_MITE_HP; add.hp = PEBBLE_MITE_HP;
-      state.wildCreatures.push(add);
-    }
+    spawnTempleAdds(state, instance, boss.x, boss.y, step.addsToSpawn);
     if (step.playerDamage > 0 && !magicShieldActive(state) && !isRespawnProtected(state)) {
       state.player.hp = Math.max(0, state.player.hp - Math.max(1, step.playerDamage - equipmentBonuses(state).armour));
       if (state.player.hp === 0) return { changed: true, defeat: beginPlayerDefeat(state, 'creature') };
@@ -457,7 +655,7 @@ export function breathingFog(state: GameState, layout: TempleLayout, instance: T
     if (stateOf(instance, def).active && fogCovers(def, tile.x, tile.y)) return true;
   }
   const boss = layout.boss;
-  if (boss && wardenFogActive(instance.boss, state.tick) && rectContainsTile(boss.arena, tile.x, tile.y)) {
+  if (boss?.kind === 'stone-warden' && isStoneWarden(instance.boss) && wardenFogActive(instance.boss, state.tick) && rectContainsTile(boss.arena, tile.x, tile.y)) {
     return !boss.cleanRings.some(ring => Math.hypot(state.player.x - px(ring.x), state.player.y - px(ring.y)) <= ring.r * TILE_SIZE);
   }
   return false;
@@ -466,6 +664,76 @@ export function breathingFog(state: GameState, layout: TempleLayout, instance: T
 export function playerInTempleFog(state: GameState): boolean {
   const active = activeLayout(state);
   return !!active && breathingFog(state, active.layout, active.instance);
+}
+
+// ── Boss adds and the Cinder Colossus ───────────────────────────────────────
+
+function templeAddsAlive(state: GameState): number {
+  return state.wildCreatures.filter(creature => creature.id.startsWith('temple-add-') && creature.hp > 0).length;
+}
+/** Pebble-mites and ember imps: small adds, always at the starter level so Lightning clears them fast. */
+function spawnTempleAdds(state: GameState, instance: TempleInstanceState, x: number, y: number, count: number): void {
+  for (let index = 0; index < count; index++) {
+    const angle = (instance.addsSpawned * 2.3) % (Math.PI * 2);
+    const add = newWildCreature(`temple-add-${++instance.addsSpawned}`, 'craghopper',
+      Math.round(x + Math.cos(angle) * TILE_SIZE * 2.5), Math.round(y + Math.sin(angle) * TILE_SIZE * 2.5),
+      state.gameBalance.world, '0,0');
+    add.aggroUntilTick = state.tick + 60 * 60 * 10;
+    add.maxHp = PEBBLE_MITE_HP; add.hp = PEBBLE_MITE_HP;
+    state.wildCreatures.push(add);
+  }
+}
+function quenchArenaBraziers(instance: TempleInstanceState, ids: readonly string[]): void {
+  for (const id of ids) { const part = instance.parts[id]; if (part?.kind === 'brazier') part.lit = false; }
+}
+function crustTicks(layout: TempleLayout, bridge: TemplePartDefinitionOf<'bridge'>): number {
+  const valve = layout.parts.find(def => bridge.when.all.includes(def.id));
+  return valve?.kind === 'target-sigil' ? valve.ticks ?? 360 : 0;
+}
+
+function advanceColossusTick(
+  state: GameState, layout: TempleLayout, instance: TempleInstanceState,
+  colossus: Extract<TempleBossState, { kind: 'cinder-colossus' }>, progress: TempleProgress,
+): TempleAdvanceResult {
+  const boss = layout.boss as Extract<NonNullable<TempleLayout['boss']>, { kind: 'cinder-colossus' }>;
+  const tick = state.tick;
+  const tile = playerTile(state);
+  const step = advanceCinderColossus(colossus, {
+    tick, playerX: state.player.x, playerY: state.player.y,
+    playerInArena: rectContainsTile(boss.arena, tile.x, tile.y),
+    braziersLit: boss.braziers.every(id => partActive(instance.parts[id], tick)),
+    solidAt: (x, y) => {
+      const tx = Math.floor(x / TILE_SIZE), ty = Math.floor(y / TILE_SIZE);
+      return !rectContainsTile(boss.arena, tx, ty) || templeTileBlocked(state, tx, ty);
+    },
+    impsAlive: templeAddsAlive(state),
+  });
+  let changed = step.changed;
+  if (step.quench) { quenchArenaBraziers(instance, boss.braziers); pushTempleEvent(state, 'The shell slams shut and the arena braziers die.'); }
+  spawnTempleAdds(state, instance, colossus.x, colossus.y, step.impsToSpawn);
+  // Ember imps smother any lit arena brazier they reach while the shell is closed.
+  if (colossus.awake && colossus.phase === 'armored') {
+    for (const imp of state.wildCreatures) {
+      if (!imp.id.startsWith('temple-add-') || imp.hp <= 0) continue;
+      for (const id of boss.braziers) {
+        const def = partDef(layout, id), part = instance.parts[id];
+        if (!def || part?.kind !== 'brazier' || !part.lit) continue;
+        if (Math.hypot(imp.x - px(def.x), imp.y - px(def.y)) > COLOSSUS.impSmotherPx) continue;
+        part.lit = false; changed = true;
+        pushTempleEvent(state, `An ember imp smothers the ${(def.label ?? 'brazier').toLowerCase()}.`);
+      }
+    }
+  }
+  if (step.playerDamage > 0 && !magicShieldActive(state) && !isRespawnProtected(state)) {
+    state.player.hp = Math.max(0, state.player.hp - Math.max(1, step.playerDamage - equipmentBonuses(state).armour));
+    changed = true;
+    if (state.player.hp === 0) return { changed: true, defeat: beginPlayerDefeat(state, 'creature') };
+  }
+  if (colossus.phase === 'defeated' && !progress.bossDefeated) {
+    progress.bossDefeated = true; changed = true;
+    state.wildCreatures = state.wildCreatures.filter(creature => !creature.id.startsWith('temple-add-'));
+  }
+  return { changed, defeat: null };
 }
 
 // ── Projectiles ─────────────────────────────────────────────────────────────
@@ -527,7 +795,7 @@ export function templeProjectileHit(state: GameState, arrow: TempleProjectile, b
         if (entry !== null && projectile === 'arrow') candidates.push({ distance: entry, apply: () => {
           hitSigil(def, part, tick);
           const chamber = layout.chambers.find(entry => entry.progress?.parts.includes(def.id));
-          const count = chamber?.progress ? ` · ${chamber.progress.parts.filter(id => partActive(instance.parts[id], tick)).length} / ${chamber.progress.parts.length} lit` : '';
+          const count = chamber?.progress ? ` · ${chamber.progress.parts.filter(id => conditionTermMet(id, instance.parts, tick)).length} / ${chamber.progress.parts.length} lit` : '';
           return { message: def.mode === 'timed' ? `Sigil lit for ${Math.round((def.ticks ?? 360) / 60)} s${count}` : `${def.label ?? 'Sigil'} lit`, x: cx, y: cy };
         } });
       } else if (def.kind === 'purifier-vent' && part.kind === 'purifier-vent') {
@@ -539,6 +807,16 @@ export function templeProjectileHit(state: GameState, arrow: TempleProjectile, b
       } else if (def.kind === 'brazier' && part.kind === 'brazier' && projectile !== 'arrow') {
         const entry = circle(cx, cy, TILE_SIZE * .6);
         if (entry !== null) candidates.push({ distance: entry, apply: () => {
+          if (waterFloorAt(layout, instance, def.x, def.y)?.now === 'flooded')
+            return { message: `${def.label ?? 'The brazier'} is under water. Drain it first.`, x: cx, y: cy };
+          if (def.sequence && !part.lit) {
+            const group = defsOf(layout, 'brazier').filter(other => other.sequence?.group === def.sequence!.group);
+            const litBefore = group.filter(other => stateOf(instance, other).lit).length;
+            if (litBefore !== def.sequence.index) {
+              for (const other of group) stateOf(instance, other).lit = false;
+              return { message: `Out of order: ${def.label ?? 'that brazier'} flares and every brazier in the row gutters out. Start again with the first.`, x: cx, y: cy };
+            }
+          }
           const lit = lightBrazier(part, projectile);
           return { message: lit ? `${def.label ?? 'Brazier'} lit` : null, x: cx, y: cy };
         } });
@@ -558,10 +836,79 @@ export function templeProjectileHit(state: GameState, arrow: TempleProjectile, b
         } });
       } else if (def.kind === 'water-valve' && part.kind === 'water-valve' && projectile === 'arrow') {
         const entry = circle(cx, cy, TILE_SIZE * .5);
-        if (entry !== null) candidates.push({ distance: entry, apply: () => { cycleWaterValve(part); return { message: `Water level: ${part.level}`, x: cx, y: cy }; } });
+        if (entry !== null) candidates.push({ distance: entry, apply: () => {
+          cycleWaterValve(def, part, tick);
+          const refill = part.resetAtTick !== null ? ` · it refills in ${Math.round((part.resetAtTick - tick) / TICKS_PER_SECOND)} s` : '';
+          return { message: `${def.label ?? 'Valve'}: water ${part.level}${refill}`, x: cx, y: cy };
+        } });
       }
     }
-    if (instance.boss && instance.boss.phase !== 'defeated' && instance.boss.awake) {
+    if (isCinderColossus(instance.boss) && instance.boss.phase !== 'defeated' && instance.boss.awake && layout.boss?.kind === 'cinder-colossus') {
+      const colossus = instance.boss, arenaBraziers = layout.boss.braziers;
+      const entry = circle(colossus.x, colossus.y, COLOSSUS.radiusPx);
+      if (entry !== null) candidates.push({ distance: entry, apply: () => {
+        const hit = hitCinderColossus(colossus, projectile, arrow.damage, tick);
+        if (hit === 'defeated') { progress.bossDefeated = true; state.wildCreatures = state.wildCreatures.filter(creature => !creature.id.startsWith('temple-add-')); }
+        if (hit === 'crack') {
+          quenchArenaBraziers(instance, arenaBraziers);
+          spawnTempleAdds(state, instance, colossus.x, colossus.y, colossusImpsAfterCrack(templeAddsAlive(state)));
+        }
+        return { message: {
+          crack: `The core cracks · ${colossus.cracks} of ${COLOSSUS.cracks}. The shell slams shut and the braziers die.`,
+          defeated: 'The Cinder Colossus splits and goes cold. The sanctum door grinds open.',
+          'shell-closed': 'The shell is closed. Light all three arena braziers to overheat it.',
+          'too-weak': `The core drinks ${arrow.damage} heat. It needs ${COLOSSUS.coreMinDamage} or more: refill at the well.`,
+          'fire-only': 'Only a Fireball can crack the core.',
+        }[hit], x: colossus.x, y: colossus.y };
+      } });
+    } else if (isTideSerpent(instance.boss) && instance.boss.phase !== 'defeated' && instance.boss.awake && layout.boss?.kind === 'tide-serpent') {
+      const serpent = instance.boss, sluiceId = layout.boss.sluice;
+      const entry = circle(serpent.x, serpent.y, SERPENT.radiusPx);
+      if (entry !== null) candidates.push({ distance: entry, apply: () => {
+        const hit = hitTideSerpent(serpent, projectile, arrow.damage);
+        const sluice = instance.parts[sluiceId];
+        if ((hit === 'wound' || hit === 'defeated') && sluice?.kind === 'water-valve') {
+          // A wound floods the basin again; the killing blow leaves it drained for good.
+          sluice.level = hit === 'defeated' ? 'low' : 'high'; sluice.resetAtTick = null;
+        }
+        if (hit === 'defeated') progress.bossDefeated = true;
+        return { message: {
+          submerged: 'It is under the water. Drain the basin with the arena sluice.',
+          gill: 'The gill plate splits open. Now a Fireball of 20 or more.',
+          'gill-already-open': 'The gill is already open: strike it with a Fireball.',
+          'gill-closed': 'Its scales turn the fire aside. Split the gill plate with an arrow first.',
+          'too-weak': `The gill drinks ${arrow.damage} heat. It needs ${SERPENT.woundMinDamage} or more.`,
+          wound: `A wound · ${serpent.wounds} of ${SERPENT.wounds}. It thrashes, and the sluice bursts: the basin floods.`,
+          defeated: 'The Tide Serpent goes still, and the water drains away for good. The sanctum door grinds open.',
+          bolt: 'Bolt crackles off its wet scales. Arrow the gill, then Fireball it.',
+        }[hit], x: serpent.x, y: serpent.y };
+      } });
+    } else if (isStormSovereign(instance.boss) && instance.boss.phase !== 'defeated' && instance.boss.awake && layout.boss?.kind === 'storm-sovereign') {
+      const sovereign = instance.boss;
+      if (sovereign.phase === 'islands' && projectile === 'lightning') {
+        layout.boss.anchors.forEach((anchor, index) => {
+          const ax = px(anchor.x), ay = px(anchor.y);
+          const entry = circle(ax, ay, TILE_SIZE * .6);
+          if (entry !== null && !sovereign.anchors[index]) candidates.push({ distance: entry, apply: () => {
+            strikeSovereignAnchor(sovereign, index);
+            const count = sovereign.anchors.filter(Boolean).length;
+            return { message: `Storm anchor struck · ${count} of ${sovereign.anchors.length}`, x: ax, y: ay };
+          } });
+        });
+      }
+      const entry = circle(sovereign.x, sovereign.y, SOVEREIGN.radiusPx);
+      if (entry !== null) candidates.push({ distance: entry, apply: () => {
+        const hit = hitStormSovereign(sovereign, projectile);
+        if (hit === 'defeated') progress.bossDefeated = true;
+        return { message: {
+          charged: 'The storm turns the blow aside. Bolt the four pylons so they all hold a charge at once.',
+          anchored: 'It is wrapped in wind. Bolt the storm anchor on each outer island.',
+          hidden: 'It hides in its fog. Light the three braziers around it to burn the fog away.',
+          'arrows-only': 'Its eye is open: it needs an arrow.',
+          defeated: 'The arrow finds its eye. The Storm Sovereign comes apart into still air. The crown door grinds open.',
+        }[hit], x: sovereign.x, y: sovereign.y };
+      } });
+    } else if (isStoneWarden(instance.boss) && instance.boss.phase !== 'defeated' && instance.boss.awake) {
       const boss = instance.boss;
       const entry = circle(boss.x, boss.y, WARDEN.radiusPx);
       if (entry !== null) candidates.push({ distance: entry, apply: () => {
@@ -633,7 +980,14 @@ export function templeAimAssist(state: GameState, aim: { x: number; y: number },
       if (wanted) targets.push({ x: (def.x + (def.w ?? 1) / 2) * TILE_SIZE, y: (def.y + (def.h ?? 1) / 2) * TILE_SIZE });
     }
     const boss = instance.boss;
-    if (boss && boss.awake && boss.phase === 'stunned' && projectile === 'arrow') targets.push({ x: boss.x, y: boss.y });
+    if (isCinderColossus(boss)) { if (boss.awake && boss.phase === 'overheated' && projectile === 'fireball') targets.push({ x: boss.x, y: boss.y }); }
+    else if (isTideSerpent(boss)) {
+      if (boss.awake && boss.phase === 'stranded' && (projectile === 'arrow' ? !boss.gillOpen : projectile === 'fireball' && boss.gillOpen)) targets.push({ x: boss.x, y: boss.y });
+    } else if (isStormSovereign(boss)) {
+      if (boss.awake && boss.phase === 'stuck' && projectile === 'arrow') targets.push({ x: boss.x, y: boss.y });
+      if (boss.awake && boss.phase === 'islands' && projectile === 'lightning' && layout.boss?.kind === 'storm-sovereign')
+        layout.boss.anchors.forEach((anchor, index) => { if (!boss.anchors[index]) targets.push({ x: px(anchor.x), y: px(anchor.y) }); });
+    } else if (boss && boss.awake && boss.phase === 'stunned' && projectile === 'arrow') targets.push({ x: boss.x, y: boss.y });
   }
   const cos = Math.cos(TEMPLE_AIM_ASSIST_DEGREES * Math.PI / 180);
   let best: { x: number; y: number; dot: number } | null = null;
@@ -726,6 +1080,8 @@ export function nearbyTempleInteraction(state: GameState): TempleInteraction | n
       }
       case 'shortcut-door': if (part.kind === 'shortcut-door' && !part.open) consider(def, def.label ?? 'Open the shortcut', 'Opens from this side only · E'); break;
       case 'reward-altar': if (progress.bossDefeated && part.kind === 'reward-altar' && !part.claimed) consider(def, `Take ${temple.rewardLabel}`, `${def.label ?? 'The altar'} · E`); break;
+      case 'secret-relic': if (def.kind === 'secret-relic' && part.kind === 'secret-relic' && !part.claimed)
+        consider(def, `Take the ${equipmentDefinition(def.equipment).name}`, `${def.label ?? 'A relic'} · E`); break;
       default: break;
     }
   }
@@ -783,6 +1139,7 @@ export function performTempleInteraction(state: GameState): TempleResult {
         : result === 'wrong-side' ? { ok: false, message: 'It is barred from the other side.' } : { ok: false, message: 'Already open.' };
     }
     case 'reward-altar': return claimTempleReward(state);
+    case 'secret-relic': return claimTempleSecret(state);
     default: break;
   }
   return { ok: false, message: 'Nothing happens.' };
@@ -806,7 +1163,31 @@ export function claimTempleReward(state: GameState): TempleResult {
   for (const altar of defsOf(layout, 'reward-altar')) stateOf(instance, altar).claimed = true;
   grantCornerstone(state, CORNERSTONE_REWARDS.templeComplete);
   reconcileLyraChapter(state);
-  return { ok: true, message: `You take ${temple.rewardLabel} from the ${partDef(layout, 'molten-heart')?.label ?? 'altar'}. Elemental Heart: +10 max MP. ${temple.sigil} earned. +${CORNERSTONE_REWARDS.templeComplete} Elarium.${temple.id === 'earth' ? ' The thick bramble on the shortcut west of the sanctum will burn now.' : ''}` };
+  const altar = defsOf(layout, 'reward-altar')[0];
+  const after = temple.id === 'earth' ? ' The thick bramble on the shortcut west of the sanctum will burn now.'
+    : temple.id === 'fire' ? ' Walk the Long Flue home and levitate across the lava moat into the vestibule.'
+    : temple.id === 'water' ? ' The bell door west opens onto a crushing current: raise a Shield before you step into it.'
+    : temple.id === 'air' ? ' The crown door east opens onto walls of wind. Aim and cast Gale to dash straight through them.' : '';
+  return { ok: true, message: `You take ${temple.rewardLabel} from ${altar?.label ?? 'the altar'}. Elemental Heart: +10 max MP. ${temple.sigil} earned. +${CORNERSTONE_REWARDS.templeComplete} Elarium.${after}` };
+}
+
+/**
+ * The backtrack secret: a relic behind a room that needs a later temple's
+ * spell. One per temple, once per player; a full bag drops it at your feet.
+ */
+export function claimTempleSecret(state: GameState): TempleResult {
+  const active = activeLayout(state);
+  if (!active) return { ok: false, message: 'You are not inside a temple.' };
+  const { temple, instance, layout } = active;
+  const progress = templeProgress(state, temple.id);
+  const relic = defsOf(layout, 'secret-relic')[0];
+  if (!relic) return { ok: false, message: 'Nothing is hidden here.' };
+  if (progress.secretClaimed) return { ok: false, message: 'You have already taken this relic.' };
+  progress.secretClaimed = true;
+  stateOf(instance, relic).claimed = true;
+  const item = equipmentDefinition(relic.equipment);
+  const inBag = grantEquipment(state, item.id, px(relic.x), px(relic.y + 1));
+  return { ok: true, message: `You take the ${item.name}: a temple relic, found nowhere else.${inBag ? ' Wear it from your Bag.' : ' Your Bag is full: it lies at your feet.'}` };
 }
 
 // ── Defeat inside: wake at the last Attunement Shrine ───────────────────────
@@ -826,7 +1207,18 @@ export function resetTempleAfterDefeat(state: GameState): void {
   if (!active) return;
   const { instance, layout, temple } = active;
   instance.fogExposureTicks = 0; instance.fogDamageDealt = 0;
-  if (instance.boss && !templeProgress(state, temple.id).bossDefeated) instance.boss = createStoneWarden(layout);
+  if (instance.boss && !templeProgress(state, temple.id).bossDefeated) {
+    instance.boss = createTempleBoss(layout);
+    if (layout.boss?.kind === 'cinder-colossus') quenchArenaBraziers(instance, layout.boss.braziers);
+    if (layout.boss?.kind === 'tide-serpent') {
+      const sluice = instance.parts[layout.boss.sluice];
+      if (sluice?.kind === 'water-valve') { sluice.level = 'high'; sluice.resetAtTick = null; }
+    }
+    if (layout.boss?.kind === 'storm-sovereign') {
+      quenchArenaBraziers(instance, layout.boss.braziers);
+      for (const id of layout.boss.pylons) { const pylon = instance.parts[id]; if (pylon?.kind === 'conduit-crystal') pylon.chargedUntilTick = null; }
+    }
+  }
   state.wildCreatures = state.wildCreatures.filter(creature => !creature.id.startsWith('temple-add-'));
   state.player.mana = state.player.maxMana;
   state.playerArrowFlight = null;
@@ -940,9 +1332,11 @@ function reportPartChanges(state: GameState, layout: TempleLayout, parts: Record
     if (now === before.get(def.id)) continue;
     const label = def.label ?? '';
     const chamber = layout.chambers.find(entry => entry.progress?.parts.includes(def.id));
-    const counted = chamber?.progress ? ` (${chamber.progress.parts.filter(id => partActive(parts[id], tick)).length} / ${chamber.progress.parts.length} ${chamber.progress.label})` : '';
+    const counted = chamber?.progress ? ` (${chamber.progress.parts.filter(id => conditionTermMet(id, parts, tick)).length} / ${chamber.progress.parts.length} ${chamber.progress.label})` : '';
     if (def.kind === 'door' || def.kind === 'shortcut-door') pushTempleEvent(state, now ? `${label || 'A door'} opens.` : `${label || 'A door'} closes again.`);
+    else if (def.kind === 'bridge' && def.latch === false) pushTempleEvent(state, now ? `The lava crusts over: ${Math.round(crustTicks(layout, def) / TICKS_PER_SECOND)} s to cross.` : 'The crust melts back into lava.');
     else if (def.kind === 'bridge' && now) pushTempleEvent(state, `${label || 'A bridge'} lowers across the chasm.`);
+    else if (def.kind === 'brazier' && !now) pushTempleEvent(state, `${label || 'A brazier'} goes dark${counted}.`);
     else if (def.kind === 'target-sigil' && !now) pushTempleEvent(state, `A sigil fades${counted}.`);
     else if (def.kind === 'brazier' && now) pushTempleEvent(state, `${label || 'A brazier'} burns${counted}.`);
     else if (def.kind === 'purifier-vent') pushTempleEvent(state, now ? 'The vent opens: the fog clears.' : 'The vent closes: the fog rolls back in.');
@@ -972,14 +1366,44 @@ export function templeGuidance(state: GameState): TempleGuidance | null {
   const status: string[] = [];
   if (chamber.solvedBy && progress.solvedChambers.includes(chamber.id)) status.push('Solved');
   else if (chamber.progress) {
-    const done = chamber.progress.parts.filter(id => partActive(instance.parts[id], tick)).length;
+    const done = chamber.progress.parts.filter(id => conditionTermMet(id, instance.parts, tick)).length;
     status.push(`${done} / ${chamber.progress.parts.length} ${chamber.progress.label}`);
     const remaining = chamber.progress.parts.map(id => instance.parts[id])
       .filter((part): part is Extract<TemplePartState, { kind: 'target-sigil' }> => part?.kind === 'target-sigil' && part.litUntilTick !== null && part.lit)
       .map(part => Math.ceil((part.litUntilTick! - tick) / TICKS_PER_SECOND));
     if (remaining.length) status.push(`first fades in ${Math.min(...remaining)} s`);
   }
-  if (instance.boss && chamber.id === 'warden' && instance.boss.awake) status.push(`Seams ${instance.boss.seamsBroken} / ${WARDEN.seams}`);
+  const boss = instance.boss;
+  if (isCinderColossus(boss)) {
+    if (chamber.id === 'colossus' && boss.awake && boss.phase !== 'defeated') {
+      status.push(`Core ${boss.cracks} / ${COLOSSUS.cracks}`);
+      if (boss.phase === 'overheated') status.push(`shell open ${Math.max(0, Math.ceil((boss.phaseUntilTick - tick) / TICKS_PER_SECOND))} s`);
+    }
+  } else if (isTideSerpent(boss)) {
+    if (chamber.id === 'serpent' && boss.awake && boss.phase !== 'defeated') {
+      status.push(`Wounds ${boss.wounds} / ${SERPENT.wounds}`);
+      if (boss.phase === 'stranded') status.push(boss.gillOpen ? 'gill open: Fireball it' : 'stranded: arrow the gill');
+    }
+  } else if (isStormSovereign(boss)) {
+    if (chamber.id === 'sovereign' && boss.awake && boss.phase !== 'defeated' && layout.boss?.kind === 'storm-sovereign') {
+      const sovereign = layout.boss;
+      if (boss.phase === 'storm') status.push(`Phase 1 / 3 · ${sovereign.pylons.filter(id => partActive(instance.parts[id], tick)).length} / ${sovereign.pylons.length} pylons charged`);
+      else if (boss.phase === 'islands') status.push(`Phase 2 / 3 · ${boss.anchors.filter(Boolean).length} / ${boss.anchors.length} storm anchors`);
+      else if (boss.phase === 'fog') status.push(`Phase 3 / 3 · ${sovereign.braziers.filter(id => partActive(instance.parts[id], tick)).length} / ${sovereign.braziers.length} braziers lit`);
+      else status.push(`Stuck for ${Math.max(0, Math.ceil((boss.stuckUntilTick - tick) / TICKS_PER_SECOND))} s: shoot its eye with an arrow`);
+    }
+  } else if (isStoneWarden(boss) && chamber.id === 'warden' && boss.awake) status.push(`Seams ${boss.seamsBroken} / ${WARDEN.seams}`);
+  // Every valve of this chamber: where its water stands, and when a sluice refills.
+  for (const def of defsOf(layout, 'water-valve')) {
+    if (def.chamber !== chamber.id) continue;
+    const valve = stateOf(instance, def);
+    const refill = valve.resetAtTick !== null ? ` (refills in ${Math.max(0, Math.ceil((valve.resetAtTick - tick) / TICKS_PER_SECOND))} s)` : '';
+    status.push(`${def.label ?? 'Water'}: ${valve.level}${refill}`);
+  }
+  // Seal rooms and the colossus are about heat: Fireball deals exactly the MP it spends.
+  const sealHere = layout.parts.some(def => def.kind === 'seal-stone' && def.chamber === chamber.id && !partActive(instance.parts[def.id], tick));
+  if (sealHere || (chamber.id === 'colossus' && isCinderColossus(boss) && boss.phase !== 'defeated')
+    || (chamber.id === 'serpent' && isTideSerpent(boss) && boss.phase !== 'defeated')) status.push(`MP ${state.player.mana} (a Fireball now deals ${state.player.mana})`);
   const holder = holdingCompanion(state, instance);
   const plate = instance.companionPlateId ? partDef(layout, instance.companionPlateId) : undefined;
   if (holder && plate) status.push(`${holder.name} is holding the ${(plate.label ?? 'plate').toLowerCase()}`);

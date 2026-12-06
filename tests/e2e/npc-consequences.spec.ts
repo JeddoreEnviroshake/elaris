@@ -21,7 +21,7 @@ test('a real NPC fight persists, angers survivors, and lets the Elaris ghost fin
   await openApp(page, '', 45000); await waitForDebugHandles(page);
   const fixture = createInitialState(731); fixture.onboarding = createOpeningChapter(fixture.seed, true);
   fixture.raiders = []; fixture.wildCreatures = []; fixture.gameBalance.defense.roamersPerArea = 0;
-  fixture.gameBalance.hands.damageByTarget.creature = 25;
+  fixture.gameBalance.hands.damageByTarget.creature = 100;
   fixture.inventory.fiber = 30; fixture.inventory['iron-ore'] = 3;
   fixture.player.x = Math.round(75.6 * 16); fixture.player.y = Math.round(77.3 * 16);
   await page.evaluate(fixture => {
@@ -32,17 +32,40 @@ test('a real NPC fight persists, angers survivors, and lets the Elaris ghost fin
   const action = page.locator('[data-action-button]');
   await expect(action).toHaveText('Talk to Mara'); await action.click();
   const dialogue = page.getByRole('dialog', { name: 'Conversation with Mara', exact: true });
-  await dialogue.getByRole('button', { name: /Attack Mara.*death is permanent/ }).click();
+  await expect(dialogue.getByRole('button', { name: /Goodbye/i }).first()).toBeVisible();
+  await expect(dialogue.getByRole('button', { name: /attack|kill|fight/i })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(dialogue).toBeHidden();
+  await position(page, 75.6, 78.4);
   await page.evaluate(async () => {
     const path = '/src/three/firstPersonView.ts'; const view = (await import(/* @vite-ignore */ path)).firstPersonView;
     view.setRequested('first-person'); await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    view.look.yawDegrees = 0; view.look.pitchDegrees = -5;
   });
+  const mara = await page.evaluate(async () => {
+    const path = '/src/simulation/npcPresence.ts';
+    const { livingNpcsInRoom } = await import(/* @vite-ignore */ path);
+    const debug = globalThis as any;
+    const state = debug.__game.scene.getScene('world').state;
+    const npc = livingNpcsInRoom(state).find((npc: { id: string }) => npc.id === 'mara-smith');
+    const viewPath = '/src/three/firstPersonView.ts';
+    const { firstPersonView } = await import(/* @vite-ignore */ viewPath);
+    firstPersonView.look.yawDegrees = Math.atan2(state.player.x - npc.x, state.player.y - npc.y) * 180 / Math.PI;
+    firstPersonView.look.pitchDegrees = -25;
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return debug.__renderer3d.projectToClient(npc.x, npc.y, .8);
+  });
+  expect(mara).not.toBeNull();
+  if (info.project.use.hasTouch) await page.touchscreen.tap(mara.x, mara.y);
+  else await page.mouse.click(mara.x, mara.y);
+  await expect.poll(() => page.evaluate(() => (globalThis as any).__game.scene.getScene('world').tapLock)).toEqual({ kind: 'npc', id: 'mara-smith' });
   for (let i = 0; i < 3; i++) {
     await expect(action).toHaveText('Attack Mara');
     await page.waitForFunction(() => { const s = (globalThis as any).__game.scene.getScene('world').state; return s.tick >= s.actionCooldownUntilTick; });
     await action.click();
+    if (i === 0) await page.waitForFunction((maxHp) => {
+      const state = (globalThis as any).__game.scene.getScene('world').state;
+      return state.npcConsequences.lives['mara-smith']?.hostile && state.player.hp < maxHp;
+    }, fixture.player.hp);
   }
   await expect.poll(async () => (await readSavedState(page) as unknown as GameState)?.npcConsequences?.deaths['mara-smith']?.weapon).toBe('hands');
   await page.waitForFunction(() => !(globalThis as any).__renderer3d.areaPreparing);
@@ -79,33 +102,29 @@ test('a real NPC fight persists, angers survivors, and lets the Elaris ghost fin
   await dialogue.getByRole('button', { name: /I’ll help you rebuild the forge/ }).click();
   await expect.poll(async () => (await readSavedState(page) as unknown as GameState).restoration.maraStage).toBe('tools');
   await page.keyboard.press('Escape');
-  await position(page, 76.5, 80.5); await expect(action).toHaveText('Rebuild Elaris'); await action.click();
-  const guide = page.locator('[aria-label="Rebuilding Elaris"]');
-  await guide.getByRole('button', { name: 'Recover Mara’s tool roll', exact: true }).click();
+  await position(page, 76.5, 80.5); await expect(action).toHaveText('Recover tool roll'); await action.click();
   await expect.poll(async () => (await readSavedState(page) as unknown as GameState).restoration.maraStage).toBe('fittings');
-  await page.keyboard.press('Escape');
   await position(page, 75.6, 77.3); await expect(action).toHaveText('Mara’s ghost'); await action.click();
   await dialogue.getByRole('button', { name: /Forge replacement fittings/ }).click();
   await expect.poll(async () => (await readSavedState(page) as unknown as GameState).restoration.maraStage).toBe('rebuild');
   await page.keyboard.press('Escape');
-  await position(page, 76.5, 80.5); await expect(action).toHaveText('Rebuild Elaris'); await action.click();
-  await guide.getByRole('button', { name: 'Lay a piece of the forge', exact: true }).click();
+  await position(page, 76.5, 80.5); await expect(action).toHaveText('Lay: Haul out the ash'); await action.click();
   await expect.poll(async () => (await readSavedState(page) as unknown as GameState).restoration.maraStage).toBe('hearth');
   // The chapter laid the first stage; the rest of the town finishes the forge.
   await page.evaluate(() => { const scene = (globalThis as any).__game.scene.getScene('world'); scene.state.civic.lays.weaponsmith = 4; scene.onCriticalChanged(); });
-  await page.keyboard.press('Escape'); await action.click();
-  await guide.getByRole('button', { name: 'Install fittings and finish Mara’s story', exact: true }).click();
+  await expect(action).toHaveText('Install fittings'); await action.click();
   await expect.poll(async () => (await readSavedState(page) as unknown as GameState).restoration.maraStage).toBe('returned');
-  await expect(guide).toContainText('her story is complete');
-  await expect(guide).toContainText('smithing stays closed');
-  await page.screenshot({ path: info.outputPath('ghost-chapter-complete.png') });
-  await page.keyboard.press('Escape'); await position(page, 75.6, 77.3);
+  await position(page, 75.6, 77.3);
   await expect(action).toHaveText('Mara’s ghost'); await action.click();
   await expect(dialogue.getByRole('button')).toHaveCount(1); await expect(dialogue).toContainText('smithing stays closed');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('tab', { name: 'Rebuild Elaris', exact: true }).click();
-  await expect(guide).not.toContainText('Chapter failed');
+  const guide = page.locator('[aria-label="Rebuilding Elaris"]');
+  await guide.getByRole('button', { name: 'Mara', exact: true }).click();
+  await expect(guide).toContainText('her story is complete');
+  await expect(guide).toContainText('smithing stays closed');
+  await page.screenshot({ path: info.outputPath('ghost-chapter-complete.png') });
   await releaseSaveWriter(page); await reloadApp(page, 45000); await waitForDebugHandles(page);
   await expect(action).toHaveText('Mara’s ghost');
   expect((await readSavedState(page) as unknown as GameState).npcConsequences.seenGhosts).toContain('mara-smith');

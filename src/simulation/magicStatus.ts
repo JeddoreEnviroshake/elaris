@@ -1,6 +1,8 @@
 import type { EditableSpellBalance, GameState } from './state';
 import { createDefaultSpellBalance } from '../content/spells';
 import { survivalSchedule } from './survivalCycle';
+import { applyBoltPaths, applySpellPaths, recordSpellUse } from './spellMastery';
+import { GALE, SPELL_SCROLL_FOR } from '../content/spells';
 
 export type MagicElement = 'arcane' | 'earth' | 'fire' | 'water' | 'air';
 
@@ -12,6 +14,7 @@ export const MAGIC_ABILITIES = [
   { id: 'flame-nova', label: 'Flame Nova', icon: '💥', element: 'fire', description: 'Burst of fire around you · sets nearby enemies burning · 10 MP' },
   { id: 'meteor', label: 'Meteor', icon: '☄', element: 'fire', description: 'Call a meteor where you aim · lands after a second · heavy damage and burning · 15 MP' },
   { id: 'shield', label: 'Shield', icon: '🛡', element: 'water', description: 'Invincible for 5 seconds · 10 MP' },
+  { id: 'gale', label: 'Gale', icon: '🌪', element: 'air', description: 'Dash 5 tiles where you aim · through wind walls and vents, over gaps · 15 MP' },
 ] as const;
 export type MagicAbility = typeof MAGIC_ABILITIES[number]['id'];
 export const MAGIC_ABILITY_IDS: readonly MagicAbility[] = MAGIC_ABILITIES.map(ability => ability.id);
@@ -22,9 +25,10 @@ export const STARTER_MAGIC: readonly MagicAbility[] = [];
 /** Shown on a locked rune; the temple order is Earth → Fire → Water → Air. */
 export const MAGIC_UNLOCK_SOURCE: Readonly<Record<MagicAbility, string | null>> = {
   lightning: 'Learned by talking to Lyra', fireball: 'Earned at the Earth Temple', levitation: 'Earned at the Fire Temple', shield: 'Earned at the Water Temple',
-  'chain-lightning': 'Found as a spell scroll (not yet in the world)',
-  'flame-nova': 'Found as a spell scroll (not yet in the world)',
-  meteor: 'Found as a spell scroll (not yet in the world)',
+  gale: 'Earned at the Air Temple',
+  'chain-lightning': 'Taught by Vaela in Sylvaren, or found as a scroll in storm caches and site strongboxes',
+  'flame-nova': 'Taught by Kael once he is home, or found as a scroll on raiders and in the mountains',
+  meteor: 'Found as a scroll on raiders and in storm caches',
 };
 const seconds = (ticks: number): string => `${Math.round(ticks / 6) / 10}`;
 
@@ -36,7 +40,7 @@ const seconds = (ticks: number): string => `${Math.round(ticks / 6) / 10}`;
 export function magicDescription(state: GameState, id: MagicAbility): string {
   const spells = spellBalance(state);
   switch (id) {
-    case 'lightning': return `Bolt · hold to repeat · ${state.gameBalance.lightning.manaCost} MP`;
+    case 'lightning': return `Bolt · hold to repeat · ${boltBalance(state).manaCost} MP`;
     case 'fireball': {
       const perMana = spells.fireball.damagePerManaBps / 10_000;
       return `Spend all current MP · deal ${perMana === 1 ? 'that much' : `${perMana}× that much`} damage on impact`;
@@ -47,6 +51,7 @@ export function magicDescription(state: GameState, id: MagicAbility): string {
       return `Toggle floating ${blocks} block${blocks === 1 ? '' : 's'} up · over water, low walls and onto roofs · ${cost}`;
     }
     case 'shield': return `Invincible for ${seconds(spells.shield.durationTicks)} seconds · ${spells.shield.manaCost} MP`;
+    case 'gale': return `Dash ${GALE.distancePx / 16} tiles where you aim · through wind walls and vents, over gaps · ${GALE.manaCost} MP`;
     case 'chain-lightning': {
       const spell = spells.area['chain-lightning'];
       const hops = Math.max(0, spell.maxTargets - 1);
@@ -105,9 +110,14 @@ export function selectMagic(state: GameState, ability: MagicAbility): { ok: bool
 export function loadoutLockedReason(state: GameState): string | null {
   if (state.pendingRespawn) return 'Cannot change spells while defeated';
   if (survivalSchedule(state).phase === 'danger') return 'Spells cannot be changed during a danger phase';
-  if (state.raiders.some(raider => raider.chasingPlayer)
-    || state.wildCreatures.some(creature => creature.aggroUntilTick > state.tick)) return 'Spells cannot be changed in combat';
+  if (inCombat(state)) return 'Spells cannot be changed in combat';
   return null;
+}
+
+/** A raider is chasing the player or a wild creature is angry at them. */
+export function inCombat(state: GameState): boolean {
+  return state.raiders.some(raider => raider.chasingPlayer)
+    || state.wildCreatures.some(creature => creature.aggroUntilTick > state.tick);
 }
 
 /** Put an earned spell on the bar; slot defaults to the first free one. */
@@ -142,6 +152,9 @@ export function unlockMagic(state: GameState, ability: MagicAbility): boolean {
   if (isMagicUnlocked(state, ability)) return false;
   const order = MAGIC_ABILITY_IDS;
   state.unlockedMagic = [...state.unlockedMagic, ability].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  // A spell learned any way marks its scroll as known, so no pool hands over a scroll for it.
+  const scroll = SPELL_SCROLL_FOR[ability];
+  if (scroll && !state.unlockedItemIds.includes(scroll)) state.unlockedItemIds.push(scroll);
   const loadout = equippedMagic(state);
   if (loadout.length < MAGIC_LOADOUT_SLOTS) state.equippedMagic = [...loadout, ability];
   return true;
@@ -149,12 +162,28 @@ export function unlockMagic(state: GameState, ability: MagicAbility): boolean {
 export function isLevitating(state: GameState): boolean {
   return !state.pendingRespawn && (state.levitationPaidUntilTick ?? 0) > state.tick;
 }
+/** Mid-Gale: the dash carries the player and nothing else moves them. */
+export function galeDashing(state: GameState): boolean {
+  return !state.pendingRespawn && !!state.galeDash && state.galeDash.untilTick > state.tick;
+}
 export function magicShieldActive(state: GameState): boolean {
   return !state.pendingRespawn && (state.magicShieldUntilTick ?? 0) > state.tick;
 }
-/** Admin → Global Values → Spells, or the shipped numbers on a document that predates them. */
+/**
+ * The spell numbers this player plays at: Admin → Global Values → Spells (or
+ * the shipped numbers on a document that predates them) with their chosen
+ * mastery paths folded in. Admin edits read `state.gameBalance.spells` raw.
+ */
 export function spellBalance(state: GameState): EditableSpellBalance {
-  return state.gameBalance.spells ?? createDefaultSpellBalance();
+  return applySpellPaths(state, state.gameBalance.spells ?? defaultSpellBalance());
+}
+let shippedSpellBalance: EditableSpellBalance | null = null;
+function defaultSpellBalance(): EditableSpellBalance {
+  return shippedSpellBalance ??= createDefaultSpellBalance();
+}
+/** Bolt's numbers with its mastery paths folded in. */
+export function boltBalance(state: GameState): GameState['gameBalance']['lightning'] {
+  return applyBoltPaths(state, state.gameBalance.lightning);
 }
 
 /**
@@ -171,6 +200,11 @@ export function advanceMagic(state: GameState): boolean {
   if (!state.levitationPaidUntilTick || state.tick < state.levitationPaidUntilTick) return false;
   const payment = levitationPayment(state);
   if (state.pendingRespawn || state.player.mana < payment.mana) state.levitationPaidUntilTick = 0;
-  else { state.player.mana -= payment.mana; state.levitationPaidUntilTick = state.tick + payment.ticks; }
+  else {
+    state.player.mana -= payment.mana;
+    // Levitation masters by time aloft: one use per whole second crossed.
+    if (Math.floor(state.tick / 60) !== Math.floor((state.tick - payment.ticks) / 60)) recordSpellUse(state, 'levitation');
+    state.levitationPaidUntilTick = state.tick + payment.ticks;
+  }
   return true;
 }

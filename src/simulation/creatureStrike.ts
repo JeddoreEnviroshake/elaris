@@ -23,6 +23,7 @@ import { damageWildCreature } from './tameChance';
 import { equippedBow } from './gameplayCommands';
 import { gameToolDefinition, leveledCreatureDefinition } from '../config/balance';
 import { creatureDefinition } from '../content/creatures';
+import { dungeonBossFor, dungeonPathClear, inDungeonBossArena } from '../content/dungeons';
 import type { GameState, WildCreatureState } from './state';
 
 export interface CreatureStrikeResult {
@@ -53,6 +54,9 @@ export function strikeCreatureMelee(state: GameState, creatureId?: string): Crea
   if (distanceTo(state, target) > reachPx) {
     return { ok: false, message: 'Too far — move closer', creatureId: target.id };
   }
+  if (!clearShot(state, target)) return { ok: false, message: 'A wall blocks the creature', creatureId: target.id };
+  const boss = dungeonBossFor(state.currentArea.key, target.id);
+  if (boss && !inDungeonBossArena(boss, state.player.y)) return { ok: false, message: 'Enter the arena to fight.' };
 
   const profile = strikeProfile(state, 'creature');
   if (profile.damage <= 0) {
@@ -116,6 +120,9 @@ export function fireCreatureShot(state: GameState, creatureId?: string): Creatur
   if (distanceTo(state, target) > rangePx) {
     return { ok: false, message: 'Too far away', creatureId: target.id };
   }
+  if (!clearShot(state, target)) return { ok: false, message: 'A wall blocks the creature', creatureId: target.id };
+  const boss = dungeonBossFor(state.currentArea.key, target.id);
+  if (boss && !inDungeonBossArena(boss, state.player.y)) return { ok: false, message: 'Enter the arena to fight.' };
 
   if (playerShotDamage(state, 'creature') === 0) return { ok: false, message: 'This bow cannot damage creatures', creatureId: target.id };
 
@@ -162,7 +169,7 @@ export function nearestHuntableCreature(state: GameState, range = MELEE_REACH_PX
   for (const creature of state.wildCreatures) {
     if (creature.hp <= 0 || !isHuntable(state, creature)) continue;
     const distance = distanceTo(state, creature);
-    if (distance <= nearestDistance) {
+    if (distance <= nearestDistance && clearShot(state, creature)) {
       nearest = creature;
       nearestDistance = distance;
     }
@@ -176,7 +183,7 @@ export function nearestCreatureInRange(state: GameState, range = MELEE_REACH_PX)
   for (const creature of state.wildCreatures) {
     if (creature.hp <= 0) continue;
     const distance = distanceTo(state, creature);
-    if (distance <= nearestDistance) {
+    if (distance <= nearestDistance && clearShot(state, creature)) {
       nearest = creature;
       nearestDistance = distance;
     }
@@ -186,6 +193,10 @@ export function nearestCreatureInRange(state: GameState, range = MELEE_REACH_PX)
 
 function distanceTo(state: GameState, creature: WildCreatureState): number {
   return Math.hypot(creature.x - state.player.x, creature.y - state.player.y);
+}
+
+function clearShot(state: GameState, creature: WildCreatureState): boolean {
+  return dungeonPathClear(state.currentArea.key, state.player.x, state.player.y, creature.x, creature.y);
 }
 
 /**

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { AIR_STORM_FIELD, templeForInstanceKey, templeForOverworldArea } from '../../content/temples';
+import { AIR_STORM_FIELD, isCinderColossus, isStoneWarden, isStormSovereign, isTideSerpent, templeForInstanceKey, templeForOverworldArea } from '../../content/temples';
+import { templeVentBlowing } from '../../simulation/temples';
 import type { TemplePartDefinition, TemplePartKind } from '../../content/templeParts';
 import type { GameState } from '../../simulation/state';
 import { TILE_SIZE } from '../../config/platform';
@@ -17,6 +18,7 @@ import { pressurePlatePlaceholder } from './pressurePlate';
 import { purifierVentPlaceholder } from './purifierVent';
 import { pushBlockPlaceholder } from './pushBlock';
 import { rewardAltarPlaceholder } from './rewardAltar';
+import { secretRelicPlaceholder } from './secretRelic';
 import { rootBarrierPlaceholder } from './rootBarrier';
 import { sealStonePlaceholder } from './sealStone';
 import { shortcutDoorPlaceholder } from './shortcutDoor';
@@ -26,10 +28,15 @@ import { templeExitPlaceholder } from './templeExit';
 import { templeFogPlaceholder } from './templeFog';
 import { waterValvePlaceholder } from './waterValve';
 import { windVentPlaceholder } from './windVent';
+import { windWallPlaceholder } from './windWall';
 import { createTempleShell, updateTempleShell } from './shell';
 import { PuzzleLinks } from './puzzleLinks';
 import { createTempleElevation, updateTempleElevation } from './elevation';
 import { createStoneWardenPlaceholder, updateStoneWardenPlaceholder } from './stoneWarden';
+import { createCinderColossusPlaceholder, updateCinderColossusPlaceholder } from './cinderColossus';
+import { createTideSerpentPlaceholder, updateTideSerpentPlaceholder } from './tideSerpent';
+import { createStormSovereignPlaceholder, updateStormSovereignPlaceholder } from './stormSovereign';
+import { createWaterFloorPlaceholder, updateWaterFloorPlaceholder } from './waterFloor';
 
 /** One placeholder per part kind; swap an entry's file for real art. */
 const PLACEHOLDERS: { [K in TemplePartKind]: PartPlaceholder<K> } = {
@@ -49,11 +56,13 @@ const PLACEHOLDERS: { [K in TemplePartKind]: PartPlaceholder<K> } = {
   'water-valve': waterValvePlaceholder,
   current: currentPlaceholder,
   'wind-vent': windVentPlaceholder,
+  'wind-wall': windWallPlaceholder,
   'storm-ring': stormRingPlaceholder,
   'attunement-shrine': attunementShrinePlaceholder,
   'shortcut-door': shortcutDoorPlaceholder,
   door: doorPlaceholder,
   'reward-altar': rewardAltarPlaceholder,
+  'secret-relic': secretRelicPlaceholder,
   'temple-exit': templeExitPlaceholder,
 };
 
@@ -67,6 +76,8 @@ export class TemplePlaceholderScene {
   private readonly parts = new Map<string, { def: TemplePartDefinition; group: THREE.Group }>();
   private boss: THREE.Group | null = null;
   private airRings: THREE.Group | null = null;
+  /** Water surfaces, floats and dry floors for the Water temple's valves (waterFloor.ts). */
+  private water: THREE.Group | null = null;
   /** Cause-and-effect lines, lamps and countdowns (puzzleLinks.ts). */
   private links: PuzzleLinks | null = null;
 
@@ -74,7 +85,7 @@ export class TemplePlaceholderScene {
 
   /** Returns true inside a temple instance: the caller then skips meadow, vegetation and settlement art. */
   rebuild(state: GameState, parent: THREE.Object3D): boolean {
-    this.parts.clear(); this.boss = null; this.airRings = null; this.links = null;
+    this.parts.clear(); this.boss = null; this.airRings = null; this.links = null; this.water = null;
     this.root.clear();
     parent.add(this.root);
     const temple = templeForInstanceKey(state.currentArea.key);
@@ -86,7 +97,14 @@ export class TemplePlaceholderScene {
         this.parts.set(def.id, { def, group });
         this.root.add(group);
       }
-      if (temple.layout.boss) { this.boss = createStoneWardenPlaceholder(temple.layout); this.root.add(this.boss); }
+      if (temple.layout.waterFloors?.length) { this.water = createWaterFloorPlaceholder(temple.layout); this.root.add(this.water); }
+      if (temple.layout.boss) {
+        const kind = temple.layout.boss.kind;
+        this.boss = kind === 'cinder-colossus' ? createCinderColossusPlaceholder(temple.layout)
+          : kind === 'tide-serpent' ? createTideSerpentPlaceholder(temple.layout)
+          : kind === 'storm-sovereign' ? createStormSovereignPlaceholder(temple.layout) : createStoneWardenPlaceholder(temple.layout);
+        this.root.add(this.boss);
+      }
       this.links = new PuzzleLinks(temple.layout); this.root.add(this.links.root);
       this.update(state);
       return true;
@@ -105,8 +123,17 @@ export class TemplePlaceholderScene {
       for (const { def, group } of this.parts.values()) {
         const part = instance.parts[def.id];
         if (part) (PLACEHOLDERS[def.kind] as PartPlaceholder<typeof def.kind>).update(group, def as never, part as never, state.tick,reducedMotion);
+        // Arena vents blow only in the phase that wants them.
+        if (def.kind === 'wind-vent' && def.activeWhen) group.visible = templeVentBlowing(state, def.id);
       }
-      if (this.boss) updateStoneWardenPlaceholder(this.boss, instance.boss, state.tick,reducedMotion);
+      if (this.boss) {
+        const boss = instance.boss;
+        if (this.boss.name === 'temple.boss.cinder-colossus') updateCinderColossusPlaceholder(this.boss, isCinderColossus(boss) ? boss : null, state.tick, reducedMotion);
+        else if (this.boss.name === 'temple.boss.tide-serpent') updateTideSerpentPlaceholder(this.boss, isTideSerpent(boss) ? boss : null, state.tick, reducedMotion);
+        else if (this.boss.name === 'temple.boss.storm-sovereign') updateStormSovereignPlaceholder(this.boss, isStormSovereign(boss) ? boss : null, state.tick, reducedMotion);
+        else updateStoneWardenPlaceholder(this.boss, isStoneWarden(boss) ? boss : null, state.tick, reducedMotion);
+      }
+      if (this.water) updateWaterFloorPlaceholder(this.water, instance, state.tick, reducedMotion);
       this.links?.update(instance, state.tick, state.elementalTemples.temples[instance.templeId].bossDefeated);
     }
     if (this.airRings) {

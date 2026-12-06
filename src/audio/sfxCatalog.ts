@@ -27,11 +27,13 @@ export type SfxCue =
   | 'respawn'
   | 'player-hurt'
   | 'enemy-windup'
+  | 'hollow-shard'
   | 'dodge'
   | 'counter'
   | 'coins'
   | 'level-up'
   | 'quest-claim'
+  | 'forge-reopened'
   | 'blueprint'
   | 'tamed'
   | 'defeat';
@@ -102,12 +104,14 @@ export const SFX_CATALOG: Readonly<Record<SfxCue, SfxCueDefinition>> = {
   'player-hurt': { files: numbered('impact-sounds', 'impactPunch_heavy_', 0, 4), volume: 0.45, cooldownMs: 400 },
   // Telegraphed attacks (combat-feel-plan.md): the tell, the whiff, the punish.
   'enemy-windup': { files: elemental('windup-1', 'windup-2', 'windup-3'), volume: 0.55, cooldownMs: 150 },
+  'hollow-shard': { files: numbered('impact-sounds', 'impactGlass_light_', 0, 4), volume: 0.46, cooldownMs: 100 },
   // Wind-015 pitched down 15%: the same family as Bolt but heavier.
   dodge: { files: elemental('dodge'), volume: 0.45, cooldownMs: 150 },
   counter: { files: numbered('impact-sounds', 'impactMetal_heavy_', 0, 4), volume: 0.55, cooldownMs: 150 },
   coins: { files: [`${KENNEY}/rpg-audio/handleCoins.ogg`, `${KENNEY}/rpg-audio/handleCoins2.ogg`], volume: 0.45, cooldownMs: 150 },
   'level-up': { files: [`${KENNEY}/music-jingles/pizzicato/jingles_PIZZI04.ogg`], volume: 0.4, cooldownMs: 1_500 },
   'quest-claim': { files: [`${KENNEY}/music-jingles/pizzicato/jingles_PIZZI00.ogg`], volume: 0.4, cooldownMs: 1_000 },
+  'forge-reopened': { files: [`${KENNEY}/impact-sounds/impactMetal_medium_002.ogg`], volume: 0.55, cooldownMs: 1_000 },
   blueprint: { files: [`${KENNEY}/music-jingles/steel/jingles_STEEL02.ogg`], volume: 0.4, cooldownMs: 1_000 },
   tamed: { files: [`${KENNEY}/music-jingles/pizzicato/jingles_PIZZI07.ogg`], volume: 0.4, cooldownMs: 1_000 },
   defeat: { files: [`${KENNEY}/music-jingles/pizzicato/jingles_PIZZI13.ogg`], volume: 0.4, cooldownMs: 2_000 },

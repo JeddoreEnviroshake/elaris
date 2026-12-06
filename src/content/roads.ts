@@ -3,6 +3,7 @@ import { AUTHORED_WORLD_AREAS, isWithinWorldBounds } from './world';
 import { townBuildingsInArea } from './townBuildings';
 import type { ResourceNodeKind } from '../simulation/state';
 import { isWildernessArea } from './worldGeography';
+import { STILLWATER_CAUSEWAY } from './stillwaterCauseway';
 
 export interface RoadPoint { x: number; y: number }
 export interface RoadSegment { start: RoadPoint; end: RoadPoint; width: number }
@@ -19,6 +20,7 @@ export function roadsForArea(areaKey: string): RoadLayout {
   if (isWithinWorldBounds(areaX!, areaY!) && AUTHORED_WORLD_AREAS.some(area => area.y === areaY && area.settlementName)) {
     segments.push({ start: { x: 0, y: 85 }, end: { x: WORLD_TILES, y: 85 }, width: 4 });
   }
+  if (areaKey === STILLWATER_CAUSEWAY.areaKey) segments.push(STILLWATER_CAUSEWAY.road);
   if (areaKey === '0,0') segments.push(
     { start: { x: 80, y: 119 }, end: { x: 80, y: 160 }, width: 2.4 },
     { start: { x: 104.5, y: 66 }, end: { x: 80, y: 30 }, width: 2.4 },

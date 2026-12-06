@@ -32,7 +32,7 @@ describe('selectable magic', () => {
   });
   it('snapshots all current MP as fireball damage and consumes it once', () => {
     const state = world(); state.selectedMagic = 'fireball';
-    state.raiders.push({ id: 'target', kindId: 'scavenger', x: 648, y: 600, hp: 100, maxHp: 100, level: 1, targetBuildingId: null, nextAttackTick: 0 });
+    state.raiders.push({ id: 'target', kindId: 'drifter', x: 648, y: 600, hp: 100, maxHp: 100, level: 1, targetBuildingId: null, nextAttackTick: 0 });
     expect(castSelectedMagic(state, aim).ok).toBe(true);
     expect(state.player.mana).toBe(0);
     state.player.mana = 3;

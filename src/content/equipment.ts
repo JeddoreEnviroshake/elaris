@@ -20,15 +20,17 @@ export interface EquipmentDefinition {
   readonly color: number;
   readonly description: string;
   readonly bonuses: Partial<EquipmentBonuses>;
+  /** A temple relic: only its secret room gives it, never a cache, drop or shop. */
+  readonly templeRelic?: true;
 }
 export const EQUIPMENT: readonly EquipmentDefinition[] = [
-  { id: 'raider-helmet', name: 'Raider’s Helmet', slot: 'head', quality: 'common', style: 'armour', color: 0x89999c,
+  { id: 'raider-helmet', name: 'Hollow Helmet', slot: 'head', quality: 'common', style: 'armour', color: 0x89999c,
     description: 'A battered iron helm with a reinforced brow.', bonuses: { armour: 2, maxHp: 5, speed: -2 } },
   { id: 'beastkeeper-hood', name: 'Beastkeeper’s Hood', slot: 'head', quality: 'uncommon', style: 'scout', color: 0x758b48,
     description: 'Soft woodland cloth, familiar to wary creatures.', bonuses: { taming: 500, maxStamina: 5 } },
   { id: 'arcanist-circlet', name: 'Arcanist’s Circlet', slot: 'head', quality: 'rare', style: 'arcane', color: 0xbca1e3,
     description: 'A silver circlet set with a violet focus stone.', bonuses: { magic: 2, maxMana: 8 } },
-  { id: 'raider-breastplate', name: 'Raider’s Breastplate', slot: 'chest', quality: 'uncommon', style: 'armour', color: 0x73858d,
+  { id: 'raider-breastplate', name: 'Hollow Breastplate', slot: 'chest', quality: 'uncommon', style: 'armour', color: 0x73858d,
     description: 'Overlapping iron plates trade mobility for protection.', bonuses: { armour: 4, maxHp: 15, speed: -5 } },
   { id: 'trailfinder-jacket', name: 'Trailfinder’s Jacket', slot: 'chest', quality: 'common', style: 'scout', color: 0x9c703f,
     description: 'A light leather jacket with deep supply pockets.', bonuses: { carry: 800, maxStamina: 10 } },
@@ -40,7 +42,7 @@ export const EQUIPMENT: readonly EquipmentDefinition[] = [
     description: 'Stout work gloves with reinforced palms.', bonuses: { gathering: 3, carry: 500 } },
   { id: 'spellwoven-wraps', name: 'Spellwoven Wraps', slot: 'gloves', quality: 'rare', style: 'arcane', color: 0x9882cf,
     description: 'Runic hand wraps channel a steadier spell.', bonuses: { magic: 3, manaRegen: 10 } },
-  { id: 'raider-greaves', name: 'Raider’s Greaves', slot: 'legs', quality: 'uncommon', style: 'armour', color: 0x76858a,
+  { id: 'raider-greaves', name: 'Hollow Greaves', slot: 'legs', quality: 'uncommon', style: 'armour', color: 0x76858a,
     description: 'Iron thigh and shin plates over quilted leggings.', bonuses: { armour: 3, maxHp: 5, speed: -3 } },
   { id: 'ranger-trousers', name: 'Ranger’s Trousers', slot: 'legs', quality: 'common', style: 'scout', color: 0x738154,
     description: 'Flexible trail trousers cut for a long stride.', bonuses: { ranged: 2, maxStamina: 10 } },
@@ -58,6 +60,13 @@ export const EQUIPMENT: readonly EquipmentDefinition[] = [
     description: 'A generous green cloak with a practical travel roll.', bonuses: { carry: 1000, maxStamina: 5, staminaRegen: 20 } },
   { id: 'starwoven-cloak', name: 'Starwoven Cloak', slot: 'cloak', quality: 'rare', style: 'arcane', color: 0x3d488c,
     description: 'A midnight-blue cloak embroidered with silver stars.', bonuses: { magic: 2, maxMana: 5, manaRegen: 20 } },
+  // The elemental temples' backtrack secrets (elemental-temples-plan.md). One each, never sold or dropped.
+  { id: 'deepstone-greaves', name: 'Deepstone Greaves', slot: 'legs', quality: 'rare', style: 'armour', color: 0x6f5a45, templeRelic: true,
+    description: 'Stone-plated greaves cooled in the Earth Temple’s lava vault.', bonuses: { armour: 2, maxHp: 15 } },
+  { id: 'slagforged-gauntlets', name: 'Slagforged Gauntlets', slot: 'gloves', quality: 'rare', style: 'armour', color: 0x8a4a2c, templeRelic: true,
+    description: 'Gauntlets forged under the Fire Temple’s falling slag.', bonuses: { armour: 1, magic: 2, maxMana: 5 } },
+  { id: 'choirsilk-hood', name: 'Choirsilk Hood', slot: 'head', quality: 'rare', style: 'arcane', color: 0x4f86a8, templeRelic: true,
+    description: 'A sea-blue hood kept in the Water Temple’s wind-sealed choir loft.', bonuses: { maxMana: 10, manaRegen: 15 } },
 ];
 export function equipmentDefinition(id: string): EquipmentDefinition {
   const definition = EQUIPMENT.find(item => item.id === id);

@@ -209,6 +209,8 @@ describe('quest disclosure', () => {
       strokeText: vi.fn(),
       stroke: vi.fn(),
       strokeRect: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
       fillStyle: '',
     } as unknown as CanvasRenderingContext2D & { fillStyle: string };
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(recorder);

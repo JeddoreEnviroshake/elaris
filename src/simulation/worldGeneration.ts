@@ -333,9 +333,9 @@ export function newWildCreature(
   y: number,
   world: EditableWorldBalance = DEFAULT_WORLD_BALANCE,
   areaKey = '0,0',
+  level = spawnLevel(areaKey, x, y, world),
 ): WildCreatureState {
   const { encounter } = creatureDefinition(speciesId);
-  const level = spawnLevel(areaKey, x, y, world);
   const maxHp = scaleByLevel(encounter.maxHp, level, encounter.levelMultiplierBps);
   return {
     id,

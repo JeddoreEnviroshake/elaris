@@ -11,7 +11,9 @@ import { terrainAtWithBuildings } from '../simulation/landscape';
 import { ELARIS_WATER_TEMPLE } from '../content/elarisWaters';
 import { WorldMapPanel } from './worldMapPanel';
 import { deathCacheView } from '../simulation/deathCache';
-import { BEACON_COLOR, drawBeaconMarker } from './mapMarkers';
+import { BEACON_COLOR, drawBeaconMarker, drawPassageMarker } from './mapMarkers';
+import { DUNGEONS } from '../content/dungeons';
+import { drawUndergroundMap, undergroundMapFor } from './undergroundMap';
 import { regionalIdentityForArea } from '../content/regions';
 import { hasDiscoveredRegionalLandmark } from '../simulation/regionalProgress';
 import { isNearWaystone, waystoneOriginView, waystoneDestinations, type WaystoneTravelResult } from '../simulation/waystones';
@@ -294,7 +296,9 @@ export class WorldNavigator {
         : count ? `${count} destination${count === 1 ? '' : 's'} available.`
         : 'No routes unlocked yet. Your first expedition will open the network.';
     }
-    const cache = deathCacheView(this.state);
+    const underground = undergroundMapFor(this.state.currentArea.key);
+    const cacheView = deathCacheView(this.state);
+    const cache = !underground || cacheView?.inCurrentArea ? cacheView : null;
     this.cacheTimer.style.display = cache ? 'block' : 'none';
     this.cacheTimer.textContent = cache
       ? cache.inCurrentArea
@@ -308,7 +312,7 @@ export class WorldNavigator {
     const now = performance.now();
     if (!force && now - this.lastDrawAt < 125) return;
     this.lastDrawAt = now;
-    this.draw();
+    this.draw(underground);
     this.worldMap.refresh();
   }
 
@@ -377,9 +381,15 @@ export class WorldNavigator {
     return layer;
   }
 
-  private draw(): void {
+  private draw(underground: ReturnType<typeof undergroundMapFor>): void {
     const ctx = this.context;
     ctx.clearRect(0, 0, MAP_SIZE, MAP_SIZE);
+    this.canvas.setAttribute('aria-label', underground ? `${underground.name} minimap with your position and the exit`
+      : 'Local map: arrow shows your facing, circles are creatures, coral triangles are hostiles, and roof shapes are buildings');
+    if (underground) {
+      drawUndergroundMap(ctx, underground, this.state, MAP_SIZE);
+      return;
+    }
     ctx.drawImage(this.cachedTerrain(), 0, 0);
     for (const node of this.state.resourceNodes) this.drawNode(node);
     for (const building of this.state.buildings) {
@@ -430,6 +440,11 @@ export class WorldNavigator {
     this.drawRegionalLandmark();
     this.drawSites();
     this.drawDeathBeacon();
+    for (const { entrance } of DUNGEONS) {
+      if (entrance.areaKey === this.state.currentArea.key) {
+        drawPassageMarker(ctx, (entrance.x + .5) / WORLD_TILES * MAP_SIZE, (entrance.y + .5) / WORLD_TILES * MAP_SIZE, 4);
+      }
+    }
     const target = maraChapterWaypoint(this.state) ?? (openingGardenAvailable(this.state) ? openingGardenTarget(this.state) : supplyRunTarget(this.state));
     if (target) {
       const x = (target.tileX + .5) / WORLD_TILES * MAP_SIZE; const y = (target.tileY + .5) / WORLD_TILES * MAP_SIZE;

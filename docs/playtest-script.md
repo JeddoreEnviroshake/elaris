@@ -21,16 +21,23 @@ Leave the walls and find a **Drifter**. They roam the wilderness and guard
 field sites, and they're weak (24 HP).
 
 - Walk into reach and wait. It stops, creaks and its eyes brighten. That's
-  the wind-up (half a second).
+  the wind-up (three-quarters of a second).
 - **Step sideways** before it lands. You should hear a slice and take no damage.
-- **Hit it straight after the miss.** You should see "Counter!", it does extra
-  damage and the Drifter staggers.
+- **Hit it after the miss.** The Drifter stays still for 1.25 seconds, so you
+  can step back into reach. You should see "Counter!" and the Drifter should stagger.
 - Stand still once and take a hit, so you see the red screen-edge pulse.
 
 **Answer:**
 - Could you see the wind-up coming in time? (too short / right / too long)
 - Did the dodge and counter feel good enough to want on every enemy?
 - Was the red edge pulse enough feedback, or too much?
+
+In the updated build, enter **Southwatch Vault** from Elaris's south road.
+From the first guardroom, take the east passage into the lower archive.
+Approach the **Breaker** and watch for its braced pose and the orange lines
+on the floor. Step sideways clear of the lane. The Breaker charges along
+the marked line, then pauses after a miss long enough for a counter.
+Try tapping it to lock on before the charge so the action button follows it.
 
 ## 2. Tap to lock, curving shots (3 min) — new today
 
@@ -73,6 +80,29 @@ Put them on the 4-slot rune bar from the spellbook (📖).
 - Could you tell where each spell would hit before casting?
 - Which spell felt best, and which felt pointless?
 - Was switching spells on the rune bar easy with one thumb?
+
+### 4b. Spell ranks and paths (5 min) — new December 6
+
+Keep hitting enemies with Meteor (40 hits reaches Rank II). Watch for the
+"reached Rank II" message and the 📖! button. Open the spellbook away from a
+Workbench, then again standing at one, and pick a path. Cast it.
+
+**Answer:**
+- Did you notice the rank-up, and was it clear where to choose the path?
+- Did the three paths feel like real choices, or was one obviously best?
+- Did the spell feel different after the pick?
+
+### 4c. Glyphs, re-attuning, a spell of your own (5 min) — new December 6
+
+Needs a spell at Rank II and a glyph recipe (found on raiders, storm caches,
+strongboxes or nodes). Register the recipe at a Workbench, craft the glyph in
+the spellbook, then Customise the spell and set it. Pick a colour and a name.
+Visit the magic shop and re-attune a spell to pick its path again.
+
+**Answer:**
+- Was it clear where glyphs come from and how to set one?
+- Did any glyph change how you fight, or did they feel like small numbers?
+- Is 30 coins a path the right price to change your mind?
 
 ## 5. Camera and controls (2 min)
 
@@ -121,6 +151,55 @@ Fireball at the Molten Heart, then burn the bramble to get out.
 - Were the Stone Warden's attacks readable?
 - Did you run out of masks or arrows?
 - Was any puzzle fiddly on touch controls?
+
+## Optional: Water temple run (about 40 min) — deployed December 6
+
+Needs Earth and Fire cleared (Levitation, and at least 50 max MP). The Water
+temple is on the lake island at area (-3, 3), door X 80, Y 112: levitate
+across. **Bring a bow with 30 arrows and about 4 cloth masks.**
+
+Every valve steps its water high → mid → low → high, one arrow each. Flooded
+tunnels are solid, even to Levitation. Play the Narthex, the three wings (Tides,
+Currents, Echoes), the Drowned Nave, then the Tide Serpent: arrow the sluice to
+strand it, arrow its gill, Fireball it. Take Shield from the Pressure Bell and
+ride the crushing current out with it up.
+
+**Answer:**
+- Was it always clear what a valve would do before you shot it?
+- Did the Long Reach currents feel fair, or did you run out of MP?
+- Were the serpent's water-jets and thrashing readable?
+- Where did you get stuck, and for how long?
+
+## Optional: Air temple run (about 45 min) — new December 6, needs a new deploy
+
+Needs Earth, Fire and Water cleared (Shield, and at least 60 max MP). The Air
+temple door is at area (3, -3), X 80, Y 132, inside a storm: cast Shield at the
+door to get in. **Bring a bow with 15 arrows and about 4 cloth masks.**
+
+Shield up the Storm Stair. In the Wing of Winds, levitate in the vent lane that
+blows your way, then chain the crystals. In the Wing of Thresholds, levitate
+across the storm gap with Shield up. Light the four sockets in the Hall of the
+Four. The Storm Sovereign: charge all four pylons at once, ride the vents
+between islands and Bolt the three anchors, then light the braziers in its fog
+and arrow its eye. Take Gale from the Storm Crown and dash through the wind
+walls on the way out.
+
+**Answer:**
+- Could you tell which way each vent blew before you stepped into it?
+- Was charging all four pylons in time fair, or a rush?
+- Did Gale feel like a dash, and was its distance easy to judge?
+- Where did you get stuck, and for how long?
+
+## Optional: temple secrets (about 15 min) — new December 6, needs a new deploy
+
+After the Air temple, go back for three relics. Earth: north of the hub, a lava
+moat (levitate). Fire: a gallery south of the Forge Hall where slag falls every
+second (Shield). Water: east of the Cloister, two walls of wind (Gale).
+
+**Answer:**
+- Did you notice each secret room on your first visit, before you had the spell?
+- Was it clear which spell each one wanted?
+- Was the relic worth the trip back?
 
 ---
 

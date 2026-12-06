@@ -30,6 +30,12 @@ import { EARTH_JUMP_GAPS, EARTH_PLATFORMS } from './templeElevation';
  * holding has a push block beside it (Held Breath) or a counterweight rope
  * (Far Sight).
  */
+/**
+ * The backtrack secret (needs Levitation, from Fire): north of the hub, an
+ * 11-tile lava moat seen from the first visit, and the vault beyond it.
+ */
+const VAULT_LAVA = { x: 86, y: 69, w: 9, h: 11 };
+
 export const EARTH_TEMPLE_LAYOUT: TempleLayout = {
   spawn: { x: 80, y: 143 },
   floors: [
@@ -66,15 +72,21 @@ export const EARTH_TEMPLE_LAYOUT: TempleLayout = {
     { x: 62, y: 26, w: 37, h: 27 },   // arena
     { x: 79, y: 25, w: 3, h: 1 },
     { x: 74, y: 12, w: 13, h: 13 },   // sanctum
+    // The Lava Vault (backtrack secret)
+    { x: 87, y: 80, w: 3, h: 4 },     // the lip of the moat
+    { x: 86, y: 61, w: 9, h: 8 },     // the vault
   ],
   walls: [
     { x: 106, y: 80, w: 1, h: 20 },   // maze spine A (gap along the bottom)
     { x: 121, y: 85, w: 1, h: 20 },   // maze spine B (gap along the top)
   ],
-  chasms: [{ x: 50, y: 86, w: 4, h: 11 }, ...EARTH_JUMP_GAPS],
+  chasms: [{ x: 50, y: 86, w: 4, h: 11 }, ...EARTH_JUMP_GAPS, VAULT_LAVA],
+  lava: [VAULT_LAVA],
   platforms: EARTH_PLATFORMS,
   jumpGaps: EARTH_JUMP_GAPS,
   chambers: [
+    { id: 'secret', name: 'The Lava Vault', solvedBy: 'e-relic', rooms: [{ x: 87, y: 80, w: 3, h: 4 }, VAULT_LAVA, { x: 86, y: 61, w: 9, h: 8 }],
+      goal: 'A relic waits beyond the lava. No bridge, no crust: only a spell from a later temple carries you over.' },
     { id: 'entry', name: 'The Entry Hall', rooms: [{ x: 76, y: 140, w: 13, h: 7 }, { x: 79, y: 100, w: 6, h: 40 }],
       goal: 'Cross the fogged hall. Temple fog hurts at once; each cloth mask you carry is used automatically and lasts 5 s. Breathe in the side alcove.' },
     { id: 'hub', name: 'The Hub', rooms: [{ x: 70, y: 84, w: 21, h: 16 }],
@@ -105,6 +117,7 @@ export const EARTH_TEMPLE_LAYOUT: TempleLayout = {
       goal: 'Take Fireball from the Molten Heart. Burn the thick bramble on the shortcut west of the sanctum, then open the shortcut door from the hub.' },
   ],
   parts: [
+    { kind: 'secret-relic', id: 'e-relic', chamber: 'secret', x: 90, y: 63, equipment: 'deepstone-greaves', label: 'Relic of the Deep' },
     // Vestibule
     { kind: 'temple-exit', id: 'exit', chamber: 'entry', x: 80, y: 146, label: 'Leave the Earth Temple' },
     { kind: 'attunement-shrine', id: 'shrine-entry', chamber: 'entry', x: 77, y: 141, label: 'Entry Shrine' },

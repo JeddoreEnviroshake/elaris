@@ -1,12 +1,19 @@
 import * as THREE from 'three';
 import type { TempleLayout } from '../../content/temples';
+import { FIRE_TEMPLE_LAYOUT } from '../../content/fireTemple';
+import { WATER_TEMPLE_LAYOUT } from '../../content/waterTemple';
 import { WORLD_TILES } from '../../config/platform';
 import { templeLayoutTerrain } from '../../simulation/templeTerrain';
 import { CraftGeometry } from '../craftGeometry';
+import { createFireTempleLavaMap, tintFireTempleTile } from '../fireTempleArt';
+import { tintWaterTempleTile } from '../waterTempleArt';
 
 /** Uses the authoritative terrain mask verbatim. All masonry is presentation only. */
 export function createTempleShell(layout:TempleLayout):THREE.Group {
   const group=new THREE.Group();group.name='temple.shell';
+  const fire = layout === FIRE_TEMPLE_LAYOUT;
+  const water = layout === WATER_TEMPLE_LAYOUT;
+  const tint = fire ? tintFireTempleTile : water ? tintWaterTempleTile : undefined;
   const floorTiles:THREE.Vector3[]=[],walls:THREE.Vector3[]=[];
   for(let z=0;z<WORLD_TILES;z++)for(let x=0;x<WORLD_TILES;x++) {
     const kind=templeLayoutTerrain(layout,x,z);
@@ -18,7 +25,7 @@ export function createTempleShell(layout:TempleLayout):THREE.Group {
   floor.box([0,-.045,0],[1,.08,1],0x475b4b);
   floor.box([0,0,0],[.965,.035,.965],0x8b9277);
   floor.box([-.24,.02,-.36],[.4,.004,.015],0xa0a487);
-  batch(group,floor,floorTiles,'temple.shell.floor');
+  batch(group,floor,floorTiles,'temple.shell.floor',false,0x8b9277,tint);
   const stone=new CraftGeometry();
   stone.box([0,1.5,0],[1,3,1],0x67765f);
   for(let row=0;row<6;row++) {
@@ -30,28 +37,46 @@ export function createTempleShell(layout:TempleLayout):THREE.Group {
     stone.box([side*.51,.18,0],[.035,.24,1.02],0x9b9c7d);
     stone.box([0,.18,side*.51],[1.02,.24,.035],0x9b9c7d);
   }
-  batch(group,stone,walls,'temple.shell.walls');
+  batch(group,stone,walls,'temple.shell.walls',true,0x828b70,tint);
   const voidFloor=new THREE.Mesh(new THREE.PlaneGeometry(WORLD_TILES,WORLD_TILES),
-    new THREE.MeshStandardMaterial({color:0x1a2a24,roughness:1}));
+    new THREE.MeshStandardMaterial({color:water ? 0x132a34 : 0x1a2a24,roughness:1}));
   voidFloor.rotation.x=-Math.PI/2;voidFloor.position.set(80,-.15,80);voidFloor.name='temple.shell.void';group.add(voidFloor);
+  const lavaMaps = new Map<boolean, THREE.DataTexture>();
   for(const rect of layout.chasms) {
+    if(layout.lava?.includes(rect)) {
+      // Wide channels share a shallower texture so their seam pattern does not stretch.
+      const channel = rect.w >= rect.h * 3;
+      const sharedMap = lavaMaps.get(channel);
+      const map = fire ? sharedMap ?? createFireTempleLavaMap(channel) : undefined;
+      if (map && !sharedMap) lavaMaps.set(channel, map);
+      const material = map ? new THREE.MeshBasicMaterial({ map })
+        : new THREE.MeshStandardMaterial({color:0x5a1405,emissive:0xd9400a,emissiveIntensity:.55,roughness:.6});
+      const lava=new THREE.Mesh(new THREE.PlaneGeometry(rect.w,rect.h),material);
+      if (sharedMap) lava.userData.sharedModelTextures = true;
+      lava.rotation.x=-Math.PI/2;lava.position.set(rect.x+rect.w/2,-.06,rect.y+rect.h/2);lava.name='temple.lava';group.add(lava);
+      continue;
+    }
     const pit=new CraftGeometry();
-    pit.box([rect.x+rect.w/2,-.08,rect.y+rect.h/2],[rect.w,.06,rect.h],0x0e1b19);
+    pit.box([rect.x+rect.w/2,-.08,rect.y+rect.h/2],[rect.w,.06,rect.h],water ? 0x102c3b : 0x0e1b19);
     // Edge cuts remain strictly inside the existing pit rectangle.
     for(const side of [-1,1])pit.box([rect.x+rect.w/2+side*(rect.w/2-.05),-.02,rect.y+rect.h/2],
-      [.1,.04,rect.h],0x495d4c);
+      [.1,.04,rect.h],water ? 0x7697a1 : 0x495d4c);
     pit.finish(group,'temple.chasm');
   }
   return group;
 }
-function batch(parent:THREE.Group,craft:CraftGeometry,positions:THREE.Vector3[],name:string):void {
+function batch(parent:THREE.Group,craft:CraftGeometry,positions:THREE.Vector3[],name:string,
+  wall:boolean, baseColor:number, tint?: typeof tintFireTempleTile):void {
   const temporary=new THREE.Group();const source=craft.finish(temporary,name)[0]!;temporary.remove(source);
   const mesh=new THREE.InstancedMesh(source.geometry,source.material,positions.length);mesh.name=name;
   const matrix=new THREE.Matrix4(),color=new THREE.Color();
+  const base = new THREE.Color(baseColor);
   positions.forEach((position,index)=>{
     matrix.makeTranslation(position.x,0,position.z);mesh.setMatrixAt(index,matrix);
     const variation=.91+((Math.floor(position.x)*17+Math.floor(position.z)*31)%11)*.015;
-    color.setRGB(variation,variation,variation);mesh.setColorAt(index,color);
+    color.setRGB(variation,variation,variation);
+    tint?.(color, Math.floor(position.x), Math.floor(position.z), wall, base);
+    mesh.setColorAt(index,color);
   });
   mesh.instanceMatrix.needsUpdate=true;mesh.receiveShadow=true;mesh.castShadow=false;parent.add(mesh);
 }

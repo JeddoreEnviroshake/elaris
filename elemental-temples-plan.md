@@ -1,9 +1,11 @@
 # Elemental Temples Plan
 
-Status: Claude Code's build steps 1–4 are in the working tree (not committed or
-deployed): spell locking, the puzzle-part system, Lyra's intro, the outer
-gates, and the Earth Temple as a playable grey version. Step 5 (playtest Earth)
-is next. Written 2026-11-18; see "Build checklist" and "State contract" below.
+Status: steps 1–4 (spell locking, the puzzle-part system, Lyra's intro, the
+outer gates, the Earth Temple grey version), step 6 (the Fire Temple grey
+version, 2026-11-29), step 7 (the Water Temple grey version, 2026-12-06) and the
+Air Temple grey version with **Gale** and the backtrack secrets in Earth, Fire and Water
+(step 8, 2026-12-06) are built. Step 5 (playtest Earth) and the Fire, Water and Air
+playtests wait on the user. Next: the finale (step 9). Written 2026-11-18; see "Build checklist" and "State contract" below.
 Puzzle design: Claude. Building and art: ChatGPT.
 
 ## Goal
@@ -39,7 +41,7 @@ come back.
 | Is the temple an outdoor area or an interior? | **An outside shell fills most of the area tile. Going through the door loads a separate interior instance** | Puzzles stay deterministic. Raids, wild creatures and the open-world neighbour ticking stay out. Teleport-style loads are already accepted (open-world-plan.md) |
 | World threats inside? | The interior is a **Sanctuary**: no fog/raid/storm cycles. Temples use their own hazards | Puzzles must not depend on what the world clock happens to be doing |
 | Dying inside | Respawn at the last **Attunement Shrine** (checkpoint) inside the temple. Solved chambers stay solved, and nothing in the bag is lost | Large temples plus losing progress makes players quit |
-| Air's final spell | **Gale** wind-dash, about 5 tiles for 15 MP (decided 2026-11-18) | It opens new paths and the secret room in each earlier temple. A pure damage spell would do neither |
+| Air's final spell | **Gale** wind-dash, about 5 tiles for 15 MP (decided 2026-11-18, confirmed 2026-12-06) | It opens new paths and the secret room in each earlier temple. A pure damage spell would do neither. The magic plan's Thunderclap is **not** Air's reward: it comes from a scroll or a resident |
 | Companions inside | **Yes, fully** (decided 2026-11-18). They follow, fight normally, and can be told to stay on a Pressure Plate | Companions are a big part of the game. Every puzzle must **still be solvable without one**, because some players don't own a companion or theirs gets defeated. Wherever a plate needs holding, also put a Push Block or a second route nearby. Tune bosses with a companion present, but check each boss can be beaten solo at the suggested level |
 | Multiplayer | **Solo instance now, co-op added later** (decided 2026-11-18) | Build the temple state per player and keep instance state separate from player progress, so a later shared instance can give each player their own reward without a rewrite |
 | Story hook | **Lyra** (the magic shop, which has no return chapter yet) is the temple guide. Her return chapter is the temple arc, and her shop reopens fully after Air | Ties into the Elaris rebuild, so you don't need a new NPC |
@@ -364,8 +366,12 @@ parts are proven before three more temples are built on them.
 | 2 | Puzzle-part system (23 part kinds as data + state machines, unit tested), temple interior instance, Attunement Shrines, per-player progress separate from instance state, Sanctuary | ✅ built, unit tested |
 | 3 | Lyra's intro chapter, four temple placements, outer gates (Fire seal ≥ 30, Water lake + Levitation, Air storm + Shield) | ✅ built, unit tested |
 | 4 | Earth grey version start to finish, Stone Warden, Fireball reward, exit through the burnable bramble | ✅ built; full solve unit-tested, every puzzle type driven with real controls in the browser |
-| 5 | Playtest Earth; tune mask counts and timings | ⏳ next, needs the user |
-| 6–9 | Fire, Water, Air + Gale, finale | not started |
+| 5 | Playtest Earth; tune mask counts and timings | ⏳ needs the user (phone playtest script) |
+| 6 | Fire grey version start to finish, Cinder Colossus, Levitation reward, exit over the lava moat | ✅ built 2026-11-29; full solo solve unit-tested at 40 max MP, rendered in the browser; waits on a playtest |
+| 7 | Water grey version start to finish, Tide Serpent, Shield reward, exit through the crushing current | ✅ built 2026-12-06; full solo solve unit-tested at 50 max MP, rendered in the browser; waits on a playtest |
+| 8 | Air grey version start to finish, Storm Sovereign, Gale reward, exit through the wind walls | ✅ built 2026-12-06; full solo solve unit-tested at 60 max MP, rendered in the browser; waits on a playtest |
+| 8b | Backtrack secrets (Earth lava vault: Levitation; Fire slag gallery: Shield; Water choir loft: Gale) | ✅ built 2026-12-06; each unit-tested both ways (fails without the spell, works with it), rendered in the browser |
+| 9 | Finale | not started |
 
 ### How it is built (for whoever continues)
 
@@ -440,6 +446,161 @@ parts are proven before three more temples are built on them.
 - **Exit.** After Fireball, the thick bramble on the sanctum shortcut only burns, and the fire
   spreads through all six tiles. The shortcut door to the vestibule opens from the hub side only.
 
+### Fire grey version (step 6): how it plays and what changed from the design
+
+- **Budget.** Every number is solvable at the lowest max MP a player can bring: 30 to start +
+  10 from Earth's Elemental Heart = **40**. Bolt costs 2 MP and reaches 3 tiles; Fireball
+  reaches 3 tiles and deals exactly the MP it spends; the bow carries about 6 tiles. The
+  plan's "≥ 40 and ≤ 50" and "≥ 60" became 20–26 and 30 to fit that budget.
+- **Route.** Vestibule (Ash Seal 30, Mana Well) → Ash Walk → Forge Hall (shrine, well, lava
+  pit) → three wings, each ending at a furnace → Forge Floor (crust a lane, Forge Seal 30) →
+  antechamber (shrine, well) → arena → sanctum → the Long Flue down the east side → levitate
+  over the lava moat into the vestibule. Layout: `src/content/fireTemple.ts`.
+- **Wing of Braziers.** Four braziers, two in alcoves beyond lava slits in the west wall (Bolt
+  passes over lava, not through walls). The mural row (Ember, Ash, Flame) uses the new brazier
+  `sequence`: one lit out of order puts the whole row out. The chain: a furnace no spell can
+  reach sits at the end of a ledge of fire-only brambles across a lava strip; a bramble burning
+  out beside a brazier lights it (new rule).
+- **Wing of Measure.** Window seal 20–26 (too much heat cracks it and resets it; come down with
+  Bolts or back up on regeneration), then a low seal 8–12 and a high seal 36+ with one well.
+  The HUD status shows "MP N (a Fireball now deals N)" in every room with an unbroken seal.
+- **Wing of Cooling.** Cooling valves are timed sigils (8 s); a bridge with `latch: false` is a
+  crust that holds only while its valve does. A fall from melting crust returns you to the bank
+  you stepped off (crust tiles never become the safe footing), with no damage. The block room:
+  crust the lane, push the block across onto the plate; a block left on lava sinks and slides
+  back out of its chute.
+- **Fire imps** were planned for the Forge Floor; they only appear in the boss fight.
+- **Cinder Colossus** (`simulation/cinderColossus.ts`): armoured, plods after you at 1.25
+  tiles/s, touching it burns 20 (once a second). Every 5 s a slag ring is telegraphed under you
+  and lands 1.25 s later for 18. Light the three arena braziers to overheat it: the shell opens
+  for 10 s and a Fireball of 30+ cracks the core. A crack or the shell closing quenches the
+  braziers and looses two ember imps (max four, Bolt stuns them); an imp reaching a lit brazier
+  while the shell is closed smothers it. Three cracks. The scripted solo run ends with
+  82/100 HP and 6 arrows used.
+- **Backtrack secret (needs Shield):** built in step 8b; see "Backtrack secrets" after the Air section.
+- **Re-entry.** Solved rooms stay solved, but crusts are mechanisms: crossing the Forge Floor
+  again means shooting its valve again.
+
+### Water grey version (step 7): how it plays and what changed from the design
+
+- **Budget.** The lowest max MP a player can bring is **50** (30 + 10 from each earlier
+  heart). Walking and levitating both move 6 tiles/s; Levitation costs 5 MP/s; Shield costs 10
+  MP for 5 s. Layout: `src/content/waterTemple.ts`; door (80, 112) on the lake island.
+- **Water rules** (`TempleWaterFloor` in `content/templeParts.ts`, logic in
+  `simulation/templeParts.ts` + `simulation/temples.ts`). A valve steps high → mid → low →
+  high, one level per arrow. `resetTicks` makes it a self-refilling sluice; `solvedLevel` is
+  where it sits once its chamber is solved. Conditions gain `valve=level` (exactly) and
+  `valve@level` (at least; float gates). Each water floor has a valve and a floor level:
+  - **passage**: dry at or below its level; flooded it is solid to everyone and every
+    projectile, levitating or not. This is what stops Levitation trivialising the temple (a
+    unit test flies at every gate and passage).
+  - **pool**: flooded it is deep water; Levitation crosses it, and braziers in it are doused
+    and cannot be lit.
+  - **pontoon**: a float in a chasm shaft. At or above its level it is walkable; below, it
+    sinks into a pit. A block on it rides it down; a plate under it is pressed only while sunk.
+  - Rising water returns you to the last safe tile, unhurt. Water tiles and non-latch gate
+    tiles are never safe footing.
+- **Currents** push after your own move (through collision), doubled while levitating, so
+  levitating upstream only hangs in place. A `crushing` current also deals HP per second unless
+  Shield is up.
+- **Route.** Flooded Porch → Narthex (valve, a passage to the Tide Sigil only dry at low, a
+  float gate only up at high) → the Cloister hub → three wings, each ending at a Choir Stone →
+  the Drowned Nave → the serpent → the Pressure Bell → the Way Out.
+- **Wing of Tides.** Three cisterns, each valve in a niche before its cistern, each with its
+  own mark (east tunnel = mid, middle float gate ≥ high, west tunnel = low); all three on their
+  marks open the Door of Tides. **Floating blocks became pontoons**: raise the water to float the
+  shaft, push the block onto it, lower the water and it rides down onto the plate.
+- **Wing of Currents.** The Long Reach: 70 tiles of water, a north lane and a south lane. Riding
+  the current costs about 17 MP. The Eddies: islands between chasms, three currents, a well.
+- **Wing of Echoes.** A pool of three braziers on a sluice that refills after 10 s: drain it,
+  Fireball all three. Then a crypt passage under fog, dry only at low (masks come back).
+- **Drowned Nave.** One more sluice (10 s), a passage dry at mid, and an east current over open
+  water to the antechamber (shrine, well).
+- **Tide Serpent** (`simulation/tideSerpent.ts`). Submerged it is invulnerable, swims the basin
+  circuit and spits a water-jet under you every 4 s (1.25 s telegraph, 16 damage). An arrow at
+  the arena sluice drains the basin for 12 s and strands it: it thrashes (2.5-tile ring, 1 s
+  telegraph, 20 damage), an arrow opens its gill, and a Fireball of 20+ wounds it. Each wound
+  floods the basin again. Three wounds. The plan's "it floods the room every phase" is the
+  sluice refilling; there is no forced levitation. The scripted solo run used 25 arrows and 2
+  masks and ended at full HP.
+- **Sanctum and exit.** The Pressure Bell grants Shield. The Bell Door opens onto a 30-tile
+  crushing current (120 HP/s) running west: cast Shield and ride it. The Way Out drops down the
+  west side to a one-way door into the echo corridor.
+- **Backtrack secret (needs Gale):** built in step 8b; see "Backtrack secrets" after the Air section.
+- **Re-entry.** Solved chambers keep their valves at `solvedLevel`; the sluices are mechanisms
+  and refill as always.
+
+### Air grey version (step 8): how it plays and what changed from the design
+
+- **Budget.** The lowest max MP a player can bring is **60**. Layout: `src/content/airTemple.ts`;
+  door (80, 132) in area 3,-3, instance 70,64. The door storm only lets you in with Shield up.
+- **Gale** (`GALE` in `content/spells.ts`, `castGale` in `simulation/magicAbilities.ts`, the dash in
+  `advanceGale` in `simulation/commands.ts`). 15 MP, a 5-tile (80 px) dash over 15 ticks, 30-tick
+  cooldown. The dash is airborne: it crosses water and chasm, passes wind walls, ignores vents
+  and currents, and stops at stone. Footing is judged when it ends. State: `state.galeDash`.
+- **Wind wall** (new part `wind-wall`, a `rect`): solid to feet and to Levitation, open to Gale.
+  That is the Gale gate; a unit test flies at every one.
+- **Wind vents now push** (through `templeFlowPush`, doubled while levitating, like currents), and
+  take an optional `activeWhen` condition.
+- **Route.** Storm Gate → the Storm Stair (two 120-tick rings, then a 10-tile gallery on 90 ticks:
+  Shield it) → the Hollow Spire hub → two wings, each ending at a Crown Stone that opens the
+  four-door → the Hall of the Four → the antechamber → the Storm Sovereign → the Storm Crown →
+  the Crown Wind back down to the spire.
+- **Wing of Winds.** The Gust Bridge: a 40-tile chasm with two vent lanes blowing opposite ways;
+  levitate in the lane going your way (about 6 MP). Then the Chime Platforms: two crystal chains
+  (three crystals and two, 10 s each) across chasm platforms; both chain ends charged opens the
+  chime door.
+- **Wing of Thresholds.** The Storm Gap: a 20-tile chasm under a storm ring (50 damage) needs
+  Levitation and Shield together. The Eye Seal: a 40–55 seal inside a storm ring; a well by the
+  door makes it a refill-and-dash puzzle.
+- **Hall of the Four.** Earth: a fog maze with a purifier vent (8 s). Fire: a 30–36 seal. Water:
+  a sluice (5 s) drains a passage to the socket. Air: two storm rings over the lane. All four
+  sockets open the summit door.
+- **Storm Sovereign** (`simulation/stormSovereign.ts`). Strikes: 1 s telegraph, 1.75-tile ring, 25
+  damage; every 2.5 s in phase 1, 3.5 s in phase 2, 4 s in phase 3; at most 6 at once.
+  - Phase 1: Bolt the four pylons so all four hold a charge at once (12 s each; this was 8 s, and
+    it could not be done walking).
+  - Phase 2: the floor falls away (latch-less bridges on `BOSS_WHOLE`, never safe footing); vents
+    on `BOSS_ISLANDS` link the centre island to the outer three; Bolt the anchor on each.
+  - Phase 3: its fog (`BOSS_FOG`) covers the arena; light the three braziers and it is stuck for
+    8 s; an arrow in its eye ends it. If it breaks free the braziers go out.
+  - Boss pseudo-terms `boss:whole`, `boss:islands`, `boss:fog` work in any condition.
+  - Layout fix from the test: the north brazier moved to (84, 24), because on the pylon's line a
+    Bolt hit the pylon first.
+- **Scripted solo run:** 9 arrows, 3 masks, 2 Shields in the boss fight, which it ended at full
+  HP. Gale took 5 dashes through the Crown Wind.
+- **Crown and exit.** The Storm Crown grants Gale (+10 max MP). The crown door opens onto a
+  corridor with two wind walls and a 150 px/s headwind between them; Gale through. A column drops
+  to a one-way door into the spire.
+- **Lyra.** Steps `air-door`, `air-crown`, `air-report` ("The Crown’s Gift", which hints at the
+  backtrack secrets). Content 112, save schema 142 (migration 141 is a version stamp).
+
+### Backtrack secrets (step 8b): one relic per earlier temple
+
+- **The part.** `secret-relic` (`equipment` names the piece). Interacting takes it once per
+  player: `progress.secretClaimed`, the chamber `secret` is solved, and the piece goes in the Bag
+  (or at your feet if the Bag is full). Each chamber's goal says what fails and that a later
+  temple's spell is needed, without naming the spell.
+- **Rewards are gear, not a blueprint.** The design said "a relic and a blueprint"; each vault
+  gives one unique rare equipment piece instead, marked `templeRelic` in `content/equipment.ts`,
+  which keeps it out of every shop stock and every cache or site drop. Earth: Deepstone Greaves
+  (armour 2, max HP 15). Fire: Slagforged Gauntlets (armour 1, magic 2, max MP 5). Water:
+  Choirsilk Hood (max MP 10, MP regen 15).
+- **Earth: the Lava Vault (Levitation).** A 3-wide lip north of the hub (x 87–89, y 80–83) looks
+  over an 11-tile lava moat (x 86–94, y 69–79) to the vault (x 86–94, y 61–68), relic at (90, 63).
+  About 10 MP of Levitation. One Gale dash lands in the lava and puts you back on the lip.
+- **Fire: the Slag Gallery (Shield).** A doorway in the Forge Hall's south wall (x 88–90) opens
+  onto a 20-tile gallery (y 122–124) whose middle 16 tiles take a slag fall every second (0.5 s
+  telegraph, 90 damage): a `storm-ring` labelled "Falling slag". Walking it unshielded kills you;
+  one Shield covers the whole walk. Vault x 108–114, y 120–126, relic at (111, 123).
+- **Water: the Choir Loft (Gale).** East of the Cloister: a corridor (x 95–104, y 114–116) with
+  wind walls at x 97 and x 104 and a headwind (x 99–102) between, then the loft (x 105–113,
+  y 112–118), relic at (109, 115). Feet and Levitation stop at the first wall; about 2–3 Gale
+  dashes get you in, and the headwind helps you out.
+- **Saves.** Content 113, schema 143. Migration 142 adds any part missing from a saved temple
+  instance in its starting state, so a save made inside Earth, Fire or Water before this loads.
+- **Art.** The Fire temple's dressed art does not cover the new gallery yet; it draws grey.
+
 ## State contract (placeholders → art)
 
 Every part kind has one grey placeholder renderer in `src/three/templePlaceholders/`
@@ -459,19 +620,22 @@ commented lines in `Elaris3DRenderer.ts` (import, rebuild, per-frame update).
 | Bramble | `bramble.ts` | `hitsLeft`, `phase` intact / burning / gone, `burnsOutAtTick`. Def `thick` (fire only) |
 | Temple Fog | `templeFog.ts` | `active` (fog present now), `clearUntilTick`. Def `rects` |
 | Purifier Vent | `purifierVent.ts` | `openUntilTick` (null = closed), `heldByPlate` |
-| Brazier | `brazier.ts` | `lit` |
+| Brazier | `brazier.ts` | `lit`. Def `sequence` (group, index) marks the Fire mural row |
 | Conduit Crystal | `conduitCrystal.ts` | `chargedUntilTick` (null = dark) |
 | Seal Stone | `sealStone.ts` | `broken`, `lastDamage` (show "28 / 30"). Def `minDamage`, `maxDamage` |
 | Mana Well | `manaWell.ts` | none (def `rect`, `manaPerSecond`) |
-| Bridge | `bridge.ts` | `lowered`. Def `rect` covers the chasm tiles |
-| Water Level Valve | `waterValve.ts` | `level` high / mid / low |
-| Current | `current.ts` | none (def `rect`, `dx`, `dy`, `pxPerSecond`; doubled while levitating) |
-| Wind Vent | `windVent.ts` | none (as Current) |
+| Bridge | `bridge.ts` | `lowered`. Def `rect` covers the chasm tiles; def `latch: false` is a Fire lava crust (drawn as dark basalt) |
+| Water Level Valve | `waterValve.ts` | `level` high / mid / low, `resetAtTick` (null = stays; else the sluice refills then) |
+| Water floor | `waterFloor.ts` | none of its own: reads its valve's `level` against def `floor` (`waterFloorState`: dry / flooded / afloat / sunk). Def `kind` passage / pool / pontoon, `rect` |
+| Current | `current.ts` | none (def `rect`, `dx`, `dy`, `pxPerSecond`; doubled while levitating; `crushing` = HP/s unless shielded, tinted red) |
+| Wind Vent | `windVent.ts` | none (as Current). Def `activeWhen`: hidden unless `templeVentBlowing` |
+| Wind Wall | `windWall.ts` | none (def `rect`; solid to feet and Levitation, open to Gale) |
 | Storm Ring | `stormRing.ts` | `nextStrikeTick`, `warning` (telegraph showing) |
 | Attunement Shrine | `attunementShrine.ts` | `attuned` (this is the player's checkpoint) |
 | Shortcut Door | `shortcutDoor.ts` | `open`. Def `insideDx`/`insideDy` = the side it opens from |
 | Door | `door.ts` | `open` |
 | Reward Altar | `rewardAltar.ts` | `claimed` |
+| Secret Relic | `secretRelic.ts` | `claimed`. Def `equipment` (the piece's colour comes from `content/equipment.ts`) |
 | Temple Exit | `templeExit.ts` | none |
 | (cause and effect) | `puzzleLinks.ts` | reads the conditions above: lamps per input over each controlled part, link lines, bridge ghost, timed-sigil countdown bars |
 
@@ -481,8 +645,22 @@ Other contracts:
   `phase` idle / windup / charge / stunned / recover / defeated, `dirX`/`dirY` (thousandths;
   the seams are on the back, opposite this), `seamsBroken` 0–3, `slamAtTick` (telegraph),
   `fogUntilTick` (arena fog erupting), `awake`. Clean-air rings are in the layout's `boss`.
+- **Cinder Colossus** (`cinderColossus.ts` placeholder): `x`, `y` (pixels), `phase` armored /
+  overheated / defeated, `cracks` 0–3, `slag` rings (`x`, `y` pixels, `impactAtTick`),
+  `awake`. The arena braziers are `layout.boss.braziers`.
+- **Tide Serpent** (`tideSerpent.ts` placeholder): `x`, `y` (pixels), `phase` submerged /
+  stranded / defeated, `wounds` 0–3, `gillOpen`, `jets` (`x`, `y` pixels, `impactAtTick`),
+  `thrashAtTick` (non-null = thrash telegraphed), `awake`. The basin, sluice and circuit are in
+  `layout.boss`. The body trail is presentation only.
+- **Storm Sovereign** (`stormSovereign.ts` placeholder): `x`, `y` (pixels), `phase` storm /
+  islands / fog / stuck / defeated, `anchors` (one boolean per outer island), `stuckUntilTick`,
+  `strikes` (`x`, `y` pixels, `impactAtTick`), `awake`. Pylons, anchors and braziers are in
+  `layout.boss`. The arena floor is the `arena-floor` bridges; draw the gaps as open sky.
+- **Gale** (no placeholder yet): `state.galeDash` (`originX`, `originY`, `dx`, `dy` thousandths,
+  `startTick`, `untilTick`) while dashing.
 - **Shell** (`shell.ts`): grey floors, black chasm pits, and 3-tile walls on every wall tile that
-  touches a floor. Interior art replaces this; collision stays in `templeTerrain.ts`.
+  touches a floor. Pits listed in `layout.lava` are drawn molten (emissive only, no lights).
+  Interior art replaces this; collision stays in `templeTerrain.ts`.
 - **Exteriors** (ChatGPT's `templeExteriors.ts`): door tiles match `TEMPLE_ART_ANCHORS`.
   Drive the Fire seal from `state.elementalTemples.temples.fire.gateOpen` (false = sealed),
   the four door sockets from `templeSockets(state)`, and the world-map corners from

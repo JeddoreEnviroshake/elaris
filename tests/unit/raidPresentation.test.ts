@@ -11,7 +11,8 @@ import { createOrdinaryState as createInitialState } from './helpers/ordinaryWor
 import { advanceRaid, firePlayerShot, loadTurretAmmo, unloadTurretAmmo } from '../../src/simulation/raids';
 import { DANGER_PHASE_SECONDS, SAFE_PHASE_SECONDS } from '../../src/simulation/survivalCycle';
 import { ArrowShotTracker, arrowArcHeight, arrowFlightSeconds, createArrowMesh } from '../../src/three/raidArrows';
-import { createRaiderRig, RAIDER_CHEST_HEIGHT } from '../../src/three/raiderRigs';
+import { createRaiderRig } from '../../src/three/raiderRigs';
+import { RAIDER_BODY } from '../../src/content/raiders';
 import { enclosedEnvironment } from './helpers/buildings';
 import type { RaiderKindId } from '../../src/simulation/state';
 
@@ -194,10 +195,10 @@ describe('3D raider rigs', () => {
       const rig = createRaiderRig(kind);
       expect(rig.kindId).toBe(kind);
       expect(rig.root.name).toBe(`${kind}-rig`);
-      expect(RAIDER_CHEST_HEIGHT[kind]).toBeGreaterThan(0);
+      expect(RAIDER_BODY[kind].chest).toBeGreaterThan(0);
     }
     // Silhouettes stay distinguishable: the Breaker is the broad one.
-    expect(RAIDER_CHEST_HEIGHT.breaker).toBeGreaterThan(RAIDER_CHEST_HEIGHT.scavenger);
+    expect(RAIDER_BODY.breaker.chest).toBeGreaterThan(RAIDER_BODY.scavenger.chest);
   });
 
   it('swings opposing limbs while walking', () => {
@@ -209,9 +210,9 @@ describe('3D raider rigs', () => {
     }
   });
 
-  it('winds the Breaker’s maul overhead and drives it down again', () => {
+  it('winds the Breaker’s fist overhead and drives it down again', () => {
     const rig = createRaiderRig('breaker');
-    expect(rig.joints.maul).toBeDefined();
+    expect(rig.joints.fist).toBeDefined();
     const swing: number[] = [];
     for (let time = 0; time <= 800; time += 20) {
       rig.animate(time, 'attack', false);

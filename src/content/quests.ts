@@ -7,6 +7,7 @@ import { maraChapterStepAt, protectionChapterOpen, protectionChapterStepAt, resi
 import { PROTECTION_CHAPTERS } from './elarisProtections';
 import { lyraMissionObjective, lyraMissionTarget } from '../simulation/npcQuestLocations';
 import { hasElarisFallen } from '../simulation/elarisFall';
+import { hollowEvidenceQuests } from './hollowQuestEvidence';
 import { BUILDABLES, buildableById } from './buildingParts';
 import { COMPANION_ABILITIES, creatureBondLevel } from './companionAbilities';
 import { CREATURE_DEFINITIONS } from './creatures';
@@ -68,6 +69,12 @@ export const QUEST_CATEGORY_LABELS: Readonly<Record<QuestCategory, string>> = {
 const coins = (amount: number): QuestReward => ({ kind: 'coins', amount });
 const progress = (value: number, target: number): string => `${Math.min(value, target)}/${target}`;
 const count = (record: Record<string, number>, key: string): number => record[key] ?? 0;
+
+function returnedFromEasternJourney(state: GameState): boolean {
+  return state.questProgress.areaKeysVisited.includes('1,0')
+    && state.questProgress.areaKeysVisited.includes('2,0')
+    && state.currentArea.key === '0,0';
+}
 
 const mainQuests: QuestDefinition[] = [
   {
@@ -168,7 +175,9 @@ const mainQuests: QuestDefinition[] = [
     mapAreaKey: '1,0',
     locationLabel: 'Verdant Reach',
     reward: coins(8),
-    objective: () => 'Follow the eastern road to Verdant Reach and find Orin’s farm',
+    objective: (state) => state.questProgress.areaKeysVisited.includes('1,0')
+      ? 'A wagon turned up with its grain untouched and its Elarium crate torn open. Ask Orin about the blackened crops at Verdant Reach.'
+      : 'Follow the eastern road to Verdant Reach. Tavi is missing a shipment of grain and Elarium from Orin’s farm.',
     complete: (state) => state.questProgress.areaKeysVisited.includes('1,0'),
   },
   {
@@ -179,7 +188,9 @@ const mainQuests: QuestDefinition[] = [
     mapAreaKey: '2,0',
     locationLabel: 'Sylvaren',
     reward: coins(10),
-    objective: () => 'Continue east to seek Selene’s counsel in the elven city of Sylvaren',
+    objective: (state) => state.questProgress.areaKeysVisited.includes('2,0')
+      ? 'Selene traces the scorch marks to a pulse of Elarium magic. The old ward stones answer to Elaris’s Ward.'
+      : 'Seek Selene at the Sylvaren Arcanum. Orin found blight in a ring around a cracked ward stone.',
     complete: (state) => state.questProgress.areaKeysVisited.includes('2,0'),
   },
   {
@@ -190,10 +201,16 @@ const mainQuests: QuestDefinition[] = [
     mapAreaKey: '0,0',
     locationLabel: 'Elaris',
     reward: coins(13),
-    objective: () => 'Return to Elaris after reaching Verdant Reach and Sylvaren',
-    complete: (state) => state.questProgress.areaKeysVisited.includes('1,0')
-      && state.questProgress.areaKeysVisited.includes('2,0')
-      && state.currentArea.key === '0,0',
+    objective: (state) => {
+      if (!state.completedQuestIds.includes('news-for-elaris') && !returnedFromEasternJourney(state)) {
+        return 'Return to Elaris after reaching Verdant Reach and Sylvaren. Bring Selene’s warning about the Ward.';
+      }
+      if (hasElarisFallen(state)) {
+        return 'The Ward flared just before the north gate fell. Claw marks lead into Elaris and drag ruts lead back out.';
+      }
+      return 'The Elarium in Elaris’s Ward is sending out pulses. A tremor follows every flash.';
+    },
+    complete: returnedFromEasternJourney,
   },
 ];
 
@@ -566,7 +583,7 @@ export const QUEST_DEFINITIONS: readonly QuestDefinition[] = [
       complete: state => state.elementalTemples.lyraStep > index,
     };
   }),
-  ...mainQuests, ...unlockQuests, ...craftingQuests, ...creatureQuests,
+  ...mainQuests, ...hollowEvidenceQuests, ...unlockQuests, ...craftingQuests, ...creatureQuests,
   ...buildingQuests, ...facilityQuests, ...economyQuests.map((quest): QuestDefinition => {
     if (quest.id.includes('merchant') || quest.id === 'market-regular' || quest.id === 'trading-company') return { ...quest, requiredNpc: 'tavi-trader' };
     if (quest.id.startsWith('farm-order-') || quest.id === 'trusted-stockkeeper') return { ...quest, requiredNpc: 'orin-stockkeeper' };

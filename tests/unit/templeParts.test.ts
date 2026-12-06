@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { TEMPLE_FOG_TICKS_TO_DEATH, type TemplePartDefinitionOf, type TemplePartState } from '../../src/content/templeParts';
 import {
-  advanceBrambles, advanceSigil, advanceStormRing, advanceVent, chargeConduit, conditionMet, cycleWaterValve,
+  advanceBrambles, advanceSigil, advanceStormRing, advanceVent, advanceWaterValve, chargeConduit, conditionTermMet, conditionMet, cycleWaterValve,
   flowPush, hitSeal, hitSigil, igniteBramble, initialPartState, lightBrazier, manaWellGain, openShortcut, openVent,
-  partActive, resolveDoor, resolveFog, resolvePlate, strikeBarrier, templeFogDamage, waterLevelDry,
+  partActive, resolveDoor, resolveFog, resolvePlate, strikeBarrier, templeFogDamage, waterFloorState, waterLevelDry,
 } from '../../src/simulation/templeParts';
 
 const base = { chamber: 'test', x: 10, y: 10 };
@@ -107,11 +107,36 @@ describe('temple puzzle parts', () => {
   });
 
   it('water valves cycle high → mid → low and decide which floors are dry', () => {
-    const valve = state<'water-valve'>({ ...base, id: 'v', kind: 'water-valve', room: 'nave', initial: 'high' });
+    const def: TemplePartDefinitionOf<'water-valve'> = { ...base, id: 'v', kind: 'water-valve', initial: 'high' };
+    const valve = state<'water-valve'>(def);
     expect(waterLevelDry('high', 'mid')).toBe(false); expect(waterLevelDry('high', 'high')).toBe(true);
-    cycleWaterValve(valve); expect(valve.level).toBe('mid'); expect(waterLevelDry('mid', 'mid')).toBe(true);
-    cycleWaterValve(valve); expect(valve.level).toBe('low'); expect(waterLevelDry('low', 'low')).toBe(true);
-    cycleWaterValve(valve); expect(valve.level).toBe('high');
+    cycleWaterValve(def, valve, 0); expect(valve.level).toBe('mid'); expect(waterLevelDry('mid', 'mid')).toBe(true);
+    cycleWaterValve(def, valve, 0); expect(valve.level).toBe('low'); expect(waterLevelDry('low', 'low')).toBe(true);
+    cycleWaterValve(def, valve, 0); expect(valve.level).toBe('high');
+    expect(valve.resetAtTick).toBeNull();
+  });
+
+  it('a sluice flows back to its level on time, and every shot restarts the clock', () => {
+    const def: TemplePartDefinitionOf<'water-valve'> = { ...base, id: 'v', kind: 'water-valve', initial: 'high', resetTicks: 600 };
+    const valve = state<'water-valve'>(def);
+    cycleWaterValve(def, valve, 100); expect(valve).toMatchObject({ level: 'mid', resetAtTick: 700 });
+    cycleWaterValve(def, valve, 300); expect(valve).toMatchObject({ level: 'low', resetAtTick: 900 });
+    expect(advanceWaterValve(def, valve, 899)).toBe(false);
+    expect(advanceWaterValve(def, valve, 900)).toBe(true); expect(valve).toMatchObject({ level: 'high', resetAtTick: null });
+    expect(initialPartState({ ...def, solvedLevel: 'low' }, true, 0)).toMatchObject({ level: 'low' });
+  });
+
+  it('water floors: passages and pools drain, pontoons float, and valve terms test levels', () => {
+    const rect = { x: 0, y: 0, w: 1, h: 1 };
+    expect(waterFloorState({ id: 'p', valve: 'v', kind: 'passage', floor: 'mid', rect }, 'high')).toBe('flooded');
+    expect(waterFloorState({ id: 'p', valve: 'v', kind: 'passage', floor: 'mid', rect }, 'mid')).toBe('dry');
+    expect(waterFloorState({ id: 'p', valve: 'v', kind: 'pool', floor: 'low', rect }, 'mid')).toBe('flooded');
+    expect(waterFloorState({ id: 'p', valve: 'v', kind: 'pontoon', floor: 'high', rect }, 'high')).toBe('afloat');
+    expect(waterFloorState({ id: 'p', valve: 'v', kind: 'pontoon', floor: 'high', rect }, 'mid')).toBe('sunk');
+    const parts: Record<string, TemplePartState> = { v: { kind: 'water-valve', level: 'mid', resetAtTick: null } };
+    expect(conditionTermMet('v=mid', parts, 0)).toBe(true); expect(conditionTermMet('v=high', parts, 0)).toBe(false);
+    expect(conditionTermMet('v@mid', parts, 0)).toBe(true); expect(conditionTermMet('v@high', parts, 0)).toBe(false);
+    expect(conditionTermMet('v@low', parts, 0)).toBe(true);
   });
 
   it('currents push twice as hard while levitating', () => {

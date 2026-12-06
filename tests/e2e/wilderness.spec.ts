@@ -14,6 +14,7 @@ import { PALE_TABLE_CLIMB } from '../../src/content/paleTable';
 import { EMBER_TEETH_CLIMB } from '../../src/content/emberTeeth';
 import { hasRegionalHighlands, regionalHighlandPlan, regionalHighlandClimb } from '../../src/content/regionalHighlands';
 import { cinderQuarryPlan, quarryClimb, quarryPoint } from '../../src/content/cinderpostQuarry';
+import { TICKS_PER_SECOND } from '../../src/config/balance';
 
 const seed = 731;
 async function look(page: Page, mode: 'overhead' | 'first-person', yaw = 0, pitch = -15) {
@@ -165,6 +166,35 @@ const naturalClimbs = [
   { name: 'Pale Table rim trail', kind: 'limestone-mesa', width: 31, points: PALE_TABLE_CLIMB },
   { name: 'Ember Teeth notch trail', kind: 'rust-crags', width: 29, points: EMBER_TEETH_CLIMB },
 ] as const;
+
+test('Stillwater bell frames the lantern crossing and a Reedlight emerges at dusk', async ({ page }, info) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  if (info.project.name === 'phone-viewport') await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openApp(page, `graphics=${info.project.name === 'phone-viewport' ? 'performance' : 'quality'}`, 45000);
+  await waitForDebugHandles(page);
+  await setup(page, -1, 3, 78.5, 85.5);
+  const setClock = async (fraction: number) => page.evaluate(({ fraction, ticksPerSecond }) => {
+    const state = (globalThis as any).__game.scene.getScene('world').state;
+    state.tick = Math.floor(ticksPerSecond * state.gameBalance.raid.safePhaseSeconds * fraction);
+  }, { fraction, ticksPerSecond: TICKS_PER_SECOND });
+  const reedlightVisible = () => page.evaluate(() => (globalThis as any).__renderer3d.worldRoot
+    .getObjectByName('stillwater.reedlight')?.visible);
+  await setClock(.4);
+  await expect.poll(reedlightVisible).toBe(false);
+  await look(page, 'first-person', -22, 7);
+  await page.screenshot({ path: info.outputPath('stillwater-bell-from-road.png') });
+  await setClock(.86);
+  await expect.poll(reedlightVisible).toBe(true);
+  await walkTo(page, { x: 78.5, y: 81.5 });
+  await look(page, 'first-person', -74, -17);
+  await page.screenshot({ path: info.outputPath('stillwater-reedlight-at-dusk.png') });
+  await walkTo(page, { x: 78.5, y: 76.8 });
+  await setClock(1.01);
+  await expect.poll(reedlightVisible).toBe(false);
+  expect(errors).toEqual([]);
+});
 
 test('Old Cinder Quarry reads from the road and supports a lookout climb, reload and descent', async ({ page }, info) => {
   test.setTimeout(180000);

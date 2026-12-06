@@ -37,6 +37,8 @@ import { doubleDropChanceBps, gatheringPowerBonus, grantXp, inventoryCapacity } 
 import { boundarySegmentAnchors, boundarySpan, buildingCenterPx, effectiveBoundaryEdge, effectiveBuildingDimensions, effectiveDimensions, placementDimensions } from './buildingGeometry';
 import { terrainAt, terrainAtWithBuildings, terrainCapabilities } from './landscape';
 import { isSilverfallConstructionReserved } from '../content/silverfall';
+import { isStillwaterCausewayArea } from '../content/stillwaterCauseway';
+import { dungeonForInstance, isDungeonApproach } from '../content/dungeons';
 import { wildernessReserved } from '../content/wildernessLandforms';
 import { blueprintLockedReason, knowsBlueprint, learnBlueprint } from './blueprintKnowledge';
 import { describeFind, rollNodeBlueprint } from './blueprintFinds';
@@ -174,6 +176,12 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
   const dimensions = placementDimensions(def, resolvedOptions);
   if (!Number.isInteger(tileX) || !Number.isInteger(tileY) || tileX < 0 || tileY < 0 || tileX + dimensions.tilesWide > WORLD_TILES || tileY + dimensions.tilesHigh > WORLD_TILES)
     return { ok: false, message: 'Out of bounds' };
+  if (dungeonForInstance(state.currentArea.key)) return blockedPlacement(`Building is unavailable inside ${state.currentArea.name}`, tileX, tileY);
+  for (let y = tileY; y < tileY + dimensions.tilesHigh; y++) {
+    for (let x = tileX; x < tileX + dimensions.tilesWide; x++) {
+      if (isDungeonApproach(state.currentArea.key, x, y)) return blockedPlacement('Keep the entrance clear', x, y);
+    }
+  }
   if (def.layer === 'ceiling' && ceilingPlacementLevel(state.buildings, tileX, tileY) === null) {
     return blockedPlacement('Connect the ceiling to a wall within 10 tile steps', tileX, tileY);
   }
@@ -210,6 +218,9 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
       }
       if (isSilverfallConstructionReserved(state.currentArea.key, x, y) && !state.currentArea.landClearingTiles?.includes(`${x},${y}`)) {
         return blockedPlacement('Keep the Silverfall trail and ruins clear', x, y, 'Protected adventure route');
+      }
+      if (isStillwaterCausewayArea(state.currentArea.key, x, y) && !state.currentArea.landClearingTiles?.includes(`${x},${y}`)) {
+        return blockedPlacement('Keep the Stillwater causeway clear', x, y, 'Protected adventure route');
       }
       const resolvedTerrain = terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, x, y);
       if (def.landscapeKind === 'bridge') {

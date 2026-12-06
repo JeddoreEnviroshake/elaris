@@ -64,7 +64,7 @@ export class StoneWardenArt {
         [.055,.065,.045,.025],0xeac27c,10,4);
       const mesh=seam.finish(this.torso,`seam-${i}`,.8,0xe5a959);mesh.castShadow=false;this.seams.push(mesh);
     }
-    const boss=layout.boss!;this.fog=createTempleFogVolume(boss.arena,boss.cleanRings);
+    const boss=layout.boss as import('../content/temples').StoneWardenBoss;this.fog=createTempleFogVolume(boss.arena,boss.cleanRings);
     this.fog.name='arena-fog';this.fog.visible=false;this.root.add(this.fog);
     const safe=new CraftGeometry();
     for(const ring of boss.cleanRings) {

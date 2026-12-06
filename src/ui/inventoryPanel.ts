@@ -43,7 +43,7 @@ export interface InventoryPanelActions extends EquipmentPanelActions {
   onSaveNow?: () => Promise<string>;
 }
 
-export type MenuTabId = 'settings' | 'codex' | 'bag' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration';
+export type MenuTabId = 'settings' | 'codex' | 'bag' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration' | 'magic';
 
 interface MenuTab {
   label:string;
@@ -52,11 +52,12 @@ interface MenuTab {
   onActivate: (() => void) | undefined;
 }
 
-const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'build', 'blueprints', 'quests', 'restoration', 'creatures', 'codex', 'character', 'shelter', 'paddock', 'supply-run', 'garden', 'settings'];
+const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'build', 'blueprints', 'magic', 'quests', 'restoration', 'creatures', 'codex', 'character', 'shelter', 'paddock', 'supply-run', 'garden', 'settings'];
 const TAB_ART:Record<MenuTabId,{icon:UiIconName;description:string}>={
   settings:{icon:'gear',description:'Graphics & device preferences'},
   codex:{icon:'quest',description:'Discoveries, uses & creature foods'},
   restoration:{icon:'shelter',description:'Bring the people of Elaris home'},
+  magic:{icon:'staff',description:'Spells, ranks, paths & glyphs'},
   bag:{icon:'bag',description:'Equipment & supplies'},craft:{icon:'craft',description:'Tools, equipment & supplies'},build:{icon:'build',description:'Structures, furniture & workstations'},
   blueprints:{icon:'blueprint',description:'Your collected knowledge'},quests:{icon:'quest',description:'Stories worth following'},
   creatures:{icon:'creature',description:'Wild hearts, shared paths'},character:{icon:'character',description:'Grow into your journey'},
@@ -650,7 +651,7 @@ export class InventoryPanel {
     title.textContent = name;
     title.style.textTransform = 'capitalize';
     const note = div({ marginTop: '6px', fontSize: '12px', opacity: '0.8' });
-    note.textContent = 'Unregistered. Raiders are drawn to it until it is filed at a workbench. '
+    note.textContent = 'Unregistered. The Hollow are drawn to it until it is filed at a workbench. '
       + 'Open a Workbench to register or scrap it. Tavi buys it anywhere.';
     const actions = div({ display: 'grid', gap: '9px', marginTop: '14px' });
     const drop = uiButton('Drop', () => {

@@ -19,7 +19,7 @@ export interface BuildPlacementPresentation {
   readonly blockedCells: readonly { tileX: number; tileY: number; reason: string }[];
 }
 
-export type InteractionTargetKind = 'raider' | 'resource' | 'drop' | 'creature' | 'facility' | 'garden' | 'woodlot' | 'town-hotspot' | 'site-container' | 'restoration';
+export type InteractionTargetKind = 'npc' | 'raider' | 'resource' | 'drop' | 'creature' | 'facility' | 'garden' | 'woodlot' | 'town-hotspot' | 'site-container' | 'restoration';
 
 /** The same context-action target selected by WorldScene for the HUD. */
 export interface InteractionTargetPresentation {

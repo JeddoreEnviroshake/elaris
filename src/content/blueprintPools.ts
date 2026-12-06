@@ -1,5 +1,6 @@
 import { CREATURE_DEFINITIONS, creatureDefinition } from './creatures';
 import { blueprintQuality, type BlueprintQuality } from './blueprintQuality';
+import { isFoundOnlyMagicPaper } from './glyphs';
 import { BLUEPRINT_ITEM_IDS, isBlueprintItemId } from '../simulation/blueprintKnowledge';
 import type { AreaThemeId, SpeciesId } from '../simulation/state';
 
@@ -70,11 +71,15 @@ export const THEME_BLUEPRINT_POOLS: Readonly<Partial<Record<AreaThemeId, readonl
   thicket: pool(
     'taming-snare', 'reinforced-snare', 'small-pen', 'barn', 'bow', 'arrow',
     'wooden-sickle', 'stone-sickle', 'garden-bed',
+    // Hunters keep quiet: the glyph that never wakes a creature.
+    'quiet-glyph',
   ),
   // Mountain is masonry and metal: the two hardest tiers and the yards that
   // process them.
   mountain: pool(
     tier('stone-'), tier('metal-'), tier('iron-'), 'furnace', 'cart-dock',
+    // Fire magic lives in the hard country.
+    'flame-nova-scroll', 'ward-glyph',
   ),
   // Marsh is the reward at the end of the worst commute in the game — the only
   // routine source of the variant tools.
@@ -93,6 +98,8 @@ export const RAIDER_BLUEPRINT_POOL: readonly string[] = pool(
   tier('metal-'), 'war-table', 'turret', 'bow', 'arrow',
   'wooden-sword', 'stone-sword', 'iron-sword',
   'reinforced-sword', 'reinforced-bow', 'masterwork-sword', 'masterwork-bow',
+  // Raiders carry the fire spells they burn the world with.
+  'flame-nova-scroll', 'meteor-scroll', 'blood-glyph', 'ward-glyph',
 );
 
 /**
@@ -102,6 +109,8 @@ export const RAIDER_BLUEPRINT_POOL: readonly string[] = pool(
 export const STORM_CACHE_BLUEPRINT_POOL: readonly string[] = pool(
   'warehouse', 'logistics-hub', tier('masterwork-'), 'air-purifier', 'war-table',
   'turret', 'stone-yard', 'cart-dock', 'barn', 'rowboat', 'field-cache', 'stone-bridge',
+  // The storm is arcane: its caches hold lightning and falling fire.
+  'chain-lightning-scroll', 'meteor-scroll', 'siphon-glyph', 'reach-glyph',
 );
 
 /**
@@ -111,6 +120,7 @@ export const STORM_CACHE_BLUEPRINT_POOL: readonly string[] = pool(
 export const SITE_BLUEPRINT_POOL: readonly string[] = pool(
   'workbench', 'furnace', 'cart-dock', 'warehouse', 'logistics-hub', 'stone-yard',
   'field-cache', 'turret', 'air-purifier', tier('reinforced-'),
+  'chain-lightning-scroll', 'reach-glyph', 'siphon-glyph',
 );
 
 /**
@@ -191,8 +201,9 @@ export function sourceBlueprintPool(
  * what only a storm is supposed to.
  */
 export function ceilingBlueprintPool(kind: BlueprintSourceKind): readonly string[] {
+  // Scrolls never fall back: each comes only from the pools that name it.
   return BLUEPRINT_ITEM_IDS
-    .filter((id) => !CAVE_RESERVED_BLUEPRINT_IDS.has(id) && withinCeiling(id, SOURCE_QUALITY_CEILING[kind]))
+    .filter((id) => !CAVE_RESERVED_BLUEPRINT_IDS.has(id) && !isFoundOnlyMagicPaper(id) && withinCeiling(id, SOURCE_QUALITY_CEILING[kind]))
     .slice()
     .sort();
 }

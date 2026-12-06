@@ -10,6 +10,7 @@ import { isSilverfallReserved } from '../content/silverfall';
 import { geographyHeight, geographyInfluence } from '../content/worldGeography';
 import { wildernessReserved } from '../content/wildernessLandforms';
 import { isRoadPosition } from '../content/roads';
+import { dungeonForInstance, isDungeonApproach } from '../content/dungeons';
 import type { AreaDescriptor, AreaThemeId, GameState } from '../simulation/state';
 
 const BORDER = 80;
@@ -68,6 +69,7 @@ export class TerrainRelief {
    */
   *compute(state: GameState): Generator<void, Uint8Array> {
     const data = new Uint8Array(SIZE * SIZE);
+    if (dungeonForInstance(state.currentArea.key)) return data;
     // Interiors have authored floors; temple exteriors retain their approaches.
     const areas = new Map<string, { area: AreaDescriptor; precinct: ReturnType<typeof townPrecinctForArea>;
       sites: ReturnType<typeof areaSites>; variation: number; sin: number; cos: number }>();
@@ -95,6 +97,7 @@ export class TerrainRelief {
       const flat = Math.abs(ax) > 3 || Math.abs(az) > 3 || !!TEMPLE_CORNERS[key]
         || !!area.landClearingTiles?.includes(`${Math.floor(lx)},${Math.floor(lz)}`)
         || isRoadPosition(key, lx, lz)
+        || isDungeonApproach(key, lx, lz, 2)
         || wildernessReserved(state.seed, area, lx, lz, 3)
         || isSilverfallReserved(key, lx, lz, 5)
         || sites.some(site => Math.abs(lx - site.anchorTileX) < 5 && Math.abs(lz - site.anchorTileY) < 5)

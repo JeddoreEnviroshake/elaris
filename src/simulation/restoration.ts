@@ -30,12 +30,12 @@ export function maraChapterStepAt(state: GameState, stage: MaraStage) {
   if (step && npcHomeInElaris(state, 'mara-smith') && (stage === 'unmet' || stage === 'fittings')) return { ...step,
     destination: npcMissionConversationTarget(state, 'mara-smith', MARA_REFUGE),
     objective: stage === 'unmet' ? 'Speak to Mara at her rebuilt forge in Elaris and offer to help.'
-      : 'Bring the recovered tools and 3 iron ore to Mara at her rebuilt forge in Elaris.' };
+      : 'Bring the recovered tools, scorched Elarium, and 3 iron ore to Mara at her rebuilt forge in Elaris.' };
   if (!step || !npcIsDead(state, 'mara-smith')) return step ?? null;
   const destination = stage === 'unmet' || stage === 'fittings'
     ? npcMissionConversationTarget(state, 'mara-smith', MARA_REFUGE) : step.destination;
   const objective = stage === 'unmet' ? 'Speak to Mara’s ghost inside her old forge in Elaris. Offer to finish her rebuilding story.'
-    : stage === 'fittings' ? 'Bring the recovered tools and 3 iron ore to Mara’s ghost in Elaris. Help her forge the replacement fittings.'
+    : stage === 'fittings' ? 'Bring the recovered tools, scorched Elarium, and 3 iron ore to Mara’s ghost in Elaris. Help her forge the replacement fittings.'
       : stage === 'hearth' ? 'At the repaired forge doorway, install the fittings to finish Mara’s story. She remains a ghost; smithing stays closed.' : step.objective;
   return { ...step, destination, objective };
 }
@@ -87,17 +87,17 @@ export function performMaraAction(state: GameState, action: MaraAction): Restora
   if (laid) return { ok: true, message: `${laid}Finish the forge's stages, then install the fittings to welcome Mara home.` };
   if (npcIsDead(state, 'mara-smith')) return { ok: true, message: {
     accept: 'Mara’s ghost remembers her tool roll beneath the old forge doorway. Her story can still be finished. Rebuild Elaris has the directions.',
-    'recover-tools': 'You recover Mara’s worn hammer and tool roll. Bring them and 3 iron ore to her ghost inside the old forge in Elaris.',
-    'forge-fittings': 'The ghost guides your hands through the remembered work. The replacement fittings are ready, with an Elarium for the new forge. Lay its first piece at the old forge.',
+    'recover-tools': 'You find Mara’s worn hammer and a scorched piece of Elarium folded inside the tool roll. Bring the roll and 3 iron ore to her ghost in the old forge.',
+    'forge-fittings': 'Mara’s ghost shows you where magic burned through a groove in the Elarium. A clean groove holds that light safely inside. The replacement fittings are ready, along with a cool piece of Elarium for the new forge.',
     'repair-forge': 'The forge stands again. Install the fittings to finish Mara’s unfinished business.',
     'light-forge': 'The forge is restored and Mara’s story is complete. She remains a ghost, and her smithing services stay closed. The other districts still need you.',
   }[action] };
   return { ok: true, message: {
     accept: 'Mara asks you to recover her old tool roll from the forge doorway in Elaris. Rebuild Elaris has the directions.',
-    'recover-tools': 'Beneath the ash you find a worn hammer and tool roll. Mara’s initials are stitched inside. Bring them and 3 iron ore to Cinderpost.',
-    'forge-fittings': 'Mara unfolds her tools and strikes the first clear note since the fall. Replacement fittings are ready, and she presses an Elarium into your hand for the new forge.',
+    'recover-tools': 'You find Mara’s worn hammer and a scorched piece of Elarium folded inside the tool roll. Bring the roll and 3 iron ore to Cinderpost.',
+    'forge-fittings': 'Mara runs a finger over the black groove. “When the Ward flared, even the offcuts sparked. A clean groove holds the light inside.” The new fittings are ready. She hands you a cool piece of Elarium for the forge.',
     'repair-forge': 'The forge stands again. Install the saved fittings to welcome Mara home.',
-    'light-forge': 'The forge glows again. Mara has returned to Elaris; her smithing services and the public workbench are open. The other districts still need you.',
+    'light-forge': 'The first hammer strike rings out. Mara’s forge is open.',
   }[action] };
 }
 

@@ -1,3 +1,4 @@
+import { dungeonBossFor } from '../content/dungeons';
 import type {
   AreaThemeId,
   BagItemId, BuildingDefinitionId, DangerThreat, EditableArcaneStormBalance, EditableBlueprintBalance,
@@ -11,7 +12,7 @@ import { scaleByLevel } from '../simulation/enemyLevels';
 import type { NonEmptyEfficiencyAxes } from '../content/efficiency';
 import type { BuildingMaterialId } from '../content/buildingParts';
 import { CREATURE_DEFINITIONS, creatureDefinition, type CreatureDefinition } from '../content/creatures';
-import { RAIDER_DEFINITIONS, raiderDefinition, type RaiderDefinition } from '../content/raiders';
+import { DRIFTER_OPEN_TICKS, DRIFTER_WINDUP_TICKS, RAIDER_DEFINITIONS, raiderDefinition, type RaiderDefinition } from '../content/raiders';
 import { FISH_DEFINITIONS, FISH_IDS } from '../content/fish';
 import { createDefaultSpellBalance } from '../content/spells';
 import { TOWN_SUPPLY_DEFINITIONS, TOWN_SUPPLY_IDS } from '../content/townSupplies';
@@ -964,6 +965,14 @@ export const OUTLANDS_BALANCE: Readonly<EditableOutlandsBalance> = {
   dangerBonusRolls: 1,
 };
 
+/** Translate the old default timing in saved and published balance values. */
+export function upgradeDrifterTiming(drifter: GameBalanceState['raiders']['drifter']): void {
+  if (drifter.windupTicks === 30 && drifter.attackCooldownTicks > DRIFTER_WINDUP_TICKS) {
+    drifter.windupTicks = DRIFTER_WINDUP_TICKS;
+  }
+  if (drifter.openTicks === 45) drifter.openTicks = DRIFTER_OPEN_TICKS;
+}
+
 /** Immutable raider identity plus the save-backed numbers the Admin panel edits. */
 export function gameRaiderDefinition(state: GameState, kindId: RaiderKindId): RaiderDefinition {
   const shipped = raiderDefinition(kindId);
@@ -988,17 +997,19 @@ export function gameCreatureDefinition(state: GameState, speciesId: SpeciesId): 
  */
 export function leveledCreatureDefinition(
   state: GameState,
-  creature: Pick<WildCreatureState, 'speciesId' | 'level'>,
+  creature: Pick<WildCreatureState, 'speciesId' | 'level'> & Partial<Pick<WildCreatureState, 'id'>>,
 ): CreatureDefinition {
-  const base = gameCreatureDefinition(state, creature.speciesId);
+  const species = gameCreatureDefinition(state, creature.speciesId);
+  const boss = dungeonBossFor(state.currentArea.key, creature.id);
+  const base = boss ? { ...species, displayName: boss.name } : species;
   const level = Math.max(1, creature.level);
-  if (level === 1) return base;
+  if (level === 1 && !boss?.bonusHp) return base;
   const bps = base.encounter.levelMultiplierBps;
   return {
     ...base,
     encounter: {
       ...base.encounter,
-      maxHp: scaleByLevel(base.encounter.maxHp, level, bps),
+      maxHp: scaleByLevel(base.encounter.maxHp, level, bps) + (boss?.bonusHp ?? 0),
       attackPower: scaleByLevel(base.encounter.attackPower, level, bps),
       defense: scaleByLevel(base.encounter.defense, level, bps),
     },

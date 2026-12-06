@@ -92,7 +92,7 @@ const BUILD_DESCRIPTIONS: Readonly<Record<BuildableId, string>> = {
   'garden-bed': 'Grows fiber renewably wherever its footprint is open.',
   'woodlot-planter': 'Grows renewable wood wherever its footprint is open.',
   'war-table': 'Plans the defence of your base. Unlocks Turrets and reports the coming raid.',
-  turret: 'Shoots raiders during the danger minute. Load it with arrows to keep it firing.',
+  turret: 'Shoots the Hollow during a raid. Load it with arrows to keep it firing.',
 };
 
 export function describeBuildable(id: BuildableId): string {

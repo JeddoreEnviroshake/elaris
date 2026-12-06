@@ -1,15 +1,20 @@
 import { castSelectedMagic } from '../simulation/magicAbilities';
 import { commissionTitle, isCommissionReady } from '../simulation/commissions';
-import { isLevitating, magicAbility, selectedMagic, selectMagic } from '../simulation/magicStatus';
+import { boltBalance, isLevitating, magicAbility, selectedMagic, selectMagic } from '../simulation/magicStatus';
 import { takeSpellHits } from '../simulation/spellAreas';
+import { spellCustomName, takeMasteryRankUps } from '../simulation/spellMastery';
+import { RANK_NUMERALS } from '../content/spellPaths';
 import { LabStepSmoother } from '../three/movementLabMotion';
 import { MILLIBLOCKS } from '../simulation/verticalMovement';
 import { MAGIC_FADE_NOTICE, nearbyTempleInteraction, performTempleInteraction, takeTempleEvents, templeAimAssist, templeGuidance } from '../simulation/temples';
+import { nearbyDungeonInteraction, performDungeonInteraction } from '../simulation/dungeons';
+import { dungeonBossFor } from '../content/dungeons';
 import { TempleObjectivePanel } from '../ui/templeObjective';
 import { entityAtWorld } from '../presentation/worldHitTests';
 import Phaser from 'phaser';
 
-import { gameCreatureDefinition, leveledRaiderDefinition, gameToolDefinition, INTERACTION_RANGE_PX, SNARE_THROW_RANGE_PX, TAMING_RANGE_PX } from '../config/balance';
+import { leveledCreatureDefinition, leveledRaiderDefinition, gameToolDefinition, INTERACTION_RANGE_PX, SNARE_THROW_RANGE_PX, TAMING_RANGE_PX } from '../config/balance';
+import { RAIDER_BODY, raiderDefinition } from '../content/raiders';
 import { DEFAULT_WORLD_SEED, FIXED_STEP_MS } from '../config/platform';
 
 import type { MoveIntent } from '../simulation/commands';
@@ -70,7 +75,7 @@ import { PaddockGuide } from '../ui/paddockGuide';
 import { SupplyRunGuide } from '../ui/supplyRunGuide';
 import { GardenGuide } from '../ui/gardenGuide';
 import { RestorationGuide } from '../ui/restorationGuide';
-import { restorationWaypoint, nearbyRestorationWorksite, performRestorationAction } from '../simulation/restoration';
+import { restorationWaypoint, nearbyMaraWorksite, nearbyRestorationWorksite, performRestorationAction, type RestorationAction } from '../simulation/restoration';
 import { restorationWalkUp } from '../presentation/restorationWalkUp';
 import { nearbyCharterStones, nearbyCivicWorksite } from '../simulation/civicBuild';
 import { CIVIC_REACH_TILES } from '../content/civicBuild';
@@ -89,9 +94,9 @@ import { regionalIdentityForLandmark } from '../content/regions';
 
 import { BuildingItemMenu } from '../ui/buildingItemMenu';
 import { townBuildingsInArea, townBuildingById, type TownBuildingId, type TownBuildingDefinition } from '../content/townBuildings';
-import { areaDisplayName } from '../simulation/elarisFall';
+import { areaDisplayName, isMaraForgeLit } from '../simulation/elarisFall';
 
-import { elarisPublicWorkbenchContains, elarisPublicWorkbenchFacility, isElarisPublicWorkbenchId } from '../simulation/elarisWorkbench';
+import { ELARIS_PUBLIC_WORKBENCH_ID, elarisPublicWorkbenchCenterPx, elarisPublicWorkbenchContains, elarisPublicWorkbenchFacility, isElarisPublicWorkbenchId } from '../simulation/elarisWorkbench';
 
 import { recoverPlayerFromTownWalls, townBuildingAroundPlayer } from '../simulation/town';
 import { NpcServiceOverlay } from '../ui/npcServiceOverlay';
@@ -147,7 +152,6 @@ import {
 import { pickBuildingAlongRay } from '../presentation/buildRayPick';
 import { CROSSHAIR_CONE_DEGREES, pickCrosshairTarget, pickFacingTarget, type CrosshairCandidate } from '../presentation/crosshairTarget';
 import { distanceToSegment, TAP_LOCK_MIN_SLACK_PX, type WorldPointerIntent, type WorldProjector } from '../presentation/tapLock';
-import { creatureDefinition } from '../content/creatures';
 
 import { InteriorSessionController, type GameplayMode } from '../presentation/interiorSession';
 import {
@@ -161,7 +165,7 @@ import { NpcBarkController } from '../presentation/npcBarks';
 import { NpcDialogue } from '../ui/npcDialogue';
 import { NpcBark } from '../ui/npcBark';
 import { npcDefinition, type NpcId, type NpcService } from '../content/npcs';
-import { npcTownInterior, nearestHostileNpc } from '../simulation/npcPresence';
+import { npcTownInterior, livingNpcsInRoom, nearestHostileNpc } from '../simulation/npcPresence';
 import { npcAngerLine, npcIsDead, npcIsHostile, npcServiceBlockedReason } from '../simulation/npcConsequences';
 import { strikeNpc, npcMeleeReach, npcHp, NPC_VITALS } from '../simulation/npcCombat';
 import { InteriorAudioRouter } from '../audio/interiorAudio';
@@ -182,6 +186,8 @@ export interface WorldSceneData {
   /** True when a walking crossing into `areaKey` needs no travel cover (the 3D renderer built it ahead). */
   seamlessArea?: (areaKey: string) => boolean;
   globalBalance?: GlobalBalanceService;
+  hideRaiderNameplates?: boolean;
+  simulationReady?: () => boolean;
   /** System-level controls surfaced inside the Admin menu. */
   system?: AdminSystemControls;
 }
@@ -274,6 +280,8 @@ export class WorldScene extends Phaser.Scene {
   private areaPresented: () => boolean = () => true;
   private seamlessArea: (areaKey: string) => boolean = () => false;
   private globalBalance = globalBalanceService;
+  private hideRaiderNameplates = false;
+  private simulationReady: () => boolean = () => true;
 
   private systemControls: AdminSystemControls = {};
   private areaSplash: HTMLDivElement | null = null;
@@ -445,7 +453,7 @@ export class WorldScene extends Phaser.Scene {
    * action button) and what arrows and spells curve toward; with no tap lock
    * the crosshair auto-picks as before. A tap on nothing lets go.
    */
-  private tapLock: CombatTarget | null = null;
+  private tapLock: CombatTarget | { kind: 'npc'; id: NpcId } | null = null;
 
   constructor() {
     super('world');
@@ -485,7 +493,7 @@ export class WorldScene extends Phaser.Scene {
   private creatureTargetPresentation(creature: WildCreatureState): InteractionTargetPresentation {
     return {
       kind: 'creature', id: creature.id, x: creature.x, y: creature.y,
-      label: gameCreatureDefinition(this.state, creature.speciesId).displayName,
+      label: leveledCreatureDefinition(this.state, creature).displayName,
       value: creature.hp, maxValue: creature.maxHp,
     };
   }
@@ -530,6 +538,8 @@ export class WorldScene extends Phaser.Scene {
     this.state = data.state ?? createInitialState(DEFAULT_WORLD_SEED);
     recoverPlayerFromTownWalls(this.state);
     this.globalBalance = data.globalBalance ?? globalBalanceService;
+    this.hideRaiderNameplates = data.hideRaiderNameplates ?? false;
+    this.simulationReady = data.simulationReady ?? (() => true);
     if (data.onStateChanged) {
       this.onMoved = () => data.onStateChanged?.('ordinary');
       this.onCriticalChanged = () => data.onStateChanged?.('critical');
@@ -639,7 +649,7 @@ export class WorldScene extends Phaser.Scene {
       onTemperTool: (toolId, axis) => this.performBaseUpgrade(temperTool(this.state, toolId, axis)),
       onScrapTool: (toolId) => this.performBaseUpgrade(scrapTool(this.state, toolId)),
       onUnloadTurretAmmo: (turretId, amount) => this.performTurretAmmo(unloadTurretAmmo(this.state, turretId, amount)),
-    });
+    }, !this.hideRaiderNameplates);
     this.compassStrip?.attachToHud(this.hud.navigationHost);
     this.buildMode = new BuildModeController(this.state, {
       onBatchPreview: (preview) => this.buildMenu?.setBatchPreview(preview),
@@ -752,6 +762,7 @@ export class WorldScene extends Phaser.Scene {
       this.refreshHudNow();
     };
     this.blueprintsPanel.attachToMenu(this.inventoryPanel);
+    this.hotbar.attachMagicTab(this.inventoryPanel);
     this.shelterGuide = new ShelterGuide(this.state, {
       onPreview: (requests) => {
         if (!requests.length) return;
@@ -794,8 +805,7 @@ export class WorldScene extends Phaser.Scene {
     });
     this.gardenGuide.attachToMenu(this.inventoryPanel);
     this.restorationGuide = new RestorationGuide(this.state, (action) => {
-      const result = performRestorationAction(this.state, action);
-      if (result.ok) this.onCriticalChanged();
+      const result = this.completeRestorationAction(action);
       this.refreshHudNow();
       return result;
     });
@@ -893,7 +903,7 @@ export class WorldScene extends Phaser.Scene {
   private onExposureDefeat(result: PlayerDefeatResult): void {
     const loss = result.lostItemCount > 0 ? ' Carried inventory lost; storage boxes are safe.' : '';
     const cause = result.cause === 'raider'
-      ? 'Raiders cut you down.'
+      ? 'The Hollow cut you down.'
       : result.cause === 'creature'
         ? 'A wild creature defeated you.'
         : result.cause === 'npc' ? 'A resident defeated you while defending themself.' : 'Exposure reduced your health to 0.';
@@ -945,10 +955,11 @@ export class WorldScene extends Phaser.Scene {
     const detail = losses
       .map((report) => `${report.areaName} lost ${report.destroyed.join(', ')}`)
       .join(' · ');
-    this.hud.showFeedback(`Raiders hit your other bases. ${detail}`, false);
+    this.hud.showFeedback(`The Hollow hit your other bases. ${detail}`, false);
   }
 
   override update(_time: number, deltaMs: number): void {
+    if (!this.simulationReady()) return;
     this.respawnPanel.refresh();
     this.frameTimes.record(deltaMs);
     if (this.transitioningArea) {
@@ -995,10 +1006,17 @@ export class WorldScene extends Phaser.Scene {
       for (const hit of spellHits) this.spawnFloatingText(hit.x, hit.y, `${hit.countered ? 'Counter! ' : ''}−${hit.damage}${hit.burn ? ' 🔥' : ''}${hit.killed ? ' · Down!' : ''}`);
       const downs = spellHits.filter(hit => hit.killed).length;
       if (downs) this.hud.showFeedback(downs > 1 ? `${downs} targets down` : 'Target down', true);
-      else if (!spellHits.every(hit => hit.burn)) this.hud.showFeedback(`${magicAbility(spellHits[0]!.spell).label} hit ${new Set(spellHits.map(hit => hit.id)).size}`, true);
+      else if (!spellHits.every(hit => hit.burn)) this.hud.showFeedback(`${spellCustomName(this.state, spellHits[0]!.spell) ?? magicAbility(spellHits[0]!.spell).label} hit ${new Set(spellHits.map(hit => hit.id)).size}`, true);
       this.syncGroundDrops();
       if (downs) this.onCriticalChanged();
       this.refreshHudNow();
+    }
+    // Spell mastery: a rank reached is a choice waiting at a workbench; say so once, over any hit line, and save it.
+    const rankUps = takeMasteryRankUps(this.state);
+    if (rankUps.length) {
+      const last = rankUps[rankUps.length - 1]!;
+      this.hud.showFeedback(`${magicAbility(last.spell).label} reached Rank ${RANK_NUMERALS[last.rank - 1]} · choose its path in the spellbook at a Workbench`, true);
+      this.onCriticalChanged();
     }
     // Elemental temples: say what changed (a door opens, a sigil fades) after any hit message, so the outcome wins and keep the chamber goal on screen.
     const templeEvents = takeTempleEvents(this.state);
@@ -1028,7 +1046,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.interiorSession.allowsWorldInteraction
       && (this.state.player.x !== poseBefore.x || this.state.player.y !== poseBefore.y)) this.onMoved();
     if (!inputBlocked) {
-      if (selectedMagic(this.state) === 'lightning' && this.hud.magicPressed && this.state.player.mana >= this.state.gameBalance.lightning.manaCost) this.performMagicAttack();
+      if (selectedMagic(this.state) === 'lightning' && this.hud.magicPressed && this.state.player.mana >= boltBalance(this.state).manaCost) this.performMagicAttack();
       this.updateSustainedFire();
     }
 
@@ -1117,7 +1135,7 @@ export class WorldScene extends Phaser.Scene {
     }
     // Third person picks by where the character faces, not by the crosshair:
     // the camera orbits freely, so the crosshair says little about intent.
-    const target = this.tapLockCandidate() ?? (firstPersonView.thirdPerson
+    const target = this.tapLockCandidate() ?? this.nearbyForgeAction() ?? (firstPersonView.thirdPerson
       ? pickFacingTarget(this.state.player, this.bodyFacing(), this.crosshairCandidates(), TILE_SIZE)
       : pickCrosshairTarget(
         this.state.player,
@@ -1130,20 +1148,21 @@ export class WorldScene extends Phaser.Scene {
     if (target && target.kind !== 'raider' && target.kind !== 'building') {
       this.presentationTarget = { kind: target.kind, id: target.id, x: target.x, y: target.y, label: target.label };
     } else if (target) {
-      this.presentationTarget = { kind: 'creature', id: target.id, x: target.x, y: target.y, label: target.label };
+      this.presentationTarget = { kind: target.kind === 'raider' ? 'raider' : 'creature', id: target.id, x: target.x, y: target.y, label: target.label };
     }
     const building = target?.kind === 'building' || target?.kind === 'facility' ? this.buildingsById.get(target.id) ?? null : null;
-    this.firstPersonHud?.update(true, target?.label ?? null, building
+    const showTarget = !this.hideRaiderNameplates || target?.kind !== 'raider';
+    this.firstPersonHud?.update(true, showTarget ? target?.label ?? null : null, building
       ? {
           label: isStructureDamaged(building) ? 'Repair' : 'Inspect',
           run: () => this.openBuildingItemMenu(building, window.innerWidth / 2, window.innerHeight / 2),
         }
-      : null, this.crosshairTargetHealth(target, building));
+      : null, showTarget ? this.crosshairTargetHealth(target, building) : null);
   }
 
   /** How far a tap can lock, and how far a lock follows before it lets go. */
   private tapLockRangePx(): number {
-    return Math.max(strikeReachPx(this.state), playerShotRangePx(this.state), this.state.gameBalance.lightning.rangePx,
+    return Math.max(strikeReachPx(this.state), playerShotRangePx(this.state), boltBalance(this.state).rangePx,
       TAMING_RANGE_PX, TILE_SIZE * 8);
   }
 
@@ -1152,7 +1171,7 @@ export class WorldScene extends Phaser.Scene {
     const lock = this.tapLock;
     if (!lock) return null;
     const leash = this.tapLockRangePx() + TILE_SIZE * 3;
-    for (const candidate of this.crosshairCandidates()) {
+    for (const candidate of this.crosshairCandidates(true)) {
       if (candidate.kind !== lock.kind || candidate.id !== lock.id) continue;
       if (Math.hypot(candidate.x - this.state.player.x, candidate.y - this.state.player.y) > leash) break;
       return candidate;
@@ -1162,8 +1181,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /**
-   * A single tap on the first/third-person look pad: lock the raider, creature
-   * or resource drawn nearest the finger, or let go of the lock on empty ground.
+   * A single tap on the first/third-person look pad: lock the raider, creature,
+   * resident, or resource drawn nearest the finger, or let go of the lock on empty ground.
    * Picking is in screen space against each body's upright span, so a tap on
    * a tree's crown or a raider's head both count.
    */
@@ -1171,13 +1190,17 @@ export class WorldScene extends Phaser.Scene {
     if (this.buildMode.placing || this.buildMode.deleteMode || this.buildMenu.isBuildMode) return;
     const range = this.tapLockRangePx();
     let best: { candidate: CrosshairCandidate; score: number } | null = null;
-    for (const candidate of this.crosshairCandidates()) {
-      if (candidate.kind !== 'raider' && candidate.kind !== 'creature' && candidate.kind !== 'resource') continue;
+    for (const candidate of this.crosshairCandidates(true)) {
+      if (candidate.kind !== 'raider' && candidate.kind !== 'creature' && candidate.kind !== 'resource' && candidate.kind !== 'npc') continue;
       if (Math.hypot(candidate.x - this.state.player.x, candidate.y - this.state.player.y) > range) continue;
       const node = candidate.kind === 'resource' ? this.resourceNodesById.get(candidate.id) : null;
-      const top = node ? (node.kind === 'tree' ? 2.4 : node.kind === 'berry-bush' ? .9 : 1) : 1.3;
-      const base = project(candidate.x, candidate.y, 0);
-      const crown = project(candidate.x, candidate.y, top);
+      const raider = candidate.kind === 'raider' ? this.state.raiders.find(enemy => enemy.id === candidate.id) : undefined;
+      const top = raider ? RAIDER_BODY[raider.kindId].top : node ? (node.kind === 'tree' ? 2.4 : node.kind === 'berry-bush' ? .9 : 1) : 1.3;
+      const feet = project(candidate.x, candidate.y, 0);
+      const head = project(candidate.x, candidate.y, top);
+      const center = feet && head ? null : project(candidate.x, candidate.y, top * .55);
+      const base = feet ?? center;
+      const crown = head ?? center;
       if (!base || !crown) continue;
       const distance = distanceToSegment(clientX, clientY, base, crown);
       // Nearer bodies draw bigger, so the tap slack grows with their on-screen height.
@@ -1192,7 +1215,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const { kind, id, label } = best.candidate;
-    this.tapLock = { kind: kind as CombatTarget['kind'], id };
+    this.tapLock = kind === 'npc' ? { kind, id: id as NpcId } : { kind: kind as CombatTarget['kind'], id };
     this.hud.showFeedback(`Locked on ${label}`, true);
     this.updateCrosshairTarget();
   }
@@ -1203,6 +1226,7 @@ export class WorldScene extends Phaser.Scene {
     let pool: { hp: number; maxHp: number } | null = null;
     if (target.kind === 'raider') pool = this.state.raiders.find((raider) => raider.id === target.id) ?? null;
     else if (target.kind === 'creature') pool = this.creaturesById.get(target.id) ?? null;
+    else if (target.kind === 'npc') pool = { hp: npcHp(this.state, target.id as NpcId), maxHp: NPC_VITALS[target.id as NpcId].hp };
     else if (target.kind === 'resource') pool = this.resourceNodesById.get(target.id) ?? null;
     else if (building) {
       const maxHp = structureMaxHp(building, this.state.gameBalance);
@@ -1212,7 +1236,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** Everything a tap could have meant, as ground points with a reach. */
-  private *crosshairCandidates(): Generator<CrosshairCandidate> {
+  private *crosshairCandidates(includeNeutralNpcs = false): Generator<CrosshairCandidate> {
     const worksite = nearbyRestorationWorksite(this.state);
     if (worksite) yield {
       kind: 'restoration', id: 'resident-worksite', x: (worksite.tileX + .5) * TILE_SIZE, y: (worksite.tileY + .5) * TILE_SIZE,
@@ -1227,12 +1251,18 @@ export class WorldScene extends Phaser.Scene {
     const strikeReach = strikeReachPx(this.state);
     const combatReach = Math.max(strikeReach, TAMING_RANGE_PX, TILE_SIZE * 8);
     for (const raider of this.state.raiders) {
-      yield { kind: 'raider', id: raider.id, x: raider.x, y: raider.y, label: 'Raider', reachPx: combatReach };
+      yield { kind: 'raider', id: raider.id, x: raider.x, y: raider.y,
+        label: raiderDefinition(raider.kindId).displayName, reachPx: combatReach };
     }
     for (const creature of this.state.wildCreatures) {
       yield {
         kind: 'creature', id: creature.id, x: creature.x, y: creature.y,
-        label: creatureDefinition(creature.speciesId).displayName, reachPx: combatReach,
+        label: leveledCreatureDefinition(this.state, creature).displayName, reachPx: combatReach,
+      };
+    }
+    for (const npc of livingNpcsInRoom(this.state)) {
+      if (includeNeutralNpcs || npcIsHostile(this.state, npc.id)) yield {
+        kind: 'npc', id: npc.id, x: npc.x, y: npc.y, label: npcDefinition(npc.id).name, reachPx: combatReach,
       };
     }
     for (const node of this.state.resourceNodes) {
@@ -1270,8 +1300,7 @@ export class WorldScene extends Phaser.Scene {
     if (townBench) {
       yield {
         kind: 'facility', id: townBench.id,
-        x: (townBench.tileX + 0.5) * TILE_SIZE, y: (townBench.tileY + 0.5) * TILE_SIZE,
-        label: 'Workbench', reachPx: FACILITY_INTERACTION_RANGE_PX,
+        ...elarisPublicWorkbenchCenterPx(), label: 'Craft', reachPx: FACILITY_INTERACTION_RANGE_PX,
       };
     }
     // Keepers and things to examine, in the building the player stands in.
@@ -1439,6 +1468,9 @@ export class WorldScene extends Phaser.Scene {
     switch (target.kind) {
       case 'restoration':
         if (nearbyRestorationWorksite(this.state) || this.civicPrompt()) this.performRestorationWalkUp();
+        return;
+      case 'npc':
+        this.performNpcAttack(target.id as NpcId);
         return;
       case 'raider':
         this.stickyTarget = { kind: 'raider', id: target.id };
@@ -1647,7 +1679,9 @@ export class WorldScene extends Phaser.Scene {
     const bow = this.state.tools.find((tool) => tool.instanceId === this.state.equippedToolId);
     if (bow && gameToolDefinition(this.state, bow.definitionId).kind === 'bow') {
       if (this.state.inventory.arrow <= 0) return;
-      this.performBowShot();
+      const npc = this.npcActionTarget();
+      if (npc) this.performNpcAttack(npc.id);
+      else this.performBowShot();
       return;
     }
 
@@ -1901,15 +1935,17 @@ export class WorldScene extends Phaser.Scene {
     // ever the Delete control, never the same press that gathers.
     if (this.buildMenu.isBuildMode) return;
     // Elemental temples: walk-up temple actions come before the bow and the crosshair.
-    if (nearbyTempleInteraction(this.state)) { this.performTempleAction(); return; }
+    if (this.nearbyUndergroundAction()) { this.performUndergroundAction(); return; }
     if (nearbySilverfallInteraction(this.state)) { this.performSilverfallAction(); return; }
+    const npc = this.npcActionTarget();
+    if (npc) { this.performNpcAttack(npc.id); return; }
+    const forgeAction = this.nearbyForgeAction();
+    if (forgeAction) { this.performCrosshairAction(forgeAction); return; }
     const clothing = (!firstPersonView.active || this.crosshairTarget?.kind !== 'resource') ? this.nearbyEquipmentPickup() : null;
     if (clothing) {
       this.performToolCommand(() => recoverEquipmentDrop(this.state, clothing.id), true); return;
     }
     if (equippedBow(this.state)) { this.performBowShot(); return; }
-    const hostileNpc = nearestHostileNpc(this.state, npcMeleeReach(this.state));
-    if (hostileNpc) { this.performNpcAttack(hostileNpc.id); return; }
     if (firstPersonView.active && this.crosshairTarget) {
       this.performCrosshairAction(this.crosshairTarget);
       return;
@@ -1942,8 +1978,9 @@ export class WorldScene extends Phaser.Scene {
       this.performSiteSearch(tappedCrate.siteId, tappedCrate.index);
       return;
     }
-    // A tap on a keeper (or the thing to examine) inside the player's
-    // building talks to them; a tap anywhere else in the room is a floor tap.
+    const tappedNpc = entityAtWorld(livingNpcsInRoom(this.state), worldX, worldY, TILE_SIZE * .45);
+    if (tappedNpc) { this.performNpcAttack(tappedNpc.id); return; }
+    // The counter and examination hotspots keep their own interactions.
     const tappedHotspot = this.townHotspotAtWorld(worldX, worldY);
     if (tappedHotspot) {
       this.performTownHotspot(tappedHotspot);
@@ -2032,7 +2069,7 @@ export class WorldScene extends Phaser.Scene {
     }
     if (!targetResourceId && this.interiorSession.allowsWorldInteraction && nearbySilverfallInteraction(this.state)) { this.performSilverfallAction(); return; }
     if (this.openingPanel.isOpen) return;
-    if (!targetResourceId && this.interiorSession.allowsWorldInteraction && nearbyTempleInteraction(this.state)) { this.performTempleAction(); return; }
+    if (!targetResourceId && this.interiorSession.allowsWorldInteraction && this.nearbyUndergroundAction()) { this.performUndergroundAction(); return; }
     if (equippedBow(this.state) && this.interiorSession.allowsWorldInteraction) { this.performBowShot(); return; }
     // A rod in hand makes the button Cast / Hook. Reeling is the panel's hold button.
     if (equippedRod(this.state) && this.interiorSession.allowsWorldInteraction && !targetResourceId) { this.performFishingAction(); return; }
@@ -2223,10 +2260,49 @@ export class WorldScene extends Phaser.Scene {
   private performRestorationWalkUp(): void {
     const offer = restorationWalkUp(this.state);
     if (!offer?.ready) { this.inventoryPanel.openTab('restoration'); return; }
-    const result = performRestorationAction(this.state, offer.action);
-    if (result.ok) this.onCriticalChanged();
+    const result = this.completeRestorationAction(offer.action);
     this.hud.showFeedback(result.message, result.ok);
     this.refreshHudNow();
+  }
+
+  private completeRestorationAction(action: RestorationAction) {
+    const result = performRestorationAction(this.state, action);
+    if (!result.ok) return result;
+    if (action === 'light-forge' && isMaraForgeLit(this.state)) {
+      this.townVisitKey = null;
+      this.soundEffects.play('forge-reopened');
+    }
+    this.onCriticalChanged();
+    return result;
+  }
+
+  /** The usable side of the public bench and Mara's approach answer without aiming. */
+  private nearbyForgeAction(): (CrosshairCandidate & { kind: 'facility' | 'town-hotspot' | 'restoration' }) | null {
+    if (this.state.currentArea.key !== '0,0' || this.buildMenu.isBuildMode
+      || nearestHostileNpc(this.state, npcMeleeReach(this.state))
+      || nearestRaiderInRange(this.state) || nearestHuntableCreature(this.state, this.playerEngageRangePx())) return null;
+    const hotspot = this.nearbyTownHotspot();
+    if (hotspot?.building.id === 'weaponsmith' && (hotspot.hotspot.kind === 'service' || hotspot.hotspot.id === 'ghost-mara-smith')) {
+      return {
+        kind: 'town-hotspot', id: `weaponsmith:${hotspot.hotspot.id}`, x: hotspot.x, y: hotspot.y,
+        label: townHotspotLabel(hotspot.hotspot), reachPx: INTERIOR_INTERACTION_RANGE_TILES * TILE_SIZE,
+      };
+    }
+    const bench = elarisPublicWorkbenchCenterPx();
+    if (this.state.player.y >= bench.y - .5 * TILE_SIZE && this.state.player.x < bench.x + 1.2 * TILE_SIZE
+      && Math.hypot(this.state.player.x - bench.x, this.state.player.y - bench.y) <= 1.85 * TILE_SIZE
+      && elarisPublicWorkbenchFacility(this.state)) {
+      return { kind: 'facility', id: ELARIS_PUBLIC_WORKBENCH_ID, ...bench, label: 'Craft', reachPx: 1.85 * TILE_SIZE };
+    }
+    if (nearbyMaraWorksite(this.state)) {
+      const offer = restorationWalkUp(this.state);
+      const site = nearbyRestorationWorksite(this.state);
+      if (offer?.action === 'light-forge' && offer.ready && site) return {
+        kind: 'restoration', id: 'resident-worksite', x: (site.tileX + .5) * TILE_SIZE, y: (site.tileY + .5) * TILE_SIZE,
+        label: offer.label, reachPx: INTERACTION_RANGE_PX,
+      };
+    }
+    return null;
   }
 
   /** The nearest hotspot in reach inside the building the player stands in. */
@@ -2325,10 +2401,6 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private handleDialogueResult(result: DialogueChoiceResult): void {
-    if (result.kind === 'fight') {
-      if (result.ok) { this.closeNpcDialogue(); this.onCriticalChanged(); }
-      this.hud.showFeedback(result.message, result.ok); this.refreshHudNow(); return;
-    }
     if (result.kind === 'view') {
       this.npcDialogue.update(result.view);
       this.onCriticalChanged();
@@ -2375,13 +2447,31 @@ export class WorldScene extends Phaser.Scene {
     if (bark) this.npcBark.show({ ...bark, text: npcAngerLine(this.state, npcId) ?? bark.text });
   }
 
+  private npcActionTarget() {
+    const lock = firstPersonView.active && this.tapLock?.kind === 'npc' ? this.tapLock : null;
+    const selected = lock && livingNpcsInRoom(this.state).find(npc => npc.id === lock.id);
+    if (selected) return selected;
+    // An explicit lock on something else keeps the action on that target.
+    if (firstPersonView.active && this.tapLock) return null;
+    return nearestHostileNpc(this.state, equippedBow(this.state) ? playerShotRangePx(this.state) : npcMeleeReach(this.state));
+  }
+
   private performNpcAttack(npcId: NpcId): void {
     if (!this.interiorSession.allowsWorldInteraction) return;
-    if (equippedBow(this.state)) { this.performBowShot(); return; }
+    if (equippedBow(this.state)) {
+      const npc = livingNpcsInRoom(this.state).find(npc => npc.id === npcId);
+      if (!npc || Math.hypot(npc.x - this.state.player.x, npc.y - this.state.player.y) > playerShotRangePx(this.state)) {
+        this.hud.showFeedback('Too far to shoot — move closer', false);
+        return;
+      }
+      this.performBowShot({ kind: 'npc', id: npcId });
+      return;
+    }
     const result = strikeNpc(this.state, npcId);
     if (result.ok) {
       this.playerActionVisual = { kind: this.heldStrikeVisualStyle(), startedAt: this.time.now, x: result.x!, y: result.y!, arrowTracked: false };
       this.spawnFloatingText(result.x!, result.y!, `−${result.damage}${result.killed ? ' · Down!' : ''}`);
+      if (result.killed) this.simulationVisualsDirty = true;
       this.onCriticalChanged();
     }
     if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, result.ok);
@@ -2410,9 +2500,11 @@ export class WorldScene extends Phaser.Scene {
       ? this.state.wildCreatures.find((creature) => creature.id === lockedId) ?? null
       : null;
     if (locked && locked.hp > 0
-      && Math.hypot(locked.x - this.state.player.x, locked.y - this.state.player.y) <= SNARE_THROW_RANGE_PX) return locked;
+      && Math.hypot(locked.x - this.state.player.x, locked.y - this.state.player.y) <= SNARE_THROW_RANGE_PX) {
+      return dungeonBossFor(this.state.currentArea.key, locked.id) ? null : locked;
+    }
     const nearest = nearestWildCreature(this.state, SNARE_THROW_RANGE_PX);
-    return nearest && !isOpeningTuftle(this.state, nearest.id) ? nearest : null;
+    return nearest && !isOpeningTuftle(this.state, nearest.id) && !dungeonBossFor(this.state.currentArea.key, nearest.id) ? nearest : null;
   }
 
   /**
@@ -2501,7 +2593,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.openingPanel.isOpen || this.adminPanel.open || this.navigator.largeMapOpen
       || this.buildMenu.isBuildMode || this.interiorSession.ownsOverlayInput
       || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
-    const range = this.state.gameBalance.lightning.rangePx;
+    const range = boltBalance(this.state).rangePx;
     const aim = this.projectileAim(range, selectedMagic(this.state) === 'fireball' ? 'fireball' : 'lightning',
       (forward, pitch, selected) => autoTargetLightningAim(this.state, forward, pitch, selected));
     const result = castSelectedMagic(this.state, aim.direction, aim.pitchDegrees, aim.lock);
@@ -2530,7 +2622,7 @@ export class WorldScene extends Phaser.Scene {
     projectile: 'arrow' | 'lightning' | 'fireball',
     autoAim: (forward: { x: number; y: number }, pitchDegrees: number, selected: { kind: string; id: string } | null) =>
       { direction: { x: number; y: number }; pitchDegrees: number; target?: { kind: string; id: string } },
-    explicit?: CombatTarget,
+    explicit?: CombatTarget | { kind: 'npc'; id: NpcId },
   ): { direction: { x: number; y: number }; pitchDegrees: number; lock: { kind: string; id: string } | null } {
     if (firstPersonView.active && !firstPersonView.thirdPerson && !explicit) {
       const forward = groundForward(firstPersonView.look.yawDegrees);
@@ -2563,6 +2655,10 @@ export class WorldScene extends Phaser.Scene {
         lock: null,
       };
     }
+    if (explicit?.kind === 'npc') {
+      const point = this.aimAtTarget(explicit, range);
+      if (point) return { ...point, lock: explicit };
+    }
     const auto = autoAim(forward, 0, selected);
     return { direction: auto.direction, pitchDegrees: auto.pitchDegrees, lock: auto.target ?? selected };
   }
@@ -2572,6 +2668,7 @@ export class WorldScene extends Phaser.Scene {
     let point: { x: number; y: number } | null = null;
     if (target.kind === 'raider') point = this.state.raiders.find((raider) => raider.id === target.id && raider.hp > 0) ?? null;
     else if (target.kind === 'creature') point = this.creaturesById.get(target.id) ?? null;
+    else if (target.kind === 'npc') point = livingNpcsInRoom(this.state).find(npc => npc.id === target.id) ?? null;
     else if (target.kind === 'resource') point = this.resourceNodesById.get(target.id) ?? null;
     else if (['building', 'facility', 'garden', 'woodlot'].includes(target.kind)) {
       const building = this.buildingsById.get(target.id);
@@ -2587,10 +2684,10 @@ export class WorldScene extends Phaser.Scene {
     return { direction: { x: x / length, y: y / length }, pitchDegrees };
   }
 
-  private performBowShot(target?: CombatTarget): void {
+  private performBowShot(target?: CombatTarget | { kind: 'npc'; id: NpcId }): void {
     if (this.openingPanel.isOpen || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
     const aim = this.projectileAim(playerShotRangePx(this.state), 'arrow', (forward, pitch, selected) => autoTargetArrowAim(this.state, forward, pitch,
-      selected?.kind === 'raider' || selected?.kind === 'creature' ? { kind: selected.kind, id: selected.id } : null), target);
+      selected?.kind === 'raider' || selected?.kind === 'creature' || selected?.kind === 'npc' ? { kind: selected.kind, id: selected.id } : null), target);
     const result = fireDirectionalArrow(this.state, aim.direction, aim.pitchDegrees, aim.lock);
     if (!result.ok) {
       if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, false);
@@ -2826,7 +2923,11 @@ export class WorldScene extends Phaser.Scene {
   private refreshHudNow(): void {
     const openingStatus = this.state.onboarding.status;
     const wildCount = this.state.wildCreatures.length;
+    const elarisHadFallen = this.state.restoration.fallenAtTick !== null;
     if (reconcileQuestProgress(this.state)) {
+      if (!elarisHadFallen && this.state.restoration.fallenAtTick !== null) {
+        this.hud.showFeedback('Elaris has fallen. The Ward flared, the Hollow forced the north gate, and the residents scattered.', false, 7000);
+      }
       if (openingStatus !== this.state.onboarding.status || wildCount !== this.state.wildCreatures.length) this.syncWildCreatures();
       for (const node of this.state.resourceNodes) {
         if (this.resourceNodesById.has(node.id)) continue;
@@ -2957,24 +3058,28 @@ export class WorldScene extends Phaser.Scene {
     tame: WildCreatureState | null;
   } {
     const tame = this.tameCandidate();
+    const visibleLock = (target: ResolvedCombatTarget | null) =>
+      this.hideRaiderNameplates && target?.kind === 'raider' ? { ...target, label: 'Hollow' } : target;
     if (!firstPersonView.active) {
       return {
         node: nearby.node,
         drop: nearby.node ? null : nearby.drop,
         creature: nearby.creature,
-        locked: this.resolveStickyTarget(),
+        locked: visibleLock(this.resolveStickyTarget()),
         tame,
       };
     }
     const aim = this.crosshairTarget;
     const node = aim?.kind === 'resource' ? this.resourceNodesById.get(aim.id) ?? null : null;
+    const raiderTarget = aim?.kind === 'raider' ? { kind: 'raider' as const, id: aim.id } : null;
     return {
       node,
       drop: aim?.kind === 'drop' ? this.dropsById.get(aim.id) ?? null : null,
       creature: aim?.kind === 'creature' ? this.creaturesById.get(aim.id) ?? null : null,
-      locked: node
+      locked: visibleLock(node
         ? resolveCombatTarget(this.state, { kind: 'resource', id: node.id }, 'melee')
-        : this.resolveStickyTarget(),
+        : raiderTarget ? resolveCombatTarget(this.state, raiderTarget, loadoutStrikeStyle(this.state, raiderTarget))
+          : this.resolveStickyTarget()),
       tame,
     };
   }
@@ -2985,11 +3090,11 @@ export class WorldScene extends Phaser.Scene {
       this.hud.setContextActionOverride(null);
       return;
     }
-    const angryNpc = nearestHostileNpc(this.state, npcMeleeReach(this.state));
-    if (angryNpc && !this.buildMenu.isBuildMode) {
-      const label = `Attack ${npcDefinition(angryNpc.id).name}`;
+    const angryNpc = this.npcActionTarget();
+    if (angryNpc && !this.buildMenu.isBuildMode && !this.buildMode.placing && !this.buildMode.deleteMode) {
+      const label = `${equippedBow(this.state) ? 'Shoot' : 'Attack'} ${npcDefinition(angryNpc.id).name}`;
       this.hud.setContextActionOverride(label, `${npcHp(this.state, angryNpc.id)}/${NPC_VITALS[angryNpc.id].hp} HP · Death is permanent`);
-      this.presentationTarget = { kind: 'town-hotspot', id: `${angryNpc.building.id}:fight-${angryNpc.id}`, x: angryNpc.x, y: angryNpc.y, label,
+      this.presentationTarget = { kind: 'npc', id: angryNpc.id, x: angryNpc.x, y: angryNpc.y, label,
         value: npcHp(this.state, angryNpc.id), maxValue: NPC_VITALS[angryNpc.id].hp };
       return;
     }
@@ -3008,10 +3113,18 @@ export class WorldScene extends Phaser.Scene {
       this.presentationTarget = { kind: 'restoration', id: adventureAction.id, x: adventureAction.x, y: adventureAction.y, label: adventureAction.label };
       return;
     }
-    const templeAction = !this.buildMode.placing && !this.buildMode.deleteMode ? nearbyTempleInteraction(this.state) : null;
+    const templeAction = !this.buildMode.placing && !this.buildMode.deleteMode ? this.nearbyUndergroundAction() : null;
     if (templeAction) {
       this.hud.setContextActionOverride(templeAction.label, templeAction.hint);
       this.presentationTarget = { kind: 'restoration', id: templeAction.partId, x: templeAction.x, y: templeAction.y, label: templeAction.label };
+      return;
+    }
+    const forgeAction = this.nearbyForgeAction();
+    if (forgeAction) {
+      const hint = forgeAction.kind === 'facility' ? 'Public workbench'
+        : forgeAction.kind === 'restoration' ? 'Finish Mara’s return' : 'Mara’s Forge';
+      this.hud.setContextActionOverride(forgeAction.label, `${hint} · E`);
+      this.presentationTarget = forgeAction;
       return;
     }
     if (equippedBow(this.state) && !this.buildMode.placing && !this.buildMode.deleteMode) {
@@ -3249,14 +3362,26 @@ export class WorldScene extends Phaser.Scene {
     return screenToCameraWorldIntent(intent, yaw);
   }
 
-  /** Paint travel feedback before reconciling the destination area. */
-  /** Elemental temples: one walk-up action (simulation/temples.ts owns the rules). */
-  private performTempleAction(): void {
+  private nearbyUndergroundAction() {
+    return nearbyDungeonInteraction(this.state) ?? nearbyTempleInteraction(this.state);
+  }
+
+  private performUndergroundAction(): void {
     if (this.state.pendingRespawn) return;
     const areaBefore = this.state.currentArea.key;
-    const result = performTempleInteraction(this.state);
-    this.hud.showFeedback(result.message, result.ok);
-    if (result.ok) { this.simulationVisualsDirty = true; this.onCriticalChanged(); }
+    const action = nearbyDungeonInteraction(this.state);
+    const inventoryBefore = action?.kind === 'treasure' ? { ...this.state.inventory } : null;
+    const result = action
+      ? performDungeonInteraction(this.state) : performTempleInteraction(this.state);
+    this.hud.showFeedback(result.message, result.ok, action?.kind === 'evidence' && result.ok ? 10_000 : undefined);
+    if (result.ok) {
+      if (inventoryBefore) {
+        this.syncGroundDrops();
+        this.reportResourceCollection(inventoryBefore);
+      }
+      this.simulationVisualsDirty = true;
+      this.onCriticalChanged();
+    }
     this.refreshHudNow();
     if (this.state.currentArea.key !== areaBefore) this.beginAreaTransition();
   }

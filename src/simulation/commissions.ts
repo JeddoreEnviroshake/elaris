@@ -399,12 +399,12 @@ function areaName(state: GameState, areaKey: string): string {
   return describeArea(state.seed, x!, y!).name;
 }
 
-/** One-line headline: "Recover · Collapsed Workshop in Iron Crags", "Cull · 5 raiders in Reed Mire". */
+/** One-line headline, such as "Cull · 5 Hollow in Reed Mire". */
 export function commissionTitle(state: GameState, commission: ActiveCommission): string {
   const type = COMMISSION_TYPE_LABELS[commission.type];
   if (commission.type === 'deliver') return `${type} · ${commission.target} ${BAG_ITEM_LABELS[commission.resource!]}`;
   const area = areaName(state, commission.areaKey);
-  if (commission.type === 'cull') return `${type} · ${commission.target} raiders in ${area}`;
+  if (commission.type === 'cull') return `${type} · ${commission.target} Hollow in ${area}`;
   const site = commission.siteId ? siteById(state.seed, commission.siteId) : null;
   const siteLabel = site ? siteKind(site.kind).label : 'a ruin';
   return `${type} · ${siteLabel} in ${area}`;
@@ -415,7 +415,7 @@ export function commissionOfferBrief(state: GameState, commission: ActiveCommiss
   const where = commission.areaKey ? areaDirectionFrom(state.currentArea.key, commission.areaKey) : '';
   switch (commission.type) {
     case 'recover': return `Search its strongbox, bring the satchel back · ${where}`;
-    case 'cull': return `Defeat raiders there · ${where}`;
+    case 'cull': return `Defeat the Hollow there · ${where}`;
     case 'survey': return `Reach the site banner · ${where}`;
     case 'deliver': {
       const resource = commission.resource!;

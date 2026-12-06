@@ -80,6 +80,14 @@ export function createDefaultSpellBalance(): EditableSpellBalance {
   };
 }
 
+/**
+ * Gale, the Air Temple's reward (elemental-temples-plan.md): a short wind-dash
+ * in the aimed direction. It carries the player over gaps, straight through
+ * wind walls and wind vents, and stops at stone. 80 px over 15 ticks is five
+ * tiles in a quarter second.
+ */
+export const GALE = { manaCost: 15, distancePx: 80, ticks: 15, cooldownTicks: 30 } as const;
+
 export const AREA_SPELL_IDS: readonly AreaSpellId[] = ['chain-lightning', 'flame-nova', 'meteor'];
 
 export function isAreaSpell(id: string): id is AreaSpellId {
@@ -92,3 +100,22 @@ export const SPELL_COLORS: Readonly<Record<AreaSpellId, number>> = {
   'flame-nova': 0xff8a3d,
   meteor: 0xff6a2a,
 };
+
+/**
+ * Spell scrolls (magic-and-tools-plan.md, Phase 3): found paper that rides the
+ * carried-blueprint pipeline (bag slot, raider heat, ground drops, death
+ * cache) and teaches its spell when studied at a workbench. Only the spells
+ * with no temple or teacher-only source have one.
+ */
+export type SpellScrollId = 'chain-lightning-scroll' | 'flame-nova-scroll' | 'meteor-scroll';
+export const SPELL_SCROLL_IDS: readonly SpellScrollId[] = ['chain-lightning-scroll', 'flame-nova-scroll', 'meteor-scroll'];
+export const SCROLL_SPELL: Readonly<Record<SpellScrollId, AreaSpellId>> = {
+  'chain-lightning-scroll': 'chain-lightning', 'flame-nova-scroll': 'flame-nova', 'meteor-scroll': 'meteor',
+};
+/** Spell id → its scroll, for the spells that have one. */
+export const SPELL_SCROLL_FOR: Readonly<Record<string, SpellScrollId | undefined>> = {
+  'chain-lightning': 'chain-lightning-scroll', 'flame-nova': 'flame-nova-scroll', meteor: 'meteor-scroll',
+};
+export function isSpellScrollId(id: string): id is SpellScrollId {
+  return Object.prototype.hasOwnProperty.call(SCROLL_SPELL, id);
+}

@@ -59,7 +59,7 @@ export const CREATURE_WORK_PASSIVES: Readonly<Record<CreatureWorkPassiveId, Crea
    */
   'defend-base': {
     id: 'defend-base',
-    description: 'Attacks raiders that reach its worksite.',
+    description: 'Attacks Hollow that reach its worksite.',
     intervalTicks: 90,
     rangeTiles: 4,
     amount: 9,

@@ -1,7 +1,7 @@
 import {
-  BOSS_DEFEATED, BRAMBLE_BURN_TICKS, TEMPLE_FOG_TICKS_TO_DEATH, WATER_LEVELS,
+  BOSS_DEFEATED, BOSS_WHOLE, BRAMBLE_BURN_TICKS, TEMPLE_FOG_TICKS_TO_DEATH, WATER_LEVELS,
   type PartCondition, type PlateHolder, type TemplePartDefinition, type TemplePartDefinitionOf,
-  type TemplePartState, type TemplePartStateOf, type TileRect,
+  type TemplePartState, type TemplePartStateOf, type TempleWaterFloor, type TileRect, type WaterLevel,
 } from '../content/templeParts';
 
 /**
@@ -36,13 +36,14 @@ export function initialPartState(def: TemplePartDefinition, solved: boolean, tic
     case 'conduit-crystal': return { kind: def.kind, chargedUntilTick: null };
     case 'seal-stone': return { kind: def.kind, broken: solved, lastDamage: 0 };
     case 'bridge': return { kind: def.kind, lowered: solved };
-    case 'water-valve': return { kind: def.kind, level: def.initial };
+    case 'water-valve': return { kind: def.kind, level: solved && def.solvedLevel ? def.solvedLevel : def.initial, resetAtTick: null };
     case 'storm-ring': return { kind: def.kind, nextStrikeTick: tick + def.periodTicks, warning: false };
     case 'attunement-shrine': return { kind: def.kind, attuned: false };
     case 'shortcut-door': return { kind: def.kind, open: solved };
     case 'door': return { kind: def.kind, open: solved };
     case 'reward-altar': return { kind: def.kind, claimed: false };
-    case 'mana-well': case 'current': case 'wind-vent': case 'temple-exit':
+    case 'secret-relic': return { kind: def.kind, claimed: false };
+    case 'mana-well': case 'current': case 'wind-vent': case 'wind-wall': case 'temple-exit':
       return { kind: def.kind };
   }
 }
@@ -63,13 +64,36 @@ export function partActive(state: TemplePartState | undefined, tick: number): bo
     case 'door': case 'shortcut-door': return state.open;
     case 'purifier-vent': return state.heldByPlate || (state.openUntilTick !== null && state.openUntilTick > tick);
     case 'attunement-shrine': return state.attuned;
-    case 'reward-altar': return state.claimed;
+    case 'reward-altar': case 'secret-relic': return state.claimed;
     default: return false;
   }
 }
 
-export function conditionMet(condition: PartCondition, parts: Readonly<Record<string, TemplePartState>>, tick: number, bossDefeated: boolean): boolean {
-  return condition.all.every(id => id === BOSS_DEFEATED ? bossDefeated : partActive(parts[id], tick));
+/**
+ * `boss` is either "the boss is defeated" or the full set of boss pseudo terms
+ * that hold now (BOSS_DEFEATED, BOSS_WHOLE, BOSS_ISLANDS, BOSS_FOG).
+ */
+export type BossTerms = boolean | ReadonlySet<string>;
+export function conditionMet(condition: PartCondition, parts: Readonly<Record<string, TemplePartState>>, tick: number, boss: BossTerms): boolean {
+  return condition.all.every(id => conditionTermMet(id, parts, tick, boss));
+}
+/**
+ * One term of a condition: a part id, a boss pseudo term, or a water test on a
+ * valve (`valve=mid` exactly mid, `valve@mid` at least that high).
+ */
+export function conditionTermMet(term: string, parts: Readonly<Record<string, TemplePartState>>, tick: number, boss: BossTerms = false): boolean {
+  if (term.startsWith('boss:')) return typeof boss === 'boolean' ? term === BOSS_DEFEATED ? boss : term === BOSS_WHOLE : boss.has(term);
+  const water = parseWaterTerm(term);
+  if (water) {
+    const valve = parts[water.valve];
+    if (valve?.kind !== 'water-valve') return false;
+    return water.exact ? valve.level === water.level : waterAtLeast(valve.level, water.level);
+  }
+  return partActive(parts[term], tick);
+}
+export function parseWaterTerm(term: string): { valve: string; level: WaterLevel; exact: boolean } | null {
+  const match = /^(.+)([=@])(high|mid|low)$/.exec(term);
+  return match ? { valve: match[1]!, level: match[3] as WaterLevel, exact: match[2] === '=' } : null;
 }
 
 // ── Target Sigil ────────────────────────────────────────────────────────────
@@ -161,7 +185,7 @@ export function advanceBrambles(
   }
   return changed;
 }
-function touching(a: TileRect, b: TileRect): boolean {
+export function touching(a: TileRect, b: TileRect): boolean {
   const gapX = Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w));
   const gapY = Math.max(a.y - (b.y + b.h), b.y - (a.y + a.h));
   return (gapX === 0 && gapY < 0) || (gapY === 0 && gapX < 0);
@@ -251,9 +275,32 @@ export function manaWellGain(def: TemplePartDefinitionOf<'mana-well'>, tick: num
 
 // ── Water Level Valve ───────────────────────────────────────────────────────
 
-/** Each shot or plate press moves the room one level: high → mid → low → high. */
-export function cycleWaterValve(state: TemplePartStateOf<'water-valve'>): void {
+/**
+ * Each shot moves the water one level: high → mid → low → high. A valve with
+ * `resetTicks` that now stands off its initial level flows back after that long
+ * (every shot restarts the clock).
+ */
+export function cycleWaterValve(def: TemplePartDefinitionOf<'water-valve'>, state: TemplePartStateOf<'water-valve'>, tick: number): void {
   state.level = WATER_LEVELS[(WATER_LEVELS.indexOf(state.level) + 1) % WATER_LEVELS.length]!;
+  state.resetAtTick = def.resetTicks && state.level !== def.initial ? tick + def.resetTicks : null;
+}
+/** A self-refilling valve returns to its initial level on time. Returns true when it did. */
+export function advanceWaterValve(def: TemplePartDefinitionOf<'water-valve'>, state: TemplePartStateOf<'water-valve'>, tick: number): boolean {
+  if (state.resetAtTick === null || tick < state.resetAtTick) return false;
+  state.level = def.initial; state.resetAtTick = null; return true;
+}
+/** The water stands at least as high as `level` (high ≥ mid ≥ low). */
+export function waterAtLeast(level: WaterLevel, than: WaterLevel): boolean {
+  return WATER_LEVELS.indexOf(level) <= WATER_LEVELS.indexOf(than);
+}
+/**
+ * What a water floor is right now (TempleWaterFloor): 'dry' footing, 'flooded'
+ * (a passage: solid; a pool: deep water), 'afloat' (a pontoon you can walk on)
+ * or 'sunk' (a pontoon at the bottom of its shaft: a pit).
+ */
+export function waterFloorState(floor: TempleWaterFloor, level: WaterLevel): 'dry' | 'flooded' | 'afloat' | 'sunk' {
+  if (floor.kind === 'pontoon') return waterAtLeast(level, floor.floor) ? 'afloat' : 'sunk';
+  return waterLevelDry(level, floor.floor) ? 'dry' : 'flooded';
 }
 /**
  * A floor built at `floorLevel` is dry (walkable) when the water stands at or

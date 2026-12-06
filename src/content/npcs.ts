@@ -211,7 +211,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     serviceLabel: 'Arena training',
     summary: 'Runs trials, drills you with your companion, and helps you unlearn a point to spend again.',
     greeting: 'The bout is decided before the first strike, in every lap and drill you thought nobody saw.',
-    servicePreview: 'Kael offers raider trials, companion drills, and unlearning.',
+    servicePreview: 'Kael offers trials against the Hollow, companion drills, and unlearning.',
     availability: 'Open now — the first trial won each day pays an Elarium.',
     appearance: { portraitInitials: 'K', primaryColor: '#8b3d32', accentColor: '#ffd181', description: 'A scarred arena master in a red sash, forever counting someone’s footwork.' },
     interactionRadiusTiles: 2,

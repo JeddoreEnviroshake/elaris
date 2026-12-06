@@ -276,7 +276,7 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
     }
   }
   for (const [label, value] of [
-    ['Raider spawn delay', raid.spawnDelaySeconds],
+    ['Hollow spawn delay', raid.spawnDelaySeconds],
     ['Grace seconds', raid.graceSeconds],
     ['Exposure damage', raid.exposureDamagePerSecond],
     ['Exposure ramp', raid.exposureRampPerSecond],
@@ -287,13 +287,13 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
   // Only the raid night spawns raiders, so its own length is what the warning
   // window has to fit inside — a short fog night can no longer forbid a long one.
   if (raid.spawnDelaySeconds >= raid.dangerPhaseSecondsByThreat.raid) {
-    return `Raider spawn delay must be shorter than the ${DANGER_THREAT_NAMES.raid} danger phase`;
+    return `Hollow spawn delay must be shorter than the ${DANGER_THREAT_NAMES.raid} danger phase`;
   }
   if (raid.waveBaseSize > raid.waveMaxSize) return 'Wave base size cannot exceed the maximum wave size';
   if (raid.exposureDamagePerSecond > raid.exposureMaxDamagePerSecond) {
     return 'Exposure damage cannot start above its maximum';
   }
-  if (!['purifier-first', 'purifier-last', 'nearest', 'player-first'].includes(raid.targetPriority)) return 'Raider target priority is invalid';
+  if (!['purifier-first', 'purifier-last', 'nearest', 'player-first'].includes(raid.targetPriority)) return 'Hollow target priority is invalid';
 
   const storm = balance.storm;
   if (!storm) return `${DANGER_THREAT_NAMES.storm} values are missing`;
@@ -400,7 +400,7 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
     if (!nonNegativeInteger(blueprints.nodeTargets[kind])) return `${kind} per blueprint must be a non-negative whole number`;
   }
   for (const [label, value] of [
-    ['Raiders per blueprint', blueprints.raiderTarget],
+    ['Hollow per blueprint', blueprints.raiderTarget],
     ['Creature defeats per blueprint', blueprints.creatureTarget],
     ['Caches per storm', blueprints.stormCachesPerStorm],
     ['Blueprint fog multiplier', blueprints.fogRareMultiplierBps],
@@ -430,7 +430,7 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
   // source would silently stop producing while its counter kept resetting.
   const raiderWeightTotal = blueprints.raiderTierWeights.common
     + blueprints.raiderTierWeights.rare + blueprints.raiderTierWeights.epic;
-  if (raiderWeightTotal <= 0) return 'Raider tier weights cannot all be zero';
+  if (raiderWeightTotal <= 0) return 'Hollow tier weights cannot all be zero';
   const cacheWeightTotal = blueprints.stormCacheTierWeights.rare
     + blueprints.stormCacheTierWeights.epic + blueprints.stormCacheTierWeights.legendary;
   if (cacheWeightTotal <= 0) return 'Arcane cache tier weights cannot all be zero';

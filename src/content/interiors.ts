@@ -378,6 +378,28 @@ export function interiorDefinitionById(id: InteriorId): InteriorDefinition {
   return interior;
 }
 
+const MARA_HOME_INTERIOR: InteriorDefinition = {
+  ...interiorDefinitionById('weaponsmith-forge'),
+  props: [
+    { id: 'forge', prefab: 'forge', x: 5.05, y: 1.55, rotationDegrees: 0, scale: 0.86 },
+    { id: 'anvil', prefab: 'anvil', x: 5.35, y: 3.15, rotationDegrees: 0 },
+    { id: 'tool-rack', prefab: 'tool-rack', x: 1.02, y: 2.1, rotationDegrees: 90 },
+    { id: 'coal-barrel', prefab: 'barrel', x: 1.55, y: 1.18, rotationDegrees: 0, scale: 0.8 },
+    { id: 'stock', prefab: 'crate', x: 2.55, y: 1.18, rotationDegrees: 0 },
+  ],
+  hotspots: [
+    { id: 'mara-service', kind: 'service', label: 'Present a tool to Mara', npcId: 'mara-smith', service: 'weaponsmith', x: 3.85, y: 3.32 },
+    { id: 'inspect-anvil', kind: 'examine', label: 'Inspect anvil', text: 'The face is polished by years of deliberate blows.', x: 5.35, y: 3.15 },
+  ],
+  npcSpawns: [{ npcId: 'mara-smith', activity: 'hammering', x: 4.35, y: 2.65, facing: 'right' }],
+};
+
+export function townInteriorDefinition(building: TownBuildingDefinition): InteriorDefinition {
+  return building.areaKey === '0,0' && building.id === 'weaponsmith'
+    ? MARA_HOME_INTERIOR
+    : interiorDefinitionById(building.interiorId);
+}
+
 export function interiorDefinitionForBuilding(buildingId: TownBuildingId): InteriorDefinition {
   const interior = INTERIORS_BY_BUILDING.get(buildingId);
   if (!interior) throw new Error(`no interior for town building ${buildingId}`);

@@ -2,10 +2,47 @@ import * as THREE from 'three';
 import { worldLight } from './pointLightPool';
 import { Sculpt, type Point } from './characterSculpt';
 import { ELARIS_WEST_ENTRANCE } from '../content/townDefences';
+import { DOORWAY_HALF_WIDTH } from '../content/interiors';
+import { DOOR_HEIGHT } from '../simulation/wallStacking';
 
 const TIMBER = 0x443529, CUT_WOOD = 0x8c6e45, STONE = 0x777b6c, COPPER = 0x8a6944, BRASS = 0xc7ab6b;
 function box(s: Sculpt, at: Point, size: Point, color: number, rotation: Point = [0, 0, 0]): void {
   s.add(new THREE.BoxGeometry(...size), color, at, [1, 1, 1], rotation);
+}
+
+/** A bright threshold and an open-sided cover over the existing public bench. */
+export function buildMaraForgeEntrance(parent: THREE.Group, doorX: number, frontZ: number,
+  benchX: number, benchZ: number, lit: boolean): THREE.Material[] {
+  const root = new THREE.Group();
+  root.name = 'forge.threshold-and-workbench-canopy';
+  parent.add(root);
+  const stone = new Sculpt('compact'), timber = new Sculpt('compact'), copper = new Sculpt('compact');
+  for (const side of [-1, 1]) {
+    const x = doorX + side * (DOORWAY_HALF_WIDTH + .115);
+    for (let course = 0; course < 6; course++) {
+      box(stone, [x, .16 + course * .33, frontZ + .075], [.22, .32, .26], course % 2 ? 0x9b9580 : 0xaaa18a);
+    }
+    box(copper, [x, 1.63, frontZ + .216], [.09, .27, .04], lit ? BRASS : COPPER);
+  }
+  box(stone, [doorX, DOOR_HEIGHT + .115, frontZ + .095], [1.94, .23, .28], 0xa39a81);
+  for (let row = 0; row < 3; row++) {
+    for (const side of [-1, 1]) {
+      box(stone, [doorX + side * .43, .014, frontZ + .22 + row * .57], [.83, .044, .55],
+        (row + side) % 2 ? 0xa59b82 : 0x8a8772);
+    }
+  }
+  // Wall brackets leave the entire walking side of the bench free of posts.
+  for (const x of [benchX - .91, benchX + .76]) {
+    box(timber, [x, 1.97, frontZ + .28], [.11, .12, .61], TIMBER, [-.55, 0, 0]);
+    box(timber, [x, 2.25, frontZ + .50], [.11, .12, 1.18], TIMBER, [.14, 0, 0]);
+  }
+  const reach = benchZ - frontZ + .66;
+  box(copper, [benchX - .08, 2.36, frontZ + reach / 2], [2.18, .09, reach], 0x7f5c45, [.14, 0, 0]);
+  for (const x of [benchX - .8, benchX - .32, benchX + .16, benchX + .64]) {
+    box(copper, [x, 2.42, frontZ + reach / 2], [.035, .045, reach], COPPER, [.14, 0, 0]);
+  }
+  return [stone.finish(root, 'forge.doorway-stone'), timber.finish(root, 'forge.canopy-brackets'),
+    copper.finish(root, 'forge.copper-canopy')].map(mesh => mesh.material as THREE.Material);
 }
 
 /** A single merged surface per material, with all piers outside the saved gate. */

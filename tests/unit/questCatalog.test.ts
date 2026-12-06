@@ -1,3 +1,5 @@
+import { SPELL_SCROLL_IDS } from '../../src/content/spells';
+import { GLYPH_RECIPE_IDS } from '../../src/content/glyphs';
 import { describe, expect, it } from 'vitest';
 import { QUEST_DEFINITIONS } from '../../src/content/quests';
 import { craftArrows, craftTamingSnare } from '../../src/simulation/supplyCrafting';
@@ -12,13 +14,14 @@ import {
 describe('expanded quest catalog', () => {
   it('contains a unique quest for every permanent unlock across parallel lines', () => {
     const ids = QUEST_DEFINITIONS.map((quest) => quest.id);
-    expect(QUEST_DEFINITIONS).toHaveLength(282);
+    expect(QUEST_DEFINITIONS).toHaveLength(295);
     expect(new Set(ids).size).toBe(ids.length);
     // The unlock line covers what you place or equip and can reach by playing.
     // The handcraft consumables have quests in the crafting line instead, and
     // the variants have none at all by design: no quest can promise a recipe
-    // that only exists as a blueprint someone has to find.
-    const excluded = new Set<string>([...CONSUMABLE_BLUEPRINT_IDS, ...VARIANT_BLUEPRINT_IDS]);
+    // that only exists as a blueprint someone has to find. Spell scrolls are
+    // the same: found paper, never a quest reward.
+    const excluded = new Set<string>([...CONSUMABLE_BLUEPRINT_IDS, ...VARIANT_BLUEPRINT_IDS, ...SPELL_SCROLL_IDS, ...GLYPH_RECIPE_IDS]);
     const placeableOrEquippable = BLUEPRINT_ITEM_IDS.filter((id) => !excluded.has(id));
     for (const unlockId of placeableOrEquippable) expect(ids).toContain(`unlock-${unlockId}`);
     expect(new Set(QUEST_DEFINITIONS.map((quest) => quest.category))).toEqual(new Set([
@@ -34,12 +37,26 @@ describe('expanded quest catalog', () => {
 
     state.questProgress.areaKeysVisited.push('1,0');
     expect(questViews(state).find((quest) => quest.id === journey[0])?.complete).toBe(true);
+    expect(questViews(state).find((quest) => quest.id === journey[0])?.objective)
+      .toContain('grain untouched and its Elarium crate torn open');
     state.questProgress.areaKeysVisited.push('2,0');
     state.currentArea = { ...state.currentArea, key: '2,0', x: 2, name: 'Sylvaren', theme: 'forest' };
     expect(questViews(state).find((quest) => quest.id === journey[1])?.complete).toBe(true);
+    expect(questViews(state).find((quest) => quest.id === journey[1])?.objective)
+      .toContain('a pulse of Elarium magic');
     expect(questViews(state).find((quest) => quest.id === journey[2])?.complete).toBe(false);
     state.currentArea = { ...state.currentArea, key: '0,0', x: 0, name: 'Elaris', theme: 'elaris' };
     expect(questViews(state).find((quest) => quest.id === journey[2])?.complete).toBe(true);
+    expect(questViews(state).find((quest) => quest.id === journey[2])?.objective)
+      .toContain('A tremor follows every flash');
+
+    state.completedQuestIds.push('news-for-elaris');
+    state.restoration.fallenAtTick = 1;
+    state.currentArea = { ...state.currentArea, key: '2,0', x: 2, name: 'Sylvaren', theme: 'forest' };
+    expect(questViews(state).find((quest) => quest.id === journey[2])).toMatchObject({
+      complete: true,
+      objective: expect.stringContaining('north gate fell'),
+    });
   });
 
   it('tracks consumable crafting and sales as lifetime quest progress', () => {

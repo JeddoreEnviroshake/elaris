@@ -232,8 +232,13 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
   // Mount the tavern plaque high on the wall, above the awning and beside
   // the porch braces. Only the arena needs a freestanding signpost.
   const postMounted = building.id === 'arena';
+  const maraForge = building.id === 'weaponsmith' && building.areaKey === '0,0' && !ruined;
   sign.position.set(frame.signSide * (building.id === 'arena' ? 2.25 : building.id === 'tavern' ? .7 : 1.7),
     building.id === 'tavern' ? 2.79 : 1.96, .17);
+  if (maraForge) {
+    sign.position.set(0, 2.60, .23);
+    sign.scale.setScalar(.83);
+  }
   if (ruined) sign.rotation.z = .08;
   root.add(sign);
   const timber = new Sculpt('compact');

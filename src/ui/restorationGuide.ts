@@ -210,7 +210,7 @@ export class RestorationGuide {
     const heading = document.createElement('h2'); heading.textContent = 'Rebuild the town'; this.panel.append(heading);
     const intro = document.createElement('p');
     intro.textContent = `Each building rises in four stages. A stage needs its material and one Elarium, then the mortar sets until after the next danger phase. `
-      + `Elarium comes from commissions, strongboxes, temples, resident chapters and every 25 raiders. `
+      + `Earn Elarium from commissions, strongboxes, temples, resident chapters, and every 25 Hollow defeated. `
       + `In your bag: ${state.inventory.cornerstone} Elarium. Pieces left today: ${civicLaysLeftToday(state)}/${CIVIC_LAYS_PER_DAY}.`;
     this.panel.append(intro);
     this.renderCharterVote();

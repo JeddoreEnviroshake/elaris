@@ -10,7 +10,7 @@ import { npcServiceModel } from '../../src/presentation/npcServiceModel';
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { enterWorldArea } from '../../src/simulation/areas';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
-import { beginNpcFight, damageNpc } from '../../src/simulation/npcCombat';
+import { damageNpc } from '../../src/simulation/npcCombat';
 import { npcTownInterior } from '../../src/simulation/npcPresence';
 import { npcIsDead } from '../../src/simulation/npcConsequences';
 import { npcMissionConversationTarget, lyraMissionTarget } from '../../src/simulation/npcQuestLocations';
@@ -30,7 +30,7 @@ function killAtCurrentCounter(state: GameState, id: NpcId) {
   const building = TOWN_BUILDINGS.find(b => b.areaKey === state.currentArea.key && b.npcId === id)!;
   const hotspot = npcTownInterior(state, building)!.hotspots.find(p => p.kind === 'service' && p.npcId === id)!;
   state.player.x = Math.round((building.footprint.tileX + hotspot.x) * 16); state.player.y = Math.round((building.footprint.tileY + hotspot.y) * 16);
-  expect(beginNpcFight(state, id).ok).toBe(true); expect(damageNpc(state, id, 1000, 'hands').killed).toBe(true);
+  expect(damageNpc(state, id, 1000, 'hands').killed).toBe(true);
 }
 function ghostWorld(id: NpcId): GameState {
   const state = createInitialState(731); killAtCurrentCounter(state, id);

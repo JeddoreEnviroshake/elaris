@@ -152,6 +152,7 @@ function simpleDialogue(
   service: NpcService,
   welcome: string,
   returning: string,
+  journeyTopic?: { readonly label: string; readonly text: string },
 ): DialogueDefinition {
   const chapter = RESIDENT_CHAPTERS.find(chapter => chapter.npcId === npcId);
   // A reunion quest leader talks about it first, but only on its conversation steps.
@@ -159,6 +160,10 @@ function simpleDialogue(
   const protectionTalks = protection ? protection.steps.flatMap((step, index) => step.conversation ? [index] : []) : [];
   // Lyra keeps the Elaris shop; after the fall she studies beside Selene at Sylvaren.
   const lyraWhere = npcId === 'lyra-apprentice' ? 'elaris' as const : npcId === 'selene-arcanist' ? 'sylvaren' as const : null;
+  const goodbye: DialogueChoiceDefinition = { id: 'goodbye', label: 'Goodbye', action: { kind: 'close-dialogue' } };
+  const departures: readonly DialogueChoiceDefinition[] = journeyTopic
+    ? [{ id: 'ask-about-journey', label: journeyTopic.label, targetNodeId: 'journey' }, goodbye]
+    : [goodbye];
   return {
     id,
     npcId,
@@ -185,7 +190,7 @@ ${step.objective}`,
             { id: 'protection-progress', label: step.action,
               action: { kind: 'protection-restoration' as const, protection: protection.id, step: index } },
             { id: 'service', label: 'Show me your services', action: { kind: 'open-service', service } },
-            { id: 'goodbye', label: 'Goodbye', action: { kind: 'close-dialogue' } },
+            ...departures,
           ] };
       }) : []),
       ...(lyraWhere ? Array.from({ length: LYRA_TEMPLE_STEPS.length + 1 }, (_, index): DialogueNodeDefinition => {
@@ -200,7 +205,7 @@ ${step.objective}` : ''}`,
             ...(step?.conversation ? [{ id: 'lyra-temple-progress', label: step.conversation.action,
               action: { kind: 'lyra-temple' as const, step: index } }] : []),
             { id: 'service', label: 'Show me your services', action: { kind: 'open-service', service } },
-            { id: 'goodbye', label: 'Goodbye', action: { kind: 'close-dialogue' } },
+            ...departures,
           ] };
       }) : []),
       ...(chapter ? Array.from({ length: chapter.steps.length + 1 }, (_, index): DialogueNodeDefinition => {
@@ -210,17 +215,21 @@ ${step.objective}` : ''}`,
             ...(step?.conversation ? [{ id: 'resident-progress', label: step.action,
               action: { kind: 'resident-restoration' as const, resident: chapter.id, step: index } }] : []),
             { id: 'service', label: 'Show me your services', action: { kind: 'open-service', service } },
-            { id: 'goodbye', label: 'Goodbye', action: { kind: 'close-dialogue' } },
+            ...departures,
           ] };
       }) : []),
       { id: 'welcome', text: welcome, choices: [
         { id: 'service', label: 'Let us get to work', action: { kind: 'open-service', service } },
-        { id: 'goodbye', label: 'Goodbye', action: { kind: 'close-dialogue' } },
+        ...departures,
       ] },
       { id: 'returning', text: returning, choices: [
         { id: 'service', label: 'Show me your services', action: { kind: 'open-service', service } },
-        { id: 'goodbye', label: 'Goodbye', action: { kind: 'close-dialogue' } },
+        ...departures,
       ] },
+      ...(journeyTopic ? [{ id: 'journey', text: journeyTopic.text, choices: [
+        { id: 'service', label: 'Show me your services', action: { kind: 'open-service' as const, service } },
+        goodbye,
+      ] }] : []),
     ],
   };
 }
@@ -229,10 +238,14 @@ export const DIALOGUE_DEFINITIONS: readonly DialogueDefinition[] = [
   MARA_DIALOGUE,
   simpleDialogue('orin-stockhouse', 'orin-stockkeeper', 'farm',
     'Orin closes his ledger softly. “First time in the stockhouse? Meet every animal at its own pace. The records come second.”',
-    'Orin marks your return in the ledger. “The pens remember a calm visitor. Which record shall we review?”'),
+    'Orin marks your return in the ledger. “The pens remember a calm visitor. Which record shall we review?”',
+    { label: 'Ask about the blight',
+      text: 'Orin lays a black stalk beside a green one. “Same row. The black one grew closer to the old ward stone. I saw the crack flash and the crop fold over. The Tuftles heard something beneath it before I felt the ground shake. Take my account east to Selene. She knows what those stones were made to do.”' }),
   simpleDialogue('tavi-market', 'tavi-trader', 'market',
     'Tavi clears a space beside the brass scale. “New seller? We weigh the goods where both of us can see the tally.”',
-    'Tavi taps the open space on the counter. “Back with another bundle? Let us see what the road provided.”'),
+    'Tavi taps the open space on the counter. “Back with another bundle? Let us see what the road provided.”',
+    { label: 'Ask about the missing shipments',
+      text: 'Tavi opens the freight ledger. “One of Orin’s wagons turned up on the eastern road. Grain sacks still tied. One crate broken from the bottom, the Elarium gone. There was dirt in the splinters. Orin kept the loading list. Ask him what went out with that wagon.”' }),
   simpleDialogue('elowen-sanctuary', 'elowen-caretaker', 'church',
     'Elowen cups a hand around a small flame. “Your first quiet moment here asks nothing from you. Stay until your breathing settles.”',
     'Elowen recognizes you with a warm nod. “You found the sanctuary again. What would you strengthen today?”'),
@@ -241,10 +254,14 @@ export const DIALOGUE_DEFINITIONS: readonly DialogueDefinition[] = [
     'Garrick glances at your stance before your face. “Better footing than last time. Ready to make it precise?”'),
   simpleDialogue('lyra-magic-shop', 'lyra-apprentice', 'magic-shop',
     'Lyra lifts a crystal from its stand. Welcome to the Elaris magic shop! Browse even if your first staff is still a distant dream. A Magic Staff costs 3,000 coins; training and Arcane Study help you grow into its power. My teacher Selene keeps the Sylvaren Arcanum, two regions east.',
-    'Lyra opens a spellbook. Back for another glimpse, or ready to begin your studies? The staff display is always here to remind you what you are working toward.'),
+    'Lyra opens a spellbook. Back for another glimpse, or ready to begin your studies? The staff display is always here to remind you what you are working toward.',
+    { label: 'Ask about the Ward’s pulse',
+      text: 'Lyra taps twice on the table. “When the town Ward began to fail, it flashed and the floor shook one breath later. Same interval every time. The keystone under the Ward held enough Elarium to turn storms for a century. Think how far that pulse must have carried.”' }),
   simpleDialogue('selene-arcanum', 'selene-arcanist', 'magic-shop',
     'Selene stills the nearest floating page. “A new mind changes the room’s pattern. Stand inside the rune and let it learn you.”',
-    'The runes brighten before Selene turns. “They remember your cadence. Shall we continue the pattern?”'),
+    'The runes brighten before Selene turns. “They remember your cadence. Shall we continue the pattern?”',
+    { label: 'Ask about the cracked ward stone',
+      text: 'Selene sketches a circle with a bright fleck at its centre. “Every spell begins with Elarium. The old ward stones were cut to answer Elaris’s Ward. A cracked one lets the pulse loose. If the crops burned in a ring, the town Ward sent enough magic to reach Verdant Reach. Lyra needs to hear that.”' }),
   simpleDialogue('bram-tavern', 'bram-innkeeper', 'tavern',
     'Bram sets out a cup before you ask. “First visit buys you a welcome. The useful stories cost attention.”',
     'Bram points to the chair you used before. “Your seat survived. I have a better story for the person returning to it.”'),

@@ -1,4 +1,6 @@
 import type { BuildingDefinitionId, GameState, ToolDefinitionId } from './state';
+import { SPELL_SCROLL_IDS, type SpellScrollId } from '../content/spells';
+import { GLYPH_RECIPE_IDS, isFoundOnlyMagicPaper, type GlyphRecipeId } from '../content/glyphs';
 
 /**
  * What the player knows how to make.
@@ -29,7 +31,12 @@ export type BlueprintItemId =
   // The Magic Staff and the Willow Rod are bought from a keeper, never learned,
   // so they stay out.
   | Exclude<ToolDefinitionId, 'magic-staff' | 'willow-rod'>
-  | ConsumableBlueprintId;
+  | ConsumableBlueprintId
+  // Spell scrolls are paper too: carried, hunted, filed at a workbench. Filing
+  // one teaches its spell (registerCarriedBlueprint).
+  | SpellScrollId
+  // Glyph recipes (Phase 3b): found paper that teaches a glyph to craft.
+  | GlyphRecipeId;
 
 /**
  * Kept nameable on its own because the consumables are the one class of
@@ -71,6 +78,8 @@ export const BLUEPRINT_ITEM_IDS: readonly BlueprintItemId[] = [
   'garden-bed', 'woodlot-planter', 'war-table', 'turret',
   ...CONSUMABLE_BLUEPRINT_IDS,
   ...VARIANT_BLUEPRINT_IDS,
+  ...SPELL_SCROLL_IDS,
+  ...GLYPH_RECIPE_IDS,
 ];
 
 const BLUEPRINT_ITEM_ID_SET: ReadonlySet<string> = new Set(BLUEPRINT_ITEM_IDS);
@@ -91,6 +100,8 @@ export function knowsBlueprint(state: GameState, id: string): boolean {
 export function learnBlueprint(state: GameState, id: string): boolean {
   if (knowsBlueprint(state, id)) return false;
   state.unlockedItemIds.push(id);
+  // A spell scroll's spell is unlocked by the caller (registerCarriedBlueprint,
+  // storm caches): magicStatus cannot be imported here without a load cycle.
   return true;
 }
 
@@ -104,5 +115,6 @@ export function blueprintLockedReason(state: GameState, id: string): string | nu
 
 /** Blueprints the player has yet to learn, sorted so rolls stay reproducible. */
 export function unknownBlueprintIds(state: GameState): string[] {
-  return BLUEPRINT_ITEM_IDS.filter((id) => !knowsBlueprint(state, id)).sort();
+  // Spell scrolls are found, never sold or drafted, so they are not "blueprints left to learn".
+  return BLUEPRINT_ITEM_IDS.filter((id) => !isFoundOnlyMagicPaper(id) && !knowsBlueprint(state, id)).sort();
 }

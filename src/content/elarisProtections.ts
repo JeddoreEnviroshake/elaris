@@ -5,7 +5,7 @@ import type { ResidentStep, RestorationTarget } from './residentRestoration';
  * The reunion quests (elaris-protections-plan.md). When every core Elaris
  * building stands again, three quests open. Each restores one of the town's
  * protections inside the perimeter, for everyone, once its civic project is
- * complete: the walls keep raiders out, the Great Purifier keeps the fog out,
+ * complete: the walls keep the Hollow out, the Great Purifier keeps the fog out,
  * and the Ward keeps the Arcane Storm off.
  */
 export const PROTECTION_IDS = ['walls', 'purifier', 'shield'] as const;
@@ -64,22 +64,22 @@ const shieldWork = worksite(SHIELD_SITE, 'Ward of Elaris worksite');
 export const PROTECTION_CHAPTERS: readonly ProtectionChapter[] = [
   {
     id: 'walls', title: 'Hold the Line', leaderName: 'Garrick', npcId: 'garrick-armourer', civicId: 'elaris-walls',
-    restores: 'Raiders cannot enter Elaris or hunt anyone inside its walls.',
+    restores: 'The Hollow cannot enter Elaris or hunt anyone inside its walls.',
     site: WALLS_SITE, home: garrick,
-    completedText: 'Garrick drops the bar across the west gate and listens to it settle. “There. Every shop in this town is open, and not one of them is open to raiders.”',
+    completedText: 'Garrick drops the bar across the west gate and listens to it settle. “The Hollow can feel magic through stone. Let them feel it. Our gates go all the way down this time.”',
     steps: [
       { id: 'find', title: 'Open Doors, Open Walls', target: garrick, conversation: true,
         objective: 'Speak to Garrick at the Elaris armoury about the town’s defences.',
-        text: 'Garrick watches the street fill. “Every resident is home. Do you know what that makes Elaris? A larder with a broken fence. One in every three sections is down. I kept the old wall survey at Ironwatch. Bring it, and we build it right.”',
+        text: 'Garrick watches the street fill. “Every shop has its lights on again. I want the people inside to see morning. The old wall survey is at Ironwatch. I marked the ground where the Hollow came up.”',
         action: 'Help Garrick rebuild the walls', result: 'Garrick marks the old Ironwatch armoury counter on your map.' },
       { id: 'survey', title: 'The Old Survey', target: target('0,-3', 79, 73, 'Wall survey at the Ironwatch armoury counter'),
         objective: 'Recover the wall survey from the old armoury counter at Ironwatch, region 0, -3, X 79, Y 73.',
         text: 'A rolled survey sits under the counter, tied with a quartermaster’s cord.',
-        action: 'Recover the wall survey', result: 'The survey shows every fence section and gate, with Garrick’s notes on which ones the raiders tested first.' },
+        action: 'Recover the wall survey', result: 'Garrick marked old shafts beyond the north gate. His last note reads, “Three tremors. From all three, toward the Ward.”' },
       { id: 'breach', title: 'Where They Came Through', target: target('0,0', 104, 72, 'North gate breach'),
         objective: 'Walk the breach inside the north gate of Elaris, X 104, Y 72, and mark it against the survey.',
-        text: 'Claw marks and drag ruts run through the gap. This is where the raiders came in on the night of the fall.',
-        action: 'Mark the breaches on the survey', result: 'Every breach is marked. The north gate needs new fittings before anything else.' },
+        text: 'Deep claw marks point into town. The drag ruts run back out from the Ward’s footing. This is where the Breakers came in and the keystone went out.',
+        action: 'Mark the breaches on the survey', result: 'The survey now shows both routes. The north gate needs new fittings before anything else.' },
       { id: 'report', title: 'Iron for the Gates', target: garrick, conversation: true, cost: { 'iron-ore': 6 },
         objective: 'Bring the marked survey and 6 iron ore for the gate fittings to Garrick.',
         text: 'Garrick runs a thumb along your marks. “Good. Six ore will make the fittings. The rest is timber, stone and stubbornness.”',
@@ -91,7 +91,7 @@ export const PROTECTION_CHAPTERS: readonly ProtectionChapter[] = [
       { id: 'return', title: 'Hold the Line', target: wallsWork,
         objective: 'When the Elaris walls are fully rebuilt, bar the west gate with Garrick.',
         text: 'The last gate hangs true on its new hinges.',
-        action: 'Bar the gate', result: 'The walls of Elaris stand. Raiders cannot enter or hunt anyone inside them.' },
+        action: 'Bar the gate', result: 'The walls of Elaris stand. The Hollow cannot enter or hunt anyone inside them.' },
     ],
   },
   {
@@ -102,7 +102,7 @@ export const PROTECTION_CHAPTERS: readonly ProtectionChapter[] = [
     steps: [
       { id: 'find', title: 'The Cold Column', target: elowen, conversation: true,
         objective: 'Speak to Elowen at the Elaris chapel about the town’s purifier.',
-        text: 'Elowen looks toward the lane where the Great Purifier stood. “The first fog after the fall, I counted the masks twice. We had enough that night. We will not always. The filter pattern was carried to Stillwater with the records.”',
+        text: 'Elowen looks toward the lane where the Great Purifier stood. “The Ward went white, then the north gate gave way. The fog came later. I counted the masks twice that night. The filter pattern was carried to Stillwater with the names of the people we got out.”',
         action: 'Help Elowen restore the purifier', result: 'Elowen sends you to the Stillwater message board.' },
       { id: 'pattern', title: 'The Filter Pattern', target: target('-1,3', 78, 76, 'Stillwater Chapel message board'),
         objective: 'Find the purifier’s filter pattern at the Stillwater message board, region -1, 3, X 78, Y 76.',
@@ -130,23 +130,23 @@ export const PROTECTION_CHAPTERS: readonly ProtectionChapter[] = [
     id: 'shield', title: 'A Sky That Holds', leaderName: 'Lyra', npcId: 'lyra-apprentice', civicId: 'elaris-shield',
     restores: 'Arcane Storm strikes cannot land inside the walls of Elaris.',
     site: SHIELD_SITE, home: lyra,
-    completedText: 'Lyra watches the Ward hum against the clouds. “Selene said the old shield was a promise the sky had to keep. I think we just made it promise again.”',
+    completedText: 'Lyra watches the clouds pass over the Ward. “One steady note, held inside the ring. If the waystones pick up anything louder out past the trade roads, we’ll know where to look next.”',
     steps: [
       { id: 'find', title: 'The Broken Promise', target: lyra, conversation: true,
         objective: 'Speak to Lyra at the Elaris magic shop about the town’s old shield.',
-        text: 'Lyra holds up a scorched shard. “This was the Ward of Elaris. It turned the Arcane Storm aside for a hundred years, and it shattered the night the town fell. Selene kept the ward notes. If you bring them, I can work out how to raise it again.”',
+        text: 'Lyra holds up a scorched mounting pin. “The Ward turned storms aside for a hundred years. On the night it broke, the Hollow came straight for its keystone. Selene kept the original ward notes. We can use them to build a smaller focus that holds its charge inside the ring.”',
         action: 'Help Lyra raise the Ward', result: 'Lyra sends you to Selene’s Arcanum in Sylvaren.' },
       { id: 'notes', title: 'Selene’s Ward Notes', target: target('2,0', 78, 81, 'Ward notes at the Sylvaren Arcanum'),
         objective: 'Collect the ward notes at the Sylvaren Arcanum, region 2, 0, X 78, Y 81.',
-        text: 'A bundle of star charts and ring diagrams waits on the lectern, tied with Lyra’s name.',
-        action: 'Collect the ward notes', result: 'The notes say the Ward needs a focus tuned in the open, where old storm rings once touched the ground at Hollowmarch.' },
+        text: 'Selene’s diagrams show how the old temples ground excess magic through rings of dead stone. A copy of the north-shaft survey points to Rimegate Bastion, where the stolen keystone may still be pulsing.',
+        action: 'Collect the ward notes', result: 'The notes show how to tune a replacement focus in the open at Hollowmarch. The shaft survey marks Rimegate Bastion in your journal.' },
       { id: 'focus', title: 'Tuning the Focus', target: target('-2,-2', 83, 73, 'Old storm ground at Hollowmarch'), cost: { stone: 20 },
         objective: 'At the old storm ground in Hollowmarch, region -2, -2, X 83, Y 73, set 20 stone in a ring to tune the focus.',
-        text: 'The ground here is glassy where the old storms struck. The notes show a ring of stones around the focus.',
-        action: 'Set the stone ring and tune the focus', result: 'The focus hums and settles on one clear note. It is ready for Lyra.' },
+        text: 'The ground here is glassy where the old storms struck. With the focus set in its stone ring, each flare sinks into the ground.',
+        action: 'Set the stone ring and tune the focus', result: 'The pulses fade, leaving a steady glow inside the ring. Bring the contained focus to Lyra.' },
       { id: 'report', title: 'One Clear Note', target: lyra, conversation: true,
         objective: 'Bring the tuned focus and Selene’s notes to Lyra.',
-        text: 'Lyra listens to the focus with her eyes closed. “That’s it. That’s the note. Now it needs a pylon to sing from.”',
+        text: 'Lyra listens to the focus with her eyes closed. “That’s it. It’s drawing from the Elarium, and I can barely hear it from here. A pylon will let it turn the next storm above the roofs.”',
         action: 'Give Lyra the focus and the notes', result: 'Lyra hands you an Elarium. “Lay the footing in the south lane, between the market and the tavern.”' },
       { id: 'rebuild', title: 'The Pylon', target: shieldWork,
         objective: 'Lay a piece of the Ward of Elaris between the market and the tavern. Each stage needs its material and an Elarium.',
@@ -155,7 +155,7 @@ export const PROTECTION_CHAPTERS: readonly ProtectionChapter[] = [
       { id: 'return', title: 'A Sky That Holds', target: shieldWork,
         objective: 'When the Ward of Elaris is fully rebuilt, set the focus in its crown with Lyra.',
         text: 'The empty crown of the pylon waits for the focus.',
-        action: 'Set the focus and raise the Ward', result: 'The Ward of Elaris holds. Arcane Storm strikes cannot land inside the walls.' },
+        action: 'Set the focus and raise the Ward', result: 'The new Ward holds its Elarium charge inside the ring. Arcane Storm strikes cannot land inside the walls. The town’s waystones will carry word of its return.' },
     ],
   },
 ];

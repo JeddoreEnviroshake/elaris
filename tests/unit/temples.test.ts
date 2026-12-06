@@ -290,7 +290,8 @@ describe('Lyra’s temple chapter', () => {
     const report = new NpcDialogueController();
     expect(report.start(state, 'selene-arcanist').nodeId).toBe('lyra-temple-3');
     report.choose('lyra-temple-progress');
-    expect(state.elementalTemples.lyraStep).toBe(LYRA_TEMPLE_STEPS.length);
+    // The chapter carries on into the Fire Temple (fireTemple.test.ts).
+    expect(LYRA_TEMPLE_STEPS[state.elementalTemples.lyraStep]!.id).toBe('fire-seal');
   });
 });
 
@@ -430,8 +431,8 @@ describe('outer gates', () => {
     expect(state.elementalTemples.temples.fire.gateOpen).toBe(false);
     state.player.maxMana = 40; state.player.mana = 30; run.cast(80, 132);
     expect(state.elementalTemples.temples.fire.gateOpen).toBe(true);
-    // Through the gate, the interior waits for build step 6.
-    expect(enterTemple(state, 'fire').message).toContain('inner door is still sealed');
+    // Through the gate, the Fire Temple's grey version waits (fireTemple.test.ts).
+    expect(enterTemple(state, 'fire').ok).toBe(true);
   });
 
   it('Water: the door sits on an island about eight tiles of deep water past the causeway', () => {

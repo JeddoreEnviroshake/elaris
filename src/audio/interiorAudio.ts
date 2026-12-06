@@ -111,6 +111,7 @@ const DEFAULT_PROFILE: SoundscapeProfile = {
 const PROFILES: Readonly<Record<string, SoundscapeProfile>> = {
   'haunted-shop': { noiseCutoff: 250, noiseGain: .09, humFrequency: 47, humGain: .065, modulationHz: .07 },
   'interior-forge': { noiseCutoff: 1_450, noiseGain: 0.34, humFrequency: 58, humGain: 0.1, modulationHz: 2.4 },
+  'quiet-forge': { noiseCutoff: 480, noiseGain: 0.1, humFrequency: 58, humGain: 0.025, modulationHz: 0.15 },
   'interior-stockhouse': { noiseCutoff: 520, noiseGain: 0.2, humFrequency: 118, humGain: 0.035, modulationHz: 0.18 },
   'interior-market': { noiseCutoff: 980, noiseGain: 0.28, humFrequency: 164, humGain: 0.025, modulationHz: 0.46 },
   'interior-sanctuary': { noiseCutoff: 360, noiseGain: 0.1, humFrequency: 196, humGain: 0.07, modulationHz: 0.08 },

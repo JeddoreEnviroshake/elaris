@@ -41,7 +41,7 @@ export const LYRA_TEMPLE_STEPS: readonly LyraTempleStep[] = [
     id: 'faded', title: 'The Faded Weave', target: 'lyra',
     objective: 'Ask Lyra about the faded magic. Before the fall she keeps the Elaris magic shop; after it she studies with Selene at the Sylvaren Arcanum, region 2, 0.',
     conversation: {
-      text: 'Lyra turns a dull rune-stone over in her hands. “You felt it too. Fireball, Levitation, Shield: gone, as if someone pulled a thread out of the weave. The oldest texts speak of four temples at the corners of the world, each keeping one strand. Earth is first. Its heart still burns.”',
+      text: 'Lyra turns a dull rune-stone in her hands. “Elarium is the source of every spell. The four temples taught us how to draw different kinds of magic from the same stone. Fireball, Levitation and Shield have faded from our runes, but the old temple hearts still hold their power. Earth is first.”',
       action: 'Ask Lyra about the old temples',
       result: 'Lyra marks four temples on your map: Earth (region 3, 3), Fire (-3, -3), Water (-3, 3) and Air (3, -3). “Earth lets in anyone who can hold their breath in fog. Bring masks. More than you think. Then more.”',
     },
@@ -60,12 +60,69 @@ export const LYRA_TEMPLE_STEPS: readonly LyraTempleStep[] = [
     id: 'earth-report', title: 'A Strand Restored', target: 'lyra',
     objective: 'Show Lyra the Fireball.',
     conversation: {
-      text: 'Lyra steps back as the flame curls over your palm. “Fireball spends everything: every point of MP becomes damage. The Fire Temple in region -3, -3 is shut by a Cold-Iron Seal that only breaks under one blow of 30 or more.”',
+      text: 'Lyra steps back as flame curls over your palm. “The Molten Heart left some of its charge in you. The Hollow can sense it in the open, even when you’re between spells. They take in magic until their hunger quiets. Then it starts again.”',
       action: 'Show Lyra your Fireball',
-      result: 'Lyra writes 30 beside the Fire Temple on your map. “Fill your MP before you strike the seal, and stand close. Fire does not fly far.”',
+      result: 'Lyra marks the Cold-Iron Seal at the Fire Temple (region -3, -3). “One Fireball of 30 or more. Every point of MP becomes damage. Fill up and stand close. Fire does not fly far.”',
+    },
+  },
+  {
+    id: 'fire-seal', title: 'The Cold-Iron Seal', target: { areaKey: '-3,-3', tileX: 80, tileY: 134, label: 'Fire Temple gate' }, conversation: null,
+    objective: 'Break the Cold-Iron Seal on the Fire Temple gate in region -3, -3 with a Fireball of 30 or more. Fireball damage equals the MP it spends.',
+    completeWhen: temples => temples.temples.fire.gateOpen,
+  },
+  {
+    id: 'fire-updraft', title: 'The Unbanked Forge', target: { areaKey: '-3,-3', tileX: 80, tileY: 134, label: 'Fire Temple' }, conversation: null,
+    objective: 'Light the three furnaces, cross the Forge Floor, overheat and crack the Cinder Colossus, and take Levitation from the Updraft. Seals want exact heat: Bolt costs 2 MP if you need to come down.',
+    completeWhen: temples => temples.temples.fire.rewardClaimed,
+  },
+  {
+    id: 'fire-report', title: 'Lighter Than Air', target: 'lyra',
+    objective: 'Show Lyra that you can levitate.',
+    conversation: {
+      text: 'Lyra watches your feet lift. “The Forge used rings of stone to contain all that Elarium heat. I copied the pattern. It might let us draw enough power to keep a Ward standing without sending another flare across Elaris. Levitation costs 5 MP every second you hold it.”',
+      action: 'Show Lyra your Levitation',
+      result: 'Lyra marks the Water Temple (region -3, 3). “Its door is on an island eight tiles beyond the causeway. Fill your MP on the shore and do not stop halfway.”',
+    },
+  },
+  {
+    id: 'water-door', title: 'The Drowned Choir', target: { areaKey: '-3,3', tileX: 80, tileY: 112, label: 'Water Temple door' }, conversation: null,
+    objective: 'Levitate from the end of the causeway to the Water Temple door on its island in region -3, 3 (X 80, Y 112), and go in. Bring arrows: every valve inside turns on a shot.',
+    completeWhen: temples => temples.temples.water.entered,
+  },
+  {
+    id: 'water-bell', title: 'The Pressure Bell', target: { areaKey: '-3,3', tileX: 80, tileY: 112, label: 'Water Temple' }, conversation: null,
+    objective: 'Make the three Choir Stones sing, run the Drowned Nave, strand and wound the Tide Serpent three times, and take Shield from the Pressure Bell. Each arrow at a valve moves its water one level.',
+    completeWhen: temples => temples.temples.water.rewardClaimed,
+  },
+  {
+    id: 'water-report', title: 'The Bell’s Gift', target: 'lyra',
+    objective: 'Show Lyra your Shield.',
+    conversation: {
+      text: 'Lyra raps a knuckle on the shimmer around you, and it rings like the bell. “The Choir kept its water out with this. Ten MP, five seconds, and nothing touches you. The Air Temple’s storm never stops. This is the only way through it.”',
+      action: 'Show Lyra your Shield',
+      result: 'Lyra marks the Air Temple (region 3, -3). “The storm rings fall on the plateau without a pause. Raise your Shield at the edge of the field and walk straight to the door before it fades.”',
+    },
+  },
+  {
+    id: 'air-door', title: 'The Storm Crown', target: { areaKey: '3,-3', tileX: 80, tileY: 132, label: 'Air Temple door' }, conversation: null,
+    objective: 'Raise a Shield at the edge of the storm field in region 3, -3 and walk to the Air Temple door (X 80, Y 132) before it fades, then go in. Bring arrows and a few cloth masks.',
+    completeWhen: temples => temples.temples.air.entered,
+  },
+  {
+    id: 'air-crown', title: 'The Wind’s Own Spell', target: { areaKey: '3,-3', tileX: 80, tileY: 132, label: 'Air Temple' }, conversation: null,
+    objective: 'Climb the Storm Stair, light both Crown Stones, relight the four sockets in the Hall of the Four, bring down the Storm Sovereign and take Gale from the Storm Crown.',
+    completeWhen: temples => temples.temples.air.rewardClaimed,
+  },
+  {
+    id: 'air-report', title: 'The Crown’s Gift', target: 'lyra',
+    objective: 'Show Lyra your Gale.',
+    conversation: {
+      text: 'You dash across the room and the gust of it flips every page on Lyra’s desk. She laughs and does not pick them up. “Gale. Five tiles in a heartbeat, through a wall of wind as if it were a curtain. The old temples kept rooms behind walls like that, rooms for spells their makers had not given you yet.”',
+      action: 'Show Lyra your Gale',
+      result: 'Lyra pins all four sigils above her desk. “Every temple has one room you could not enter the first time: a vault under the Choking Deep, a slag hall in the Forge, a wind-sealed loft in the Choir. Go back with what you carry now.”',
     },
   },
 ];
 
 /** Shown by Lyra once the steps built so far are finished. */
-export const LYRA_TEMPLE_WAITING = 'Lyra traces the Fire Temple on her map. “Thirty, at least. When the seal breaks, tell me what waits behind it.”';
+export const LYRA_TEMPLE_WAITING = 'Lyra sorts the four sigils on her desk. “The temples have given you all they meant to. Their hidden rooms are still out there, and I have a shop to rebuild.”';

@@ -54,7 +54,7 @@ const GATHERABLE_RESOURCE_IDS: readonly GatherableResourceId[] = ['wood', 'stone
 const TARGET_LABELS: Readonly<Record<StrikeTarget, string>> = {
   tree: 'Tree → wood', stone: 'Stone → stone', metal: 'Metal → iron ore',
   plant: 'Plant → fiber', 'berry-bush': 'Berry Bush → fiber + berries',
-  raider: 'Raider (combat)', creature: 'Wild Creature (combat)',
+  raider: 'Hollow (combat)', creature: 'Wild Creature (combat)',
   structure: 'Structure (walls, facilities)',
 };
 
@@ -913,7 +913,7 @@ export class AdminPanel {
     const refreshBands = (): void => {
       bands.textContent = [
         ...RESOURCE_NODE_KINDS.map((kind) => `${TARGET_LABELS[kind]} ${band(blueprints.nodeTargets[kind])}`),
-        `raiders ${band(blueprints.raiderTarget)}`,
+        `Hollow ${band(blueprints.raiderTarget)}`,
         `creatures ${band(blueprints.creatureTarget)}`,
       ].join(' · ');
     };
@@ -924,7 +924,7 @@ export class AdminPanel {
         (v) => { blueprints.nodeTargets[kind] = v; refreshBands(); },
         0,
       )),
-      this.numberField('Raiders per blueprint', blueprints.raiderTarget, (v) => { blueprints.raiderTarget = v; refreshBands(); }, 0),
+      this.numberField('Hollow per blueprint', blueprints.raiderTarget, (v) => { blueprints.raiderTarget = v; refreshBands(); }, 0),
       this.numberField('Creature defeats per blueprint', blueprints.creatureTarget, (v) => { blueprints.creatureTarget = v; refreshBands(); }, 0),
       this.numberField('Jitter (basis points)', blueprints.jitterBps, (v) => { blueprints.jitterBps = v; refreshBands(); }, 0, 10_000),
     );
@@ -934,7 +934,7 @@ export class AdminPanel {
     this.content.appendChild(this.subheading('Rarity by region'));
     const rarityHelp = div({ margin: '0 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
     rarityHelp.textContent = 'Odds a node find comes out Rare rather than Common, in basis points where 100 is 1%. '
-      + 'Gathering never produces better than Rare however these are set — Epic comes from raiders and creatures, '
+      + 'Gathering never produces better than Rare however these are set — Epic comes from the Hollow and creatures, '
       + 'Legendary only from arcane storm caches. Poison fog multiplies the region value up to the maximum.';
     this.content.appendChild(rarityHelp);
     const rarity = this.grid();
@@ -978,9 +978,9 @@ export class AdminPanel {
     const raiderWeights = blueprints.raiderTierWeights;
     const cacheWeights = blueprints.stormCacheTierWeights;
     weights.append(
-      this.numberField('Raider · Common weight', raiderWeights.common, (v) => { raiderWeights.common = v; }, 0),
-      this.numberField('Raider · Rare weight', raiderWeights.rare, (v) => { raiderWeights.rare = v; }, 0),
-      this.numberField('Raider · Epic weight', raiderWeights.epic, (v) => { raiderWeights.epic = v; }, 0),
+      this.numberField('Hollow · Common weight', raiderWeights.common, (v) => { raiderWeights.common = v; }, 0),
+      this.numberField('Hollow · Rare weight', raiderWeights.rare, (v) => { raiderWeights.rare = v; }, 0),
+      this.numberField('Hollow · Epic weight', raiderWeights.epic, (v) => { raiderWeights.epic = v; }, 0),
       this.numberField('Arcane cache · Rare weight', cacheWeights.rare, (v) => { cacheWeights.rare = v; }, 0),
       this.numberField('Arcane cache · Epic weight', cacheWeights.epic, (v) => { cacheWeights.epic = v; }, 0),
       this.numberField('Arcane cache · Legendary weight', cacheWeights.legendary, (v) => { cacheWeights.legendary = v; }, 0),
@@ -1062,7 +1062,7 @@ export class AdminPanel {
     const timing = this.grid();
     timing.append(
       this.numberField('Safe phase (seconds)', raid.safePhaseSeconds, (v) => { raid.safePhaseSeconds = v; }, 1),
-      this.numberField('Raider spawn delay (seconds)', raid.spawnDelaySeconds, (v) => { raid.spawnDelaySeconds = v; }, 0),
+      this.numberField('Hollow spawn delay (seconds)', raid.spawnDelaySeconds, (v) => { raid.spawnDelaySeconds = v; }, 0),
       this.numberField('Grace before exposure (seconds)', raid.graceSeconds, (v) => { raid.graceSeconds = v; }, 0),
       this.numberField('Exposure HP/s at first', raid.exposureDamagePerSecond, (v) => { raid.exposureDamagePerSecond = v; }, 0),
       this.numberField('Exposure ramp HP/s', raid.exposureRampPerSecond, (v) => { raid.exposureRampPerSecond = v; }, 0),
@@ -1073,9 +1073,9 @@ export class AdminPanel {
     this.content.appendChild(this.subheading('Wave size'));
     const wave = this.grid();
     wave.append(
-      this.numberField('Raiders in the first wave', raid.waveBaseSize, (v) => { raid.waveBaseSize = v; }, 1),
-      this.numberField('Maximum raiders per wave', raid.waveMaxSize, (v) => { raid.waveMaxSize = v; }, 1),
-      this.numberField('Extra raiders per cycle (tenths)', raid.waveGrowthTenths, (v) => { raid.waveGrowthTenths = v; }, 0),
+      this.numberField('Hollow in the first wave', raid.waveBaseSize, (v) => { raid.waveBaseSize = v; }, 1),
+      this.numberField('Maximum regular Hollow per wave', raid.waveMaxSize, (v) => { raid.waveMaxSize = v; }, 1),
+      this.numberField('Extra Hollow per cycle (tenths)', raid.waveGrowthTenths, (v) => { raid.waveGrowthTenths = v; }, 0),
       this.numberField('Extra per Homestead Rating (tenths)', raid.waveRatingTenths, (v) => { raid.waveRatingTenths = v; }, 0),
       this.selectField('Target priority', raid.targetPriority, ['purifier-last', 'purifier-first', 'nearest', 'player-first'], (v) => {
         raid.targetPriority = v as RaidTargetPriority;
@@ -1085,7 +1085,7 @@ export class AdminPanel {
 
     this.renderArcaneStormValues();
 
-    this.content.append(this.heading('Raiders'));
+    this.content.append(this.heading('The Hollow'));
     for (const definition of RAIDER_DEFINITIONS) {
       const editable = this.draft.gameBalance.raiders[definition.kindId];
       const details = this.details(definition.displayName, `${editable.maxHp} HP · ${editable.damage} damage`);
@@ -1138,7 +1138,7 @@ export class AdminPanel {
       this.numberField('Turret shots when away', defense.turretAbsentRoundShots, (v) => { defense.turretAbsentRoundShots = v; }, 0),
       this.numberField('Your shot damage', defense.playerShotDamage, (v) => { defense.playerShotDamage = v; }, 0),
       this.numberField('Your shot cooldown (ticks)', defense.playerShotCooldownTicks, (v) => { defense.playerShotCooldownTicks = v; }, 1),
-      this.numberField('Raider aggro range (tiles)', defense.raiderAggroRangeTiles, (v) => { defense.raiderAggroRangeTiles = v; }, 1),
+      this.numberField('Hollow detection range (tiles)', defense.raiderAggroRangeTiles, (v) => { defense.raiderAggroRangeTiles = v; }, 1),
       this.numberField('Roamer leash (tiles)', defense.roamerLeashTiles, (v) => { defense.roamerLeashTiles = v; }, 1),
       this.numberField('Roamers per area', defense.roamersPerArea, (v) => { defense.roamersPerArea = v; }, 0),
       this.numberField('Roamer respawn (ticks)', defense.roamerRespawnTicks, (v) => { defense.roamerRespawnTicks = v; }, 1),
@@ -1178,7 +1178,7 @@ export class AdminPanel {
     const summary = div({ margin: '8px 0 0', opacity: '0.72', fontSize: '12px', lineHeight: '1.45' });
     help.textContent = 'Levels come from distance, never from your character level: every band of tiles out from '
       + 'the middle of an area adds one, and every ring of areas away from home adds more on top. '
-      + 'A creature or raider is stamped with its level when it spawns and keeps it — changing these '
+      + 'A creature or Hollow keeps the level it spawned with. Changing these values '
       + 'values re-ranks what generates next, not what is already standing in the world.';
     this.content.appendChild(help);
 

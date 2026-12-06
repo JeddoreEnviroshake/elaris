@@ -149,7 +149,7 @@ export const AUTHORED_WORLD_AREAS: readonly AuthoredWorldArea[] = [
     settlementName: 'Stillwater',
     mapLabel: 'STILLWATER',
     mapColor: '#9fc7e8',
-    summary: 'A chapel kept above the southern flood line by its caretakers.',
+    summary: 'The Lantern Causeway leads to a chapel above the flood line. Reedlights venture out at dusk.',
     signatureResource: 'marsh herbs',
   },
 ] as const;

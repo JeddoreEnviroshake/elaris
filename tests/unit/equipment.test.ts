@@ -40,8 +40,11 @@ function finishSearch(state: GameState) {
 
 describe('wearable equipment and permanent progression', () => {
   it('offers six slots with three distinct choices each and leaves new characters unmodified', () => {
-    expect(EQUIPMENT).toHaveLength(18); expect(new Set(EQUIPMENT.map(item => item.id)).size).toBe(18);
-    for (const slot of EQUIPMENT_SLOTS) expect(EQUIPMENT.filter(item => item.slot === slot)).toHaveLength(3);
+    // Three more are temple relics, found only in the temples' secret rooms.
+    const findable = EQUIPMENT.filter(item => !item.templeRelic);
+    expect(findable).toHaveLength(18); expect(new Set(EQUIPMENT.map(item => item.id)).size).toBe(21);
+    expect(EQUIPMENT.filter(item => item.templeRelic).map(item => item.id)).toEqual(['deepstone-greaves', 'slagforged-gauntlets', 'choirsilk-hood']);
+    for (const slot of EQUIPMENT_SLOTS) expect(findable.filter(item => item.slot === slot)).toHaveLength(3);
     const state = createInitialState(731); expect(state.equipment).toEqual([]); expect(state.equippedEquipment).toEqual({});
     expect(equipmentBonuses(state).armour).toBe(0);
   });

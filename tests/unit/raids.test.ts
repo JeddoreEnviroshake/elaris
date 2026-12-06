@@ -14,18 +14,22 @@ import { createOrdinaryState as createInitialState } from './helpers/ordinaryWor
 import {
   advanceRaid,
   blockingBoundary,
+  currentAreaRaidWave,
   damageRaider,
   firePlayerShot,
+  hollowAttraction,
   loadTurretAmmo,
   raidTargetGroups,
   raidTargets,
   raidWaveFor,
+  resolveAbsentBaseRaids,
   unloadTurretAmmo,
 } from '../../src/simulation/raids';
 import { DANGER_PHASE_SECONDS, isPlayerSheltered, SAFE_PHASE_SECONDS } from '../../src/simulation/survivalCycle';
 import { damageStructure, structureHp, structureMaxHp } from '../../src/simulation/gameplayCommands';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
 import { enclosedEnvironment } from './helpers/buildings';
+import { completeCivic } from './civicHelpers';
 
 /** Equip a crafted Bow. The bow is an ordinary tool now, not a durable flag. */
 function equipBow(state: { tools: any[]; equippedToolId: string | null }): void {
@@ -91,6 +95,43 @@ describe('raid wave composition', () => {
 
   it('holds the tougher kinds back until a base has survived a few rounds', () => {
     expect(new Set(raidWaveFor(99, '0,0', 0, 0, BALANCE))).toEqual(new Set(['scavenger']));
+  });
+
+  it('adds specialists around a stronger caster without replacing the regular wave', () => {
+    const state = baseState();
+    state.player.x = 46.5 * TILE_SIZE;
+    state.player.y = 40.5 * TILE_SIZE;
+    const ordinary = currentAreaRaidWave(state, 0);
+    state.unlockedMagic = ['lightning'];
+    expect(currentAreaRaidWave(state, 0)).toEqual(ordinary);
+
+    state.player.maxMana += 20;
+    expect(currentAreaRaidWave(state, 0)).toEqual([...ordinary, 'breaker', 'breaker']);
+    state.player.attributes.magic = 10;
+    state.player.mana = 0;
+    const reinforced = currentAreaRaidWave(state, 0);
+    expect(hollowAttraction(state)).toBe(3);
+    expect(reinforced.slice(0, ordinary.length)).toEqual(ordinary);
+    expect(reinforced.slice(ordinary.length)).toHaveLength(3);
+    expect(reinforced).toContain('stalker');
+    expect(reinforced.slice(ordinary.length).every((kind) => kind === 'breaker' || kind === 'stalker')).toBe(true);
+
+    advanceRaid(state);
+    expect(state.raidEmergences?.map((entry) => entry.kindId)).toEqual(reinforced);
+    expect(state.raidEmergences?.every((entry) => Math.abs(entry.x - state.player.x) <= 24 * TILE_SIZE)).toBe(true);
+  });
+
+  it('shields a caster from magical attraction inside rebuilt Elaris', () => {
+    const state = baseState();
+    state.restoration.fallenAtTick = 1;
+    state.player.x = 80.5 * TILE_SIZE;
+    state.player.y = 88.5 * TILE_SIZE;
+    state.player.maxMana += 30;
+    state.unlockedMagic = ['lightning'];
+    expect(hollowAttraction(state)).toBe(3);
+
+    completeCivic(state, 'elaris-walls');
+    expect(hollowAttraction(state)).toBe(0);
   });
 });
 
@@ -646,7 +687,7 @@ describe('the player’s shot', () => {
     state.inventory.arrow = 5;
     state.player.x = 40 * TILE_SIZE;
     state.player.y = 40 * TILE_SIZE;
-    expect(firePlayerShot(state)).toMatchObject({ ok: false, message: 'No raider in range' });
+    expect(firePlayerShot(state)).toMatchObject({ ok: false, message: 'No Hollow in range' });
   });
 
   it('shoots as far as the Bow’s Range global value allows', () => {
@@ -663,7 +704,7 @@ describe('the player’s shot', () => {
     target.x = Math.round(state.player.x + bowRangePx + 4 * TILE_SIZE);
     target.y = Math.round(state.player.y);
 
-    expect(firePlayerShot(state)).toMatchObject({ ok: false, message: 'No raider in range' });
+    expect(firePlayerShot(state)).toMatchObject({ ok: false, message: 'No Hollow in range' });
 
     state.gameBalance.tools.bow.rangePx = bowRangePx + 8 * TILE_SIZE;
 
@@ -698,6 +739,27 @@ describe('the player’s shot', () => {
 });
 
 describe('absent bases', () => {
+  it('keeps player magic local and covers absent bases inside the rebuilt walls', () => {
+    const state = baseState();
+    state.currentArea = { key: '1,0', x: 1, y: 0, name: 'Away', theme: 'forest', seed: 4 };
+    state.buildings = [];
+    state.restoration.fallenAtTick = 1;
+    state.visitedAreas['0,0'] = {
+      key: '0,0', x: 0, y: 0, name: 'Elaris', theme: 'elaris', seed: state.seed,
+      resourceNodes: [], wildCreatures: [], groundDrops: [], containers: [], raiders: [], buildings: purifiedBase(80, 88),
+    };
+    const untrained = structuredClone(state);
+    state.unlockedMagic = ['lightning'];
+    state.player.maxMana += 30;
+    const unprotected = structuredClone(state);
+    const reports = resolveAbsentBaseRaids(unprotected, 1);
+    expect(reports).toHaveLength(1);
+    expect(reports).toEqual(resolveAbsentBaseRaids(untrained, 1));
+
+    completeCivic(state, 'elaris-walls');
+    expect(resolveAbsentBaseRaids(state, 1)).toEqual([]);
+  });
+
   it('settles an off-screen base at the end of the round and reports its losses', () => {
     const state = baseState();
     state.currentArea = { key: '5,5', x: 5, y: 5, name: 'Away', theme: 'forest', seed: 4 };

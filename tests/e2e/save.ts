@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import type { GameState } from '../../src/simulation/state';
 
 /**
  * Read the persisted snapshot the way the app writes it. Browser tests used to
@@ -44,6 +45,26 @@ export async function releaseSaveWriter(page: Page): Promise<void> {
       request.onerror = () => { db.close(); reject(request.error); };
     });
   })).toBe(0);
+}
+
+/** Replace the local world snapshot before reloading a gameplay fixture. */
+export async function replaceSavedState(page: Page, state: GameState): Promise<void> {
+  await releaseSaveWriter(page);
+  await page.evaluate(async state => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(document.documentElement.dataset.worldDatabase ?? 'elaris:default', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('snapshots', 'readwrite');
+      const store = tx.objectStore('snapshots');
+      const request = store.get('current');
+      request.onsuccess = () => store.put({ ...request.result, state }, 'current');
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    });
+  }, state);
 }
 
 /** The saved state, or null before the first snapshot lands. */

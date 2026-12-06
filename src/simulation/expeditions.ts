@@ -10,6 +10,7 @@ import { coordinateHash } from './biomes';
 import { creditCoins } from './coins';
 import { addGroundDrop, tryAddResource, type CommandResult } from './gameplayCommands';
 import { BLUEPRINT_ITEM_IDS, knowsBlueprint, learnBlueprint } from './blueprintKnowledge';
+import { isFoundOnlyMagicPaper } from '../content/glyphs';
 import type { ExpeditionRouteId, ExpeditionState, GameState, ResourceId } from './state';
 
 /**
@@ -153,7 +154,8 @@ export function expeditionRewards(
 }
 
 function pickBlueprint(roll: number, unlockedItemIds: readonly string[]): string | null {
-  const candidates = BLUEPRINT_ITEM_IDS.filter((id) => !unlockedItemIds.includes(id)).slice().sort();
+  // Spell scrolls come only from their own pools, never from a creature's errand.
+  const candidates = BLUEPRINT_ITEM_IDS.filter((id) => !isFoundOnlyMagicPaper(id) && !unlockedItemIds.includes(id)).slice().sort();
   if (candidates.length === 0) return null;
   const index = Math.floor(roll * candidates.length);
   return candidates[Math.max(0, Math.min(candidates.length - 1, index))]!;

@@ -23,8 +23,10 @@ import { hasDiscoveredRegionalLandmark, regionalContractView, regionalMasteryVie
 import { waystoneDestinations, waystoneOriginView, type WaystoneTravelResult } from '../simulation/waystones';
 import { areaDisplayName, hasElarisFallen } from '../simulation/elarisFall';
 import { deathCacheView, type DeathCacheView } from '../simulation/deathCache';
-import { BEACON_COLOR, drawBeaconMarker, drawSiteMarker } from './mapMarkers';
+import { BEACON_COLOR, PASSAGE_COLOR, drawBeaconMarker, drawPassageMarker, drawSiteMarker } from './mapMarkers';
 import { commissionSiteTargets, discoveredSitesByArea, type SiteView } from '../presentation/siteViews';
+import { DUNGEONS } from '../content/dungeons';
+import { drawUndergroundMap, undergroundMapFor } from './undergroundMap';
 
 const CANVAS_SIZE = 1000;
 const MAP_INSET = 64;
@@ -58,6 +60,9 @@ export class WorldMapPanel {
   /** The bordered parchment frame; zoom scales all of it, like lifting the map closer. */
   private readonly mapFrame: HTMLDivElement;
   private readonly heading: HTMLDivElement;
+  private readonly title: HTMLHeadingElement;
+  private readonly subtitle: HTMLDivElement;
+  private readonly surfaceDetails: HTMLDivElement;
   private zoom = 1;
   private panX = 0;
   private panY = 0;
@@ -111,7 +116,7 @@ export class WorldMapPanel {
 
     const heading = document.createElement('div');
     this.heading = heading;
-    const title = document.createElement('h2');
+    const title = this.title = document.createElement('h2');
     title.id = 'large-world-map-title';
     title.textContent = 'The Lands of Elaris';
     Object.assign(title.style, {
@@ -120,7 +125,7 @@ export class WorldMapPanel {
       font: '700 clamp(18px, 4vw, 24px) "Trebuchet MS", system-ui, sans-serif',
       letterSpacing: '0.03em',
     } satisfies Partial<CSSStyleDeclaration>);
-    const subtitle = document.createElement('div');
+    const subtitle = this.subtitle = document.createElement('div');
     subtitle.textContent = 'Discovered regions, shelters, and the road home';
     Object.assign(subtitle.style, { marginTop: '2px', opacity: '0.7', fontSize: '12px' } satisfies Partial<CSSStyleDeclaration>);
     heading.append(title, subtitle);
@@ -204,6 +209,8 @@ export class WorldMapPanel {
       ['➤', 'You', '#fff4bd'],
       ['▰', 'Bed', '#d9b36c'],
       ['▲', 'Your cache', BEACON_COLOR],
+      ['∩', 'Cave entrance', PASSAGE_COLOR],
+      ['∩', 'Dungeon entrance', PASSAGE_COLOR],
       ['▧', 'Uncharted', '#cfbd94'],
     ] as const) {
       const item = document.createElement('span');
@@ -251,7 +258,9 @@ export class WorldMapPanel {
       fontSize: '11px',
     } satisfies Partial<CSSStyleDeclaration>);
 
-    this.dialog.append(header, mapFrame, legend, this.routeSummary, this.summary, this.regionCards, this.waystonePanel);
+    this.surfaceDetails = document.createElement('div');
+    this.surfaceDetails.append(legend, this.routeSummary, this.summary, this.regionCards, this.waystonePanel);
+    this.dialog.append(header, mapFrame, this.surfaceDetails);
     this.overlay.append(this.dialog);
     parent.append(this.overlay);
 
@@ -403,6 +412,19 @@ export class WorldMapPanel {
   private draw(): void {
     const ctx = this.context;
     ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    const underground = undergroundMapFor(this.state.currentArea.key);
+    this.title.textContent = underground?.name ?? 'The Lands of Elaris';
+    this.subtitle.textContent = underground
+      ? `➤ You  ·  ∩ Exit${underground.hasTreasure ? '  ·  ● Guards  ·  ▰ Treasure' : ''}${underground.hasBoss ? '  ·  ◆ Boss' : ''}`
+      : 'Discovered regions, shelters, and the road home';
+    const mapLabel = underground ? `${underground.name} map with your position and the exit${underground.hasBoss ? ', guards, boss, and treasure' : ''}`
+      : 'Large world map showing settlements, quest destinations, the player, discovered regions, player beds, and the beacon over any cache you dropped on defeat';
+    this.canvas.setAttribute('aria-label', mapLabel);
+    this.surfaceDetails.hidden = !!underground;
+    if (underground) {
+      drawUndergroundMap(ctx, underground, this.state, CANVAS_SIZE);
+      return;
+    }
     ctx.fillStyle = '#dec99a';
     ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
@@ -448,6 +470,14 @@ export class WorldMapPanel {
       if (area.key !== '0,0' && area.settlementName) this.drawSettlement(area, discovered.has(area.key));
     }
     if (discovered.has(SILVERFALL.areaKey)) this.drawSilverfall();
+    for (const { name, entrance, style } of DUNGEONS) {
+      if (!discovered.has(entrance.areaKey)) continue;
+      const [areaX, areaY] = entrance.areaKey.split(',').map(Number);
+      const x = this.areaLeft(areaX!) + (entrance.x + .5) / WORLD_TILES * CELL_WIDTH;
+      const y = this.areaTop(areaY!) + (entrance.y + .5) / WORLD_TILES * CELL_HEIGHT;
+      drawPassageMarker(ctx, x, y, 5);
+      this.drawMapLabel(name, x + 14, y + (style === 'cave' ? -12 : 12));
+    }
     for (const region of REGIONAL_IDENTITIES) this.drawRegionalLandmark(region.areaKey, discovered.has(region.areaKey));
     for (const [areaKey, views] of discoveredSitesByArea(this.state)) this.drawSites(areaKey, views);
     const journeys = questViews(this.state).filter(quest => !quest.complete && quest.mapAreaKey);

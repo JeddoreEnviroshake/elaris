@@ -41,7 +41,7 @@ export const POTIONS: Readonly<Record<PotionId, PotionDefinition>> = {
 
 export const TOWN_SUPPLY_DEFINITIONS: Readonly<Record<TownSupplyId, TownSupplyDefinition>> = {
   cornerstone: { label: 'Elarium', weightHundredths: 300, sellPrice: 0,
-    codex: 'A shard of the old town’s foundation, scattered in the fall. Every piece laid in Elaris needs one.' },
+    codex: 'Elarium holds the power behind every spell. Shards of Elaris’s old foundations scattered in the Fall. Each piece laid to rebuild Elaris needs one.' },
   'minor-health-potion': { label: 'Minor Health Potion', weightHundredths: 50, sellPrice: 10,
     codex: 'Restores a third of your health at once. Garrick sells them.' },
   'minor-stamina-potion': { label: 'Minor Stamina Potion', weightHundredths: 50, sellPrice: 8,

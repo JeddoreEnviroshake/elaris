@@ -14,7 +14,10 @@ import { townBuildingShell } from '../content/interiors';
 import { QuaterniusArt, buildStyledSettlement, settlementModules, settlementWallHeight } from './quaterniusArt';
 import { batchArchitecture } from './architectureBatch';
 import { finishRoof } from './visualDirection';
-import { buildForgeCraft, buildWoodlandGate } from './woodlandLandmarks';
+import { buildForgeCraft, buildMaraForgeEntrance, buildWoodlandGate } from './woodlandLandmarks';
+import { elarisPublicWorkbenchCenterPx } from '../simulation/elarisWorkbench';
+import { isMaraForgeLit } from '../simulation/elarisFall';
+import { TILE_SIZE } from '../config/platform';
 import { buildUnderstory } from './woodlandUnderstory';
 import { REGIONAL_ART } from './regionalPalette';
 import { paintMeadow } from './meadowTexture';
@@ -327,15 +330,13 @@ export class TownEntrance {
       add(piece.key, piece.x, piece.y, piece.z, piece.height, piece.rotation ?? 0,
         piece.width === undefined ? undefined : {width: piece.width});
     }
-    let lining: THREE.Group | null = null;
-    if (!ruined) {
-      add('entrance.roof',0,wallHeight-.05,0,2.1,0,{width:width+.65,depth:depth+.7});
-      lining = addRoofUnderside(group, width + .63, depth + .68, wallHeight - .06);
-    }
+    add('entrance.roof',0,wallHeight-.05,0,2.1,0,{width:width+.65,depth:depth+.7});
+    const lining = addRoofUnderside(group, width + .63, depth + .68, wallHeight - .06);
     add('entrance.vine',-width/2-.08,.3,.55,1.7,-Math.PI/2);
     add('entrance.wagon',-1.45,0,-depth/2-.7,.95,Math.PI/2);
     const doorAlong = shell.door.along - shell.tilesWide / 2;
-    add('town.lantern',doorAlong+1.05,1.62,depth/2+.25,.6);
+    const lit = isMaraForgeLit(this.state);
+    if (lit) add('town.lantern',doorAlong+1.18,1.83,depth/2+.24,.6);
     // The foundation's top is flush with the room floor.
     const foundation = new THREE.Mesh(new THREE.BoxGeometry(width+.14,.18,depth+.14),
       new THREE.MeshStandardMaterial({color:0x68675a,roughness:1}));
@@ -344,12 +345,15 @@ export class TownEntrance {
     const recess = new THREE.Mesh(new THREE.BoxGeometry(.85,.78,.12), new THREE.MeshStandardMaterial({color:0x231d18,roughness:1}));
     recess.position.set(-2.03,.7,depth/2+.13); group.add(recess);
     const coals = new THREE.Mesh(new THREE.PlaneGeometry(.61,.39),new THREE.MeshStandardMaterial({
-      color:0xd97838,emissive:0xff6b20,emissiveIntensity:ruined?0:2.5,roughness:1}));
+      color:lit ? 0xd97838 : 0x312b27,emissive:0xff6b20,emissiveIntensity:lit ? 2.5 : 0,roughness:1}));
+    coals.name = 'forge.street-coals';
     coals.position.set(-2.03,.48,depth/2+.2); group.add(coals);
-    this.forgeGlow.position.set(-2.03,1,depth/2+.65); this.forgeGlow.userData.lit=!ruined; group.add(this.forgeGlow);
-    this.smoke.visible=!ruined;
+    this.forgeGlow.position.set(-2.03,1,depth/2+.65); this.forgeGlow.userData.lit=lit; group.add(this.forgeGlow);
+    this.smoke.visible=lit;
     this.smokeOrigin.set(group.position.x+1.9,6.18,group.position.z-.75);
-    const craftMaterials = buildForgeCraft(group, depth, ruined);
+    const bench = elarisPublicWorkbenchCenterPx();
+    const craftMaterials = [...buildForgeCraft(group, depth, false), ...buildMaraForgeEntrance(group, doorAlong, depth / 2,
+      bench.x / TILE_SIZE - group.position.x, bench.y / TILE_SIZE - group.position.z, lit)];
     const architecture = new THREE.Group(); architecture.name = 'architecture.shell'; group.add(architecture);
     for (const {key,height,fit,placements} of modules.values()) {
       if (placements.length === 1) {
@@ -368,13 +372,9 @@ export class TownEntrance {
     }
     const models = await Promise.allSettled(jobs);
     const materials = new Set<THREE.Material>(craftMaterials);
-    lining?.traverse(child => { if (child instanceof THREE.Mesh && child.material instanceof THREE.Material) materials.add(child.material); });
+    lining.traverse(child => { if (child instanceof THREE.Mesh && child.material instanceof THREE.Material) materials.add(child.material); });
     for (const result of models) {
       if(result.status==='rejected') { console.warn('[3d] Unable to load forge module', result.reason); continue; }
-      if (ruined) result.value.traverse(child => {
-        if (child instanceof THREE.Mesh) for (const material of Array.isArray(child.material) ? child.material : [child.material])
-          if (material instanceof THREE.MeshStandardMaterial) material.color.multiplyScalar(.48);
-      });
     }
     for (const material of batchArchitecture(architecture)) materials.add(material);
     materials.add(foundation.material); materials.add(recess.material); materials.add(coals.material);

@@ -22,11 +22,12 @@ a useful service, and a visible piece of the town.
 
 ## Permanent resident deaths — November 21, 2026
 
-The player may deliberately start a fight through a resident's conversation.
-All nine named NPCs can defend themselves and die permanently in that saved
-world. Death follows their identity through travel, reloads, the fall and
-restoration; neither their refuge nor a restored shop spawns a replacement.
-Ordinary conversation and untargeted combat cannot accidentally harm a resident.
+Start a fight by targeting a resident with the normal combat controls or
+landing a projectile in their room. The first damaging hit makes them hostile.
+Named NPCs have 200–450 HP and retaliate while the player stays in their room.
+Death follows their identity through travel, reloads, the fall and restoration.
+Their refuge and restored shop never spawn a replacement. The talk prompt at
+the counter still opens conversation.
 
 A killed resident disappears until Elaris falls. Their ghost then offers the
 same unfinished chapter in their original Elaris shop, replacing conversations
@@ -82,6 +83,36 @@ chapters become playable through the existing ghosts automatically.
 Restoration should be earned through varied quests. Material deliveries can
 support rebuilding, but each questline also needs a personal or adventurous
 objective. Avoid making every resident require the same delivery checklist.
+
+## The Hollow and Elarium
+
+Elarium is the source of magic. The old temples learned to draw different
+spells from it. Elaris concentrated it in a single keystone underneath the
+Ward. When the Ward cracked, its pulses scorched the crops around old ward
+stones. The Hollow can sense those pulses from their underground nests. Magic
+fills their void for a while, and the hunger always returns.
+
+- **Opening.** Tavi's missing shipment, Orin's blight and Selene's warning lead
+  back to Elaris. The Ward flares, the Hollow dig through the old vents and
+  force the north gate, then haul the keystone back underground. The journal
+  and resident accounts let players reconstruct the attack after the Fall.
+- **Investigation.** Tavi's dispatch book points to the drained brood beds in
+  Glowstone Cave. A survey in Southwatch Vault traces Stalker routes and the
+  shafts to Rimegate Bastion. At Rimegate, clear the Rimehorn and ground the
+  stolen keystone. These discoveries also work out of sequence, and each
+  resident still has a personal route to reopening their shop.
+- **Magic and raids.** Lyra explains the Hollow's hunger as the temple hearts
+  increase the player's power. Stronger spellcasters draw more Hollow and
+  encounter specialized attackers earlier on raid nights.
+- **Hollow combat.** Scavengers are knee-high diggers, Stalkers are long-limbed
+  flankers, and Breakers tower over the player. Spitters swell their throats
+  before firing a straight Elarium shard that walls can stop. The `?hollowRaid=1`
+  practice round brings up all four in one night with Hollow nameplates hidden.
+- **Reunion and beyond.** Lyra's existing Ward quest uses the temples' grounding
+  pattern to tune a contained replacement focus at Hollowmarch. The rebuilt
+  walls, purifier and Ward restore Elaris's sanctuary. Grounding the keystone
+  and restoring the town let players follow a reply beyond the charted roads
+  through the Cinderpost Waystone. Regional commissions continue from Elaris.
 
 ## Proposed resident questlines
 

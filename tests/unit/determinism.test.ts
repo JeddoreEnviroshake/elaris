@@ -13,6 +13,8 @@ function reorderedCopy(state: GameState): GameState {
     elementalTemples: structuredClone(state.elementalTemples),
     unlockedMagic: [...state.unlockedMagic],
     equippedMagic: [...state.equippedMagic],
+    spellMastery: structuredClone(state.spellMastery),
+    glyphStash: { ...state.glyphStash },
     spellField: structuredClone(state.spellField),
     onboarding: structuredClone(state.onboarding),
     restoration: structuredClone(state.restoration),
