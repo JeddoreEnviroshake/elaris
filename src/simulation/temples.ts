@@ -5,7 +5,7 @@ import { TILE_SIZE } from '../config/platform';
 import { dungeonForInstance } from '../content/dungeons';
 import { npcIsDead } from './npcConsequences';
 import { npcCanGiveMissions, lyraMissionTarget, nearNpcMissionTarget } from './npcQuestLocations';
-import { LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
+import { LYRA_SHOP_REBUILD, LYRA_SHOP_RETURN, LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
 import {
   BOSS_DEFEATED, BOSS_FOG, BOSS_ISLANDS, BOSS_WHOLE, PUSH_BLOCK_COOLDOWN_TICKS,
   type TemplePartDefinition, type TemplePartDefinitionOf, type TemplePartState, type TemplePartStateOf,
@@ -17,7 +17,7 @@ import {
 } from '../content/temples';
 import type { TempleWaterFloor } from '../content/templeParts';
 import { saveCurrentArea, restoreVisitedArea } from './areas';
-import { hasElarisFallen } from './elarisFall';
+import { hasElarisFallen, isCivicRebuilt } from './elarisFall';
 import { equippedTool } from './gameplayCommands';
 import { reconcileResourceStacks } from './inventoryStacks';
 import { CORNERSTONE_REWARDS } from '../content/civicBuild';
@@ -1231,7 +1231,10 @@ export function reconcileLyraChapter(state: GameState): boolean {
   if (!npcCanGiveMissions(state, 'lyra-apprentice')) return false;
   const temples = state.elementalTemples;
   let changed = false;
-  for (let step = LYRA_TEMPLE_STEPS[temples.lyraStep]; step && step.completeWhen?.(temples); step = LYRA_TEMPLE_STEPS[temples.lyraStep]) {
+  for (let step = LYRA_TEMPLE_STEPS[temples.lyraStep]; step; step = LYRA_TEMPLE_STEPS[temples.lyraStep]) {
+    const done = step.id === LYRA_SHOP_REBUILD
+      ? hasElarisFallen(state) && isCivicRebuilt(state, 'magic-shop') : step.completeWhen?.(temples);
+    if (!done) break;
     temples.lyraStep += 1; changed = true;
   }
   return changed;
@@ -1246,16 +1249,25 @@ export function performLyraTempleAction(state: GameState, step: number): TempleR
   const temples = state.elementalTemples;
   const current = LYRA_TEMPLE_STEPS[temples.lyraStep];
   if (!current || step !== temples.lyraStep || !current.conversation) return { ok: false, message: 'That part of Lyra’s chapter is already finished or is not ready yet.' };
+  const homecoming = current.id === LYRA_SHOP_RETURN;
+  const ghost = npcIsDead(state, 'lyra-apprentice');
   const target = lyraMissionTarget(state, step);
-  if (state.pendingRespawn || npcIsDead(state, 'lyra-apprentice') && target && !nearNpcMissionTarget(state, target))
-    return { ok: false, message: 'Speak to Lyra’s ghost inside the old Elaris magic shop.' };
+  if (state.pendingRespawn) return { ok: false, message: 'Recover before speaking to Lyra.' };
+  if (homecoming && (!hasElarisFallen(state) || !isCivicRebuilt(state, 'magic-shop')))
+    return { ok: false, message: 'Finish rebuilding the Elaris Magic Shop first.' };
+  if ((ghost || homecoming) && (!target || !nearNpcMissionTarget(state, target)))
+    return { ok: false, message: ghost ? 'Speak to Lyra’s ghost inside the Elaris magic shop.' : 'Speak to Lyra inside the rebuilt Elaris magic shop.' };
   temples.lyraStep += 1;
   reconcileLyraChapter(state);
+  if (homecoming) {
+    grantCornerstone(state, CORNERSTONE_REWARDS.chapterComplete);
+    if (ghost) return { ok: true, message: 'Lyra’s ghost lights the four sigils. The restored shop stands in her memory.' };
+  }
   return { ok: true, message: current.conversation.result };
 }
-/** Where Lyra is: her Elaris shop before the fall, Selene's Arcanum after it. */
+/** Lyra studies in Sylvaren while displaced and returns when her shop stands. */
 export function lyraLocation(state: GameState): 'elaris' | 'sylvaren' {
-  return hasElarisFallen(state) && !npcIsDead(state, 'lyra-apprentice') ? 'sylvaren' : 'elaris';
+  return hasElarisFallen(state) && !isCivicRebuilt(state, 'magic-shop') && !npcIsDead(state, 'lyra-apprentice') ? 'sylvaren' : 'elaris';
 }
 
 export interface TempleMapMarker {
@@ -1334,6 +1346,7 @@ function reportPartChanges(state: GameState, layout: TempleLayout, parts: Record
     const chamber = layout.chambers.find(entry => entry.progress?.parts.includes(def.id));
     const counted = chamber?.progress ? ` (${chamber.progress.parts.filter(id => conditionTermMet(id, parts, tick)).length} / ${chamber.progress.parts.length} ${chamber.progress.label})` : '';
     if (def.kind === 'door' || def.kind === 'shortcut-door') pushTempleEvent(state, now ? `${label || 'A door'} opens.` : `${label || 'A door'} closes again.`);
+    else if (def.kind === 'bridge' && def.when.all.includes(BOSS_WHOLE)) continue; // The boss already announces the arena collapse.
     else if (def.kind === 'bridge' && def.latch === false) pushTempleEvent(state, now ? `The lava crusts over: ${Math.round(crustTicks(layout, def) / TICKS_PER_SECOND)} s to cross.` : 'The crust melts back into lava.');
     else if (def.kind === 'bridge' && now) pushTempleEvent(state, `${label || 'A bridge'} lowers across the chasm.`);
     else if (def.kind === 'brazier' && !now) pushTempleEvent(state, `${label || 'A brazier'} goes dark${counted}.`);

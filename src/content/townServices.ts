@@ -27,12 +27,15 @@ export const TOWN_RESOURCE_STOCK: Readonly<Partial<Record<NpcService, readonly R
   farm: ['taming-snare', 'reinforced-snare'],
 };
 
-/** Each core counter's potion. The greater potions belong to the districts. */
+/** Each core counter's ordinary potion. */
 export const TOWN_POTION_STOCK: Readonly<Partial<Record<NpcService, PotionId>>> = {
   church: 'minor-stamina-potion',
   armoury: 'minor-health-potion',
   'magic-shop': 'minor-mana-potion',
 };
+
+export const LYRA_ELEMENTAL_POTION = 'greater-mana-potion';
+export const LYRA_ELEMENTAL_MATERIALS = ['arcane-dust', 'lens'] as const satisfies readonly ResourceId[];
 
 /** Kael: companion drills. Each session adds bond XP; the price climbs with the bond. */
 export const KAEL_DRILL_COST_PER_BOND_LEVEL = 60;

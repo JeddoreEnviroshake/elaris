@@ -94,21 +94,25 @@ export function finishRouteSurface(material: THREE.MeshStandardMaterial, options
         vec4 routeDetail=vec4(.5,.5,1.,.95);
         if(routeMix>.001){
           vec4 routePigment=textureGrad(uRouteColour,routeAtlasUv,routeDx,routeDy);
-          vec3 routeColour=routePigment.rgb*(.88+routeNoise(vRoutePosition.xz*.19)*.24)*routePigment.a;
-          ${kind === 'ground' ? `float soilPatch=smoothstep(.58,.82,routeNoise(vRoutePosition.xz*.18));
-            routeColour*=mix(vec3(1.),vec3(1.2,.83,.74),soilPatch*.6);` : ''}
+          float patchLight=.72+routeNoise(vRoutePosition.xz*.19)*.52;
+          vec3 routeColour=routePigment.rgb*patchLight*routePigment.a;
+          ${kind === 'ground' ? `float soilPatch=smoothstep(.55,.82,routeNoise(vRoutePosition.xz*.32));
+            routeColour*=mix(vec3(.80,1.,.81),vec3(1.34,.96,.63),soilPatch*.85);` : ''}
           ${kind === 'ground' && bounded && shader.uniforms.uWoodlandSurface ? `
-            float shoulder=smoothstep(.32,.58,texture2D(uWoodlandSurface,vMeadow/160.).r+(routeNoise(vRoutePosition.xz*2.1)-.5)*.06);
+            vec2 vergeMask=texture2D(uWoodlandSurface,vMeadow/160.).rg;
+            float shoulder=smoothstep(.26,.56,vergeMask.r+(routeNoise(vRoutePosition.xz*2.1)-.5)*.17);
             vec4 shoulderGravel=textureGrad(uRouteColour,routeAtlasUv+vec2(.5,0.),routeDx,routeDy);
-            routeColour=mix(routeColour,shoulderGravel.rgb*shoulderGravel.a*(.88+routeNoise(vRoutePosition.xz*.19)*.24),shoulder);` : ''}
+            routeColour=mix(routeColour,shoulderGravel.rgb*shoulderGravel.a*patchLight,shoulder);
+            routeColour*=1.-.46*vergeMask.g;` : ''}
           ${kind === 'rock' ? `float moss=(1.-smoothstep(.25,2.6,vRoutePosition.y))*smoothstep(.30,.72,routeNoise(vRoutePosition.xz*.43));
             routeColour=mix(routeColour,vec3(.13,.19,.085),moss*.48);` : ''}
-          ${kind === 'paving' ? 'routeColour*=mix(vec3(.73,.83,.64),vec3(1.),routePigment.a);' : ''}
+          ${kind === 'gravel' && bounded && shader.uniforms.uWoodlandSurface ? 'routeColour*=1.-.53*roadSurface.g;' : ''}
+          ${kind === 'paving' ? 'routeColour*=mix(vec3(.37,.52,.38),vec3(.97,.99,1.),routePigment.a);' : ''}
           #ifdef USE_COLOR
             routeColour*=vColor.rgb;
           #endif
           diffuseColor.rgb=mix(diffuseColor.rgb,routeColour,routeMix);
-          ${kind === 'gravel' && bounded && shader.uniforms.uWoodlandSurface ? `float wornEdge=texture2D(uWoodlandSurface,vRoadWorld/160.).r;
+          ${kind === 'gravel' && bounded && shader.uniforms.uWoodlandSurface ? `float wornEdge=roadSurface.r;
             diffuseColor.a*=mix(1.,smoothstep(.43,.58,wornEdge+(routeNoise(vRoutePosition.xz*2.1)-.5)*.09),routeMix);` : ''}
           ${physical ? 'routeDetail=textureGrad(uRouteSurface,routeAtlasUv,routeDx,routeDy);' : ''}
         }`);

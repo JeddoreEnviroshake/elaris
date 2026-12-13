@@ -1,5 +1,81 @@
 # Elaris development checkpoint
 
+## First person is the standard view — December 13, 2026 (deployed)
+
+First person is now the one standard view for every player and admin. The
+Admin panel's "Overhead (admin)" switch is gone (`FirstPersonHud` toggle,
+`AdminPanel.mountViewControl` and `FirstPersonView.toggle` deleted), and no
+view preference is saved: the retired keys `elaris.viewMode` and
+`elaris.adminViewMode` are cleared on load. Third person stays as the zoom-out
+sub-mode of first person. The overhead render path remains only as a test
+fixture for older browser/perf specs: they seed `elaris.testViewMode` or call
+`firstPersonView.setRequested`, which the game itself never does. Design, test
+and polish every new feature for first person only.
+
+Deployed to https://elaris-abb6d.web.app with Firebase Hosting only, from the
+whole working tree (all pending changes since the Phases 7–8 deploy), no
+commit. Save schema 144 / content 114, unchanged. Live entry
+`index-BIP7kCbI.js` matches `dist` (SHA-256
+`2188B862701672F819390DA2C13874A42C24695318E4151570A7B77471A62E4A`) and the
+live service worker precaches it. All 1,979 unit tests, the production build
+and the HUD e2e spec (6/6) passed. Choose **Save & update** on the phone.
+
+## Graphics Phases 7–8 — December 13, 2026 (deployed)
+
+Motion (stride-linked arm/cloak/tail swing, creature wind-ups, impact sparks,
+grass bending away from the player) and the interface pass (HUD compass and
+objective strip, map frame, bag weight meter, spellbook school colours, 25
+resident portraits in `public/assets/residents/`) are live on Firebase
+Hosting. See the Phase 7 and 8 reviews in `graphics-improvement-plan.md`.
+Hosting only, whole working tree, no commit. Save schema 144 / content 114,
+unchanged. Live entry `index-DkZxdz6A.js` matches `dist` (SHA-256
+`713196266C33521B880ADB5D3B0BDDAFA02FD619F104F6BF1B0FE46DE14880C2`) and the
+live service worker precaches it. All 1,978 unit tests and the production
+build passed. Physical phone review pending; choose **Save & update**.
+
+## Graphics Phases 2–6 — December 13, 2026 (deployed)
+
+The woodland, character, sky/grass/water, lake-shore and lake-shrine graphics
+passes (see `graphics-improvement-plan.md`, Phase 2–6 reviews) are live on
+Firebase Hosting, on top of Lyra's finale. Hosting only, whole working tree,
+no commit. Save schema 144 / content 114, unchanged. Live entry
+`index-BV70JNv6.js` matches `dist` (SHA-256
+`6E3554BCF9EFA8BF8A885DFDD6486B1878B21146C8336866007E183B1E769D12`) and the
+live service worker precaches it. All 1,975 unit tests and the production
+build passed. Physical phone performance and sustained-movement review are
+pending; choose **Save & update** on the installed app.
+
+## Lyra’s finale — December 7, 2026 (deployed)
+
+Step 9 is live on Firebase Hosting. After reporting Gale, finish the four
+Magic Shop civic stages and welcome Lyra home at the rebuilt counter. Her
+elemental stock is Greater Mana Potions, Arcane Dust, and Glass Lenses.
+The three backtrack relics are optional. Existing saves that already reported
+Gale start at the worksite objective and keep their civic progress.
+
+Save schema 144 / content 114. Live entry `index-dsTjA24Y.js` matches `dist`
+(SHA-256 `E126DF8086E959AB30912BA92E2AA5BE516D9F2B50CA399B032098A6B00EC2E5`)
+and the live service worker precaches it. All 1,966 unit tests, the production
+build, and 12 desktop and phone-viewport checks passed. On the installed phone
+app, choose **Save & update** when prompted. Physical phone review is pending.
+
+## Air Temple graphics, Gale, and temple secrets — December 6, 2026 (deployed)
+
+Firebase Hosting now serves the current project branch at `3ff9f08` plus the
+Air Temple art pass. The Storm Crown includes its wing palettes, cloud banks,
+wind arrows, and dressed Sovereign. Gale and the three backtrack secret rooms
+and relics are live as well. Save schema 143 / content 113. Live entry
+`index-bVimHPuK.js` matches `dist` (SHA-256
+`228D7D062F29367F24059D42FFD7181F6DEB663693332F76D177811F13DCF599`) and the
+live service worker precaches it. Hosting only, no release commit.
+
+All 1,964 unit tests and the production build passed. Both Air browser checks
+and the three-room secrets smoke test passed at a phone viewport in Performance
+mode. The Air art matched all 80 triangle and draw-call comparisons before this
+release. Physical phone review is pending. Choose **Save & update**, set
+**Menu → Settings → Graphics → Performance**, then raise Shield at the storm
+field and approach the Air Temple door in (3, -3), X 80, Y 132.
+
 ## Water Temple with graphics — December 6, 2026 (deployed)
 
 The Drowned Choir and its graphics are live on Firebase Hosting. This release
@@ -33,7 +109,7 @@ the staged build (SHA-256
 precached by the live service worker. On the phone choose **Save & update**,
 then **Menu → Settings → Graphics → Performance**.
 
-## Temple backtrack secrets — December 6, 2026 (not committed, not deployed)
+## Temple backtrack secrets — December 6, 2026 (included in the combined release)
 
 Elemental temples step 8b: each earlier temple has a secret room that needs a
 later spell, with a unique relic (new part `secret-relic`, sets
@@ -51,7 +127,7 @@ does not dress the new gallery yet. Details: "Backtrack secrets" in
 
 **Next:** the finale (elemental temples step 9).
 
-## Air Temple grey version and Gale — December 6, 2026 (not committed, not deployed)
+## Air Temple grey version and Gale — December 6, 2026 (included in the combined release)
 
 Elemental temples step 8: "The Storm Crown" is playable start to finish
 (layout `src/content/airTemple.ts`, boss `src/simulation/stormSovereign.ts`).
@@ -992,6 +1068,9 @@ if one was already patched). Diagnostic Playwright specs: `tmp/fp/bench/`
 `index-U9J1k3x4.js`, byte-identical to `dist`, precached); not committed.
 
 ## Aerial view retired — November 22, 2026 (local)
+
+(Superseded December 13, 2026: the admin toggle below was removed; see
+"First person is the standard view" at the top.)
 
 Every player plays in first person. The overhead (aerial) view stays only as
 the Admin panel's "Overhead (admin)" toggle, stored under

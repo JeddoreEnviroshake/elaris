@@ -34,28 +34,28 @@ describe('view preference', () => {
     expect(new FirstPersonView().requested).toBe('first-person');
   });
 
-  it('ignores and clears the retired player overhead preference', () => {
-    const values = new Map<string, string>([['elaris.viewMode', 'overhead']]);
+  it.each(['elaris.viewMode', 'elaris.adminViewMode'])('ignores and clears the retired overhead preference %s', key => {
+    const values = new Map<string, string>([[key, 'overhead']]);
     vi.stubGlobal('localStorage', {
-      getItem: (key: string) => values.get(key) ?? null,
-      setItem: (key: string, value: string) => values.set(key, value),
-      removeItem: (key: string) => values.delete(key),
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, value: string) => values.set(k, value),
+      removeItem: (k: string) => values.delete(k),
     });
     expect(new FirstPersonView().requested).toBe('first-person');
-    expect(values.has('elaris.viewMode')).toBe(false);
+    expect(values.has(key)).toBe(false);
   });
 
-  it('remembers the admin overhead choice and allows switching back', () => {
+  it('offers no way to switch views and never saves one', () => {
     const values = new Map<string, string>();
     vi.stubGlobal('localStorage', {
-      getItem: (key: string) => values.get(key) ?? null,
-      setItem: (key: string, value: string) => values.set(key, value),
-      removeItem: (key: string) => values.delete(key),
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, value: string) => values.set(k, value),
+      removeItem: (k: string) => values.delete(k),
     });
     const view = new FirstPersonView();
-    expect(view.toggle()).toBe('overhead');
-    expect(new FirstPersonView().requested).toBe('overhead');
-    expect(view.toggle()).toBe('first-person');
+    expect('toggle' in view).toBe(false);
+    view.setRequested('overhead');
+    expect(values.size).toBe(0);
     expect(new FirstPersonView().requested).toBe('first-person');
   });
 

@@ -2,17 +2,102 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { batchArchitecture } from '../../src/three/architectureBatch';
 import { woodlandSurfaceData } from '../../src/three/woodlandSurface';
+import { templeShore, templeShorePatches } from '../../src/three/templeShore';
+import { WoodlandSky } from '../../src/three/woodlandSky';
+import { ELARIS_WATER_TEMPLE as lake, elarisAuthoredWaterAt } from '../../src/content/elarisWaters';
 import { understoryPlacements } from '../../src/three/woodlandUnderstory';
 import { createInitialState } from '../../src/simulation/state';
 import { townBuildingsInArea } from '../../src/content/townBuildings';
 import { isRoadPosition } from '../../src/content/roads';
 import { terrainAt } from '../../src/simulation/landscape';
 import { createCreatureRig } from '../../src/three/characterRigs';
-import { releaseArt, VegetationStream } from '../../src/three/quaterniusArt';
+import { releaseArt, styledWaterMaterial, updateStyledWater, VegetationStream } from '../../src/three/quaterniusArt';
 import { ContactShadows } from '../../src/three/sceneFinish';
 import type { ModelLibrary } from '../../src/three/modelLibrary';
 
 describe('woodland slice presentation', () => {
+  it('keeps shoreline clusters in the shallows and clear of the shrine approach', () => {
+    const patches = templeShorePatches();
+    expect(patches).toEqual(templeShorePatches());
+    expect(patches.some(p => p.rock)).toBe(true);
+    expect(patches.some(p => !p.rock)).toBe(true);
+    for (const {x,z} of patches) {
+      expect(elarisAuthoredWaterAt(lake.tileX + Math.round(x), lake.tileY + Math.round(z))).toBe('shallow-water');
+      expect(z > 0 && Math.abs(x) < 2.4).toBe(false);
+    }
+    const shore = templeShore();
+    expect(shore.geometry.getAttribute('position').count / 3).toBeLessThan(3000);
+    shore.geometry.dispose();
+    (shore.material as THREE.Material).dispose();
+  });
+
+  it('wraps both ridges without a seam within the previous dome triangle budget', () => {
+    const sky = new WoodlandSky();
+    const geometry = sky.mesh.geometry;
+    expect(geometry.index!.count / 3).toBeLessThanOrEqual(1216);
+    const ridge = geometry.getAttribute('ridgeHeight');
+    const last = geometry.parameters.widthSegments;
+    for (let i = 0; i < ridge.count; i += last + 1) {
+      expect(ridge.getX(i)).toBe(ridge.getX(i+last));
+      expect(ridge.getY(i)).toBe(ridge.getY(i+last));
+    }
+    sky.dispose();
+  });
+
+  it('freezes water motion while reflecting the changing horizon across both water paths', () => {
+    const day = new THREE.Color(0xadcde3), night = new THREE.Color(0x182640);
+    const surfaces = [styledWaterMaterial(0xffffff, 1), styledWaterMaterial(0xffffff, .98, new Uint8Array(160 * 160))];
+    const uniforms = surfaces.map(surface => {
+      const shader = { ...THREE.ShaderLib.basic, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      surface.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      return shader.uniforms;
+    });
+    try {
+      updateStyledWater(2500, false, day);
+      for (const u of uniforms) {
+        expect(u.uStyledWaterTime!.value).toBe(2.5);
+        expect(u.uWaterSky!.value).toEqual(day);
+      }
+      updateStyledWater(4000, true, night);
+      for (const u of uniforms) {
+        expect(u.uStyledWaterTime!.value).toBe(0);
+        expect(u.uWaterSky!.value).toEqual(night);
+      }
+    } finally {
+      updateStyledWater(0, true, day);
+      for (const surface of surfaces) {
+        surface.userData.ownedTextures?.forEach((texture: THREE.Texture) => texture.dispose());
+        surface.dispose();
+      }
+    }
+  });
+
+  it('shades the eaves and foot on the batch without painting the shared wall', () => {
+    const root = new THREE.Group();
+    const source = new THREE.BoxGeometry(1, 3, .2, 1, 2, 1);
+    const material = new THREE.MeshStandardMaterial();
+    material.name = 'MI_Plaster';
+    const wall = new THREE.Mesh(source, material);
+    wall.userData.sharedModelGeometry = true;
+    wall.position.y = 1.5;
+    root.add(wall);
+    expect(batchArchitecture(root, 3)).toHaveLength(1);
+    const mesh = root.children[0] as THREE.Mesh;
+    const color = mesh.geometry.getAttribute('color');
+    const position = mesh.geometry.getAttribute('position');
+    expect(source.hasAttribute('color')).toBe(false);
+    expect(material.vertexColors).toBe(true);
+    expect(color.array).toBeInstanceOf(Uint8Array);
+    expect(color.normalized).toBe(true);
+    expect(color.count).toBe(source.index!.count);
+    for (let i = 0; i < position.count; i++) {
+      if (position.getY(i) === 1.5) expect(color.getX(i)).toBeGreaterThan(.85);
+      else expect(color.getX(i)).toBeLessThan(.8);
+    }
+    releaseArt(root);
+    source.dispose();
+  });
+
   it('bakes matching wall modules and instances while preserving transforms, source geometry and hinges', () => {
     const world = new THREE.Group(), shell = new THREE.Group(), namedModule = new THREE.Group();
     world.position.set(50, 0, 70); world.rotation.y = .4;
@@ -60,6 +145,10 @@ describe('woodland slice presentation', () => {
   it('samples continuous road verges without changing the semantic road or world state', () => {
     const data = woodlandSurfaceData('0,0', 320);
     const sample = (x: number, z: number) => data[(Math.floor(z * 2) * 320 + Math.floor(x * 2)) * 4]!;
+    const bank = (z: number) => data[(Math.floor(z * 2) * 320 + 49) * 4 + 2]!;
+    expect(bank(42.5)).toBeGreaterThan(bank(44));
+    expect(bank(46)).toBe(0);
+    expect(bank(85)).toBe(0);
     expect(sample(40, 85)).toBeGreaterThan(200);
     expect(sample(40, 88)).toBeLessThan(100);
     expect(sample(40, 89)).toBe(0);

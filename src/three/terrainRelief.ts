@@ -140,13 +140,23 @@ export class TerrainRelief {
     return data;
   }
 
+  /**
+   * The height of the drawn ground at (x, z). Interpolates across the same two
+   * triangles per tile that the ground mesh is built from (PlaneGeometry splits
+   * each cell along its (0,1)–(1,0) diagonal), never bilinearly: on a ridge a
+   * bilinear height sits up to ~12 cm above the mesh and props float.
+   * The shader's `reliefAt` must stay identical.
+   */
   heightAt(x: number, z: number): number {
     const u = THREE.MathUtils.clamp(x + BORDER, 0, SIZE - 1), v = THREE.MathUtils.clamp(z + BORDER, 0, SIZE - 1);
     const col = Math.min(SIZE - 2, Math.floor(u)), row = Math.min(SIZE - 2, Math.floor(v));
     const i = row * SIZE + col, fx = u - col, fz = v - row;
     const data = this.sampling;
-    return THREE.MathUtils.lerp(THREE.MathUtils.lerp(data[i]!, data[i + 1]!, fx),
-      THREE.MathUtils.lerp(data[i + SIZE]!, data[i + SIZE + 1]!, fx), fz) * HEIGHT_RANGE / 255;
+    const h00 = data[i]!, h10 = data[i + 1]!, h01 = data[i + SIZE]!, h11 = data[i + SIZE + 1]!;
+    const height = fx + fz <= 1
+      ? h00 + fx * (h10 - h00) + fz * (h01 - h00)
+      : h11 + (1 - fx) * (h01 - h11) + (1 - fz) * (h10 - h11);
+    return height * HEIGHT_RANGE / 255;
   }
 
   /** Undo the ground's bend along short ray segments for wall/roof aiming. */
@@ -229,7 +239,15 @@ export class TerrainRelief {
       shader.uniforms.uTerrainRelief = this.uniform;
       shader.vertexShader = `uniform sampler2D uTerrainRelief;
         ${GROUND_CONTACT_VARYING}
-        float reliefAt(vec2 p) { return texture2D(uTerrainRelief,(p+vec2(${BORDER}.5))/${SIZE}.).r*${HEIGHT_RANGE}.; }
+        float reliefTexel(vec2 c) { return texture2D(uTerrainRelief,(c+.5)/${SIZE}.).r; }
+        // Same triangles as the ground mesh and TerrainRelief.heightAt, so
+        // whatever is planted on the ground meets it exactly.
+        float reliefAt(vec2 p) {
+          vec2 u=clamp(p+${BORDER}.,0.,${SIZE - 1}.), c=min(floor(u),vec2(${SIZE - 2}.)), f=u-c;
+          float h00=reliefTexel(c), h10=reliefTexel(c+vec2(1.,0.)), h01=reliefTexel(c+vec2(0.,1.)), h11=reliefTexel(c+vec2(1.));
+          float h=f.x+f.y<=1. ? h00+f.x*(h10-h00)+f.y*(h01-h00) : h11+(1.-f.x)*(h01-h11)+(1.-f.y)*(h10-h11);
+          return h*${HEIGHT_RANGE}.;
+        }
         ${shader.vertexShader}`;
       // Lit materials darken toward the ground; the height is free here.
       // Unlit ones (water, rings, decals) also carry the AO hook but no
@@ -261,7 +279,7 @@ ${shader.fragmentShader}`
           'mvPosition += viewMatrix * vec4(0.,reliefAt(modelMatrix[3].xz),0.,0.);\ngl_Position = projectionMatrix * mvPosition;');
       }
     };
-    material.customProgramCacheKey = () => `${key}:terrain-relief-v2`;
+    material.customProgramCacheKey = () => `${key}:terrain-relief-v3`;
     material.needsUpdate = true;
   }
 

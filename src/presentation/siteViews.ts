@@ -7,6 +7,8 @@ import {
 import type { GameState } from '../simulation/state';
 import type { CompassTarget } from './compass';
 import { restorationWaypoints } from '../simulation/restoration';
+import { lyraMissionTarget } from '../simulation/npcQuestLocations';
+import { LYRA_SHOP_REBUILD, LYRA_SHOP_RETURN, LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
 
 /** One container as the renderer and HUD see it. */
 export interface SiteContainerView {
@@ -87,6 +89,13 @@ export function compassTargets(state: GameState): CompassTarget[] {
     .filter((view) => view.discovered)
     .map((view) => ({ id: view.id, kind: 'site' as const, label: `${view.label} · ${view.status}`, x: view.x, y: view.y }));
   for (const [index, quest] of restorationWaypoints(state).entries()) targets.push({ id: `resident-chapter-${index}`, kind: 'quest', label: quest.label, x: (quest.tileX + .5) * TILE_SIZE, y: (quest.tileY + .5) * TILE_SIZE });
+  const lyraStep = state.elementalTemples.lyraStep;
+  const lyraStepId = LYRA_TEMPLE_STEPS[lyraStep]?.id;
+  if (lyraStepId === LYRA_SHOP_REBUILD || lyraStepId === LYRA_SHOP_RETURN) {
+    const target = lyraMissionTarget(state, lyraStep);
+    if (target?.areaKey === state.currentArea.key) targets.push({ id: lyraStepId, kind: 'quest', label: target.label,
+      x: (target.tileX + .5) * TILE_SIZE, y: (target.tileY + .5) * TILE_SIZE });
+  }
   for (const target of commissionSiteTargets(state)) {
     if (target.areaKey === state.currentArea.key) targets.push({ id: `commission-${target.key}`, kind: 'quest', label: target.label, x: target.x, y: target.y });
   }

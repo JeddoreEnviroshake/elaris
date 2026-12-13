@@ -94,10 +94,10 @@ export function meadowMaterial(color: number, surface?: THREE.Texture,theme:Area
       }\n${shader.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
       float broad = meadowNoise(vMeadowGlobal * .13);
       float fine = meadowNoise(vMeadowGlobal * 3.);
-      diffuseColor.rgb *= mix(vec3(.60,.77,.76), vec3(1.04,1.08,.91), broad);
+      diffuseColor.rgb *= mix(vec3(.43,.68,.69), vec3(1.19,1.14,.83), broad);
       diffuseColor.rgb *= .95 + fine * .1;
       ${regional?`diffuseColor.rgb=mix(${pigment(profile.ground[0])},${pigment(profile.ground[1])},broad*.94+fine*.06);
-        diffuseColor.rgb*=.92+fine*.14;`:''}
+        diffuseColor.rgb*=.85+fine*.26;`:''}
       ${theme==='mountain'?`float ledge=abs(sin(vMeadowGlobal.y*.63+meadowNoise(vMeadowGlobal*.18)*3.));
         float crack=1.-smoothstep(.015,.065,ledge);
         diffuseColor.rgb*=1.-crack*.19;
@@ -107,16 +107,20 @@ export function meadowMaterial(color: number, surface?: THREE.Texture,theme:Area
         diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(profile.soil)},litter*.20);`:''}
       ${theme==='marsh'?`float peat=1.-smoothstep(.19,.40,broad);
         diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(profile.soil)},peat*.58);`:''}
-      ${surface ? `vec2 groundSurface=texture2D(uWoodlandSurface,vMeadow/160.).rg;
-      float verge=smoothstep(.32,.53,groundSurface.r+(.5-fine)*.04);
+      ${surface ? `vec3 groundSurface=texture2D(uWoodlandSurface,vMeadow/160.).rgb;
+      float verge=smoothstep(.25,.54,groundSurface.r+(.5-fine)*.25);
       vec3 earth=${regional?`${pigment(profile.soil)}*(.64+broad*.34)`:'mix(vec3(.11,.095,.06),vec3(.22,.185,.115),broad)'}*(.8+fine*.3);
-      diffuseColor.rgb=mix(diffuseColor.rgb,earth,verge*.88);
-      diffuseColor.rgb*=1.-groundSurface.g*.27;
+      diffuseColor.rgb=mix(diffuseColor.rgb,earth,verge*.78);
+      float bank=groundSurface.b;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.29,.235,.143)*(.7+fine*.65),bank);
+      diffuseColor.rgb*=1.-.39*smoothstep(.68,1.,bank);
+      diffuseColor.rgb*=1.-groundSurface.g*.46;
       float grove=${regional?'0.':'(1.-smoothstep(48.,57.,vMeadow.x))*smoothstep(65.,71.,vMeadow.y)*(1.-smoothstep(96.,104.,vMeadow.y))'};
-      diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.75,.85,.68),grove*(1.-verge)*(.18+fine*.28));` : ''}`);
+      vec3 turf=mix(vec3(.50,.73,.64),vec3(1.18,1.06,.62),smoothstep(.28,.73,broad+fine*.16));
+      diffuseColor.rgb*=mix(vec3(1.),turf,grove*(1.-verge)*.76);` : ''}`);
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
       THREE.ShaderChunk.map_fragment.replaceAll('vMapUv','vMeadowGlobal * .115').replace('diffuseColor *= sampledDiffuseColor;',
-        'float turfLight=dot(sampledDiffuseColor.rgb,vec3(.2126,.7152,.0722)); sampledDiffuseColor.rgb=mix(vec3(turfLight),sampledDiffuseColor.rgb,.30); sampledDiffuseColor.rgb=mix(vec3(.16,.225,.145),sampledDiffuseColor.rgb,.32); diffuseColor *= sampledDiffuseColor;'));
+        'float turfLight=dot(sampledDiffuseColor.rgb,vec3(.2126,.7152,.0722)); sampledDiffuseColor.rgb=mix(vec3(turfLight),sampledDiffuseColor.rgb,.49); sampledDiffuseColor.rgb=mix(vec3(.16,.225,.145),sampledDiffuseColor.rgb,.46); diffuseColor *= sampledDiffuseColor;'));
   };
   material.customProgramCacheKey = () => `woodland-ground-v5:${theme}:${!!surface}`;
   if (surface) material.userData.ownedTextures = [surface];
@@ -159,7 +163,11 @@ export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture,
       shader.uniforms.uWoodlandSurface = { value: surface };
       material.transparent = true;
       shader.fragmentShader = `uniform sampler2D uWoodlandSurface;\n${shader.fragmentShader}`.replace('#include <alphatest_fragment>',
-        'diffuseColor.a *= smoothstep(.44,.55,texture2D(uWoodlandSurface,vRoadWorld/160.).r);\n#include <alphatest_fragment>');
+        `vec2 roadSurface=texture2D(uWoodlandSurface,vRoadWorld/160.).rg;
+         // Fade inside the last road tile. The painted aggregate breaks up its rim.
+         diffuseColor.a *= smoothstep(.51,.73,roadSurface.r+(diffuseColor.r-.15)*.52);
+         diffuseColor.rgb *= 1.-.53*roadSurface.g;
+         #include <alphatest_fragment>`);
     } else if(roadMask){shader.uniforms.uRoadMask={value:roadMask};
       shader.fragmentShader=`uniform sampler2D uRoadMask;\n${shader.fragmentShader}`.replace('#include <alphatest_fragment>',
         'diffuseColor.a *= smoothstep(.24,.82,texture2D(uRoadMask,vRoadWorld/160.).r);\n#include <alphatest_fragment>');}
@@ -325,7 +333,8 @@ export class TownEntrance {
       const batch = modules.get(id) ?? {key,height,fit,placements:[]};
       batch.placements.push({x,y,z,rotation}); modules.set(id,batch);
     };
-    for (const piece of settlementModules(building)) {
+    const panels = settlementModules(building);
+    for (const piece of panels) {
       if (piece.key === 'entrance.roof' || piece.key === 'town.lantern') continue;
       add(piece.key, piece.x, piece.y, piece.z, piece.height, piece.rotation ?? 0,
         piece.width === undefined ? undefined : {width: piece.width});
@@ -352,7 +361,7 @@ export class TownEntrance {
     this.smoke.visible=lit;
     this.smokeOrigin.set(group.position.x+1.9,6.18,group.position.z-.75);
     const bench = elarisPublicWorkbenchCenterPx();
-    const craftMaterials = [...buildForgeCraft(group, depth, false), ...buildMaraForgeEntrance(group, doorAlong, depth / 2,
+    const craftMaterials = [...buildForgeCraft(group, depth, false, { panels, width }), ...buildMaraForgeEntrance(group, doorAlong, depth / 2,
       bench.x / TILE_SIZE - group.position.x, bench.y / TILE_SIZE - group.position.z, lit)];
     const architecture = new THREE.Group(); architecture.name = 'architecture.shell'; group.add(architecture);
     for (const {key,height,fit,placements} of modules.values()) {
@@ -376,7 +385,7 @@ export class TownEntrance {
     for (const result of models) {
       if(result.status==='rejected') { console.warn('[3d] Unable to load forge module', result.reason); continue; }
     }
-    for (const material of batchArchitecture(architecture)) materials.add(material);
+    for (const material of batchArchitecture(architecture, wallHeight)) materials.add(material);
     materials.add(foundation.material); materials.add(recess.material); materials.add(coals.material);
     group.userData.entranceForgeReady = true;
     group.userData.doorTile = building.door;

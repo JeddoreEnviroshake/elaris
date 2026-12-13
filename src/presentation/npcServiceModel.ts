@@ -73,11 +73,11 @@ import {
   districtSkillBlockedReason, fitPackAtQuartermaster, fitPackBlockedReason, fitSaddlebags, pellRumourBlockedReason, reinforceArmour,
   reinforceBlockedReason, reinforceCost, saddlebagBlockedReason,
 } from '../simulation/districtServices';
-import { BEACON_BLESSING_COST, SADDLEBAG_BONUS_PERCENT, SADDLEBAG_MAX_RANK, saddlebagCost } from '../content/townServices';
+import { BEACON_BLESSING_COST, LYRA_ELEMENTAL_MATERIALS, LYRA_ELEMENTAL_POTION, SADDLEBAG_BONUS_PERCENT, SADDLEBAG_MAX_RANK, saddlebagCost } from '../content/townServices';
 import {
   GARRICK_ARMOUR_STOCK, acceptTrial, acceptTrialBlockedReason, buyArmour, buyArmourBlockedReason, buySmithTool,
   buySmithToolBlockedReason, buyTownStock, buyTownStockBlockedReason, companionDrillBlockedReason, companionDrillCost,
-  drillCompanion, isCoreSmithTool, kaelTrialProgress, reportTrial, sellToolToSmith, sellToolToSmithBlockedReason,
+  drillCompanion, isCoreSmithTool, kaelTrialProgress, lyraElementalStockUnlocked, reportTrial, sellToolToSmith, sellToolToSmithBlockedReason,
   smithBuybackPrice, smithToolPrice, townStockPrice, unlearnAttribute, unlearnBlockedReason, unlearnCost,
 } from '../simulation/townServices';
 import {
@@ -150,7 +150,10 @@ function serviceOffers(state: GameState, service: NpcService, npcId: NpcId): rea
     case 'church': return [potionOffer(state, 'church'), safeguardCharmOffer(state)];
     case 'armoury': return [...armourOffers(state), potionOffer(state, 'armoury')];
     case 'magic-shop': return npcId === 'lyra-apprentice'
-      ? [potionOffer(state, 'magic-shop'), ...reattuneOffers(state)]
+      ? [potionOffer(state, 'magic-shop'), ...(lyraElementalStockUnlocked(state) ? [
+        potionOffer(state, 'magic-shop', LYRA_ELEMENTAL_POTION, npcId),
+        ...townResourceOffers(state, 'magic-shop', LYRA_ELEMENTAL_MATERIALS, npcId),
+      ] : []), ...reattuneOffers(state)]
       : [...magicShopOffers(state), arcaneStudyOffer(state), ...reattuneOffers(state)];
     case 'tavern': return [...commissionBoardOffers(state, { kind: 'tavern' }), ...bramFishOffers(state), rumourOffer(state)];
     case 'arena': return kaelOffers(state);
@@ -270,31 +273,30 @@ function gateOffers(state: GameState, npcId: NpcId, offers: readonly NpcServiceO
 }
 
 /** A counter's potion: Buy 1 or Buy 5. */
-function potionOffer(state: GameState, service: NpcService): NpcServiceOfferModel {
-  const potion = TOWN_POTION_STOCK[service]!;
+function potionOffer(state: GameState, service: NpcService, potion = TOWN_POTION_STOCK[service]!, seller?: NpcId): NpcServiceOfferModel {
   const { label } = TOWN_SUPPLY_DEFINITIONS[potion];
   const price = POTIONS[potion].price;
   return offer(`potion-${potion}`, `${label} · ${price} coins`,
     `Carrying ${state.inventory[potion]} · restores ${POTIONS[potion].restoreBps / 100}% at once · put it on the hotbar to drink`,
     [1, 5].map(amount => {
-      const blocked = buyTownStockBlockedReason(state, service, potion, amount);
+      const blocked = buyTownStockBlockedReason(state, service, potion, amount, seller);
       return action(`buy-${amount}-${potion}`, `Buy ${amount}`, `Buy ${amount} ${label}`, blocked,
-        blocked ?? `Buy ${amount} for ${price * amount} coins`, () => buyTownStock(state, service, potion, amount));
+        blocked ?? `Buy ${amount} for ${price * amount} coins`, () => buyTownStock(state, service, potion, amount, seller));
     }));
 }
 
 /** Bulk goods at the restock markup: Tavi's basic resources, Orin's snares. */
-function townResourceOffers(state: GameState, service: NpcService): readonly NpcServiceOfferModel[] {
-  return (TOWN_RESOURCE_STOCK[service] ?? []).map(resource => {
-    const price = townStockPrice(service, resource)!;
+function townResourceOffers(state: GameState, service: NpcService, resources = TOWN_RESOURCE_STOCK[service] ?? [], seller?: NpcId): readonly NpcServiceOfferModel[] {
+  return resources.map(resource => {
+    const price = townStockPrice(service, resource, seller)!;
     const label = BAG_ITEM_LABELS[resource];
     const lots = service === 'market' ? [1, 10] : [1, 5];
     return offer(`stock-${service}-${resource}`, `Buy ${label} · ${price} coins each`,
       `Carrying ${state.inventory[resource]} · sold at ${RESTOCK_MARKUP}× the buying price`,
       lots.map(amount => {
-        const blocked = buyTownStockBlockedReason(state, service, resource, amount);
+        const blocked = buyTownStockBlockedReason(state, service, resource, amount, seller);
         return action(`buy-${amount}-${service}-${resource}`, `Buy ${amount}`, `Buy ${amount} ${label}`, blocked,
-          blocked ?? `Buy ${amount} for ${price * amount} coins`, () => buyTownStock(state, service, resource, amount));
+          blocked ?? `Buy ${amount} for ${price * amount} coins`, () => buyTownStock(state, service, resource, amount, seller));
       }), `${label} stock row`);
   });
 }

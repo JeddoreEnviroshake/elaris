@@ -130,14 +130,15 @@ export class ContactShadows {
   }
 
   /** Stationary resource matrices change only when a node moves, dies or regrows. */
-  syncResources(nodes: readonly ResourceNodeState[]): void {
+  syncResources(nodes: readonly ResourceNodeState[]): string {
     const signature = nodes.filter(node => node.hp > 0).map(node => `${node.id}:${node.kind}:${node.x}:${node.y}`).join('|');
-    if (signature === this.resourceSignature) return;
+    if (signature === this.resourceSignature) return signature;
     this.resourceSignature = signature;
     this.index=0;
     for(const node of nodes) if(node.hp>0 && this.index < 960) this.add(node.x/TILE_SIZE,node.y/TILE_SIZE,
       node.kind==='tree'?1.35:node.kind==='stone'||node.kind==='metal'?1.25:.65,node.kind==='tree'?.8:.55);
     this.resourceCount = this.index; this.resourcesDirty = true;
+    return signature;
   }
 
   update(state: GameState, actors: readonly THREE.Object3D[] = [], playerPosition: Pick<GameState['player'], 'x' | 'y'> = state.player,

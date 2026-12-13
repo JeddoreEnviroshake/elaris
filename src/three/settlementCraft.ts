@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { TownBuildingDefinition } from '../content/townBuildings';
 import { townBuildingShell } from '../content/interiors';
 import { elarisEntranceFrame } from './elarisTownArt';
+import { dressFrame, type FramePanel } from './timberFrame';
 import { Sculpt, surface, type Point } from './characterSculpt';
 
 const WOOD=0x675039, DARK=0x3b3b30, STONE=0x92977f, BRASS=0xc4ac70, LINEN=0xd8cfaa;
@@ -36,7 +37,7 @@ function rosette(s:Sculpt,x:number,y:number,z:number,radius:number,color:number)
 /** All ground-level trim stays against the existing shell; the doorway and
  * saved building footprint remain the gameplay authority. Roof work is merged
  * into at most six surfaces per service, including remote settlement copies. */
-export function buildSettlementCraft(parent:THREE.Group,building:TownBuildingDefinition,ruined:boolean):THREE.Material[] {
+export function buildSettlementCraft(parent:THREE.Group,building:TownBuildingDefinition,ruined:boolean, panels?: readonly FramePanel[]):THREE.Material[] {
   const root=new THREE.Group();root.name=`settlement-craft.${building.id}`;
   root.userData.performanceDetail = true; root.userData.performanceBatch = true;
   parent.add(root);
@@ -152,6 +153,9 @@ export function buildSettlementCraft(parent:THREE.Group,building:TownBuildingDef
       hasWood=hasDetail=true;break;
     }
     default: return [];
+  }
+  if (panels && building.areaKey === '0,0' && building.id !== 'arena') {
+    dressFrame(hasWood ? timber : masonry, panels, width, depth, frame, building.id === 'magic-shop');
   }
   const materials:THREE.Material[]=[];
   for(const [sculpt,active,parent,name,roughness] of [

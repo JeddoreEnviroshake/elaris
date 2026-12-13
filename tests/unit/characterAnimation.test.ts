@@ -19,6 +19,34 @@ function posedMinimum(mesh:THREE.Mesh):number {
 }
 
 describe('articulated character animation',()=>{
+  it('locks arm swing and tail follow-through to distance, even when the clock changes',()=>{
+    const hero=createPlayerRig(), fox=createCreatureRig('snarlfox');
+    for (const time of [100,1800]) {
+      hero.animate(time,'run',false,{phase:0,speed:7});
+      expect(hero.joints.leftArm.rotation.x).toBeGreaterThan(.5);
+      expect(hero.joints.rightArm.rotation.x).toBeLessThan(-.5);
+      hero.animate(time,'run',false,{phase:.5,speed:7});
+      expect(hero.joints.leftArm.rotation.x).toBeLessThan(-.5);
+    }
+    fox.animate(100,'run',false,{phase:.2});
+    const tail=fox.joints.tail!.rotation.clone();
+    fox.animate(1800,'run',false,{phase:.2});
+    expect(fox.joints.tail!.rotation.equals(tail)).toBe(true);
+    releaseArt(hero.root);releaseArt(fox.root);
+  });
+
+  it('keeps reactions local and resets the listening pose before an attack',()=>{
+    const fox=createCreatureRig('snarlfox');
+    fox.root.position.set(7,0,11);
+    fox.animate(0,'alert',false);
+    fox.animate(180,'alert',false);
+    expect(fox.joints.head!.rotation.z).toBeGreaterThan(.1);
+    fox.animate(400,'attack',false,{progress:.45});
+    expect(fox.joints.head!.rotation.z).toBeCloseTo(0);
+    expect(fox.joints.body!.position.z).toBeLessThan(0);
+    expect(fox.root.position.toArray()).toEqual([7,0,11]);
+    releaseArt(fox.root);
+  });
   it('advances strides by travel at the same rate across frame rates and ignores teleports',()=>{
     const phases:number[]=[];
     for(const fps of [10,30,60,120]){
@@ -75,12 +103,13 @@ describe('articulated character animation',()=>{
   it('blends the start of locomotion instead of snapping to an arbitrary gait phase',()=>{
     const rig=createPlayerRig();rig.animate(0,'idle',false,{deltaSeconds:.016,phase:0,speed:0});
     const from=rig.joints.leftArm.rotation.x;
-    rig.animate(16,'walk',false,{deltaSeconds:.016,phase:.25,speed:2});
+    const contact={deltaSeconds:.016,phase:0,speed:2};
+    rig.animate(16,'walk',false,contact);
     expect(Math.abs(rig.joints.leftArm.rotation.x-from)).toBeLessThan(.05);
-    for(let i=2;i<=5;i++)rig.animate(i*16,'walk',false,{deltaSeconds:.016,phase:.25,speed:2});
+    for(let i=2;i<=5;i++)rig.animate(i*16,'walk',false,contact);
     expect(rig.joints.leftArm.rotation.x).toBeGreaterThan(.07);
     expect(rig.joints.leftArm.rotation.x).toBeLessThan(.32);
-    for(let i=6;i<15;i++)rig.animate(i*16,'walk',false,{deltaSeconds:.016,phase:.25,speed:2});
+    for(let i=6;i<15;i++)rig.animate(i*16,'walk',false,contact);
     expect(Math.abs(rig.joints.leftArm.rotation.x)).toBeGreaterThan(.2);releaseArt(rig.root);
   });
 

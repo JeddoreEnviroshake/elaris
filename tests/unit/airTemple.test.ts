@@ -13,7 +13,7 @@ import { templeLayoutTerrain } from '../../src/simulation/templeTerrain';
 import { AIR_TEMPLE_LAYOUT } from '../../src/content/airTemple';
 import { templeDefinition, type StormSovereignState } from '../../src/content/temples';
 import { rectContainsTile } from '../../src/simulation/templeParts';
-import { LYRA_TEMPLE_STEPS } from '../../src/content/lyraTempleChapter';
+import { LYRA_SHOP_REBUILD, LYRA_TEMPLE_STEPS } from '../../src/content/lyraTempleChapter';
 import { NpcDialogueController } from '../../src/presentation/npcDialogue';
 import { advanceStormSovereign, createStormSovereign, hitStormSovereign, SOVEREIGN, strikeSovereignAnchor } from '../../src/simulation/stormSovereign';
 import { migrateToCurrent } from '../../src/persistence/migrations';
@@ -506,7 +506,7 @@ describe('Air Temple rules', () => {
     expect(() => migrateToCurrent(badDash)).toThrow(/Gale/);
   });
 
-  it('continues Lyra’s chapter through the Air Temple to her report and the end of the arc', () => {
+  it('continues Lyra’s chapter through the Air Temple to her report and the rebuild', () => {
     const state = fromWater();
     state.elementalTemples.lyraStep = LYRA_TEMPLE_STEPS.findIndex(step => step.id === 'air-door');
     const run = atAirDoor(state); enterAir(run);
@@ -521,7 +521,7 @@ describe('Air Temple rules', () => {
     const dialogue = new NpcDialogueController();
     expect(dialogue.start(state, 'selene-arcanist').nodeId).toBe(`lyra-temple-${step}`);
     dialogue.choose('lyra-temple-progress');
-    expect(state.elementalTemples.lyraStep).toBe(LYRA_TEMPLE_STEPS.length);
+    expect(LYRA_TEMPLE_STEPS[state.elementalTemples.lyraStep]?.id).toBe(LYRA_SHOP_REBUILD);
     expect(performLyraTempleAction(state, step).ok).toBe(false);
   });
 

@@ -4,8 +4,8 @@ Status: steps 1–4 (spell locking, the puzzle-part system, Lyra's intro, the
 outer gates, the Earth Temple grey version), step 6 (the Fire Temple grey
 version, 2026-11-29), step 7 (the Water Temple grey version, 2026-12-06) and the
 Air Temple grey version with **Gale** and the backtrack secrets in Earth, Fire and Water
-(step 8, 2026-12-06) are built. Step 5 (playtest Earth) and the Fire, Water and Air
-playtests wait on the user. Next: the finale (step 9). Written 2026-11-18; see "Build checklist" and "State contract" below.
+(step 8, 2026-12-06) are built. Lyra’s finale (step 9) is live on Firebase Hosting. The
+physical-phone playtests and any tuning they identify are pending.
 Puzzle design: Claude. Building and art: ChatGPT.
 
 ## Goal
@@ -371,7 +371,18 @@ parts are proven before three more temples are built on them.
 | 7 | Water grey version start to finish, Tide Serpent, Shield reward, exit through the crushing current | ✅ built 2026-12-06; full solo solve unit-tested at 50 max MP, rendered in the browser; waits on a playtest |
 | 8 | Air grey version start to finish, Storm Sovereign, Gale reward, exit through the wind walls | ✅ built 2026-12-06; full solo solve unit-tested at 60 max MP, rendered in the browser; waits on a playtest |
 | 8b | Backtrack secrets (Earth lava vault: Levitation; Fire slag gallery: Shield; Water choir loft: Gale) | ✅ built 2026-12-06; each unit-tested both ways (fails without the spell, works with it), rendered in the browser |
-| 9 | Finale | not started |
+| 9 | Finale | Deployed 2026-12-07. Report Gale, finish the civic Magic Shop, and welcome Lyra home to open her elemental stock. Physical-phone balance checks pending. |
+
+### Lyra’s finale (step 9)
+
+Report Gale to Lyra wherever she is. After Elaris falls, finish the four
+existing civic stages at the Magic Shop. Lyra relocates as soon as the shop
+stands, and the final conversation there activates Greater Mana Potions,
+Arcane Dust, and Glass Lenses at her counter. The three relics remain optional.
+The rebuilt shop displays the four temple sigils. If Lyra died, her ghost
+dedicates the shop and trade stays closed. Schema 144 / content 114 preserves
+the original chapter indices, so a save that already reported Gale starts at
+the worksite objective and keeps any civic progress.
 
 ### How it is built (for whoever continues)
 

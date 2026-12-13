@@ -154,6 +154,7 @@ export class SpellbookPanel {
       cell.dataset.spellbookSlot = String(slot);
       if (id) {
         const ability = MAGIC_ABILITIES.find(entry => entry.id === id)!;
+        cell.dataset.element = ability.element;
         const icon = document.createElement('span');
         setTempleRuneIcon(icon, id, false, 18);
         const label = document.createElement('span');
@@ -169,6 +170,8 @@ export class SpellbookPanel {
       if (!spells.length) continue;
       const heading = div({ fontSize: '11px', letterSpacing: '.08em', textTransform: 'uppercase', opacity: '.65', marginTop: '4px' });
       heading.textContent = ELEMENT_LABELS[element];
+      heading.dataset.element = element;
+      heading.className = 'spell-school';
       this.list.appendChild(heading);
       for (const ability of spells) this.list.appendChild(this.row(ability.id, bar, locked));
     }
@@ -364,6 +367,7 @@ export class SpellbookPanel {
       background: 'rgba(255,255,255,.04)', opacity: earned ? '1' : '.6',
     });
     row.dataset.spellbookSpell = id;
+    row.dataset.element = ability.element;
     row.dataset.locked = String(!earned);
     row.dataset.equipped = String(slot >= 0);
     const icon = document.createElement('span');

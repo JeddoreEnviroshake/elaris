@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import type { TownBuildingId } from '../content/townBuildings';
 
 export const SETTLEMENT_ROOFS: Readonly<Record<TownBuildingId,number>> = {
-  weaponsmith:0xb77b50,church:0x637f8e,market:0x748968,tavern:0x925b59,
-  armoury:0x536b73,'magic-shop':0x79678c,farm:0xa38656,arena:0x8c7555,
+  weaponsmith:0xbe6037,church:0x48789c,market:0x458363,tavern:0x993f43,
+  armoury:0x416477,'magic-shop':0x754c98,farm:0xa38656,arena:0x8c7555,
 };
 
 /** Recolor tile pigment while retaining the authored wear, normals and timber. */

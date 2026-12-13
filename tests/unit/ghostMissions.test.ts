@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RESIDENT_CHAPTERS, type RestorationTarget } from '../../src/content/residentRestoration';
 import { MARA_OLD_FORGE, MARA_REFUGE } from '../../src/content/restoration';
+import { LYRA_SHOP_REBUILD, LYRA_TEMPLE_STEPS } from '../../src/content/lyraTempleChapter';
 import { TOWN_BUILDINGS } from '../../src/content/townBuildings';
 import type { NpcId } from '../../src/content/npcs';
 import { CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
@@ -113,6 +114,21 @@ describe('personal missions from the ghosts in Elaris', () => {
     expect(state.elementalTemples.lyraStep).toBe(3); expect(lyraLocation(state)).toBe('elaris');
     enterWorldArea(state, 2, 0); expect(performLyraTempleAction(state, 3).ok).toBe(false);
     travel(state, lyraMissionTarget(state, 3)!); expect(performLyraTempleAction(state, 3).ok).toBe(true);
+    expect(npcServiceModel(state, 'magic-shop', 'lyra-apprentice').offers[0]?.id).toBe('shop-closed');
+  });
+
+  it('lets Lyra’s ghost dedicate the rebuilt shop without reopening trade', () => {
+    const state = ghostWorld('lyra-apprentice');
+    state.elementalTemples.lyraStep = LYRA_TEMPLE_STEPS.findIndex(step => step.id === LYRA_SHOP_REBUILD);
+    completeCivic(state, 'magic-shop');
+    expect(reconcileLyraChapter(state)).toBe(true);
+    travel(state, lyraMissionTarget(state, state.elementalTemples.lyraStep)!);
+    const dialogue = new NpcDialogueController();
+    expect(dialogue.start(state, 'lyra-apprentice').choices).toContainEqual({ id: 'lyra-temple-progress', label: 'Dedicate the shop with Lyra' });
+    const result = dialogue.choose('lyra-temple-progress');
+    expect(result.kind === 'view' && result.view.text).toContain('stands in her memory');
+    expect(state.elementalTemples.lyraStep).toBe(LYRA_TEMPLE_STEPS.length);
+    expect(npcIsDead(state, 'lyra-apprentice')).toBe(true);
     expect(npcServiceModel(state, 'magic-shop', 'lyra-apprentice').offers[0]?.id).toBe('shop-closed');
   });
 

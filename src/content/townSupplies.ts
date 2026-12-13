@@ -53,7 +53,7 @@ export const TOWN_SUPPLY_DEFINITIONS: Readonly<Record<TownSupplyId, TownSupplyDe
   'greater-stamina-potion': { label: 'Greater Stamina Potion', weightHundredths: 60, sellPrice: 22,
     codex: 'Restores most of your stamina at once. Sold in Stillwater once it is rebuilt.' },
   'greater-mana-potion': { label: 'Greater Mana Potion', weightHundredths: 60, sellPrice: 30,
-    codex: 'Restores most of your mana at once. Sold in Sylvaren once it is rebuilt.' },
+    codex: 'Restores most of your mana at once. Sold at the rebuilt Sylvaren Apothecary and by Lyra after her temple chapter.' },
 };
 
 export function isTownSupplyId(id: string): id is TownSupplyId {

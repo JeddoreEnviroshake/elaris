@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { bakeMasonry } from './bakedMasonry';
 
 /** Bake only rigid imported shell modules. Hinges, room furniture and actors
  * stay outside this group and keep their independent transforms/lifetimes. */
-export function batchArchitecture(root: THREE.Group): THREE.Material[] {
+export function batchArchitecture(root: THREE.Group, eaves?: number): THREE.Material[] {
   root.updateWorldMatrix(true, true);
   const inverse = root.matrixWorld.clone().invert();
   const batches = new Map<string, { material: THREE.MeshStandardMaterial; parts: THREE.BufferGeometry[];
@@ -49,6 +50,7 @@ export function batchArchitecture(root: THREE.Group): THREE.Material[] {
     const geometry = mergeGeometries(parts, false);
     for (const part of parts) part.dispose();
     if (!geometry) throw new Error('Incompatible architecture attributes');
+    bakeMasonry(geometry, material, eaves);
     geometry.computeBoundingSphere(); geometry.computeBoundingBox();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = `architecture.batch.${material.name}`;

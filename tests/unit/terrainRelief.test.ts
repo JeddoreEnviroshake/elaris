@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { TerrainRelief } from '../../src/three/terrainRelief';
 import { createInitialState } from '../../src/simulation/state';
@@ -57,5 +58,28 @@ describe('regional hills', () => {
     }
     expect(slopingNormals).toBeGreaterThan(100);
     geometry.dispose(); relief.dispose();
+  });
+
+  it('reports the height of the drawn ground mesh between grid points, so planted props never float', () => {
+    // Marsh (-2,1) on seed 42 has the sharpest ridges: a bilinear height sat ~12 cm above the mesh there.
+    for (const [ax, az] of [[-2, 1], [-3, 0]] as const) {
+      const state = createInitialState(42), relief = new TerrainRelief();
+      state.currentArea = describeArea(42, ax, az); relief.rebuild(state);
+      const raycaster = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), material = new THREE.MeshBasicMaterial();
+      let worst = 0;
+      // A one-tile ground mesh per cell: the same triangulation the drawn ground uses, cheap to raycast.
+      for (let z = 0; z < 160; z += 2) for (let x = 0; x < 160; x += 2) {
+        const cell = new THREE.Mesh(relief.groundGeometry(1, 1, x + .5, z + .5), material);
+        cell.position.set(x + .5, 0, z + .5); cell.updateMatrixWorld();
+        for (const [fx, fz] of [[.5, .5], [.2, .7], [.8, .35], [.35, .2], [.9, .8]]) {
+          raycaster.set(new THREE.Vector3(x + fx!, 10, z + fz!), down);
+          const hit = raycaster.intersectObject(cell, false)[0]!;
+          worst = Math.max(worst, Math.abs(hit.point.y - relief.heightAt(x + fx!, z + fz!)));
+        }
+        cell.geometry.dispose();
+      }
+      expect(worst).toBeLessThan(1e-4);
+      material.dispose(); relief.dispose();
+    }
   });
 });

@@ -69,7 +69,7 @@ test('gathering from a mount keeps the seated legs and animates the upper body',
 
 test('the third-person Shield encloses the player on foot and on a Glade Stag', async ({page}, testInfo) => {
   await page.addInitScript(() => {
-    localStorage.setItem('elaris.adminViewMode', 'first-person');
+    localStorage.setItem('elaris.testViewMode', 'first-person');
     localStorage.setItem('elaris.thirdPerson', '1');
   });
   await openApp(page, 'render=3d', 40_000);

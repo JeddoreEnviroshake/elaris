@@ -3,11 +3,13 @@ import { BOND_LEVEL_XP, creatureBondLevel } from '../content/companionAbilities'
 import { CORNERSTONE_REWARDS } from '../content/civicBuild';
 import { SELL_PRICES } from '../content/economy';
 import { EQUIPMENT, equipmentDefinition } from '../content/equipment';
-import type { NpcService } from '../content/npcs';
+import { LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
+import type { NpcId, NpcService } from '../content/npcs';
 import { RESTOCK_MARKUP } from '../content/npcStock';
 import {
   GARRICK_ARMOUR_PRICE, KAEL_DRILL_BOND_XP, KAEL_DRILL_COST_PER_BOND_LEVEL, KAEL_TRIALS, KAEL_TRIAL_DAYS,
   KAEL_UNLEARN_BASE_COST, MARA_TOOL_STOCK, SMITH_TOOL_BUYBACK_BPS, SMITH_TOOL_MARKUP, SMITH_TOOL_MIN_PRICE,
+  LYRA_ELEMENTAL_MATERIALS, LYRA_ELEMENTAL_POTION,
   TOWN_POTION_STOCK, TOWN_RESOURCE_STOCK, type KaelTrialDefinition,
 } from '../content/townServices';
 import { POTIONS, POTION_COOLDOWN_SECONDS, TOWN_SUPPLY_DEFINITIONS, type PotionId } from '../content/townSupplies';
@@ -17,7 +19,8 @@ import { creditCoins, spendCoins } from './coins';
 import { grantEquipment } from './equipment';
 import { isCreatureAway } from './expeditions';
 import { tryAddResource, usedInventorySlots, type CommandResult } from './gameplayCommands';
-import { serviceUnavailable } from './npcConsequences';
+import { npcServiceBlockedReason, serviceUnavailable } from './npcConsequences';
+import { isCivicRebuilt } from './elarisFall';
 import { reconcileResourceStacks } from './inventoryStacks';
 import { INVENTORY_SLOTS } from '../config/balance';
 import type { AttributeId, GameState, ResourceId, ToolDefinitionId } from './state';
@@ -31,26 +34,39 @@ import type { AttributeId, GameState, ResourceId, ToolDefinitionId } from './sta
 /* ---------------------------------------------------------------- stock -- */
 
 /** Coins for one unit of a counter's bulk goods or potion; null when it does not stock it. */
-export function townStockPrice(service: NpcService, resource: ResourceId): number | null {
+export function townStockPrice(service: NpcService, resource: ResourceId, seller?: NpcId): number | null {
+  if (service === 'magic-shop' && seller === 'lyra-apprentice') {
+    if (resource === LYRA_ELEMENTAL_POTION) return POTIONS[resource].price;
+    if (LYRA_ELEMENTAL_MATERIALS.some(material => material === resource)) return SELL_PRICES[resource] * RESTOCK_MARKUP;
+  }
   if (TOWN_POTION_STOCK[service] === resource) return POTIONS[resource as PotionId].price;
   if (TOWN_RESOURCE_STOCK[service]?.includes(resource)) return SELL_PRICES[resource] * RESTOCK_MARKUP;
   return null;
 }
 
-export function buyTownStockBlockedReason(state: GameState, service: NpcService, resource: ResourceId, amount: number): string | null {
+export function lyraElementalStockUnlocked(state: GameState): boolean {
+  return isCivicRebuilt(state, 'magic-shop') && state.elementalTemples.lyraStep === LYRA_TEMPLE_STEPS.length;
+}
+
+export function buyTownStockBlockedReason(state: GameState, service: NpcService, resource: ResourceId, amount: number, seller?: NpcId): string | null {
   const closed = serviceUnavailable(state, service); if (closed) return closed;
-  const price = townStockPrice(service, resource);
+  const price = townStockPrice(service, resource, seller);
   if (price === null) return 'Not sold here';
+  if (seller === 'lyra-apprentice' && townStockPrice(service, resource) === null) {
+    const blocked = npcServiceBlockedReason(state, seller);
+    if (blocked) return blocked;
+    if (!lyraElementalStockUnlocked(state) || state.currentArea.key !== '0,0') return 'Visit Lyra’s reopened Magic Shop in Elaris for elemental stock.';
+  }
   if (!Number.isSafeInteger(amount) || amount <= 0) return 'Choose a positive whole amount';
   if (state.coins < price * amount) return `Need ${price * amount - state.coins} more coins`;
   return null;
 }
 
 /** Buy bulk goods or a potion. Space is checked before the coins move. */
-export function buyTownStock(state: GameState, service: NpcService, resource: ResourceId, amount = 1): CommandResult {
-  const blocked = buyTownStockBlockedReason(state, service, resource, amount);
+export function buyTownStock(state: GameState, service: NpcService, resource: ResourceId, amount = 1, seller?: NpcId): CommandResult {
+  const blocked = buyTownStockBlockedReason(state, service, resource, amount, seller);
   if (blocked) return { ok: false, message: blocked };
-  const cost = townStockPrice(service, resource)! * amount;
+  const cost = townStockPrice(service, resource, seller)! * amount;
   if (!tryAddResource(state, resource, amount)) return { ok: false, message: 'Bag is full' };
   const transaction = spendCoins(state, cost, `Bought ${amount} ${BAG_ITEM_LABELS[resource]} for ${cost} coins`);
   if (!transaction.ok) { state.inventory[resource] -= amount; reconcileResourceStacks(state, resource); }

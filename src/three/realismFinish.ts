@@ -59,7 +59,7 @@ export function installAerialFog(): void {
     // overhead view stays clear and the middle distance gains a gradient.
     float fogDistance = max( vFogDepth - fogNear, 0.0 ) / fogSpan;
     float fogFactor = 1.0 - exp( - fogDistance * fogDistance * 2.3 );
-    float groundMist = exp( - max( vFogHeight, 0.0 ) * 0.45 ) * smoothstep( 0.3, 1.0, fogDistance ) * 0.28;
+    float groundMist = exp( - max( vFogHeight, 0.0 ) * 0.58 ) * smoothstep( 0.14, 0.82, fogDistance ) * 0.38;
     fogFactor = fogFactor + ( 1.0 - fogFactor ) * groundMist;
   #endif
   gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, saturate( fogFactor ) );

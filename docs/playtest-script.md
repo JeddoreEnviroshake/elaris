@@ -170,7 +170,7 @@ ride the crushing current out with it up.
 - Were the serpent's water-jets and thrashing readable?
 - Where did you get stuck, and for how long?
 
-## Optional: Air temple run (about 45 min) — new December 6, needs a new deploy
+## Optional: Air temple run (about 45 min) — deployed December 6
 
 Needs Earth, Fire and Water cleared (Shield, and at least 60 max MP). The Air
 temple door is at area (3, -3), X 80, Y 132, inside a storm: cast Shield at the
@@ -190,7 +190,7 @@ walls on the way out.
 - Did Gale feel like a dash, and was its distance easy to judge?
 - Where did you get stuck, and for how long?
 
-## Optional: temple secrets (about 15 min) — new December 6, needs a new deploy
+## Optional: temple secrets (about 15 min) — deployed December 6
 
 After the Air temple, go back for three relics. Earth: north of the hub, a lava
 moat (levitate). Fire: a gallery south of the Forge Hall where slag falls every
@@ -200,6 +200,16 @@ second (Shield). Water: east of the Cloister, two walls of wind (Gale).
 - Did you notice each secret room on your first visit, before you had the spell?
 - Was it clear which spell each one wanted?
 - Was the relic worth the trip back?
+
+## Lyra’s finale — deployed December 7
+
+After claiming Gale, show Lyra the spell. If her shop is in ruins, finish its
+four civic stages in **Rebuild Elaris → Town**. Visit the rebuilt shop near
+X 84, Y 79 in Elaris, talk to Lyra inside, and choose **Open the shop with Lyra**.
+Browse her services and buy a Greater Mana Potion. Save and reload to check
+that Lyra is still home and her elemental stock is available. In Performance
+mode, check that the four sigils above the counter are visible and that the
+shop controls work in portrait.
 
 ---
 

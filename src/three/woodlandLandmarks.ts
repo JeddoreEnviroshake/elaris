@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dressFrame, type FramePanel } from './timberFrame';
 import { worldLight } from './pointLightPool';
 import { Sculpt, type Point } from './characterSculpt';
 import { ELARIS_WEST_ENTRANCE } from '../content/townDefences';
@@ -100,14 +101,15 @@ export function buildWoodlandGate(parent: THREE.Group): void {
 }
 
 /** Forge silhouette and craft details stay on the original building shell. */
-export function buildForgeCraft(parent: THREE.Group, depth: number, ruined: boolean): THREE.Material[] {
+export function buildForgeCraft(parent: THREE.Group, depth: number, ruined: boolean, frame?: { panels: readonly FramePanel[]; width: number }): THREE.Material[] {
   const root = new THREE.Group(); root.name = 'forge.authored-craft'; parent.add(root);
   const stone = new Sculpt(), wood = new Sculpt(), metal = new Sculpt();
   if (!ruined) {
+    if (frame) dressFrame(wood, frame.panels, frame.width, depth);
     // Taller ashlar chimney, inset flue and a projecting crown.
     for (let row = 0; row < 10; row++) {
       const y = 2.5 + row * .32;
-      box(stone, [1.9, y, -.75], [.76, .31, .76], row % 3 === 0 ? 0x89866e : 0x626a61);
+      box(stone, [1.9, y, -.75], [.76, .31, .76], row >= 8 ? 0x4f4640 : row % 3 === 0 ? 0x9f8670 : 0x716358);
       for (const side of [-1, 1]) box(stone, [1.9 + side * .195, y, -.354], [.37, .285, .055],
         (row + side) % 2 ? 0x8b8770 : 0x767c6b);
     }

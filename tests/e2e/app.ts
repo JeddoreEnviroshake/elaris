@@ -15,7 +15,7 @@ export async function openApp(page: Page, query = '', loadingTimeout = 15_000): 
   // Existing scenarios start overhead, then toggle where needed. Keep this
   // fixture explicit now that a fresh player's default is first person.
   await page.addInitScript(() => {
-    if (localStorage.getItem('elaris.adminViewMode') === null) localStorage.setItem('elaris.adminViewMode', 'overhead');
+    if (localStorage.getItem('elaris.testViewMode') === null) localStorage.setItem('elaris.testViewMode', 'overhead');
   });
   await page.goto(query ? `${APP_URL}&${query}` : APP_URL);
   await enterWorld(page, loadingTimeout);

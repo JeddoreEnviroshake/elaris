@@ -1,8 +1,10 @@
 /**
  * First-person view: how every player sees the overworld.
  *
- * The aerial (overhead) view is retired for players. It survives only as an
- * admin/debug toggle in the Admin panel; new features need not plan for it.
+ * First person is the standard view. There is no option, for players or
+ * admins, to switch to the old aerial (overhead) view; new features need not
+ * plan for it. The overhead render path survives only as a test fixture
+ * (`TEST_VIEW_MODE_KEY`, `setRequested`) for older browser specs.
  *
  * Nothing here is game state. The view mode, look angles and sensitivity live
  * in this module and in localStorage only; they never reach GameState or the
@@ -68,10 +70,13 @@ export const THIRD_PERSON_SHOULDER_OFFSET = 0.8;
 /** The camera never dips closer than this to the ground under it. */
 export const THIRD_PERSON_GROUND_CLEARANCE = 0.35;
 
-/** Admin-only overhead choice. Players never see the toggle. */
-const VIEW_MODE_KEY = 'elaris.adminViewMode';
-/** The retired player preference: ignored and cleared so nobody stays overhead. */
-const LEGACY_VIEW_MODE_KEY = 'elaris.viewMode';
+/**
+ * Test-fixture only: older browser specs start overhead by seeding this key
+ * before the page loads. The game never writes it and no UI offers it.
+ */
+const TEST_VIEW_MODE_KEY = 'elaris.testViewMode';
+/** Retired view preferences (player, then admin): cleared so nobody stays overhead. */
+const RETIRED_VIEW_MODE_KEYS = ['elaris.viewMode', 'elaris.adminViewMode'];
 const SENSITIVITY_KEY = 'elaris.lookSensitivity';
 /** The player's own choice to watch their character from behind. */
 const THIRD_PERSON_KEY = 'elaris.thirdPerson';
@@ -341,12 +346,12 @@ function wrapDegrees(degrees: number): number {
 }
 
 /**
- * The view mode (first person unless an admin chose overhead) plus the live look angles. One instance is
+ * The view mode (always first person outside test fixtures) plus the live look angles. One instance is
  * shared by WorldScene (movement mapping, targeting) and the renderer (camera).
  */
 export class FirstPersonView {
   readonly look = new FirstPersonLook();
-  /** What the player picked. Transitions and respawning can temporarily suspend it. */
+  /** First person; only test fixtures ask for overhead. Transitions and respawning can suspend it. */
   requested: ViewMode;
   sensitivity: number;
   /** Set by WorldScene each frame: requested first person and nothing forcing overhead. */
@@ -363,8 +368,8 @@ export class FirstPersonView {
   private readonly listeners = new Set<(mode: ViewMode) => void>();
 
   constructor() {
-    removeStorage(LEGACY_VIEW_MODE_KEY);
-    this.requested = readStorage(VIEW_MODE_KEY) === 'overhead' ? 'overhead' : 'first-person';
+    for (const key of RETIRED_VIEW_MODE_KEYS) removeStorage(key);
+    this.requested = readStorage(TEST_VIEW_MODE_KEY) === 'overhead' ? 'overhead' : 'first-person';
     this.thirdPerson = readStorage(THIRD_PERSON_KEY) === '1';
     const zoom = Number(readStorage(THIRD_PERSON_ZOOM_KEY) ?? NaN);
     this.thirdPersonZoom = Number.isFinite(zoom) ? clampZoom(zoom) : THIRD_PERSON_DISTANCE;
@@ -372,16 +377,11 @@ export class FirstPersonView {
     this.sensitivity = Number.isFinite(stored) && stored > 0.02 && stored < 3 ? stored : DEFAULT_LOOK_SENSITIVITY;
   }
 
+  /** Test-fixture seam only (browser and perf specs). Not saved; no UI calls it. */
   setRequested(mode: ViewMode): void {
     if (this.requested === mode) return;
     this.requested = mode;
-    writeStorage(VIEW_MODE_KEY, mode);
     for (const listener of this.listeners) listener(mode);
-  }
-
-  toggle(): ViewMode {
-    this.setRequested(this.requested === 'first-person' ? 'overhead' : 'first-person');
-    return this.requested;
   }
 
   setThirdPerson(enabled: boolean): void {
@@ -416,8 +416,7 @@ export class FirstPersonView {
 
   /**
    * Ask for a camera distance. Zooming in to the minimum enters first person;
-   * zooming out from first person enters third person. Admin overhead is
-   * left alone.
+   * zooming out from first person enters third person.
    */
   requestZoom(distance: number): void {
     if (!Number.isFinite(distance)) return;

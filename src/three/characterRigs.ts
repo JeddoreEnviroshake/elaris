@@ -32,6 +32,8 @@ export interface PlayerRig {
 }
 
 export interface PlayerRigPalette {
+  readonly accent?: number;
+  readonly resident?: import('../content/npcs').NpcId;
   readonly cloth?: number;
   readonly leather?: number;
   readonly skin?: number;

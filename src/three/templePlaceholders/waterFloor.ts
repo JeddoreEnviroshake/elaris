@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { AIR_TEMPLE_LAYOUT } from '../../content/airTemple';
 import type { TempleInstanceState, TempleLayout } from '../../content/temples';
 import type { TempleWaterFloor } from '../../content/templeParts';
 import { rectContainsTile, waterFloorState } from '../../simulation/templeParts';
+import { createAirCloudMap } from '../airTempleArt';
 import { createTempleWaterMap } from '../waterTempleArt';
 import { box } from './shared';
 
@@ -10,17 +12,18 @@ import { box } from './shared';
  *   passage flooded: a translucent block of water to the ceiling (solid);
  *   pool flooded: a water surface over the floor;
  *   pontoon afloat: a plank deck level with the floor; sunk: down its shaft.
- * Static deep water (every chasm that is not a pontoon shaft) gets a surface too.
+ * Existing chasm planes read as deep water or, in the Air Temple, clouds.
  */
 export function createWaterFloorPlaceholder(layout: TempleLayout): THREE.Group {
   const root = new THREE.Group(); root.name = 'temple.water';
-  const map = createTempleWaterMap();
-  let hasMapOwner = false;
-  const createSurface: WaterSurface = (geometry, w, h, color, opacity) => {
+  const waterMap = createTempleWaterMap();
+  const cloudMap = layout === AIR_TEMPLE_LAYOUT ? createAirCloudMap() : undefined;
+  const mapOwners = new Set<THREE.DataTexture>();
+  const createSurface: WaterSurface = (geometry, w, h, color, opacity, map = waterMap) => {
     const mesh = new THREE.Mesh(geometry,
       new THREE.MeshBasicMaterial({ map, color, opacity, transparent: true, depthWrite: false }));
-    if (hasMapOwner) mesh.userData.sharedModelTextures = true;
-    hasMapOwner = true;
+    if (mapOwners.has(map)) mesh.userData.sharedModelTextures = true;
+    mapOwners.add(map);
     const uv = geometry.getAttribute('uv');
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(1, w / 4), uv.getY(i) * Math.max(1, h / 4));
     return mesh;
@@ -28,7 +31,13 @@ export function createWaterFloorPlaceholder(layout: TempleLayout): THREE.Group {
   const shafts = (layout.waterFloors ?? []).filter(floor => floor.kind === 'pontoon').map(floor => floor.rect);
   for (const rect of layout.chasms) {
     if (shafts.some(shaft => shaft.x === rect.x && shaft.y === rect.y && shaft.w === rect.w && shaft.h === rect.h)) continue;
-    const surface = createSurface(new THREE.PlaneGeometry(rect.w, rect.h), rect.w, rect.h, 0x769aba, .82);
+    const surface = createSurface(new THREE.PlaneGeometry(rect.w, rect.h), rect.w, rect.h, cloudMap ? 0xdce5f6 : 0x769aba, .82, cloudMap);
+    if (cloudMap) {
+      const pos = surface.geometry.getAttribute('position'), uv = surface.geometry.getAttribute('uv');
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, (rect.x + rect.w / 2 + pos.getX(i)) / 24, (rect.y + rect.h / 2 - pos.getY(i)) / 24);
+      }
+    }
     surface.rotation.x = -Math.PI / 2; surface.position.set(rect.x + rect.w / 2, -.03, rect.y + rect.h / 2);
     surface.name = 'temple.water.deep'; root.add(surface);
   }
@@ -36,7 +45,8 @@ export function createWaterFloorPlaceholder(layout: TempleLayout): THREE.Group {
   return root;
 }
 
-type WaterSurface = (geometry: THREE.BufferGeometry, w: number, h: number, color: number, opacity: number) => THREE.Mesh;
+type WaterSurface = (geometry: THREE.BufferGeometry, w: number, h: number, color: number, opacity: number,
+  map?: THREE.DataTexture) => THREE.Mesh;
 
 function createFloor(floor: TempleWaterFloor, createSurface: WaterSurface): THREE.Group {
   const group = new THREE.Group(); group.name = `temple.water.${floor.id}`;

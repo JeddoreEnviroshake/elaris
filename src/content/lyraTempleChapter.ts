@@ -3,10 +3,7 @@ import type { ElementalTempleState } from './temples';
 
 /**
  * Lyra's return chapter is the temple arc (elemental-temples-plan.md, Decisions).
- * This is its opening: Lyra explains the faded magic, the player enters the
- * Earth Temple, earns Fireball and shows her. Fire, Water and Air steps are
- * appended here as those temples are built (build order steps 6–9); her shop
- * reopens after Air.
+ * The four temples lead back to her Elaris shop and its civic worksite.
  *
  * Before the fall Lyra keeps the Elaris magic shop. After it her shop is a
  * ruin and she studies beside her teacher Selene at the Sylvaren Arcanum, so
@@ -35,6 +32,8 @@ export function lyraTempleChapterOpen(lyraStep: number, playerLevel: number): bo
 
 export const LYRA_ELARIS: RestorationTarget = { areaKey: '0,0', tileX: 84, tileY: 79, label: 'Lyra at the Elaris magic shop' };
 export const LYRA_SYLVAREN: RestorationTarget = { areaKey: '2,0', tileX: 78, tileY: 81, label: 'Lyra at the Sylvaren Arcanum' };
+export const LYRA_SHOP_REBUILD = 'shop-rebuild';
+export const LYRA_SHOP_RETURN = 'shop-return';
 
 export const LYRA_TEMPLE_STEPS: readonly LyraTempleStep[] = [
   {
@@ -119,10 +118,23 @@ export const LYRA_TEMPLE_STEPS: readonly LyraTempleStep[] = [
     conversation: {
       text: 'You dash across the room and the gust of it flips every page on Lyra’s desk. She laughs and does not pick them up. “Gale. Five tiles in a heartbeat, through a wall of wind as if it were a curtain. The old temples kept rooms behind walls like that, rooms for spells their makers had not given you yet.”',
       action: 'Show Lyra your Gale',
-      result: 'Lyra pins all four sigils above her desk. “Every temple has one room you could not enter the first time: a vault under the Choking Deep, a slag hall in the Forge, a wind-sealed loft in the Choir. Go back with what you carry now.”',
+      result: 'Lyra gathers the four sigils into a cloth wrap. “There’s a vault under the Choking Deep, a slag hall in the Forge, and a wind-sealed loft in the Choir. Go back whenever you’re ready. These four are coming home with me.”',
+    },
+  },
+  {
+    id: LYRA_SHOP_REBUILD, title: 'The Runes Beneath the Rubble',
+    target: { ...LYRA_ELARIS, label: 'Elaris Magic Shop worksite' }, conversation: null,
+    objective: 'Finish the Magic Shop worksite in the Rebuild Elaris journal’s Town tab. Clear the glass, reset the foundation runes, raise the walls, and timber the roof.',
+  },
+  {
+    id: LYRA_SHOP_RETURN, title: 'A Light in the Magic Shop', target: 'lyra',
+    objective: 'Welcome Lyra home at the rebuilt Elaris Magic Shop.',
+    conversation: {
+      text: 'Four sigils hang over the counter. Lyra touches each one in turn. “I used to think all I could do here was mind Selene’s shelves. I think I know what to put on my own now.”',
+      action: 'Open the shop with Lyra',
+      result: 'Lyra turns the sign to Open. You can now buy Greater Mana Potions, Arcane Dust, and Glass Lenses at the Elaris Magic Shop.',
     },
   },
 ];
 
-/** Shown by Lyra once the steps built so far are finished. */
-export const LYRA_TEMPLE_WAITING = 'Lyra sorts the four sigils on her desk. “The temples have given you all they meant to. Their hidden rooms are still out there, and I have a shop to rebuild.”';
+export const LYRA_TEMPLE_COMPLETE = 'Lyra looks up from the counter. “The elemental shelves are open. Come in whenever you need to replenish your supplies.”';

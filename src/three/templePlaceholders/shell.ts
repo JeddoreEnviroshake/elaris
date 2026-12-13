@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { TempleLayout } from '../../content/temples';
+import { AIR_TEMPLE_LAYOUT } from '../../content/airTemple';
 import { FIRE_TEMPLE_LAYOUT } from '../../content/fireTemple';
 import { WATER_TEMPLE_LAYOUT } from '../../content/waterTemple';
 import { WORLD_TILES } from '../../config/platform';
 import { templeLayoutTerrain } from '../../simulation/templeTerrain';
 import { CraftGeometry } from '../craftGeometry';
+import { tintAirTempleTile } from '../airTempleArt';
 import { createFireTempleLavaMap, tintFireTempleTile } from '../fireTempleArt';
 import { tintWaterTempleTile } from '../waterTempleArt';
 
@@ -13,7 +15,8 @@ export function createTempleShell(layout:TempleLayout):THREE.Group {
   const group=new THREE.Group();group.name='temple.shell';
   const fire = layout === FIRE_TEMPLE_LAYOUT;
   const water = layout === WATER_TEMPLE_LAYOUT;
-  const tint = fire ? tintFireTempleTile : water ? tintWaterTempleTile : undefined;
+  const air = layout === AIR_TEMPLE_LAYOUT;
+  const tint = fire ? tintFireTempleTile : water ? tintWaterTempleTile : air ? tintAirTempleTile : undefined;
   const floorTiles:THREE.Vector3[]=[],walls:THREE.Vector3[]=[];
   for(let z=0;z<WORLD_TILES;z++)for(let x=0;x<WORLD_TILES;x++) {
     const kind=templeLayoutTerrain(layout,x,z);
@@ -39,7 +42,7 @@ export function createTempleShell(layout:TempleLayout):THREE.Group {
   }
   batch(group,stone,walls,'temple.shell.walls',true,0x828b70,tint);
   const voidFloor=new THREE.Mesh(new THREE.PlaneGeometry(WORLD_TILES,WORLD_TILES),
-    new THREE.MeshStandardMaterial({color:water ? 0x132a34 : 0x1a2a24,roughness:1}));
+    new THREE.MeshStandardMaterial({color:air ? 0x263245 : water ? 0x132a34 : 0x1a2a24,roughness:1}));
   voidFloor.rotation.x=-Math.PI/2;voidFloor.position.set(80,-.15,80);voidFloor.name='temple.shell.void';group.add(voidFloor);
   const lavaMaps = new Map<boolean, THREE.DataTexture>();
   for(const rect of layout.chasms) {
@@ -57,10 +60,10 @@ export function createTempleShell(layout:TempleLayout):THREE.Group {
       continue;
     }
     const pit=new CraftGeometry();
-    pit.box([rect.x+rect.w/2,-.08,rect.y+rect.h/2],[rect.w,.06,rect.h],water ? 0x102c3b : 0x0e1b19);
+    pit.box([rect.x+rect.w/2,-.08,rect.y+rect.h/2],[rect.w,.06,rect.h],air ? 0x202b42 : water ? 0x102c3b : 0x0e1b19);
     // Edge cuts remain strictly inside the existing pit rectangle.
     for(const side of [-1,1])pit.box([rect.x+rect.w/2+side*(rect.w/2-.05),-.02,rect.y+rect.h/2],
-      [.1,.04,rect.h],water ? 0x7697a1 : 0x495d4c);
+      [.1,.04,rect.h],air ? 0x78879d : water ? 0x7697a1 : 0x495d4c);
     pit.finish(group,'temple.chasm');
   }
   return group;

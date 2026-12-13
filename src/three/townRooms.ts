@@ -18,6 +18,7 @@ import {
 import { npcDefinition, type NpcId } from '../content/npcs';
 import type { TownBuildingDefinition } from '../content/townBuildings';
 import type { Facing } from '../simulation/state';
+import { residentPalette } from './characterFinish';
 import { createCreatureRig, createPlayerRig, type CreatureRig, type PlayerRig } from './characterRigs';
 
 /** Everything a room needs from the frame: where the player is, and what they are focused on. */
@@ -281,6 +282,7 @@ export class TownRoom {
     yield;
     buildInteriorCraft(this.root, this.building, this.ruined);
     if (!this.interior) return;
+    if (this.interior.elementalSigils) this.addElementalSigils();
     yield;
 
     let props = 0;
@@ -325,6 +327,21 @@ export class TownRoom {
     const lights: THREE.Light[] = [];
     this.root.traverse((child) => { if (child instanceof THREE.Light) lights.push(child); });
     for (const light of lights) light.removeFromParent();
+  }
+
+  private addElementalSigils(): void {
+    const colors = [0x85b574, 0xfc925d, 0x72c4e4, 0xcbb2fa];
+    const sigils = new THREE.InstancedMesh(new THREE.BoxGeometry(.34, .34, .08), new THREE.MeshBasicMaterial(), colors.length);
+    sigils.name = 'elemental-sigils';
+    const plaque = new THREE.Object3D();
+    plaque.rotation.z = Math.PI / 4;
+    colors.forEach((color, index) => {
+      plaque.position.set(2.42 + index * .72, 1.95, .38);
+      plaque.updateMatrix();
+      sigils.setMatrixAt(index, plaque.matrix);
+      sigils.setColorAt(index, new THREE.Color(color));
+    });
+    this.root.add(sigils);
   }
 
   private addRug(width: number, depth: number, color: number): void {
@@ -384,10 +401,7 @@ export class TownRoom {
 
   private addNpc(npcId: NpcId, activity: InteriorNpcActivity, x: number, z: number, facing: Facing, ghost = false): void {
     const npc = npcDefinition(npcId);
-    const rig = createPlayerRig({
-      cloth: colorOf(npc.appearance.primaryColor, 0x754c3d),
-      leather: colorOf(npc.appearance.accentColor, 0x41322a), skin: 0xb97c52, boot: 0x201815, cloak: 0x3b2a25,
-    });
+    const rig = createPlayerRig(residentPalette(npc));
     rig.root.name = `interior-${ghost ? 'ghost' : 'npc'}:${npcId}`;
     rig.root.position.set(x, 0.06, z);
     const rotation = facingRotation(facing);

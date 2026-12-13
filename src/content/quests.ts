@@ -1,6 +1,6 @@
 import { RESIDENT_CHAPTERS } from './residentRestoration';
 import type { NpcId } from './npcs';
-import { LYRA_ELARIS, LYRA_TEMPLE_STEPS, lyraTempleChapterOpen } from './lyraTempleChapter';
+import { LYRA_ELARIS, LYRA_SHOP_REBUILD, LYRA_TEMPLE_STEPS, lyraTempleChapterOpen } from './lyraTempleChapter';
 import { CRAFTABLE_TOOL_DEFINITIONS, TOOL_DEFINITIONS } from '../config/balance';
 import { MARA_CHAPTER_STEPS, MARA_STAGES } from './restoration';
 import { maraChapterStepAt, protectionChapterOpen, protectionChapterStepAt, residentChapterStepAt } from '../simulation/restoration';
@@ -577,7 +577,7 @@ export const QUEST_DEFINITIONS: readonly QuestDefinition[] = [
       requiredNpc: 'lyra-apprentice',
       ghostPlayable: true,
       destination: state => lyraMissionTarget(state, index),
-      mapAreaKey: target.areaKey, locationLabel: step.target === 'lyra' ? 'Lyra (Elaris magic shop, or the Sylvaren Arcanum after the fall)' : target.label,
+      ...(step.id === LYRA_SHOP_REBUILD ? {} : { mapAreaKey: target.areaKey, locationLabel: target.label }),
       objective: state => lyraMissionObjective(state, index),
       available: state => state.elementalTemples.lyraStep >= index && lyraTempleChapterOpen(state.elementalTemples.lyraStep, state.player.level),
       complete: state => state.elementalTemples.lyraStep > index,

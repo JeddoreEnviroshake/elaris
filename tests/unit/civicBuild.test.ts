@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
 import { TICKS_PER_SECOND } from '../../src/config/balance';
+import { TILE_SIZE } from '../../src/config/platform';
 import { CIVIC_BUILDINGS, CIVIC_LAYS_PER_DAY, CORNERSTONE_RAIDER_KILLS, civicBuildingTotalLays } from '../../src/content/civicBuild';
 import { createOpeningChapter } from '../../src/content/onboarding';
+import { LYRA_SHOP_REBUILD, LYRA_TEMPLE_STEPS } from '../../src/content/lyraTempleChapter';
 import { townBuildingsInArea } from '../../src/content/townBuildings';
 import { migrateToCurrent, SaveValidationError } from '../../src/persistence/migrations';
 import {
@@ -12,7 +14,10 @@ import {
 import { canonicalizeGameState } from '../../src/simulation/determinism';
 import { isTownBuildingServing, isTownBuildingStanding, townBuildingStatusLabel } from '../../src/simulation/elarisFall';
 import { npcTownInterior } from '../../src/simulation/npcPresence';
-import { npcMissionConversationTarget } from '../../src/simulation/npcQuestLocations';
+import { lyraMissionTarget, npcMissionConversationTarget } from '../../src/simulation/npcQuestLocations';
+import { NpcDialogueController } from '../../src/presentation/npcDialogue';
+import { npcServiceModel } from '../../src/presentation/npcServiceModel';
+import { questViews } from '../../src/simulation/progression';
 import { reconcileRestoration, residentChapterStep } from '../../src/simulation/restoration';
 import { areaSites, siteContainerLoot } from '../../src/simulation/sites';
 import { sellResource } from '../../src/simulation/economy';
@@ -100,6 +105,45 @@ describe('the civic rebuild of Elaris (single player)', () => {
     const shop = townBuildingsInArea('0,0').find(building => building.id === 'magic-shop')!;
     expect(isTownBuildingServing(state, shop)).toBe(true);
     expect(isTownBuildingStanding(state, sylvaren)).toBe(true);
+  });
+
+  it('continues an Air-report save through the civic worksite, homecoming, and elemental purchases', () => {
+    const old = stocked(fallen());
+    const rebuild = LYRA_TEMPLE_STEPS.findIndex(step => step.id === LYRA_SHOP_REBUILD);
+    old.elementalTemples.lyraStep = rebuild;
+    old.coins = 500;
+    const state = migrateToCurrent(portable(old, 143)).save.state;
+    const dialogue = new NpcDialogueController();
+    expect(state.elementalTemples.lyraStep).toBe(rebuild);
+    expect(questViews(state).find(quest => quest.id === 'lyra-temple-shop-rebuild')).toMatchObject({ mapAreaKey: '0,0', complete: false });
+    expect(dialogue.start(state, 'selene-arcanist').text).toContain('Magic Shop worksite');
+    expect(lyraMissionTarget(state, rebuild)).toMatchObject({ areaKey: '0,0', tileX: 84, tileY: 79 });
+    const stock = () => npcServiceModel(state, 'magic-shop', 'lyra-apprentice').offers;
+    expect(stock().map(offer => offer.id)).not.toContain('potion-greater-mana-potion');
+
+    for (let stage = 0; stage < 4; stage++) {
+      expect(layCivicPiece(state, 'magic-shop').ok).toBe(true);
+      nextDay(state);
+    }
+    expect(dialogue.start(state, 'selene-arcanist').nodeId).not.toMatch(/^lyra-temple-/);
+    const target = lyraMissionTarget(state, state.elementalTemples.lyraStep)!;
+    expect(target).toMatchObject({ areaKey: '0,0', label: 'Lyra in Elaris' });
+    state.player.x = (target.tileX + .5) * TILE_SIZE;
+    state.player.y = (target.tileY + .5) * TILE_SIZE;
+    expect(dialogue.start(state, 'lyra-apprentice').choices).toContainEqual({ id: 'lyra-temple-progress', label: 'Open the shop with Lyra' });
+    expect(stock().map(offer => offer.id)).not.toContain('potion-greater-mana-potion');
+    dialogue.choose('lyra-temple-progress');
+    expect(state.elementalTemples.lyraStep).toBe(LYRA_TEMPLE_STEPS.length);
+    expect(questViews(state).find(quest => quest.id === 'lyra-temple-shop-return')?.complete).toBe(true);
+    expect(state.elementalTemples.temples.water.secretClaimed).toBe(false);
+    expect(stock().map(offer => offer.id)).toEqual(expect.arrayContaining(['stock-magic-shop-arcane-dust', 'stock-magic-shop-lens']));
+    const buy = stock().find(offer => offer.id === 'potion-greater-mana-potion')!.actions[0]!;
+    expect(buy.execute().ok).toBe(true);
+    expect(state.inventory['greater-mana-potion']).toBe(1);
+    expect(state.coins).toBe(380);
+    enterWorldArea(state, 2, 0);
+    expect(buy.execute().ok).toBe(false);
+    expect(migrateToCurrent(portable(state)).save.state.elementalTemples.lyraStep).toBe(LYRA_TEMPLE_STEPS.length);
   });
 
   it('finds the building whose outline the player stands beside', () => {

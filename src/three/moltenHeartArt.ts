@@ -12,6 +12,12 @@ const TIDE: typeof EMBER = {
   core: 0xe1faf5, plume: 0x83ccdc, coreGlow: 0x65caeb,
   thread: 0xabe0e8, threadGlow: 0x5aa7cf, mote: 0xbce7ef, arrival: 0xbddfea,
 };
+const STORM: typeof EMBER = {
+  socket: 0x8592a5, pedestal: 0x647189, ribs: 0xa4b2c6, trim: 0xc8b493,
+  core: 0xf2f2ff, plume: 0xafaee7, coreGlow: 0x898de0,
+  thread: 0xc2cefb, threadGlow: 0x818fd8, mote: 0xd5ddff, arrival: 0xd8d5fb,
+};
+const palettes = { ember: EMBER, tide: TIDE, storm: STORM };
 
 /** Sanctum reward art. Claiming is supplied by the simulation, with no reward logic here. */
 export class MoltenHeartArt {
@@ -24,8 +30,8 @@ export class MoltenHeartArt {
   private previousClaimed:boolean|null=null;
   private claimedAt:number|null=null;
   private readonly matrix=new THREE.Matrix4();
-  constructor(theme: 'ember' | 'tide' = 'ember') {
-    const palette = theme === 'tide' ? TIDE : EMBER;
+  constructor(theme: keyof typeof palettes = 'ember') {
+    const palette = palettes[theme];
     this.root.name='earth.molten-heart';
     const c=new CraftGeometry();
     c.add(new THREE.CylinderGeometry(.48,.49,.14,8),palette.socket,[0,.07,0]);

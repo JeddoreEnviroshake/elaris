@@ -42,6 +42,8 @@ export class NpcDialogue {
       boxShadow: 'inset 0 0 0 3px rgba(0,0,0,.2)',
     });
     const body = div({ minWidth: '0' });
+    body.className = 'conversation-body';
+    this.portrait.setAttribute('aria-hidden','true');
     const identity = div({ display: 'flex', gap: '7px', alignItems: 'baseline', flexWrap: 'wrap' });
     this.name = div({ fontWeight: '850', fontSize: '17px' });
     this.title = div({ opacity: '.68', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '.08em' });
@@ -84,9 +86,14 @@ export class NpcDialogue {
   }
 
   private renderIdentity(view: DialogueView): void {
-    this.portrait.textContent = view.portraitInitials;
-    this.portrait.style.background = view.portraitPrimary;
-    this.portrait.style.borderColor = view.portraitAccent;
+    if (this.portrait.dataset.resident !== view.npcId) {
+      this.portrait.dataset.resident = view.npcId;
+      this.portrait.style.setProperty('--resident',view.portraitPrimary);
+      const face = document.createElement('img');
+      face.alt = view.portraitInitials;
+      face.src = `${import.meta.env.BASE_URL}assets/residents/${view.npcId}.webp`;
+      this.portrait.replaceChildren(face);
+    }
     this.name.textContent = view.npcName;
     this.title.textContent = view.npcTitle;
     this.root.setAttribute('aria-label', `Conversation with ${view.npcName}`);
@@ -96,6 +103,8 @@ export class NpcDialogue {
   private startReveal(): void {
     this.clearRevealTimer();
     this.revealedCharacters = this.reducedMotion ? (this.view?.text.length ?? 0) : 0;
+    this.root.scrollTop = 0;
+    this.choices.replaceChildren();
     this.renderLine();
     if (this.reducedMotion) return;
     this.revealTimer = window.setInterval(() => {
@@ -110,13 +119,14 @@ export class NpcDialogue {
     if (!this.view) return;
     const complete = this.revealedCharacters >= this.view.text.length;
     this.line.textContent = this.view.text.slice(0, this.revealedCharacters);
-    this.choices.replaceChildren();
     if (!complete) {
+      if (this.choices.firstChild) return;
       const hint = div({ opacity: '.62', fontSize: '12px', minHeight: '44px', display: 'flex', alignItems: 'center' });
       hint.textContent = 'Enter, Space, or tap the dialogue to reveal';
       this.choices.append(hint);
       return;
     }
+    this.choices.replaceChildren();
     this.view.choices.forEach((choice, index) => {
       const button = uiButton(`${index + 1}. ${choice.label}`, () => this.callbacks.onChoice(choice.id));
       button.dataset.choiceId = choice.id;

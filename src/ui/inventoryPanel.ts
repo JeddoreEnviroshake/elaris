@@ -393,8 +393,12 @@ export class InventoryPanel {
     this.refreshIdentity();
     const currentWeight = bagWeightHundredths(this.state);
     const capacity = effectiveBagCapacityHundredths(this.state);
-    this.slotCount.textContent = `${usedInventorySlots(this.state)}/${INVENTORY_SLOTS} slots · Weight ${formatWeight(currentWeight)}/${formatWeight(capacity)}`;
-    this.slotCount.style.color = isBagOverweight(this.state) ? '#ff9b7b' : '';
+    const summary = `${usedInventorySlots(this.state)}/${INVENTORY_SLOTS} slots · Weight ${formatWeight(currentWeight)}/${formatWeight(capacity)}`;
+    if (this.slotCount.textContent !== summary) {
+      this.slotCount.textContent = summary;
+      this.slotCount.style.color = isBagOverweight(this.state) ? '#ff9b7b' : '';
+      this.slotCount.style.setProperty('--weight', Math.min(100,100*currentWeight/Math.max(1,capacity))+'%');
+    }
     const entries=inventorySlotEntries(this.state);
     const signature=JSON.stringify([entries,entries.map(entry=>entry.kind==='resource'?bagItemWeightHundredths(this.state,entry.resource):0)]);
     if(signature===this.inventorySignature)return;
@@ -404,6 +408,7 @@ export class InventoryPanel {
       if (entry.kind === 'resource') {
         const cell = this.cell('button') as HTMLButtonElement;
         cell.dataset.itemKind='resource';
+        cell.dataset.resource=entry.resource;
         const icon=createUiIcon(RESOURCE_ART[entry.resource]??'bag',32);
         cell.setAttribute('aria-label', `${BAG_ITEM_LABELS[entry.resource]} stack, ${entry.amount}`);
         cell.addEventListener('click', (event) => {
@@ -421,6 +426,7 @@ export class InventoryPanel {
         const definition = equipmentDefinition(entry.item.definitionId);
         const cell = this.cell('button') as HTMLButtonElement;
         cell.dataset.itemKind = 'equipment';
+        cell.dataset.quality = definition.quality;
         cell.setAttribute('aria-label', `${definition.name}, ${EQUIPMENT_SLOT_LABELS[definition.slot]}, ${definition.quality}`);
         cell.style.borderColor = definition.quality === 'rare' ? '#b99be4' : definition.quality === 'uncommon' ? '#91bd83' : '#a2ab93';
         const icon = createUiIcon('character', 32);

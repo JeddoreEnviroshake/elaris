@@ -6,6 +6,9 @@ import { createInitialState, type GameState } from '../../src/simulation/state';
 import { createOpeningChapter } from '../../src/content/onboarding';
 import { enterWorldArea } from '../../src/simulation/areas';
 import { MARA_OLD_FORGE, MARA_REFUGE } from '../../src/content/restoration';
+import { LYRA_SHOP_REBUILD, LYRA_TEMPLE_STEPS } from '../../src/content/lyraTempleChapter';
+import { lyraMissionTarget } from '../../src/simulation/npcQuestLocations';
+import { civicOneLayShort } from '../unit/civicHelpers';
 
 test.beforeEach(async ({ page }) => { page.setDefaultTimeout(20_000); });
 
@@ -41,12 +44,62 @@ async function expectStage(page: Page, stage: string) {
   await expect.poll(async () => ((await readSavedState(page)) as unknown as GameState)?.restoration?.maraStage).toBe(stage);
 }
 
+test('Lyra opens the rebuilt Magic Shop and sells elemental stock', async ({ page }, testInfo) => {
+  test.setTimeout(150_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openApp(page, '', 45_000);
+  const state = createInitialState(415);
+  state.onboarding = createOpeningChapter(415, true);
+  state.player.level = 8;
+  state.claimedQuestRewardIds.push('level-5');
+  state.restoration.fallenAtTick = 0;
+  civicOneLayShort(state, 'magic-shop');
+  state.elementalTemples.lyraStep = LYRA_TEMPLE_STEPS.findIndex(step => step.id === LYRA_SHOP_REBUILD);
+  state.inventory.cornerstone = 1;
+  state.inventory.wood = 50;
+  state.coins = 500;
+  state.player.x = 84.5 * 16;
+  state.player.y = 80.5 * 16;
+  state.wildCreatures = [];
+  state.raiders = [];
+  await loadState(page, state);
+
+  const action = page.locator('[data-action-button]');
+  await expect(action).toHaveText('Lay: Timber the roof');
+  await action.click();
+  const returnStep = LYRA_TEMPLE_STEPS.length - 1;
+  await expect.poll(async () => (await readSavedState(page) as unknown as GameState).elementalTemples.lyraStep).toBe(returnStep);
+  const rebuilt = await readSavedState(page) as unknown as GameState;
+  await travel(page, lyraMissionTarget(rebuilt, returnStep)!);
+  await expect(action).toHaveText('Talk to Lyra');
+  await page.screenshot({ path: testInfo.outputPath('lyra-restored-shop.png') });
+  await action.click();
+  const dialogue = page.getByRole('dialog', { name: 'Conversation with Lyra' });
+  await dialogue.getByRole('button', { name: 'Open the shop with Lyra' }).click();
+  await expect(dialogue).toContainText('elemental shelves are open');
+  await dialogue.getByRole('button', { name: 'Show me your services' }).click();
+  await expect(page.getByText('Greater Mana Potion · 120 coins')).toBeVisible();
+  await expect(page.getByLabel('Arcane Dust stock row')).toBeAttached();
+  await expect(page.getByLabel('Glass Lens stock row', { exact: true })).toBeAttached();
+  await page.getByRole('button', { name: 'Buy 1 Greater Mana Potion', exact: true }).click();
+  await expect.poll(async () => (await readSavedState(page) as unknown as GameState).inventory['greater-mana-potion']).toBe(1);
+  await page.screenshot({ path: testInfo.outputPath('lyra-elemental-stock.png') });
+  await page.getByRole('button', { name: 'Return to Elaris Magic Shop' }).click();
+  await releaseSaveWriter(page);
+  await reloadApp(page, 45_000);
+  await expect(action).toHaveText('Talk to Lyra');
+  await action.click();
+  await expect(dialogue).toContainText('elemental shelves are open');
+  await dialogue.getByRole('button', { name: 'Show me your services' }).click();
+  await expect(page.getByText('Greater Mana Potion · 120 coins')).toBeVisible();
+});
+
 test('the forge reopens from the street and both stations answer touch movement', async ({ page, isMobile }, testInfo) => {
   test.skip(!isMobile, 'Checks the portrait touch controls');
   test.setTimeout(150_000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openApp(page, '', 45_000);
-  await page.evaluate(() => localStorage.setItem('elaris.adminViewMode', 'first-person'));
+  await page.evaluate(() => localStorage.setItem('elaris.testViewMode', 'first-person'));
   const state = createInitialState(415);
   state.onboarding = createOpeningChapter(415, true);
   state.player.level = 8;
@@ -160,7 +213,7 @@ test('the first-person action opens Mara’s worksite without gathering a resour
   await openApp(page, '', 45_000);
   const state = createInitialState(415); state.onboarding = createOpeningChapter(415, true);
   state.player.level = 8; state.restoration = { ...state.restoration, fallenAtTick: 0, maraStage: 'tools' };
-  await page.evaluate(() => localStorage.setItem('elaris.adminViewMode', 'first-person'));
+  await page.evaluate(() => localStorage.setItem('elaris.testViewMode', 'first-person'));
   state.player.x = 76.5 * 16; state.player.y = 80.5 * 16;
   state.wildCreatures = []; state.raiders = [];
   await loadState(page, state);

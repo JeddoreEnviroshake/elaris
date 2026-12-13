@@ -1,9 +1,9 @@
 import type { FirstPersonView } from '../three/firstPersonView';
-import type { AdminPanel } from './adminPanel';
-import { railButton, uiButton } from './controls';
+import { uiButton } from './controls';
 
 /**
- * The first-person view's own HUD: the admin-only overhead toggle, a fixed crosshair dot, the
+ * The first-person view's own HUD (first person is the standard view, with no
+ * switch to overhead): the camera-distance readout, a fixed crosshair dot, the
  * name of whatever is under it, and the second action button (inspect/repair
  * a building), which only exists in first person because world long-press does
  * not.
@@ -12,7 +12,6 @@ import { railButton, uiButton } from './controls';
  * player's eye can rest on while the world turns around it.
  */
 export class FirstPersonHud {
-  private readonly toggleButton: HTMLButtonElement;
   private readonly zoomReadout: HTMLDivElement;
   private zoomReadoutTimer = 0;
   /** The view the readout last knew, so only a real switch is announced. */
@@ -28,15 +27,7 @@ export class FirstPersonHud {
   private secondaryAction: (() => void) | null = null;
   private readonly unsubscribe: () => void;
 
-  constructor(parent: HTMLElement, private readonly view: FirstPersonView, onToggle: () => void) {
-    this.toggleButton = railButton('compass', 'First person', () => {
-      view.toggle();
-      onToggle();
-    });
-    this.toggleButton.dataset.viewToggle = '';
-    this.toggleButton.removeAttribute('data-rail-button');
-    Object.assign(this.toggleButton.style, { position: 'static', minHeight: '44px', width: 'auto', transform: 'none' });
-
+  constructor(parent: HTMLElement, private readonly view: FirstPersonView) {
     // While pinching or scrolling, the distance shows for a moment so the
     // player can tell what they settled on.
     this.zoomReadout = document.createElement('div');
@@ -145,8 +136,8 @@ export class FirstPersonHud {
     } satisfies Partial<CSSStyleDeclaration>);
     parent.appendChild(this.secondaryButton);
 
-    this.unsubscribe = view.onChange(() => this.syncToggle());
-    this.syncToggle();
+    this.unsubscribe = view.onChange(() => this.syncView());
+    this.syncView();
   }
 
   /** Show or hide the first-person furniture; called every frame by WorldScene. */
@@ -187,16 +178,7 @@ export class FirstPersonHud {
     this.zoomReadoutTimer = window.setTimeout(() => { this.zoomReadout.style.display = 'none'; }, 1400);
   }
 
-  attachToAdmin(admin: AdminPanel): void {
-    admin.mountViewControl(this.toggleButton);
-  }
-
-  private syncToggle(): void {
-    const firstPerson = this.view.requested === 'first-person';
-    this.toggleButton.setAttribute('aria-pressed', String(firstPerson));
-    this.toggleButton.setAttribute('aria-label', firstPerson ? 'Overhead (admin)' : 'First person');
-    const text = this.toggleButton.lastElementChild;
-    if (text) text.textContent = firstPerson ? 'Overhead (admin)' : 'First person';
+  private syncView(): void {
     // Zoom crosses between first and third person; say which view landed.
     if (this.shownThirdPerson !== null && this.shownThirdPerson !== this.view.thirdPerson) {
       this.showReadout(this.view.thirdPerson ? `Third person · ${this.view.thirdPersonZoom.toFixed(1)}` : 'First person');
@@ -209,7 +191,6 @@ export class FirstPersonHud {
     this.unsubscribeZoom();
     window.clearTimeout(this.zoomReadoutTimer);
     this.zoomReadout.remove();
-    this.toggleButton.remove();
     this.crosshair.remove();
     this.targetLabel.remove();
     this.secondaryButton.remove();

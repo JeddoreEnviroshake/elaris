@@ -69,7 +69,7 @@ export function atmosphereCue(
   const night = timer.phase === 'danger' ? clamp01(dangerBlend) : 0;
   const daylight = 1 - Math.max(twilight * 0.62, night * 0.86);
 
-  const daylightSky = 0xaac9c1;
+  const daylightSky = 0xadcde3;
   const duskSky = 0xd88b68;
   const nightSky = nightTintFor(timer.threat);
   const twilightSky = mixHexColor(daylightSky, duskSky, twilight);
@@ -79,7 +79,7 @@ export function atmosphereCue(
   const poison = timer.phase === 'danger' && timer.threat === 'fog' ? clamp01(poisonBlend) : 0;
   const skyTint = mixHexColor(mixHexColor(twilightSky, nightSky, night), POISON_HAZE_TINT, poison * 0.45);
   const sunColor = mixHexColor(
-    mixHexColor(0xfff1d0, 0xffa55f, twilight),
+    mixHexColor(0xffedc7, 0xffa55f, twilight),
     NIGHT_SUN_TINTS[timer.threat],
     night,
   );

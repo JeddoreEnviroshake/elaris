@@ -331,10 +331,10 @@ export async function buildStyledSettlement(art: QuaterniusArt, root: THREE.Grou
   void art.surface(base,'entrance.paving',.1);
   const shell = new THREE.Group(); shell.name = 'architecture.shell'; root.add(shell);
   await art.modules(shell,built);
-  const materials = batchArchitecture(shell);
-  materials.push(...buildSettlementCraft(root,building,ruined));
+  const materials = batchArchitecture(shell, wallHeight);
+  materials.push(...buildSettlementCraft(root,building,ruined,pieces));
   if(building.id==='weaponsmith') {
-    materials.push(...buildForgeCraft(root,depth,ruined));
+    materials.push(...buildForgeCraft(root,depth,ruined,building.areaKey === '0,0' ? { panels: pieces, width } : undefined));
     const coals=new THREE.Mesh(new THREE.PlaneGeometry(.78,.48),new THREE.MeshStandardMaterial({color:0xd88944,
       emissive:0xff6a25,emissiveIntensity:ruined?0:2.2,roughness:.9}));
     coals.position.set(-2.03,.51,depth/2+.21);root.add(coals);materials.push(coals.material);
@@ -447,7 +447,11 @@ export class VegetationStream {
 }
 
 const waterTime = {value: 0};
-export function updateStyledWater(time: number, reducedMotion: boolean): void { waterTime.value = reducedMotion ? 0 : time / 1000; }
+const waterSky = { value: new THREE.Color(0xadcde3) };
+export function updateStyledWater(time: number, reducedMotion: boolean, horizon: THREE.Color): void {
+  waterTime.value = reducedMotion ? 0 : time / 1000;
+  waterSky.value.copy(horizon);
+}
 
 export function styledWaterMaterial(color: number, opacity: number, depthMask?: Uint8Array,
   palette:RegionalArtPalette['water']=REGIONAL_ART.elaris.water, slotOrigin: THREE.Vector2 = areaFrame.origin): THREE.MeshBasicMaterial {
@@ -456,21 +460,33 @@ export function styledWaterMaterial(color: number, opacity: number, depthMask?: 
   if(mask){mask.minFilter=mask.magFilter=THREE.LinearFilter;mask.needsUpdate=true;material.userData.ownedTextures=[mask];}
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uStyledWaterTime = waterTime;
+    shader.uniforms.uWaterSky = waterSky;
     shader.uniforms.uSlotOrigin = { value: slotOrigin };
-    shader.vertexShader = `uniform vec2 uSlotOrigin; varying vec2 vWaterWorld;\n${shader.vertexShader}`.replace('#include <begin_vertex>',
+    shader.vertexShader = `uniform vec2 uSlotOrigin; varying vec2 vWaterWorld; varying vec3 vWaterRay;\n${shader.vertexShader}`.replace('#include <begin_vertex>',
       `#include <begin_vertex>
        vec4 waterPosition = vec4(position,1.);
        #ifdef USE_INSTANCING
          waterPosition = instanceMatrix * waterPosition;
        #endif
+       vWaterRay = (modelMatrix * waterPosition).xyz - cameraPosition;
        vWaterWorld = (modelMatrix * waterPosition).xz - uSlotOrigin;`);
-    shader.fragmentShader = `varying vec2 vWaterWorld; uniform float uStyledWaterTime;\n${shader.fragmentShader}`
+    shader.fragmentShader = `varying vec2 vWaterWorld; varying vec3 vWaterRay;
+      uniform vec3 uWaterSky; uniform float uStyledWaterTime;\n${shader.fragmentShader}`
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float drift = sin(vWaterWorld.x*.65+vWaterWorld.y*.51+uStyledWaterTime*.12);
-        float ripple = sin(vWaterWorld.x*3.+vWaterWorld.y*4.+drift*1.8-uStyledWaterTime*.6)
-          * sin(vWaterWorld.x*.8-vWaterWorld.y*.5+uStyledWaterTime*.23);
-        diffuseColor.rgb *= .96 + ripple*.055;
-        diffuseColor.rgb += vec3(.006,.014,.012)*smoothstep(.9,1.,ripple);`);
+        // Crossed swells break up the long parallel rows of highlights.
+        // Fade fine crests at grazing angles to avoid shimmer on the horizon.
+        vec3 ray = normalize(vWaterRay);
+        float angle = abs(ray.y);
+        float swell = sin(dot(vWaterWorld,vec2(.87,.59))-uStyledWaterTime*.39);
+        float crossWave = sin(dot(vWaterWorld,vec2(3.8,-2.7))+swell*2.3+uStyledWaterTime*.54);
+        float crest = sin(dot(vWaterWorld,vec2(1.1,13.6))+crossWave*1.3+swell*3.-uStyledWaterTime*1.23);
+        float ripple = crest*crossWave*.82 + swell*.18;
+        float detail = smoothstep(.073,.26,angle);
+        float grazing = clamp(1.-angle+ripple*.075*detail,0.,1.);
+        float reflection = .30*grazing*grazing*grazing*grazing;
+        diffuseColor.rgb *= .94 + ripple*.14*detail;
+        diffuseColor.rgb = mix(diffuseColor.rgb,uWaterSky,reflection);
+        diffuseColor.rgb += uWaterSky*vec3(.55,.48,.39)*smoothstep(.72,.98,ripple)*detail;`);
     if(mask){
       shader.uniforms.uWaterDepth={value:mask};
       shader.uniforms.uShallowColor={value:new THREE.Color(palette.shallow)};
@@ -479,12 +495,12 @@ export function styledWaterMaterial(color: number, opacity: number, depthMask?: 
       shader.fragmentShader=`uniform sampler2D uWaterDepth; uniform vec3 uShallowColor; uniform vec3 uDeepColor; uniform vec3 uFoamColor;\n${shader.fragmentShader}`
         .replace('#include <color_fragment>',`#include <color_fragment>
           float depth=texture2D(uWaterDepth,vWaterWorld/160.).r;
-          diffuseColor.rgb=mix(uShallowColor,uDeepColor,smoothstep(.42,.96,depth));
+          diffuseColor.rgb=mix(uShallowColor,uDeepColor,smoothstep(.31,.91,depth));
           float shore=(1.-smoothstep(.32,.51,depth))*smoothstep(.08,.25,depth);
-          float foam=.62+.38*sin(vWaterWorld.x*3.+vWaterWorld.y*2.-uStyledWaterTime*.5);
-          diffuseColor.rgb=mix(diffuseColor.rgb,uFoamColor,shore*foam*.55);`);
+          float foam=.59+.41*sin(vWaterWorld.x*4.3+vWaterWorld.y*3.7+depth*18.-uStyledWaterTime*.87);
+          diffuseColor.rgb=mix(diffuseColor.rgb,uFoamColor,shore*foam*.73);`);
     }
   };
-  material.customProgramCacheKey=()=>`quaternius-water-v2:${!!mask}`;
+  material.customProgramCacheKey=()=>`quaternius-water-v3:${!!mask}`;
   return material;
 }

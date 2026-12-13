@@ -1,7 +1,10 @@
 import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { createCreatureRig } from '../../src/three/characterRigs';
-import { releaseArt, regionalPlanting } from '../../src/three/quaterniusArt';
+import { releaseArt, regionalPlanting, settlementModules } from '../../src/three/quaterniusArt';
+import { buildLakeShrine } from '../../src/three/lakeShrine';
+import { buildForgeCraft } from '../../src/three/woodlandLandmarks';
+import { townBuildingShell } from '../../src/content/interiors';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { RegionalTrees } from '../../src/three/regionalTrees';
 import { REGIONAL_ART } from '../../src/three/regionalPalette';
@@ -48,21 +51,57 @@ it('shares immutable regional tree geometry while isolating each resource fade m
   library.dispose();
 });
 
+it('keeps the lake shrine in two draws with a clear southern stairway',()=>{
+  const root = new THREE.Group();
+  buildLakeShrine(root);
+  const meshes = root.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh);
+  expect(meshes).toHaveLength(2);
+  let triangles = 0;
+  for (const mesh of meshes) {
+    const position = mesh.geometry.getAttribute('position');
+    triangles += position.count / 3;
+    for (let i=0; i<position.count; i++) {
+      if (Math.abs(position.getX(i)) < 1 && position.getZ(i) > 3.5 && position.getY(i) < 3)
+        expect(position.getY(i)).toBeLessThan(.6);
+    }
+  }
+  expect(triangles).toBeLessThan(3000);
+  releaseArt(root);
+});
+
+it('adds the forge gables only to an intact shell without adding draws', () => {
+  const forge = TOWN_BUILDINGS.find(b => b.id === 'weaponsmith')!;
+  const shell = townBuildingShell(forge);
+  for (const ruined of [true, false]) {
+    const root = new THREE.Group();
+    const materials = buildForgeCraft(root, shell.bottom-shell.top, ruined,
+      { panels: settlementModules(forge), width: shell.right-shell.left });
+    expect(materials).toHaveLength(ruined ? 2 : 3);
+    expect(!!root.getObjectByName('forge.copper-and-iron')).toBe(!ruined);
+    const wood = root.getObjectByName('forge.fuel-and-flue') as THREE.Mesh;
+    wood.geometry.computeBoundingBox();
+    expect(wood.geometry.boundingBox!.max.y > 3).toBe(!ruined);
+    releaseArt(root);
+  }
+});
+
 it('keeps all new service trim out of the doorway and removes ornate work in ruins',()=>{
   for(const building of TOWN_BUILDINGS.filter(b=>b.id!=='weaponsmith')) {
-    const root=new THREE.Group(),before=JSON.stringify(building);
-    const materials=buildSettlementCraft(root,building,false);
-    expect(materials.length).toBeGreaterThan(0);expect(materials.length).toBeLessThanOrEqual(6);
-    const front=root.getObjectByName(`settlement-craft.${building.id}`)!.children[0]!;
-    front.traverse(child=>{
-      if(!(child instanceof THREE.Mesh))return;
-      const vertices=child.geometry.getAttribute('position');
-      for(let i=0;i<vertices.count;i++)if(vertices.getY(i)<1.90)
-        expect(Math.abs(vertices.getX(i)),`${building.id} door clearance`).toBeGreaterThan(.78);
-    });
-    expect(JSON.stringify(building)).toBe(before);releaseArt(root);
-    const ruined=new THREE.Group();expect(buildSettlementCraft(ruined,building,true)).toEqual([]);
-    let meshes=0;ruined.traverse(child=>{if(child instanceof THREE.Mesh)meshes++;});expect(meshes).toBe(0);
+    for (const panels of [undefined, settlementModules(building)]) {
+      const root=new THREE.Group(),before=JSON.stringify(building);
+      const materials=buildSettlementCraft(root,building,false,panels);
+      expect(materials.length).toBeGreaterThan(0);expect(materials.length).toBeLessThanOrEqual(6);
+      const front=root.getObjectByName(`settlement-craft.${building.id}`)!.children[0]!;
+      front.traverse(child=>{
+        if(!(child instanceof THREE.Mesh))return;
+        const vertices=child.geometry.getAttribute('position');
+        for(let i=0;i<vertices.count;i++)if(vertices.getY(i)<1.90 && (!panels || vertices.getZ(i)>-1))
+          expect(Math.abs(vertices.getX(i)),`${building.id} door clearance`).toBeGreaterThan(.78);
+      });
+      expect(JSON.stringify(building)).toBe(before);releaseArt(root);
+      const ruined=new THREE.Group();expect(buildSettlementCraft(ruined,building,true,panels)).toEqual([]);
+      let meshes=0;ruined.traverse(child=>{if(child instanceof THREE.Mesh)meshes++;});expect(meshes).toBe(0);
+    }
   }
 });
 

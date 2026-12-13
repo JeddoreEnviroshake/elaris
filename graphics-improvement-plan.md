@@ -318,3 +318,127 @@ npx.cmd playwright test --config tests/perf/playwright.highlands.config.ts
 Keep results and remaining review gaps current here. Ironwatch and the regional
 highland expansion and Old Cinder Quarry are deployed. The user's phone review
 comes before another landmark rollout.
+
+## Phase 2 review, December 12, 2026
+
+Local Elaris pass. The western road at (40,85) has layered oak crowns, more
+grass, ground litter and wagon wear. The town at (80,80) has timber framing
+and window trim on intact shells. Resource shade and building shade reuse the
+terrain mask. Harvest, regrowth and the forge's independent civic restoration
+are covered by tests/unit/elarisShade.test.ts.
+
+The production build and 1,970 tests passed. In tests/perf/woodland-art.perf.ts,
+all eight town views on the RTX 5080 Laptop GPU measured 16.7 ms median frame
+time before and after, with fewer peak triangles and unchanged texture counts.
+Peak draw calls rose by one in desktop third-person Performance and three in
+desktop third-person Quality. The desktop grove had 1,485 tufts instead of
+1,203 and 268,018 triangles instead of 282,750 at 134 draws. Screenshots and
+logs are under tmp/wood-phase2base, tmp/wood-phase2final and tmp/phase2*.log.
+Physical phone performance and sustained movement still need review. The
+tested local build is tmp/phase2-dist, entry index-CAai2sXs.js. The older
+tmp/wood-hosting.json points to Phase 1.
+
+## Phase 3 review, December 12, 2026
+
+Local character pass. The player has a trimmed hood, shaped pack and dyed
+cloak. All 25 residents have assigned hair and clothing accents. Creature
+markings and sculpted eyes reuse the existing rig and animation groups.
+The desktop character-art.perf.ts fixture captures both model sheets and
+checks mesh and triangle budgets. The default player dropped from 10,928
+to 10,380 triangles. The eight sampled creatures each saved 364 triangles.
+
+All 1,970 unit tests and the production build passed. Compared with Phase 2,
+all eight stationary town views held 16.7 ms median and 16.7–16.8 ms p95 on
+the RTX 5080 Laptop GPU. Peak triangles fell in every view. Peak draw calls
+held steady in first person and fell by one to four in third person. Texture
+counts stayed at 99 and 105. The phone viewport uses the laptop GPU. Check
+the joystick overlap on the pack and sustained movement on a physical phone.
+See tmp/wood-phase3final, tmp/phase3final.log and tmp/phase3-dist
+(index-PcIJ1nrm.js). This pass has not been deployed.
+
+## Phase 4 review, December 13, 2026
+
+Local daylight, sky, grass and water pass. Existing shaders now provide
+drifting clouds, coordinated grass movement and a horizon tint on water
+that varies with the viewing angle. The lake benchmark looks north from
+(24,43) toward the Water Temple in Performance mode.
+
+All 1,971 unit tests and the production build passed. Both browser checks
+passed. The eight stationary town views and two lake views held 16.7 ms
+median and 16.7–16.8 ms p95 before and after on the RTX 5080 Laptop GPU.
+Desktop third-person Quality peaked at 684 draws, up from 681. The lake
+used 114 textures in both runs. Physical phone and sustained movement
+performance remain unverified. See tmp/phase4base.log, tmp/phase4final.log,
+tmp/wood-phase4base and tmp/wood-phase4final. The local build in
+tmp/phase4-dist (index-ByqDk3gn.js) has not been deployed.
+
+## Phase 5 review, December 13, 2026
+
+The Elaris Water Temple has a damp shoreline mask, reeds and stone clusters.
+The southern approach stays open. The western road has deeper wheel tracks
+and varied grass tones. Two distant ridges use the existing sky draw and
+1,200 triangles, down from 1,216. They are scenery only.
+
+All 1,973 unit tests and the production build passed. Both browser tests
+verified that the shore mesh is hidden at the crossroads and visible at the
+lake. Compared with Phase 4, all ten stationary views held 16.7 ms median
+on the RTX 5080 Laptop GPU with unchanged texture counts. The phone viewport
+lake rose from 139 to 140 draws and 300,826 to 303,459 triangles. The grove
+also draws the shore. Test sustained movement and the visibility cutoff on
+a physical phone. See tmp/phase5final.log and tmp/wood-phase5final. Local
+build tmp/phase5-dist (index-karpQXqR.js) has not been deployed.
+
+## Phase 6 review, December 13, 2026
+
+The Elaris lake shrine now uses two meshes for its tiered copper roof,
+columned pavilion and glowing pearl. The southern steps are clear. Intact
+town shells have timber gables and framed windows in existing craft meshes.
+The ruin and door clearance checks now exercise the production wall panels.
+
+All 1,975 unit tests, the production build and both browser checks passed.
+Compared with Phase 5, all ten stationary views held a 16.7 ms median on the
+RTX 5080 Laptop GPU with unchanged texture counts. The lake and third-person
+town views used 24 fewer draws each. Desktop third-person Quality peaked at
+725,822 triangles, up from 719,350. Phone views use desktop hardware. Physical
+phone and sustained movement checks remain open. See tmp/phase6final.log and
+tmp/wood-phase6final. Local build tmp/phase6-dist (index-3iLFOYgy.js)
+has not been deployed.
+
+## Phase 7 review, December 13, 2026
+
+Arm swing, cloak movement and moving tails follow stride phase. Creatures
+listen, wind up and recover using their existing joints. Directional impact
+sparks reuse the two combat batches. Ground cover bends away from the player
+in the vertex shader. Reduced motion disables that displacement.
+
+All 1,978 unit tests, the build, four desktop character animation checks,
+the desktop preview and both woodland browser checks passed. The added
+120-frame western road test traversed about 12 tiles in each run. Median
+frame time stayed at 16.7 ms before and after, with p95 at 16.7–16.8 ms.
+Both viewports used the RTX 5080 Laptop GPU. Physical phones, long travel
+and crowded battles still need review. See tmp/phase7base.log,
+tmp/phase7final.log and the staged preview tmp/wood-phase7final/motion.webm.
+Local build tmp/phase7-dist (index-BLSLbBrp.js) has not been deployed.
+
+## Phase 8 review, December 13, 2026
+
+The HUD has a shaded compass and objective strip, a brass map frame and a
+clearer selected rune. The bag shows a weight meter and fits 20 starting
+slots at 1280 by 720. The spellbook uses school colors and keeps locked
+paths legible. Conversation choices use the full width on narrow screens.
+
+The 25 resident portraits come from the existing character rigs. Run the
+resident-portraits.perf.ts desktop test with EXPORT_PORTRAITS=1 to refresh
+them. They add 189,812 bytes to the offline cache. Conversations reuse the
+reveal hint and load a static image without rendering an extra 3D scene.
+
+All 1,978 unit tests and the production build passed. Of 15 focused browser
+checks, 13 passed on the first run. Both bag tests hit the world loading
+timeout and passed on a separate run without changes.
+
+Both interface and both woodland browser checks passed. Across nine
+interface samples and 12 gameplay samples the median was 16.7 ms, with
+p95 at 16.7 to 16.8 ms. Gameplay matched Phase 7 at this refresh rate.
+Both viewports used the RTX 5080 Laptop GPU. Physical phones remain
+untested. See tmp/phase8final.log and tmp/wood-phase8final for captures.
+The local build tmp/phase8-dist (index-qB-2eBtT.js) has not been deployed.

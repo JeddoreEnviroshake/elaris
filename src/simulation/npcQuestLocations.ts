@@ -4,7 +4,7 @@ import { townInteriorDefinition } from '../content/interiors';
 import { npcDefinition, type NpcId } from '../content/npcs';
 import type { RestorationTarget } from '../content/residentRestoration';
 import { TOWN_BUILDINGS } from '../content/townBuildings';
-import { LYRA_ELARIS, LYRA_SYLVAREN, LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
+import { LYRA_ELARIS, LYRA_SHOP_REBUILD, LYRA_SHOP_RETURN, LYRA_SYLVAREN, LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
 import { CIVIC_BUILDINGS } from '../content/civicBuild';
 import { hasElarisFallen, isCivicRebuilt } from './elarisFall';
 import { npcIsDead } from './npcConsequences';
@@ -51,10 +51,13 @@ export function nearNpcMissionTarget(state: GameState, target: RestorationTarget
 export function lyraMissionTarget(state: GameState, index: number): RestorationTarget | null {
   const step = LYRA_TEMPLE_STEPS[index];
   if (!step) return null;
+  if (step.id === LYRA_SHOP_REBUILD && !hasElarisFallen(state)) return null;
   return step.target === 'lyra' ? npcMissionConversationTarget(state, 'lyra-apprentice', hasElarisFallen(state) ? LYRA_SYLVAREN : LYRA_ELARIS) : step.target;
 }
 export function lyraMissionObjective(state: GameState, index: number): string {
   const step = LYRA_TEMPLE_STEPS[index];
+  if (step?.id === LYRA_SHOP_REBUILD && !hasElarisFallen(state)) return 'The Elaris Magic Shop still stands. Its restoration opens after the fall of Elaris.';
+  if (step?.id === LYRA_SHOP_RETURN && npcIsDead(state, 'lyra-apprentice')) return 'Dedicate the rebuilt shop with Lyra’s ghost in Elaris.';
   return step?.target === 'lyra' && npcIsDead(state, 'lyra-apprentice')
     ? `Speak to Lyra’s ghost in the old Elaris magic shop about “${step.title}”.` : step?.objective ?? '';
 }

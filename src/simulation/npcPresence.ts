@@ -42,6 +42,7 @@ export function npcTownInterior(state: GameState, building: TownBuildingDefiniti
   const interior: InteriorDefinition | null = standing || spawns.length > 0 ? { ...base,
     props: standing ? base.props : [], patrons: standing && !npcIsDead(state, building.npcId) ? base.patrons : [],
     npcSpawns: spawns, hotspots,
+    elementalSigils: building.interiorId === 'elaris-magic-shop' && fallen && lyraHome,
     ambience,
   } : null;
   cache.set(building, { signature, interior });

@@ -749,7 +749,6 @@ export class WorldScene extends Phaser.Scene {
       this.refreshHudNow();
     }, this.globalBalance, this.systemControls);
     this.adminPanel.attachToMenu(this.inventoryPanel);
-    this.firstPersonHud?.attachToAdmin(this.adminPanel);
     this.hud.attachToMenu(this.inventoryPanel);
     // Build is a section of the Craft tab now, so the palette mounts on the HUD.
     this.buildMenu.attachToMenu(this.hud);
@@ -1859,11 +1858,7 @@ export class WorldScene extends Phaser.Scene {
     this.searchRing?.destroy();
     this.searchRing = new SearchProgressRing(parent);
     this.firstPersonHud?.destroy();
-    this.firstPersonHud = new FirstPersonHud(parent, firstPersonView, () => {
-      if (firstPersonView.requested === 'first-person') this.firstPersonLookPrimed = false;
-      this.entityActivationDirty = true;
-    });
-    if (this.adminPanel) this.firstPersonHud.attachToAdmin(this.adminPanel);
+    this.firstPersonHud = new FirstPersonHud(parent, firstPersonView);
   }
 
   /** World coordinates resolved against the visible Three.js ground plane. */

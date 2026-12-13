@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AreaThemeId } from '../simulation/state';
 import { Sculpt, type Point } from './characterSculpt';
+import { oakFan } from './groveTree';
 import { REGIONAL_ART } from './regionalPalette';
 
 /** Small immutable geometry library. Individual trees own their fading/wind
@@ -164,7 +165,7 @@ function sculptRegionalTree(theme:AreaThemeId,variant:number):THREE.Group {
       const positions=cone.getAttribute('position');
       for(let i=0;i<positions.count;i++) {
         const a=Math.atan2(positions.getZ(i),positions.getX(i));
-        positions.setY(i,positions.getY(i)+Math.sin(a*6+variant)*.12);
+        positions.setY(i,positions.getY(i)+Math.sin(a*5+variant+tier)*.18);
       }
       crown.add(cone,(_p,uv)=>uv.y>.75?profile.foliage[2]:uv.y<.2?profile.foliage[0]:profile.foliage[1],[0,y,0]);
       for(let branch=0;branch<6;branch++) {
@@ -178,14 +179,23 @@ function sculptRegionalTree(theme:AreaThemeId,variant:number):THREE.Group {
       [[-1.02,3.3,.15],[.94,3.55,-.15],[-.2,4.65,-.2],[-.6,4.05,-.85],[.6,4.3,.8],[-.6,3.85,.9],[.75,3.9,-.95]];
     centers.forEach(([x,y,z],i)=>{
       bark.tube([[0,1.65+i*.08,0],[x*.46,2.8,z*.5],[x,y-.15,z]],[.13,.075,.012],profile.bark[1],8,6);
+      if (theme === 'elaris') {
+        const phase = i * 2.4 + variant;
+        oakFan(crown, [x,y,z], phase, 1.19, false);
+        oakFan(crown, [x + Math.cos(phase)*.72,y-.43,z + Math.sin(phase)*.72], phase+.9, .72, false);
+        return;
+      }
       const geometry=new THREE.IcosahedronGeometry(1,2),positions=geometry.getAttribute('position');
       for(let vertex=0;vertex<positions.count;vertex++) {
         const px=positions.getX(vertex),py=positions.getY(vertex),pz=positions.getZ(vertex);
-        const noise=1+Math.sin(px*9+variant)*Math.sin(py*8+pz*11+i)*.09;
+        const noise=1+Math.sin(px*9+variant)*Math.sin(py*8+pz*11+i)*.145;
         positions.setXYZ(vertex,px*noise,py*noise,pz*noise);
       }
-      crown.add(geometry,p=>p.y>.4?profile.foliage[2]:p.y<-.3?profile.foliage[0]:profile.foliage[1],
-        [x,y,z],[willow?1.15:1.05,willow?.67:.97,1.08],[0,i*1.7,0]);
+      crown.add(geometry,p=>{
+        const exposure = p.y + (y - 3.85) * .31 - p.x * .21;
+        return exposure > .48 ? profile.foliage[2] : exposure < -.18 ? profile.foliage[0] : profile.foliage[1];
+      },
+        [x,y,z],[willow?1.15:1.05,willow?.67:.80+.14*((i+variant)%3),1.08],[0,i*1.7,0]);
       for(let spray=0;spray<(willow?4:2);spray++) {
         const a=spray*2.4+i,px=x+Math.cos(a),pz=z+Math.sin(a),py=y+.1;
         if(willow)crown.leaf([px,py,pz],[px+Math.cos(a)*.12,py-1.3-(i%2)*.25,pz+Math.sin(a)*.15],.11,

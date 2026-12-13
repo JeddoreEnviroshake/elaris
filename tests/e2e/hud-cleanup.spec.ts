@@ -5,6 +5,8 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',wid
   test(`clean HUD and separated menus work on ${viewport.name}`,async({page})=>{
     test.setTimeout(120_000);
     const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+    // First person is the standard view; skip the harness's overhead fixture.
+    await page.addInitScript(()=>localStorage.setItem('elaris.testViewMode','first-person'));
     await page.setViewportSize(viewport);await openApp(page,'render=3d',60_000);
     await expect(page.locator('[data-player-xp]')).toBeHidden();
     await expect(page.locator('[data-view-toggle]')).toBeHidden();
@@ -46,8 +48,9 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',wid
     await expect(menu.locator('[data-menu-view="build"]')).toBeVisible();
     await menu.getByRole('button',{name:'Admin',exact:true}).click();
     const admin=page.getByRole('dialog',{name:'Admin stat editor'});
-    await expect(admin.locator('[data-view-toggle]')).toBeVisible();
-    await admin.locator('[data-view-toggle]').click();await expect(admin).toBeHidden();
+    // First person is the standard view: Admin offers no overhead switch.
+    await expect(admin.locator('[data-view-toggle]')).toHaveCount(0);
+    await admin.getByRole('button',{name:'Close',exact:true}).click();await expect(admin).toBeHidden();
     await expect(menu).toBeHidden();
     await expect(page.locator('[data-compass-strip]')).toBeVisible();
     expect(await page.locator('[data-navigation-header]').evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');

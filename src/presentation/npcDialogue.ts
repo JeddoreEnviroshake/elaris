@@ -3,10 +3,10 @@ import { npcDefinition, type NpcId, type NpcService } from '../content/npcs';
 import type { GameState } from '../simulation/state';
 import { hasElarisFallen } from '../simulation/elarisFall';
 import { performProtectionAction, performResidentAction, performMaraAction, maraChapterStep, protectionChapterStep, residentChapterStep } from '../simulation/restoration';
-import { lyraLocation, performLyraTempleAction } from '../simulation/temples';
+import { lyraLocation, performLyraTempleAction, reconcileLyraChapter } from '../simulation/temples';
 import { unlockMagic } from '../simulation/magicStatus';
 import { teachSpellOnMeeting } from '../simulation/spellTeachers';
-import { lyraTempleChapterOpen } from '../content/lyraTempleChapter';
+import { LYRA_SHOP_REBUILD, LYRA_SHOP_RETURN, LYRA_TEMPLE_STEPS, lyraTempleChapterOpen } from '../content/lyraTempleChapter';
 import { ghostLine, npcAngerLine, npcIsDead, npcServiceBlockedReason } from '../simulation/npcConsequences';
 import { npcCanGiveMissions, lyraMissionObjective } from '../simulation/npcQuestLocations';
 import { RESIDENT_CHAPTERS } from '../content/residentRestoration';
@@ -42,6 +42,7 @@ export class NpcDialogueController {
   private active: { state: GameState; npcId: NpcId; node: DialogueNodeDefinition; visitsBefore: number; context: DialogueStartContext } | null = null;
 
   start(state: GameState, npcId: NpcId, context: DialogueStartContext = {}): DialogueView {
+    if (npcId === 'lyra-apprentice' || npcId === 'selene-arcanist') reconcileLyraChapter(state);
     const npc = npcDefinition(npcId);
     const ghost = npcIsDead(state, npcId);
     const hasChapter = npcId === 'mara-smith' || npcId === 'lyra-apprentice' || RESIDENT_CHAPTERS.some(chapter => chapter.npcId === npcId);
@@ -99,6 +100,7 @@ ${view.text}` } };
     }
     // Elemental temples: Lyra's chapter (simulation/temples.ts).
     if (choice.action?.kind === 'lyra-temple') {
+      if (active.npcId === 'selene-arcanist' && lyraLocation(active.state) !== 'sylvaren') return { kind: 'close' };
       const result = performLyraTempleAction(active.state, choice.action.step);
       active.node = requireNode(definition.nodes, `lyra-temple-${active.state.elementalTemples.lyraStep}`);
       const view = this.view();
@@ -128,6 +130,9 @@ ${view.text}` } };
     const candidates = Array.isArray(active.node.text) ? active.node.text : [active.node.text];
     let text = candidates[(active.state.tick + active.visitsBefore) % candidates.length] ?? '';
     const ghost = npcIsDead(active.state, npc.id);
+    const lyraStep = active.state.elementalTemples.lyraStep;
+    const lyraChapter = active.node.id === `lyra-temple-${lyraStep}`;
+    if (lyraChapter && LYRA_TEMPLE_STEPS[lyraStep]?.id === LYRA_SHOP_REBUILD) text = lyraMissionObjective(active.state, lyraStep);
     if (ghost && active.node.id !== 'ghost' && !active.node.id.startsWith('protection-')) {
       if (npc.id === 'mara-smith') text = maraChapterStep(active.state)?.objective ?? 'Mara’s forge is restored. Her story is complete, but she remains a ghost and smithing stays closed.';
       const resident = RESIDENT_CHAPTERS.find(chapter => chapter.npcId === npc.id);
@@ -135,7 +140,10 @@ ${view.text}` } };
         const step = residentChapterStep(active.state, resident.id);
         text = step ? `${step.text}\n\n${step.objective}` : `${resident.name}’s building is restored. Their story is complete, but they remain a ghost and their services stay closed.`;
       }
-      if (npc.id === 'lyra-apprentice') text = `${text}\n\n${lyraMissionObjective(active.state, active.state.elementalTemples.lyraStep)}`;
+      if (npc.id === 'lyra-apprentice' && lyraChapter) {
+        if (lyraStep === LYRA_TEMPLE_STEPS.length) text = 'The four sigils shine above Lyra’s old counter. The shop stands in her memory.';
+        else if (LYRA_TEMPLE_STEPS[lyraStep]?.id === LYRA_SHOP_RETURN) text = 'Four sigils hang over the counter. Lyra’s ghost lifts a hand toward them. “Will you light them with me?”';
+      }
       text = `${ghostLine(active.state, npc.id)}\n\n${text}`;
     }
     const anger = npcAngerLine(active.state, npc.id);
@@ -153,7 +161,8 @@ ${view.text}` } };
         .filter((choice) => (choice.conditions ?? []).every((condition) => conditionMatches(condition, active))
           && (!ghost || choice.action && ['resident-restoration', 'protection-restoration', 'mara-restoration', 'lyra-temple', 'close-dialogue'].includes(choice.action.kind))
           && !(choice.action?.kind === 'open-service' && npcServiceBlockedReason(active.state, npc.id)))
-        .map(choice => ({ id: choice.id, label: anger && choice.action?.kind === 'open-service' ? 'Browse services' : choice.label })),
+        .map(choice => ({ id: choice.id, label: ghost && lyraChapter && LYRA_TEMPLE_STEPS[lyraStep]?.id === LYRA_SHOP_RETURN && choice.id === 'lyra-temple-progress'
+          ? 'Dedicate the shop with Lyra' : anger && choice.action?.kind === 'open-service' ? 'Browse services' : choice.label })),
     };
   }
 

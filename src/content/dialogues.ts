@@ -1,6 +1,6 @@
 import { RESIDENT_CHAPTERS, type ResidentId } from './residentRestoration';
 import { protectionChapterForNpc, type ProtectionId } from './elarisProtections';
-import { LYRA_TEMPLE_STEPS, LYRA_TEMPLE_WAITING } from './lyraTempleChapter';
+import { LYRA_SHOP_RETURN, LYRA_TEMPLE_STEPS, LYRA_TEMPLE_COMPLETE } from './lyraTempleChapter';
 import type { NpcDialogueId, NpcId, NpcService } from './npcs';
 import type { MaraStage } from './restoration';
 
@@ -160,6 +160,10 @@ function simpleDialogue(
   const protectionTalks = protection ? protection.steps.flatMap((step, index) => step.conversation ? [index] : []) : [];
   // Lyra keeps the Elaris shop; after the fall she studies beside Selene at Sylvaren.
   const lyraWhere = npcId === 'lyra-apprentice' ? 'elaris' as const : npcId === 'selene-arcanist' ? 'sylvaren' as const : null;
+  const lyraRules = lyraWhere ? LYRA_TEMPLE_STEPS.map((_step, index) => ({
+    nodeId: `lyra-temple-${index}`, conditions: [{ kind: 'lyra-temple-step' as const, step: index, where: lyraWhere }],
+  })) : [];
+  const homecoming = LYRA_TEMPLE_STEPS.findIndex(step => step.id === LYRA_SHOP_RETURN);
   const goodbye: DialogueChoiceDefinition = { id: 'goodbye', label: 'Goodbye', action: { kind: 'close-dialogue' } };
   const departures: readonly DialogueChoiceDefinition[] = journeyTopic
     ? [{ id: 'ask-about-journey', label: journeyTopic.label, targetNodeId: 'journey' }, goodbye]
@@ -168,12 +172,13 @@ function simpleDialogue(
     id,
     npcId,
     startRules: [
+      ...lyraRules.filter((_, index) => index === homecoming),
       ...(protection ? protectionTalks.map(index => ({
         nodeId: `protection-${index}`, conditions: [{ kind: 'protection-step' as const, protection: protection.id, step: index }],
       })) : []),
-      ...(lyraWhere ? LYRA_TEMPLE_STEPS.map((_step, index) => ({
-        nodeId: `lyra-temple-${index}`, conditions: [{ kind: 'lyra-temple-step' as const, step: index, where: lyraWhere }],
-      })) : []),
+      ...lyraRules.filter((_, index) => index !== homecoming),
+      ...(lyraWhere === 'elaris' ? [{ nodeId: `lyra-temple-${LYRA_TEMPLE_STEPS.length}`,
+        conditions: [{ kind: 'lyra-temple-step' as const, step: LYRA_TEMPLE_STEPS.length, where: lyraWhere }] }] : []),
       ...(chapter ? Array.from({ length: chapter.steps.length + 1 }, (_, index) => ({
         nodeId: `restoration-${index}`, conditions: [{ kind: 'resident-step' as const, resident: chapter.id, step: index }],
       })) : []),
@@ -196,7 +201,7 @@ ${step.objective}`,
       ...(lyraWhere ? Array.from({ length: LYRA_TEMPLE_STEPS.length + 1 }, (_, index): DialogueNodeDefinition => {
         const step = LYRA_TEMPLE_STEPS[index];
         const intro = lyraWhere === 'sylvaren' ? 'Lyra looks up from Selene’s star charts. ' : '';
-        const text = !step ? LYRA_TEMPLE_WAITING : step.conversation ? step.conversation.text
+        const text = !step ? LYRA_TEMPLE_COMPLETE : step.conversation ? step.conversation.text
           : `“You know the way. ${step.objective}”`;
         return { id: `lyra-temple-${index}`, text: `${intro}${text}${step ? `
 

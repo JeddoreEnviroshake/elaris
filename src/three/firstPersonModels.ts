@@ -41,7 +41,9 @@ export function createFirstPersonArm(side: -1 | 1, palette: { cloth?: number; le
       }
     }
     geometry.computeVertexNormals();
-    sculpt.add(geometry, skin);
+    // A narrow shadow where the finger emerges from the glove.
+    const shade = new THREE.Color(skin).multiplyScalar(.61).getHex();
+    sculpt.add(geometry, (_point, uv) => uv.x < .22 ? shade : skin);
   };
   const sleeve = new Sculpt();
   sleeve.loft([[-.49, .103, .095, .19], [-.40, .100, .092, .15],
@@ -52,7 +54,7 @@ export function createFirstPersonArm(side: -1 | 1, palette: { cloth?: number; le
     [x * .057, -.27, .151], [x * .048, -.21, .111]], [.003, .005, .002], 0x48766a, 8, 6);
   sleeve.loft([[-.205, .071, .066, .052], [-.19, .071, .065, .047],
     [-.12, .060, .055, .024], [-.095, .057, .050, .020],
-    [-.071, .053, .046, .017]], leather, [0, 0, 0], 'y', 20);
+    [-.071, .053, .046, .017]], (_point, uv) => uv.y < .1 || uv.y > .95 ? edge : leather, [0, 0, 0], 'y', 20);
   for (const [y, width, z] of [[-.185, .067, .047], [-.087, .054, .018]] as const) {
     sleeve.tube([[-width, y, z], [-width * .72, y, z + width * .7],
       [0, y, z + width * .93], [width * .72, y, z + width * .7], [width, y, z]],

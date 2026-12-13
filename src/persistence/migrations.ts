@@ -73,6 +73,8 @@ import { createSouthwatchBreaker } from '../simulation/areas';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Lyra's finale appends two steps; the previous ending is now the worksite step.
+  143: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 144, contentVersion: 114 } }),
   // The backtrack secrets (elemental-temples-plan.md, step 8b): Earth, Fire and
   // Water each gain a secret room. A save standing inside one of those temples
   // gets the new parts in their starting state; nothing else changes.

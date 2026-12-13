@@ -207,10 +207,20 @@ export class CombatEffects {
         this.glyph(p.x,.065,p.z,(.35+t*1.1)*size,(.35+t*1.1)*size,color,fade*.5,0,0,true);
       }
       const count=hit?cue.critical?26:18:7;
+      // Bias debris along the incoming strike. Point impacts still radiate evenly.
+      const dx=p.x-f.x, dz=p.z-f.z, distance=Math.hypot(dx,dz);
+      const push=hit && distance>.001 ? .76/distance : 0;
+      const spread=t*(1.48-.48*t)*size;
       for(let i=0;i<count;i++){
-        const a=i*2.399963,r=(.12+t*(.7+(i%5)*.16))*size;
-        this.shard(p.x+Math.cos(a)*r,p.y+Math.sin(a*1.7)*r*.65+t*.45-t*t*.9,p.z+Math.sin(a)*r,
-          (.035+(i%3)*.014)*fade,hit?i%4===0?COMBAT_PALETTE.ivory:color:0xa1afa4,a+t*3,kind==='stone'?1:2.3);
+        const a=i*2.399963, speed=.57+(i%5)*.135;
+        const vx=Math.cos(a)*speed+dx*push, vz=Math.sin(a)*speed+dz*push;
+        const lift=.28+(i%7)*.15;
+        const width=(.035+(i%3)*.014)*fade;
+        if(width<.001)continue;
+        const tint=hit?i%4===0?COMBAT_PALETTE.ivory:color:0xa1afa4;
+        this.direction.set(vx*(1.48-.96*t),lift-2.7*t,vz*(1.48-.96*t)).normalize();
+        this.arrowPart(p.x+vx*spread,p.y+size*t*(lift-1.35*t),p.z+vz*spread,
+          width,width*(kind==='stone'?1.1:3.6-2*t),tint);
       }
     }else if(kind==='guard'){
       this.glyph(p.x+.35,p.y,p.z,.76,.91,color,wave*.55,5,0,false,-.22);

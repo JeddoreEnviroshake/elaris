@@ -6,7 +6,7 @@ export const REGIONAL_SCENE_PALETTE = {
   meadow: { sky: 0xb7d9c3, ground: 0x66834c, patch: 0x547642, accent: 0x9aaa5c },
   thicket: { sky: 0x91b59e, ground: 0x3b6045, patch: 0x2c4f38, accent: 0x71955b },
   marsh: { sky: 0x9aada2, ground: 0x4c6253, patch: 0x3e554a, accent: 0x778865 },
-  elaris: { sky: 0xa8d2bc, ground: 0x507345, patch: 0x33583e, accent: 0x78965a },
+  elaris: { sky: 0xa5c8da, ground: 0x507345, patch: 0x33583e, accent: 0x78965a },
 } satisfies Record<AreaThemeId, { sky: number; ground: number; patch: number; accent: number }>;
 
 export interface RegionalArtPalette {
@@ -24,9 +24,9 @@ export interface RegionalArtPalette {
 /** Presentation pigments only; world themes, resource weights and saves remain
  * authoritative. Generated and authored areas use the same regional language. */
 export const REGIONAL_ART: Readonly<Record<AreaThemeId, RegionalArtPalette>> = {
-  elaris: { tree: 'oak', bark: [0x514b36,0x7c6445], foliage: [0x587c59,0x6b8c64,0x8da67b],
+  elaris: { tree: 'oak', bark: [0x514b36,0x7c6445], foliage: [0x315e4e,0x65934e,0xb2bd62],
     ground: [0x526c49,0x869464], soil: 0x6b6045, grass: [0x344b35,0x9eaf6e],
-    water: { shallow:0x6f9884,deep:0x285666,foam:0xb4bc98 }, fogScale:1, coverDensity:105 },
+    water: { shallow:0x61ab99,deep:0x1a5067,foam:0xd6eac5 }, fogScale:1, coverDensity:105 },
   meadow: { tree: 'oak', bark: [0x68543c,0x97815a], foliage: [0x627b42,0x94a861,0xc1be7d],
     ground: [0x637344,0xa8ad6d], soil: 0x897653, grass: [0x566438,0xc2bd7d],
     water: { shallow:0x89ad93,deep:0x426f72,foam:0xd0cfac }, fogScale:1.06, coverDensity:120 },

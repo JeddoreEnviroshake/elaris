@@ -131,6 +131,7 @@ export interface InteriorDefinition {
   readonly npcSpawns: readonly InteriorNpcSpawn[];
   readonly patrons: readonly InteriorPatron[];
   readonly ambience: InteriorAmbience;
+  readonly elementalSigils?: boolean;
 }
 
 /**

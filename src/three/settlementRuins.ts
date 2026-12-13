@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TownBuildingDefinition } from '../content/townBuildings';
 import { DOORWAY_HALF_WIDTH, townBuildingShell } from '../content/interiors';
 import type { ArtModel } from './quaterniusArt';
+import { bakeMasonry } from './bakedMasonry';
 import { artNoise } from './visualNoise';
 
 /** Broken geometry replaces intact modules; nothing is vertically compressed.
@@ -96,6 +97,7 @@ export function buildSettlementRuin(parent: THREE.Group, building: TownBuildingD
     if (!geometries.length) return;
     const geometry = mergeGeometries(geometries, false)!;
     for (const part of geometries) part.dispose();
+    bakeMasonry(geometry, materials[kind]!, undefined, true);
     const mesh = new THREE.Mesh(geometry, materials[kind]);
     mesh.name = ['ruin.broken-masonry', 'ruin.charred-beams', 'ruin.roof-debris', 'ruin.exposed-stone'][kind]!;
     mesh.castShadow = true; mesh.receiveShadow = true; root.add(mesh);

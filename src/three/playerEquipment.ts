@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EQUIPMENT_SLOTS, equipmentDefinition, type EquipmentSlot } from '../content/equipment';
 import type { PlayerRig } from './characterRigs';
+import { dyeCloak } from './characterFinish';
 import { Sculpt } from './characterSculpt';
 
 export type EquipmentAppearance = Partial<Record<EquipmentSlot, string>>;
@@ -54,14 +55,8 @@ export function equipmentAppearance(rig: Pick<PlayerRig, 'root' | 'joints'>): (a
     for (let i = 0; i < colors.array.length; i++) colors.array[i] = cloakColors[i]!;
     if (appearance.cloak) {
       const definition = equipmentDefinition(appearance.cloak);
-      const color = new THREE.Color(definition.color);
-      const trim = new THREE.Color(definition.style === 'arcane' ? 0xdad6eb : definition.style === 'armour' ? 0xc8a56d : 0xc6c88c);
-      const uv = cloak.geometry.getAttribute('uv');
-      for (let i = 0; i < colors.count; i++) {
-        const edge = uv.getY(i) > .91 || Math.abs(uv.getX(i) - .5) > .455;
-        const star = definition.style === 'arcane' && Math.sin(uv.getX(i) * 63) * Math.cos(uv.getY(i) * 44) > .92;
-        colors.setXYZ(i, ...(edge || star ? trim : color).toArray() as [number, number, number]);
-      }
+      const trim = definition.style === 'arcane' ? 0xdad6eb : definition.style === 'armour' ? 0xc8a56d : 0xc6c88c;
+      dyeCloak(cloak,definition.color,trim,definition.style==='arcane');
     }
     colors.needsUpdate = true;
     for (const slot of EQUIPMENT_SLOTS) {
