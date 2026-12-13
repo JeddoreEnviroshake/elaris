@@ -37,7 +37,7 @@ describe('NPC service presentation model', () => {
     const before = structuredClone(state);
     const market = npcServiceModel(state, 'market');
     expect(market.offers.find((offer) => offer.id === 'market-stone')?.actions[0]?.disabledReason).toBe('No stone to sell');
-    const magicShop = npcServiceModel(state, 'magic-shop');
+    const magicShop = npcServiceModel(state, 'magic-shop', 'selene-arcanist');
     expect(magicShop.offers.find((offer) => offer.id === 'magic-staff')?.actions[0]?.disabledReason).toBe('Need 3000 more coins');
     expect(state).toEqual(before);
   });

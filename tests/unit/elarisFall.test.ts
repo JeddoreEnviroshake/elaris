@@ -87,7 +87,7 @@ describe('the fall of Elaris', () => {
     expect(townBuildingAroundPlayer(fallen)).toBeNull();
     expect(servingTownBuildings(fallen)).toEqual([]);
     expect(ruinedTownBuildings(fallen).map((building) => building.id).sort()).toEqual(
-      ['arena', 'armoury', 'church', 'market', 'tavern', 'weaponsmith'],
+      ['arena', 'armoury', 'church', 'magic-shop', 'market', 'tavern', 'weaponsmith'],
     );
 
     // The arena the player must travel to instead.

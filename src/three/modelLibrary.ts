@@ -15,10 +15,66 @@ export interface ModelPlacement {
   readonly scale?: number;
 }
 
+/**
+ * Decodes each shared texture file once. GLTFLoader caches images per GLB
+ * only, so the 34 Quaternius models would otherwise fetch and decode their
+ * 45 shared textures 117 times. Every model now receives the same
+ * ImageBitmap; GPU textures are de-duplicated separately in `source()`.
+ */
+class SharedImageBitmapLoader extends THREE.ImageBitmapLoader {
+  private readonly bitmaps = new Map<string, Promise<ImageBitmap>>();
+
+  override load(url: string, onLoad?: (bitmap: ImageBitmap) => void, onProgress?: (event: ProgressEvent) => void,
+    onError?: (error: unknown) => void): ImageBitmap {
+    const key = this.manager.resolveURL(this.path + url);
+    let pending = this.bitmaps.get(key);
+    if (!pending) {
+      pending = new Promise<ImageBitmap>((resolve, reject) => { super.load(url, resolve, onProgress, reject); });
+      pending.catch(() => this.bitmaps.delete(key));
+      this.bitmaps.set(key, pending);
+    }
+    pending.then(onLoad, onError);
+    // GLTFLoader only uses the callbacks; the return value is never read.
+    return undefined as unknown as ImageBitmap;
+  }
+
+  clear(): void { this.bitmaps.clear(); }
+
+  get decoded(): number { return this.bitmaps.size; }
+}
+
+function createModelLoader(): { loader: GLTFLoader; shared: SharedImageBitmapLoader | null } {
+  // Match GLTFLoader's own choice: browsers without usable createImageBitmap
+  // fall back to TextureLoader there, so leave them on that path.
+  const agent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  const safari = /^((?!chrome|android).)*safari/i.test(agent) ? Number(agent.match(/Version\/(\d+)/)?.[1] ?? 0) : Infinity;
+  const firefox = agent.includes('Firefox') ? Number(agent.match(/Firefox\/(\d+)/)?.[1] ?? 0) : Infinity;
+  if (typeof createImageBitmap === 'undefined' || safari < 17 || firefox < 98) return { loader: new GLTFLoader(), shared: null };
+  const manager = new THREE.LoadingManager();
+  const shared = new SharedImageBitmapLoader(manager);
+  manager.addHandler(/shared-textures\/[^/]+\.(webp|png)$/, shared);
+  return { loader: new GLTFLoader(manager), shared };
+}
+
 /** Cache source GLBs once and return normalized, independently tintable clones. */
 export class ModelLibrary {
-  private readonly loader = new GLTFLoader();
+  private readonly loading = createModelLoader();
+  private readonly loader = this.loading.loader;
+
+  /** Distinct shared texture files decoded so far (diagnostics and tests). */
+  get decodedSharedTextures(): number { return this.loading.shared?.decoded ?? 0; }
   private readonly sources = new Map<ModelAssetKey, Promise<THREE.Group>>();
+  private readonly textures = new Map<string, THREE.Texture>();
+
+  /** Let all currently requested modules and their assembly continuations settle. */
+  async whenReady(): Promise<void> {
+    let count: number;
+    do {
+      count = this.sources.size;
+      await Promise.allSettled([...this.sources.values()]);
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+    } while (count !== this.sources.size);
+  }
 
   /** Borrow immutable authored texture maps for the remaining code-built props. */
   async surface(key: ModelAssetKey): Promise<THREE.MeshStandardMaterial> {
@@ -50,6 +106,8 @@ export class ModelLibrary {
   dispose(): void {
     const sources = [...this.sources.values()];
     this.sources.clear();
+    this.textures.clear();
+    this.loading.shared?.clear();
     void Promise.allSettled(sources).then((results) => {
       const geometries = new Set<THREE.BufferGeometry>();
       const materials = new Set<THREE.Material>();
@@ -68,13 +126,16 @@ export class ModelLibrary {
       for (const texture of textures) texture.dispose();
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
+      this.textures.clear();
     });
   }
 
   /** One draw per source primitive rather than per plant/stone. */
   async instantiateBatch(key: ModelAssetKey, placements: readonly ModelPlacement[], targetHeight?: number,
-    fit?: { width: number; depth?: number }): Promise<THREE.Group> {
-    const source = await this.instantiate(key, targetHeight === undefined ? {} : { targetHeight });
+    fit?: { width: number; depth?: number }, tint?: number): Promise<THREE.Group> {
+    const source = await this.instantiate(key, {
+      ...(targetHeight === undefined ? {} : { targetHeight }), ...(tint === undefined ? {} : { tint }),
+    });
     if (fit) {
       const size = new THREE.Box3().setFromObject(source).getSize(new THREE.Vector3());
       source.scale.x *= fit.width / size.x;
@@ -156,7 +217,29 @@ export class ModelLibrary {
     const cached = this.sources.get(key);
     if (cached) return cached;
     const asset = modelAsset(key);
-    const pending = this.loader.loadAsync(asset.path).then((gltf) => gltf.scene).catch((error: unknown) => {
+    const pending = this.loader.loadAsync(asset.path).then((gltf) => {
+      // These curated kits embed identical named maps in many GLBs. Retain one
+      // immutable GPU texture per pack/map/sampler instead of one per module.
+      const redundant = new Set<THREE.Texture>();
+      gltf.scene.traverse(child => {
+        if (!(child instanceof THREE.Mesh)) return;
+        for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
+          for (const [property, texture] of Object.entries(material)) {
+            if (!(texture instanceof THREE.Texture) || !texture.name) continue;
+            const key = JSON.stringify([asset.pack, texture.name, texture.colorSpace, texture.wrapS, texture.wrapT,
+              texture.minFilter, texture.magFilter, texture.flipY, texture.offset.toArray(), texture.repeat.toArray(), texture.rotation,
+              texture.image?.width, texture.image?.height]);
+            const existing = this.textures.get(key);
+            if (existing) {
+              (material as unknown as Record<string, unknown>)[property] = existing;
+              if (texture !== existing) redundant.add(texture);
+            } else { texture.anisotropy = 4; this.textures.set(key, texture); }
+          }
+        }
+      });
+      for (const texture of redundant) texture.dispose();
+      return gltf.scene;
+    }).catch((error: unknown) => {
       this.sources.delete(key);
       throw error;
     });
@@ -185,6 +268,7 @@ export class ModelLibrary {
             clone.roughness=1;
           }
           clone.dithering = true;
+          clone.forceSinglePass = true;
           clone.needsUpdate = true;
         }
         cache.set(material, clone);

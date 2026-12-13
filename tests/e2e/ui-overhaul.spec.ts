@@ -7,10 +7,11 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',wid
     await page.setViewportSize(viewport);await openApp(page,'render=3d');await waitForDebugHandles(page);
     await page.getByRole('button',{name:'Menu',exact:true}).click();
     const menu=page.getByRole('dialog',{name:'Game menu',exact:true});await expect(menu).toBeVisible();
-    await expect(page.getByRole('button',{name:'Admin',exact:true})).toBeHidden();
+    await expect(menu.getByRole('button',{name:'Admin',exact:true})).toBeVisible();
+    await expect(page.locator('[data-rail-button][aria-label="Admin"]')).toBeHidden();
     const rect=await menu.boundingBox();expect(rect!.x).toBeGreaterThanOrEqual(0);expect(rect!.y).toBeGreaterThanOrEqual(0);
     expect(rect!.x+rect!.width).toBeLessThanOrEqual(viewport.width);expect(rect!.y+rect!.height).toBeLessThanOrEqual(viewport.height);
-    for(const name of ['Bag','Craft','Blueprints','Quests','Creatures','Character']){
+    for(const name of ['Bag','Craft','Build','Blueprints','Quests','Creatures','Character']){
       const tab=menu.getByRole('tab',{name,exact:true});await tab.click();await expect(tab).toHaveAttribute('aria-selected','true');
       const content=page.locator(`#${await tab.getAttribute('aria-controls')}`);await expect(content).toBeVisible();
       expect(await content.evaluate(element=>element.scrollWidth<=element.clientWidth+1)).toBe(true);

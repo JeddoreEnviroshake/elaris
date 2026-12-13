@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { MODEL_ASSETS, modelAsset, validateModelAssets } from '../../src/three/assetRegistry';
 import { worldToThree } from '../../src/three/Elaris3DRenderer';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 
 describe('3D asset registry', () => {
-  it('ships all curated Quaternius models as self-contained GLBs within the offline cache budget', () => {
+  it('ships curated Quaternius GLBs that reference shared on-disk textures within the offline cache budget', () => {
     const curated = MODEL_ASSETS.filter((asset) => asset.author === 'Quaternius');
     expect(curated.length).toBeGreaterThan(30);
     for (const asset of curated) {
@@ -15,9 +15,24 @@ describe('3D asset registry', () => {
       expect(bytes.length).toBeLessThan(4 * 1024 * 1024);
       const gltf = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()) as {
         buffers: Array<{uri?: string}>; images?: Array<{uri?: string; bufferView?: number}>;
+        textures?: Array<{source?: number; extensions?: {EXT_texture_webp?: {source: number}}}>;
+        extensionsRequired?: string[];
       };
       expect(gltf.buffers.every((buffer) => buffer.uri === undefined)).toBe(true);
-      expect(gltf.images?.every((image) => image.uri === undefined && image.bufferView !== undefined)).toBe(true);
+      // scripts/share-glb-textures.mjs keeps one copy of each texture in
+      // assets/3d/shared-textures instead of embedding it in every model, and
+      // scripts/webp-shared-textures.py re-encodes them as EXT_texture_webp.
+      for (const texture of gltf.textures ?? []) {
+        expect(texture.source).toBeUndefined();
+        expect(texture.extensions?.EXT_texture_webp?.source).toBeTypeOf('number');
+      }
+      if (gltf.textures?.length) expect(gltf.extensionsRequired).toContain('EXT_texture_webp');
+      for (const image of gltf.images ?? []) {
+        expect(image.bufferView).toBeUndefined();
+        expect(image.uri).toMatch(/^\.\.\/shared-textures\/[\w-]+\.webp$/);
+        const texture = resolve('public', dirname(asset.path.slice(1)), image.uri!);
+        expect(existsSync(texture), texture).toBe(true);
+      }
     }
   });
   it('keeps every runtime model uniquely keyed with complete provenance', () => {

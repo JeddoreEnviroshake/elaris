@@ -6,18 +6,20 @@ export interface BuildPlacementPresentation {
   readonly definitionId: BuildingDefinitionId;
   readonly tileX: number;
   readonly tileY: number;
+  readonly wallLevel?: number;
+  readonly ceilingLevel?: number;
   readonly tilesWide: number;
   readonly tilesHigh: number;
   readonly rotated: boolean;
   readonly boundaryEdge: BoundaryEdge | null;
   readonly environmentKind: EnvironmentKind | null;
-  readonly layer: 'surface' | 'boundary' | 'footprint';
+  readonly layer: 'surface' | 'boundary' | 'footprint' | 'ceiling';
   readonly valid: boolean;
   readonly message: string;
   readonly blockedCells: readonly { tileX: number; tileY: number; reason: string }[];
 }
 
-export type InteractionTargetKind = 'resource' | 'drop' | 'creature' | 'facility' | 'garden' | 'woodlot' | 'town-hotspot' | 'site-container';
+export type InteractionTargetKind = 'npc' | 'raider' | 'resource' | 'drop' | 'creature' | 'facility' | 'garden' | 'woodlot' | 'town-hotspot' | 'site-container' | 'restoration';
 
 /** The same context-action target selected by WorldScene for the HUD. */
 export interface InteractionTargetPresentation {
@@ -41,6 +43,8 @@ export interface ThreePresentationState {
   readonly shelterGuide?: { tileX: number; tileY: number } | null;
   readonly journeyWaypoint?: { tileX: number; tileY: number; label: string } | null;
   readonly placement: BuildPlacementPresentation | null;
+  /** Explicitly opened facility; proximity or hovering alone is not inspection. */
+  readonly inspectedBuildingId?: string | null;
   /** Placed building the delete prompt is targeting, drawn in the blocked red. */
   readonly selection: BuildPlacementPresentation | null;
   readonly target: InteractionTargetPresentation | null;
@@ -53,4 +57,6 @@ export interface ThreePresentationState {
   readonly tameThrow?:{readonly id:number;readonly outcome:'tamed'|'missed';readonly x:number;readonly y:number}|null;
   readonly gatherAssistance?: GatherAssistancePresentation | null;
   readonly prefersReducedMotion: boolean;
+  /** Interpolated feet height in blocks (jumps, stairs, wall tops, Levitation). */
+  readonly playerElevation?: number;
 }

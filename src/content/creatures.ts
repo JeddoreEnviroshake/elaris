@@ -81,15 +81,14 @@ export interface CreatureDefinition {
      * numbers only — see leveledCreatureDefinition.
      */
     levelMultiplierBps: number;
-    /** How far it will travel from its spawn before losing interest. */
+    /** How far the player must get from the creature before it loses interest. */
     leashPx: number;
     /** Distance a `kite` creature backs off to; ignored by `chase`. */
     preferredRangePx: number;
     /**
      * How far from its spawn an unbothered creature ambles. This is what makes
      * the roster look alive rather than placed: a grazer keeps to a small patch
-     * while a stag ranges. Always well inside `leashPx`, or a creature would
-     * wander itself out of its own territory and immediately turn around.
+     * while a stag ranges. Independent of the player-relative escape distance.
      */
     wanderRadiusPx: number;
     /** Chance in basis points that a wander segment is spent standing still. */

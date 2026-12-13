@@ -10,7 +10,7 @@ export async function openAdmin(page: Page): Promise<void> {
 }
 
 /**
- * Shared navigation for the gameplay menu. Craft and Build merged into one tab,
+ * Shared navigation for the gameplay menu. Structures live on the Build tab,
  * and blueprints are no longer bought anywhere — they are earned. Specs that
  * need a recipe available seed it through `grantBlueprints` rather than
  * clicking an Unlock button that no longer exists.
@@ -23,14 +23,16 @@ export async function openMenuTab(page: Page, tab: string): Promise<void> {
   await tabButton.click();
 }
 
-/** The build palette section of the merged Craft tab. */
+/** The structure palette in the Build tab. */
 export function buildPalette(page: Page): Locator {
-  return page.getByLabel('Build palette');
+  return page.getByRole('tabpanel', { name: 'Build', exact: true });
 }
 
-/** Open Craft and return its build palette. */
+/** Open Build and return its structure palette. */
 export async function openBuildPalette(page: Page): Promise<Locator> {
-  await openMenuTab(page, 'Craft');
+  const chooseParts = page.getByRole('button', { name: 'Choose Parts', exact: true });
+  if (await chooseParts.isVisible()) await chooseParts.click();
+  else await openMenuTab(page, 'Build');
   return buildPalette(page);
 }
 

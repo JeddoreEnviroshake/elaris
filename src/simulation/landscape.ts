@@ -4,8 +4,15 @@ import { townPrecinctForArea } from '../content/townBuildings';
 import { isRegionalLandmarkTileClear } from '../content/regions';
 import { elarisAuthoredWaterAt, elarisUnderlyingWaterAt, isElarisWaterTempleReservedTile } from '../content/elarisWaters';
 import { isRoadTile } from '../content/roads';
-import { ELARIS_WEST_ENTRANCE } from '../content/townDefences';
+import { ELARIS_WEST_ENTRANCE, isElarisWaystonePlaza } from '../content/townDefences';
 import { coordinateHash } from './biomes';
+import { templeTerrainAt } from './templeTerrain';
+import { earthExteriorSolidTile } from '../content/earthTempleExterior';
+import { isSilverfallReserved, silverfallTerrainAt } from '../content/silverfall';
+import { dungeonFloorAt, dungeonForInstance, isDungeonApproach } from '../content/dungeons';
+import { geographyInfluence, geographyRiver, geographyWaterDistance } from '../content/worldGeography';
+import { wildernessReserved } from '../content/wildernessLandforms';
+import { isStillwaterCausewayArea, isStillwaterDeckTile, stillwaterBankDistance } from '../content/stillwaterCauseway';
 import type { AreaDescriptor, AreaThemeId, BuildingState, Facing, TraversalMode } from './state';
 
 export type TerrainKind = 'ground' | 'shallow-water' | 'deep-water' | 'bridge' | 'rock-wall';
@@ -58,9 +65,18 @@ export function terrainAt(
   tileX: number,
   tileY: number,
 ): TerrainKind {
-  const base = terrainWithoutBridgesAt(worldSeed, area, tileX, tileY);
   const areaKey = `${area.x},${area.y}`;
+  const dungeon = dungeonForInstance(areaKey);
+  if (dungeon) return dungeonFloorAt(dungeon, tileX, tileY) ? 'ground' : 'rock-wall';
+  // Elemental temples own their interiors and door approaches outright, so no
+  // road bridge or river crossing can cut across the Water temple's lake.
+  const temple = templeTerrainAt(areaKey, tileX, tileY);
+  if (temple) return temple;
+  const base = terrainWithoutBridgesAt(worldSeed, area, tileX, tileY);
   const water = base === 'shallow-water' || base === 'deep-water';
+  if (isStillwaterCausewayArea(areaKey, tileX, tileY)) {
+    return water && isStillwaterDeckTile(areaKey, tileX, tileY) ? 'bridge' : base;
+  }
   if (isRoadTile(areaKey, tileX, tileY)) return water ? 'bridge' : 'ground';
   if (water && areaKey === '0,0' && elarisAuthoredWaterAt(tileX, tileY) === 'bridge') return 'bridge';
   if (water) {
@@ -105,8 +121,20 @@ function naturalTerrainAt(worldSeed: number, area: LandscapeContext, tileX: numb
   const gy = globalTile(area.y, tileY);
   const areaKey = `${area.x},${area.y}`;
 
+  const temple = templeTerrainAt(areaKey, tileX, tileY);
+  if (temple) return temple;
+  const dungeon = dungeonForInstance(areaKey);
+  if (dungeon) return dungeonFloorAt(dungeon, tileX, tileY) ? 'ground' : 'rock-wall';
+  if (isDungeonApproach(areaKey, tileX, tileY)) return 'ground';
   if (area.landClearingTiles && clearingSet(area.landClearingTiles).has(`${tileX},${tileY}`)) return 'ground';
+  if (isStillwaterCausewayArea(areaKey, tileX, tileY)) {
+    const bank = stillwaterBankDistance(tileX + .5, tileY + .5);
+    return bank < -1.6 ? 'deep-water' : bank < 0 ? 'shallow-water' : 'ground';
+  }
+  const silverfall = silverfallTerrainAt(areaKey, tileX, tileY);
+  if (silverfall) return silverfall;
   if (isRegionalLandmarkTileClear(areaKey, tileX, tileY)) return 'ground';
+  if (areaKey === '0,0' && isElarisWaystonePlaza(tileX, tileY)) return 'ground';
 
   const elarisWater = areaKey === '0,0' ? elarisUnderlyingWaterAt(tileX, tileY) : null;
 
@@ -128,6 +156,13 @@ function naturalTerrainAt(worldSeed: number, area: LandscapeContext, tileX: numb
   // Elaris' service precinct and onboarding clearing always remain dry land.
   // The authored river runs just west of this rectangle.
   if (gx >= 63 && gx <= 105 && gy >= 58 && gy <= 109) return 'ground';
+
+  const influence = geographyInfluence(gx + .5, gy + .5);
+  if (influence > 0) {
+    const distance = geographyWaterDistance(worldSeed, gx + .5, gy + .5);
+    if (distance <= 0) return distance < -1.8 ? 'deep-water' : 'shallow-water';
+    return influence < .25 && isRockWall(worldSeed, gx, gy) ? 'rock-wall' : 'ground';
+  }
 
   const river = riverSample(worldSeed, gx, gy);
   if (river.distance <= river.halfWidth) {
@@ -152,6 +187,7 @@ export function terrainAtWithBuildings(
   tileX: number,
   tileY: number,
 ): TerrainKind {
+  if(area.x===3&&area.y===3&&earthExteriorSolidTile(tileX,tileY))return 'rock-wall';
   if (buildings.some((building) => isLandscapeTile(building, tileX, tileY, 'bridge'))) return 'bridge';
   if (buildings.some((building) => isLandscapeTile(building, tileX, tileY, 'water'))) return 'shallow-water';
   return terrainAt(worldSeed, area, tileX, tileY);
@@ -189,6 +225,10 @@ export function terrainAtWorldPosition(
 }
 
 export function isTerrainSpawnable(worldSeed: number, area: LandscapeContext, worldX: number, worldY: number): boolean {
+  if (isStillwaterCausewayArea(`${area.x},${area.y}`, worldX / TILE_SIZE, worldY / TILE_SIZE)) return false;
+  if (isDungeonApproach(`${area.x},${area.y}`, worldX / TILE_SIZE, worldY / TILE_SIZE, 2)) return false;
+  if (wildernessReserved(worldSeed, area, worldX / TILE_SIZE, worldY / TILE_SIZE)) return false;
+  if (isSilverfallReserved(`${area.x},${area.y}`, worldX / TILE_SIZE, worldY / TILE_SIZE, 3)) return false;
   if (`${area.x},${area.y}` === '0,0'
     && isElarisWaterTempleReservedTile(Math.floor(worldX / TILE_SIZE), Math.floor(worldY / TILE_SIZE))) return false;
   return terrainCapabilities(terrainAtWorldPosition(worldSeed, area, worldX, worldY)).spawnable;
@@ -214,16 +254,20 @@ export function adjacentTile(
 interface RiverSample { readonly band: number; readonly centerX: number; readonly halfWidth: number; readonly distance: number }
 
 function riverSample(seed: number, gx: number, gy: number): RiverSample {
-  // The first band passes Elaris at x ~= 56. Further bands repeat far enough
-  // apart to create broad land masses between major waterways.
-  const spacing = WORLD_TILES * 3;
-  const band = Math.round((gx - 56) / spacing);
-  const phase = coordinateHash(seed ^ 0x5249_5645, band, 0) * Math.PI * 2;
-  const centerX = 56 + band * spacing
-    + Math.sin(gy / 31 + phase) * 3.1
-    + Math.sin(gy / 73 - phase * 0.6) * 2.2;
-  const halfWidth = 2.25 + coordinateHash(seed ^ 0x5749_4454, band, Math.floor(gy / 48)) * 1.35;
-  return { band, centerX, halfWidth, distance: Math.abs(gx + 0.5 - centerX) };
+  return geographyRiver(seed, gx, gy);
+}
+
+/** Continuous shoreline for wilderness art, with the same authoritative
+ * clearings and settlement reservations as the walk/boat tile mask. */
+export function wildernessWaterDistanceAt(seed: number, area: LandscapeContext, x: number, y: number): number {
+  if (isStillwaterCausewayArea(`${area.x},${area.y}`, x, y)) {
+    if (area.landClearingTiles && clearingSet(area.landClearingTiles).has(`${Math.floor(x)},${Math.floor(y)}`)) return 1;
+    return stillwaterBankDistance(x, y);
+  }
+  const distance = geographyWaterDistance(seed, globalTile(area.x, x), globalTile(area.y, y));
+  if (distance >= 0) return distance;
+  const kind = terrainAt(seed, area, Math.floor(x), Math.floor(y));
+  return (kind === 'ground' || kind === 'rock-wall') && distance < 0 ? 1 : distance;
 }
 
 function isBridgeCrossing(

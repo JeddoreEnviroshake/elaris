@@ -1,5 +1,7 @@
 import { activeQuest, pendingQuestRewards, questViews, openingQuestViews } from '../simulation/progression';
 import type { GameState } from '../simulation/state';
+import { pinQuest, pinnedQuestId } from './questPin';
+import { uiButton } from './controls';
 import type { InventoryPanel } from './inventoryPanel';
 
 /** Data-driven quest log displayed inside the shared gameplay menu. */
@@ -31,7 +33,7 @@ export class ProgressionGuide {
       justifyContent: 'space-between', font: '600 13px system-ui, sans-serif',
     } satisfies Partial<CSSStyleDeclaration>);
     const title = document.createElement('span');
-    title.textContent = 'Quest log';
+    title.textContent = 'Quest log � Pin one objective to show it beside the map';
     this.summary = document.createElement('span');
     this.summary.style.opacity = '0.78';
     header.append(title, this.summary);
@@ -63,7 +65,7 @@ export class ProgressionGuide {
     const complete = quests.filter((quest) => quest.complete).length;
     const next = activeQuest(this.state);
     const unclaimedIds = new Set(pendingQuestRewards(this.state).map((quest) => quest.id));
-    const signature=JSON.stringify([quests,next?.id,[...unclaimedIds]]);
+    const signature=JSON.stringify([quests,next?.id,[...unclaimedIds],pinnedQuestId()]);
     if(signature===this.renderedSignature)return;
     this.renderedSignature=signature;
     this.summary.textContent = unclaimedIds.size > 0
@@ -104,6 +106,8 @@ export class ProgressionGuide {
       if (claimable) row.classList.add('elaris-quest-ready');
       const mark = document.createElement('span');
       mark.textContent = claimable ? '★' : quest.complete ? '✓' : '○';
+      if (quest.failed) mark.textContent = 'X';
+      if (quest.paused) mark.textContent = '...';
       mark.setAttribute('aria-hidden', 'true');
       Object.assign(mark.style, {
         color: claimable ? '#ffd23f' : quest.complete ? '#b8e6c5' : current ? '#ffe08a' : 'rgba(232,240,234,0.58)',
@@ -113,6 +117,8 @@ export class ProgressionGuide {
       text.style.flex = '1';
       const title = document.createElement('strong');
       title.textContent = `${quest.title} · Tier ${quest.tier}`;
+      if (quest.failed) { title.textContent += ' - Failed'; title.style.color = '#e5a4a0'; }
+      if (quest.paused) title.textContent += ' - Awaiting the fall';
       if (quest.complete) title.style.textDecoration = 'line-through';
       const objective = document.createElement('div');
       Object.assign(objective.style, { marginTop: '3px', fontSize: '12px', opacity: '0.72' });
@@ -122,6 +128,18 @@ export class ProgressionGuide {
       reward.textContent = quest.reward ? `Reward: ${quest.reward}${quest.rewardClaimed ? ' · received' : ''}` : 'No reward';
       text.append(title, objective, reward);
       row.append(mark, text);
+      if (!quest.complete && !quest.failed && !quest.paused) {
+        const pinned = pinnedQuestId() === quest.id;
+        const pin = uiButton(pinned ? 'Unpin' : 'Pin', () => {
+          pinQuest(pinned ? null : quest.id);
+          this.refresh();
+        });
+        pin.dataset.pinQuest = quest.id;
+        pin.setAttribute('aria-label', `${pinned ? 'Unpin' : 'Pin'} ${quest.title}`);
+        pin.setAttribute('aria-pressed', String(pinned));
+        pin.style.alignSelf = 'center';
+        row.append(pin);
+      }
       if (claimable) row.append(this.claimButton(quest.id, quest.reward!));
       this.list.appendChild(row);
     }

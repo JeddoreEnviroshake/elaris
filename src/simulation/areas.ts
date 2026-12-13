@@ -1,15 +1,19 @@
 import { TILE_SIZE, WORLD_PX } from '../config/platform';
 import { coordinateHash } from './biomes';
-import { generateAreaContainers, generateAreaResourceNodes, generateWildCreatures, starterResourceNodes } from './worldGeneration';
+import { generateAreaContainers, generateAreaResourceNodes, generateWildCreatures, newWildCreature, starterResourceNodes } from './worldGeneration';
 import { isResourceClearOfRoad } from '../content/roads';
 import { effectiveBuildingDimensions } from './buildingGeometry';
-import type { AreaDescriptor, AreaSnapshot, AreaThemeId, Facing, GameState, ResourceNodeKind, ResourceNodeState } from './state';
+import type { AreaDescriptor, AreaSnapshot, AreaThemeId, Facing, GameState, RaiderState, ResourceNodeKind, ResourceNodeState } from './state';
 import { recordAreaVisit } from './questTracking';
 import { authoredWorldAreaAt, canTravelToWorldArea, isWithinWorldBounds } from '../content/world';
 import { townBuildingsInArea } from '../content/townBuildings';
 import { regionalIdentityForArea } from '../content/regions';
 import { isElarisWaterSceneryReservedTile } from '../content/elarisWaters';
 import { releaseOpeningProtection } from './openingFog';
+import { templeForInstanceArea } from '../content/temples';
+import { dungeonBossId, dungeonForInstance, SOUTHWATCH_BREAKER, SOUTHWATCH_VAULT } from '../content/dungeons';
+import { clampLevel } from './enemyLevels';
+import { cancelRaiderWindup } from './enemyWindup';
 
 export interface AreaPalette {
   base: number;
@@ -114,6 +118,12 @@ export function areaKey(x: number, y: number): string {
 }
 
 export function describeArea(worldSeed: number, x: number, y: number): AreaDescriptor {
+  const dungeon = dungeonForInstance(areaKey(x, y));
+  if (dungeon) return { ...dungeon.instance, name: dungeon.name, theme: 'mountain', seed: (worldSeed ^ 0x7e3c_9a11 ^ x) >>> 0 };
+  // Elemental temple interiors live off the map and are only reached through their doors.
+  const temple = templeForInstanceArea(x, y);
+  if (temple) return { key: areaKey(x, y), x, y, name: `${temple.name} · ${temple.title}`, theme: 'mountain',
+    seed: (worldSeed ^ 0x7e3c_9a11 ^ x) >>> 0 };
   const authored = authoredWorldAreaAt(x, y);
   if (authored) {
     const seed = (worldSeed ^ Math.imul(x, 0x45d9f3b) ^ Math.imul(y, 0x119de1f3)) >>> 0;
@@ -131,6 +141,17 @@ export function describeArea(worldSeed: number, x: number, y: number): AreaDescr
 }
 
 export function saveCurrentArea(state: GameState): void {
+  const archiveBreaker = state.currentArea.key === SOUTHWATCH_VAULT.instance.key
+    ? state.raiders.find(raider => raider.id === SOUTHWATCH_BREAKER.id) : undefined;
+  const restingBreaker = archiveBreaker ? { ...archiveBreaker } : null;
+  if (restingBreaker) {
+    cancelRaiderWindup(restingBreaker);
+    restingBreaker.chasingPlayer = false;
+    restingBreaker.x = restingBreaker.homeX!;
+    restingBreaker.y = restingBreaker.homeY!;
+    delete restingBreaker.openUntilTick;
+    delete restingBreaker.staggerUntilTick;
+  }
   state.visitedAreas[state.currentArea.key] = {
     ...state.currentArea,
     resourceNodes: state.resourceNodes,
@@ -138,10 +159,13 @@ export function saveCurrentArea(state: GameState): void {
     groundDrops: state.groundDrops,
     containers: state.containers,
     buildings: state.buildings,
-    // Raiders never travel with a snapshot: a live raid the player walks away
-    // from is already recorded as settled for this cycle, so its survivors
-    // simply give up rather than freezing in place until the player returns.
-    raiders: [],
+    // Only resident, resting hostiles belong to this area. Chasers travel with
+    // the player; returning visitors still have a home outside this frame.
+    // Wave raiders belong to their danger minute and are never frozen here.
+    raiders: [...state.raiders.filter((raider) => raider !== archiveBreaker && raider.roaming === true && !raider.chasingPlayer
+      && (raider.homeX === undefined || (raider.homeX >= 0 && raider.homeX <= WORLD_PX))
+      && (raider.homeY === undefined || (raider.homeY >= 0 && raider.homeY <= WORLD_PX))),
+      ...(restingBreaker ? [restingBreaker] : [])],
   };
 }
 
@@ -155,10 +179,36 @@ export function enterVisitedArea(state: GameState, key: string): boolean {
   return true;
 }
 
+/** Return to an already-saved area without saving the current one (leaving a temple instance). */
+export function restoreVisitedArea(state: GameState, key: string): boolean {
+  const area = state.visitedAreas[key];
+  if (!area) return false;
+  activateArea(state, area);
+  return true;
+}
+
 /** Teleport to a bounded surface area, creating it deterministically if needed. */
 export function enterWorldArea(state: GameState, x: number, y: number): boolean {
-  if (x === state.currentArea.x && y === state.currentArea.y) return true;
   if (!isWithinWorldBounds(x, y)) return false;
+  return enterArea(state, x, y);
+}
+
+export function enterDungeonArea(state: GameState, key: string): boolean {
+  const dungeon = dungeonForInstance(key);
+  return !!dungeon && enterArea(state, dungeon.instance.x, dungeon.instance.y);
+}
+
+export function createSouthwatchBreaker(state: Pick<GameState, 'gameBalance'>): RaiderState {
+  const { id, x: tileX, y: tileY } = SOUTHWATCH_BREAKER;
+  const x = (tileX + .5) * TILE_SIZE;
+  const y = (tileY + .5) * TILE_SIZE;
+  const maxHp = state.gameBalance.raiders.breaker.maxHp;
+  return { id, kindId: 'breaker', x, y, homeX: x, homeY: y, hp: maxHp, maxHp,
+    level: 1, targetBuildingId: null, nextAttackTick: 0, roaming: true };
+}
+
+function enterArea(state: GameState, x: number, y: number): boolean {
+  if (x === state.currentArea.x && y === state.currentArea.y) return true;
   const descriptor = describeArea(state.seed, x, y);
   const area = state.visitedAreas[descriptor.key] ?? createAreaSnapshot(state, descriptor);
   saveCurrentArea(state);
@@ -166,7 +216,7 @@ export function enterWorldArea(state: GameState, x: number, y: number): boolean 
   return true;
 }
 
-function activateArea(state: GameState, area: AreaSnapshot): void {
+function activateArea(state: GameState, area: AreaSnapshot, carriedRaiders: RaiderState[] = []): void {
   releaseOpeningProtection(state, area.key);
   const authored = describeArea(state.seed, area.x, area.y);
   state.currentArea = activeAreaDescriptor({ ...area, ...authored });
@@ -182,12 +232,37 @@ function activateArea(state: GameState, area: AreaSnapshot): void {
   }
   state.containers = area.containers;
   state.buildings = area.buildings;
-  state.raiders = [];
+  // Keep the saved roster independent of live movement and pursuit changes.
+  state.raiders = [...structuredClone(area.raiders), ...carriedRaiders];
+  state.raidEmergences = [];
+  state.hollowShards = [];
   reconcileRoadResources(state);
-  recordAreaVisit(state);
+  if (isWithinWorldBounds(area.x, area.y)) recordAreaVisit(state);
 }
 
 function createAreaSnapshot(state: GameState, descriptor: AreaDescriptor): AreaSnapshot {
+  const dungeon = dungeonForInstance(descriptor.key);
+  if (dungeon) {
+    const world = state.gameBalance.world;
+    const wildCreatures = (dungeon.enemies ?? []).map((enemy, index) => newWildCreature(
+      `${descriptor.key}-guard-${index + 1}`, enemy.speciesId, (enemy.x + .5) * TILE_SIZE, (enemy.y + .5) * TILE_SIZE,
+      world, descriptor.key, clampLevel(enemy.level, world.maxEnemyLevel),
+    ));
+    if (dungeon.boss) {
+      const boss = dungeon.boss;
+      const creature = newWildCreature(dungeonBossId(descriptor.key), boss.speciesId,
+        (boss.x + .5) * TILE_SIZE, (boss.y + .5) * TILE_SIZE, world, descriptor.key, clampLevel(boss.level, world.maxEnemyLevel));
+      creature.maxHp += boss.bonusHp ?? 0;
+      creature.hp = creature.maxHp;
+      wildCreatures.push(creature);
+    }
+    const containers: AreaSnapshot['containers'] = dungeon.treasure ? [{
+      id: `${descriptor.key}-treasure`, kind: dungeon.treasureKind ?? (dungeon.boss ? 'boss-treasure' : 'dungeon-treasure'), opened: false,
+      x: (dungeon.treasure.x + .5) * TILE_SIZE, y: (dungeon.treasure.y + .5) * TILE_SIZE,
+    }] : [];
+    const raiders = dungeon === SOUTHWATCH_VAULT ? [createSouthwatchBreaker(state)] : [];
+    return { ...descriptor, resourceNodes: [], wildCreatures, groundDrops: [], containers, buildings: [], raiders };
+  }
   const weights = regionalIdentityForArea(descriptor.key)?.resourceWeights ?? THEMES[descriptor.theme].weights;
   const containsSettlement = townBuildingsInArea(descriptor.key).length > 0;
   return {
@@ -224,6 +299,48 @@ function createAreaSnapshot(state: GameState, descriptor: AreaDescriptor): AreaS
   };
 }
 
+/**
+ * Read-only view of a region's resource nodes for drawing across a border:
+ * its saved nodes once visited, otherwise exactly what a first visit would
+ * generate (minus roadside nodes, as activation removes them). Never writes
+ * to state, so looking at a region does not count as visiting it.
+ */
+export function previewAreaResourceNodes(state: GameState, descriptor: AreaDescriptor): readonly ResourceNodeState[] {
+  const saved = state.visitedAreas[descriptor.key];
+  if (saved) return saved.resourceNodes;
+  const weights = regionalIdentityForArea(descriptor.key)?.resourceWeights ?? THEMES[descriptor.theme].weights;
+  return generateAreaResourceNodes(descriptor.seed, weights, townBuildingsInArea(descriptor.key).length > 0,
+    state.gameBalance.objects, descriptor, state.seed, descriptor.key)
+    .filter((node) => isResourceClearOfRoad(descriptor.key, node));
+}
+
+/** The live slices an area occupies while it is the current area. */
+export type AreaActivationPreview = Pick<GameState,
+  'currentArea' | 'resourceNodes' | 'wildCreatures' | 'groundDrops' | 'containers' | 'buildings' | 'raiders'>;
+
+/**
+ * Read-only: what `activateArea` would put in the live slices if the player
+ * entered `descriptor` now. The renderer builds a neighbour's world from this
+ * before the player crosses. Never writes to state, so a preview neither
+ * visits the region nor generates its legacy containers into the save.
+ */
+export function previewAreaActivation(state: GameState, descriptor: AreaDescriptor): AreaActivationPreview {
+  const saved = state.visitedAreas[descriptor.key];
+  const area = saved ?? createAreaSnapshot(state, descriptor);
+  const authored = describeArea(state.seed, area.x, area.y);
+  return {
+    currentArea: activeAreaDescriptor({ ...area, ...authored }),
+    resourceNodes: saved ? saved.resourceNodes : area.resourceNodes.filter((node) => isResourceClearOfRoad(descriptor.key, node)),
+    wildCreatures: area.wildCreatures,
+    groundDrops: area.groundDrops,
+    containers: Array.isArray(area.containers) ? area.containers : generateAreaContainers(
+      area.seed, area.key, townBuildingsInArea(area.key).length > 0, area, state.seed, area.key,
+    ),
+    buildings: area.buildings,
+    raiders: saved?.raiders ?? [],
+  };
+}
+
 /** Persist the old region and restore or deterministically create its neighbor. */
 export function enterAdjacentArea(state: GameState, direction: Facing): boolean {
   const dx = direction === 'left' ? -1 : direction === 'right' ? 1 : 0;
@@ -231,10 +348,21 @@ export function enterAdjacentArea(state: GameState, direction: Facing): boolean 
   const destinationX = state.currentArea.x + dx;
   const destinationY = state.currentArea.y + dy;
   if (!canTravelToWorldArea(state.currentArea.x, state.currentArea.y, destinationX, destinationY)) return false;
+  const carriedRaiders = structuredClone(state.raiders.filter((raider) => raider.chasingPlayer === true));
   saveCurrentArea(state);
+  for (const raider of carriedRaiders) {
+    raider.x -= dx * WORLD_PX;
+    raider.y -= dy * WORLD_PX;
+    if (raider.homeX !== undefined) raider.homeX -= dx * WORLD_PX;
+    if (raider.homeY !== undefined) raider.homeY -= dy * WORLD_PX;
+    if (raider.raidWaypoint) {
+      raider.raidWaypoint.x -= dx * WORLD_PX;
+      raider.raidWaypoint.y -= dy * WORLD_PX;
+    }
+  }
   const descriptor = describeArea(state.seed, destinationX, destinationY);
   const area = state.visitedAreas[descriptor.key] ?? createAreaSnapshot(state, descriptor);
-  activateArea(state, area);
+  activateArea(state, area, carriedRaiders);
 
   const inset = TILE_SIZE / 2 + 1;
   if (direction === 'left') state.player.x = WORLD_PX - inset;

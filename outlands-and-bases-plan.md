@@ -1,9 +1,26 @@
 # Outlands and Bases Plan
 
-Status: planned, nothing built. Written 2026-11-15 as a handoff brief for an
-implementing model. The user was unavailable while this was written, so every
-open question has been decided here. The decisions are listed first so they can
-be overturned in one place.
+Written 2026-11-15 as a handoff brief for an implementing model. The user was
+unavailable while this was written, so every open question has been decided
+here. The decisions are listed first so they can be overturned in one place.
+
+## Status (updated 2026-11-23)
+
+| Phase | State |
+| --- | --- |
+| 1 Salvage and sites | **Built.** `src/content/sites.ts`, `src/simulation/sites.ts`, `src/presentation/siteViews.ts`, `src/ui/compassStrip.ts`. Strongboxes also drop wearable equipment (see below) |
+| 2 Spending salvage | **Built.** `src/simulation/facilityLevels.ts`, `src/simulation/partUpgrades.ts`, `temperTool` / `scrapTool` in `src/simulation/economy.ts` |
+| 3 Missions and standing | **Built 2026-11-23 as "Commissions"**, revised in 3.0. "Mission" is the ghosts' word and "contract" is the regional landmarks' word, so this is Commissions |
+| 4 Gear | **Mostly superseded.** Wearable equipment (six slots, 18 pieces, physical protection, shipped 2026-11-21) replaces the Armour track; Safeguard Charms (Elowen) and the Reinforced Pack / Carry Weight training cover the secure pocket and Pack. Only saddlebags and a fog Respirator remain worth building; re-plan before starting |
+| 5 Elaborate bases | Not built |
+| 6 Constructs, vaults, Recall Flare | Not built. The nine salvage items, including `vault-key` and `recall-flare`, already exist as bag items |
+| 7 First-person polish | Largely overtaken: first person is now everyone's view (aerial retired 2026-11-22) and third person exists. Remaining: threat edge arrows, look settings |
+
+Also shipped since this plan was written and relevant to it: the open world
+(areas stream without load screens), the death beacon cache, carried
+blueprints, the ghost personal missions, magic Phase 1, fishing Phase 1, and
+the fall of Elaris after level 5 (Bram's tavern moves to a refuge; his board
+follows him through `npcServiceBlockedReason`).
 
 ## Goal
 
@@ -474,6 +491,43 @@ a tool past rank 1.
 ---
 
 ## Phase 3: Missions and standing
+
+### 3.0 Revisions made when building it (2026-11-23)
+
+These override the sections below where they disagree.
+
+- **Named Commissions.** State is `state.commissions`, code in
+  `src/content/commissions.ts` and `src/simulation/commissions.ts`, board rows in
+  `src/presentation/commissionBoard.ts` (Bram's tavern offers and the War Table
+  facility panel share them). Save schema 119 / content 91.
+- **Offers do not depend on visits.** Every surface area within the ring cap
+  (the world is 7×7, ring ≤ 3) is a candidate, so offers are stable for the
+  whole rotation. Tier 0 reaches ring 1, tier 1 ring 2, tier 2+ ring 3.
+- **Cull counts any hostile in the named area** (roamers and guards), target
+  `4 + ring`. Guards stay down until a refill, so a guard-only count could
+  stall for two cycles.
+- **Survey completes on arrival** within 2 tiles of the site's anchor (its
+  banner) instead of a channel. One channel (the search) is enough to learn.
+- **Recover**: searching the named site's strongbox while the contract is
+  active grants a Sealed Satchel (spilled to the ground if the bag is full).
+  Reporting consumes one satchel from the bag. A lost satchel does not auto-fail;
+  the player abandons the contract. Accepting a Recover whose strongbox is
+  already empty this refill is allowed and the offer says so.
+- **Where to report**: Bram's tavern board and any War Table you stand at.
+  Bram holds 1 active contract; a War Table holds 1–3 by level; the total is
+  capped by the largest board the player has used to accept (simply: accepting
+  checks that board's limit against all active contracts).
+- **Tier 2/3 rewards** that depend on Phase 4/6 (gear blueprints, vault keys)
+  are left out. Tier 4 still adds 50% coins.
+- **Tuning** lives in `src/content/contracts.ts` for now, not in
+  `gameBalance.outlands`; move it there when the Admin panel needs it.
+- **Map and compass**: the target site gets a compass pip when in the current
+  area and a gold diamond on the world map (a Cull marks its area); the board
+  line names the area and its direction from where the player stands. A
+  one-time HUD line announces when a commission becomes ready. No journal
+  section or HUD tracker yet.
+- **Known wrinkle**: generated area names repeat (seed 415 has two Reed Mires),
+  so the direction in each line is what tells them apart.
 
 ### 3.1 Model
 

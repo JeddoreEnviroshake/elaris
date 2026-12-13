@@ -1,8 +1,13 @@
 # Open World Plan
 
 Status: Phase 0 (measure) done on desktop on 2026-11-16, and the phone reading
-is still pending. Nothing else is built. Written 2026-11-16. The decisions are listed
-first so they can be overturned in one place.
+is still pending. Phase 1 (draw across borders) built on 2026-11-20 and measured
+on desktop; see "Phase 1 results". Phase 2 step 1 (no shader recompiles on
+crossing) and step 2 (walking crossings swap a world built ahead, no travel
+cover) built 2026-11-21. Phase 2 step 3 started 2026-11-21: entity visuals and
+room interiors stream by distance; terrain chunking deferred (see "step 3
+results"). Phases 3–6 are not started. Written
+2026-11-16. The decisions are listed first so they can be overturned in one place.
 
 ## Goal
 
@@ -184,6 +189,68 @@ crossing still loads, but you can now see what's ahead of you.
 **Done when:** a screenshot at a border shows continuous ground, rivers and
 trees on both sides, and frame time at a four-area corner is within the budget.
 
+#### Phase 1 results (2026-11-20)
+
+Status: built and measured on desktop hardware GPU. Phone not measured.
+
+What draws past the border now:
+
+- Ground, water, bridges, rock walls and roads, as before
+  ([areaContinuation.ts](src/three/areaContinuation.ts)).
+- **New:** the neighbours' trees, stumps, rocks, ore, plants and berry bushes,
+  plus settlement building exteriors and Elaris's fence perimeter
+  ([areaContinuationScenery.ts](src/three/areaContinuationScenery.ts)).
+  Visited neighbours draw their saved nodes, so felled trees show as stumps.
+  Unvisited ones use `previewAreaResourceNodes`
+  ([areas.ts](src/simulation/areas.ts)), which returns exactly what a first
+  visit generates and never writes to state.
+- Everything is instanced, one batch per 32-tile chunk so culling works.
+  Trees within 24 tiles of the border use full detail; farther trees, and all
+  neighbour trees seen from Elaris or in performance mode, use the regional
+  silhouette. Batched trees dither away between the camera and the player,
+  in place of the per-tree occluder fade.
+- Not yet drawn: decorative ground cover (grass and ferns from
+  `VegetationStream`), player-built structures in visited neighbours, the
+  arena, Elaris's gates and hero dressing, landmarks, and field sites.
+
+Supporting change: [modelLibrary.ts](src/three/modelLibrary.ts) decodes each
+shared texture once (45 decodes, down from 117), which roughly halved the time
+to load all 34 Quaternius models (about 140 → 70 ms, desktop). Streaming in
+Phase 2 will load models during play, so this matters more there.
+
+How it was measured: `tests/perf/area-baseline.perf.ts` now also samples
+first person at the corner. `PERF_QUERY=noNeighbourScenery` (a DEV-only URL
+flag) turns the new scenery off for an A/B run, and `PERF_LABEL` names the
+output file. `tests/perf/border-screenshots.perf.ts` captures overhead and
+first-person views at three borders.
+
+**Desktop A/B** (3D frame work p95 ms; triangles):
+
+| Area | Overhead mid p95 off / on | Corner overhead p95 off / on | Corner tris off / on | FP mid tris off / on |
+|---|---|---|---|---|
+| Elaris | 5.6 / 6.7 | 3.2 / 4.3 | 290k / 290k | 778k / 783k |
+| Verdant Reach | 3.8 / 5.3 | 2.7 / 4.1 | 258k / 274k | 461k / 530k |
+| Sylvaren | 4.8 / 5.5 | 3.3 / 4.2 | 350k / 367k | 665k / 709k |
+| Dusky Forest | 4.2 / 4.6 | 3.0 / 3.6 | 338k / 354k | 623k / 682k |
+| Iron Highlands | 3.0 / 3.5 | 2.2 / 2.6 | 253k / 272k | 377k / 419k |
+
+Reading it:
+
+1. **Budget met on desktop.** Every four-area corner stays far below the
+   same area's mid-area p95, which is the Phase 1 budget. Overhead mid-area
+   triangles are identical with and without the scenery (culling works).
+   First person, which sees farther, draws 5–15% more triangles.
+2. The "on" run was about 0.5 ms slower everywhere, including the mountain
+   area where little was added, so part of the p95 difference is run-to-run
+   noise. Treat differences under ~1 ms as noise.
+3. A first version used one batch per neighbour strip. It added 40–65% more
+   triangles even mid-area, because a strip-sized bounding sphere is never
+   culled. Chunked batches fixed that.
+4. **The 2026-11-16 baseline is out of date.** Elaris overhead p95 is now
+   about 6 ms, against 18.7 ms then, with half the draw calls. The renderer
+   changed in between. Re-take Phase 0 on the phone before relying on its
+   numbers.
+
 ### Phase 2: Chunk streaming replaces `rebuildWorld`
 
 Build the world as 32-tile chunks under per-area groups. Keep a ring of chunks
@@ -201,6 +268,308 @@ leave the radius plus a one-chunk margin.
 
 **Done when:** walking across a border in a Playwright run leaves
 `worldRevision` unchanged and logs no frame above 50 ms.
+
+Phase 2 is built in steps. Each step ships on its own.
+
+1. **Stop crossings recompiling shaders** (done 2026-11-21, below).
+2. **Build the destination ahead and swap.** While the player is within about
+   20 tiles of a border, build that neighbour's full world into a hidden
+   group, a few milliseconds per frame, and compile it. On crossing, swap it
+   in and move the camera by the same ±160 units, instead of calling
+   `rebuildWorld()`. Keep the old home as the standby for walking back. This
+   needs the world-scoped renderer state (town rooms, door pivots,
+   occluders, vegetation stream, terrain relief, entity visuals) grouped
+   into one swappable object first. The travel cover can then go for
+   walking crossings. (Done 2026-11-21, below.)
+3. **Chunk streaming** as described above, replacing whole-area builds.
+   Re-scoped by measurement (2026-11-21, below): entities and room interiors
+   stream by distance first; the ground and terrain mask stay whole-area
+   until a phone reading shows they matter.
+
+#### Phase 2 step 1 results (2026-11-21)
+
+What a first visit was waiting on: a CPU profile of Elaris → Sylvaren
+(`tests/perf/first-visit-profile.perf.ts`) showed **3.0 s blocked in
+`getProgramInfoLog`**, three.js waiting for shader compiles. Building the
+area took about 0.3 s. Two causes:
+
+- **The point-light count changed between areas** (Elaris 9, Verdant Reach 3,
+  Sylvaren 4). three.js builds the light count into every shader, so each
+  change recompiled every material. It also happened mid-play whenever a
+  light-carrying object appeared: an equipped staff, a creature's glow.
+  Fix: [pointLightPool.ts](src/three/pointLightPool.ts). Scenery creates
+  `worldLight()`s, which stay hidden and only describe a light; four fixed
+  real lights take the nearest ones each frame. The scene always has six
+  point lights (pool, player, room), so lights never trigger a recompile.
+- **Precompiling targeted the wrong programs.** `prepare()` compiled against
+  the canvas, but normal-quality frames render into the composer's
+  half-float target, which needs different programs. Fix:
+  `SceneFinish.compileAsync` compiles with the composer's target bound.
+
+After an area change the renderer now loads, uploads and compiles the new
+area with `compileAsync` and draws nothing until it is ready (3 s cap). The
+travel cover waits for that first frame (`WorldSceneData.areaPresented`, 4 s
+cap), so compiling happens behind the cover instead of freezing the first
+visible frame.
+
+**Desktop, walking area change** (`transition-breakdown`, `first-visit-cost`):
+
+| | Before | After |
+|---|---|---|
+| Blocked on shaders, Elaris → Sylvaren | 3,000 ms | 140 ms |
+| Cover shown, first visit | 3,000–3,600 ms | ~1,030 ms (the 1 s minimum) |
+| Cover shown, revisit | ~1,020 ms | ~1,020 ms |
+| Slow frames after the cover lifts | 1.3–1.6 s frame on first visits | none over 40 ms |
+
+The remaining slow frame (up to ~730 ms cold on the first crossing out of
+Elaris) is the first draw after preparing, and it happens while the cover is
+still up. Steady frame times are unchanged (Elaris overhead p95 5.8 ms,
+Verdant Reach 3.6 ms). The four pool lights are always evaluated, which adds
+fragment work in areas that used to have one light. That cost is on the GPU
+and has not been measured on a phone.
+
+Probes kept in `tests/perf/`: `first-visit-cost.perf.ts` (programs, lights
+and slow frames per area change, and which scenery lights are unlit and why)
+and `first-visit-profile.perf.ts` (CPU profile summary). Note that Chrome
+caches compiled shaders on disk within one Playwright launch, so only the
+first test in a run measures cold compiles.
+
+#### Phase 2 step 2 results (2026-11-21)
+
+Walking across a border no longer shows the travel cover or rebuilds the
+world. Teleports, respawns and temple doors still take the full load.
+
+How it works:
+
+- **One swappable piece per area.** `WorldSlot` (in
+  [Elaris3DRenderer.ts](src/three/Elaris3DRenderer.ts)) holds everything an
+  area's world consists of: world, entity and construction roots, town rooms,
+  door and gate pivots, occluders, vegetation stream, continuation scenery,
+  relief heights, palette, entity visuals and creature rigs. The renderer's old
+  fields became accessors onto the drawn slot, so the rest of the file is
+  unchanged. Raiders, workers, followers, strikes and arrows stay
+  renderer-wide and are cleared on any area change, as the simulation does.
+- **Built ahead in slices.** Within 24 tiles of a border (`BUILD_AHEAD_TILES`),
+  the neighbour's slot is built at most 4 ms per frame
+  (`BUILD_AHEAD_BUDGET_MS`). The build is now one generator,
+  `buildWorldSteps`, which a teleport runs to completion. Terrain relief,
+  ground geometry, the ground texture, continuation strips, the terrain mask,
+  town buildings, walk-in rooms (`TownRoom.construction`) and entity sync all
+  yield partway. The slot is then dressed with relief, its textures uploaded
+  and its shaders compiled, one piece of the world per call within the same
+  budget. Compiling a whole area in one call blocked a frame for about 45 ms.
+- **The neighbour's state without visiting it.** Build code reads
+  `this.state`. While a slot builds, that is a proxy over the live state which
+  answers with `previewAreaActivation` ([areas.ts](src/simulation/areas.ts)):
+  exactly what entering the area would load, read-only and unit-tested against
+  a real visit. It also shifts the player into the neighbour's coordinates and
+  exposes the area being left as visited. After the swap the proxy forwards to
+  the live state, so objects that kept it keep working.
+- **The swap.** WorldScene asks `renderer3d.canSwapTo(key)` after a walking
+  crossing (`WorldSceneData.seamlessArea`). If the slot is ready it skips the
+  cover, rebuilds its Phaser-side indexes, shows the area name as feedback and
+  saves 260 ms later. The renderer then swaps the slot in on the same tick. It
+  moves the camera, camera target, travel anchor, particles and motion tracks
+  by one area width (`MotionTracker.shiftOrigin`), so nothing jumps. Entity
+  visuals reconcile against the live area (only changed ones rebuild).
+- **Walking back is free.** The old area stays as the spare. It is released
+  once the player is more than 48 tiles from its border, so two whole areas
+  are only resident near a border. Near a corner, the neighbour already
+  started is kept unless the other border is clearly nearer.
+
+**Desktop, walking Verdant Reach → Elaris and back** (`walking-crossing.perf.ts`):
+
+| | Before | After |
+|---|---|---|
+| Travel cover on a walking crossing | 1.0–1.4 s | none |
+| World rebuild on crossing | 200–420 ms in one frame | none (`worldRevision` unchanged) |
+| Swap cost | — | 1.2–2.0 ms |
+| Worst frame at the crossing | — | 33 ms (two vsyncs; Phaser's `rebuildAreaWorld` ~20 ms in Elaris) |
+| Worst frame while building ahead | — | 17 ms, none over 33 ms |
+| Releasing the kept area | — | worst frame 17 ms |
+
+Teleport loads are unchanged (`transition-breakdown`: Elaris 386 ms, Verdant
+Reach 257–334 ms). Unit tests pass; the area, town and travel e2e specs show
+only failures that also fail at the previous commit.
+
+Not yet known: phone timings. A build step that takes 17 ms on desktop
+could take 50–70 ms on a phone. The slowest steps left are the arena room and
+the Elaris terrain-mask finish (about 12–17 ms each). Phone memory near a
+border is also unmeasured, since two whole areas are resident there.
+`STEP_DEBUG=1` on `walking-crossing.perf.ts` lists the slowest build steps.
+
+#### Phase 2 step 3 results, first increment (2026-11-21)
+
+Measured first (`tests/perf/slot-contents.perf.ts`, desktop): what one area's
+world slot holds, by piece.
+
+- **Entity visuals:** 150–240 per area, and 70–80% of them lie more than 48 tiles
+  from the area centre. Each wild creature rig builds its own geometry, about
+  11 MB per area.
+- **Walk-in room interiors:** 16 MB of geometry in Elaris (306 meshes), and
+  about 40% of its build-ahead steps, though most are never entered.
+- **Ground, terrain mask and continuation strips:** 8–15 MB in a few large
+  instanced meshes. Splitting these into chunks saves little, so it waits.
+
+What changed:
+
+- **Entities stream by distance.** Resource nodes, wild creatures, drops,
+  containers and pickups get a visual within 56 tiles of the player
+  (`ENTITY_STREAM_IN_TILES`); it is released past 72 (`..._OUT_TILES`).
+  First person's fog ends at 48 tiles and the overhead frustum reaches less,
+  so nothing visible goes missing. Placed buildings (bases) stay always built.
+  The entity signature includes the player's and each creature's 8-tile
+  cell, so walking re-syncs. The sync is a generator stepped within 3 ms per
+  frame (`STREAM_BUDGET_MS`). A sync cancelled partway keeps the old signature
+  and runs again. Ground-contact shadows and resource grounding still cover
+  every node.
+- **Room interiors stream in.** `TownRoom` is created with its build
+  deferred. Within 40 tiles (`ROOM_STREAM_TILES`) the nearest unbuilt room is
+  built a few props per frame, then compiled, and only then may it show. The
+  shell, collision, shelter and "inside" checks never depended on the
+  interior.
+- **The swap no longer syncs entities in one go:** it starts a streamed
+  sync.
+
+**Desktop:**
+
+| | Step 2 | Now |
+|---|---|---|
+| Entity visuals, standing mid-area (Elaris / Verdant / Sylvaren) | 153 / 216 / 241 | 55 / 78 / 96 |
+| Creature-rig geometry, Verdant Reach | 11.9 MB | 2.7 MB |
+| Swap cost on a walking crossing | 1.2–2.0 ms | 0.3–0.4 ms |
+| Slowest build-ahead step | 17 ms | 12 ms |
+| Teleport rebuild (Elaris / Verdant / Sylvaren) | 386 / 257 / 222 ms | 256 / 174 / 151 ms |
+
+The first draw after a teleport (up to ~360 ms in Elaris) is unchanged. It
+happens behind the travel cover, as recorded in step 1.
+
+E2E: `town-entrance` "leaving and returning to Elaris" now expects creature
+rigs only within the stream radius. The other failures in the entity, room,
+combat and first-person specs also fail at the previous commit.
+
+Follow-ups worth measuring on a phone first:
+
+- **Shared creature rig geometry per species.** Each rig still builds its own.
+- **Shared room interior geometry.**
+- **Chunking the ground and terrain mask,** if memory near a border is still
+  high.
+
+### Seamless borders (proposed 2026-11-21; part A built the same day)
+
+The user's report after step 3: crossing still "snaps" the grass, raiders
+and cache sites. Screenshots from the same spot on both sides
+(`tests/perf/crossing-snap.perf.ts`) show why. Across the border the
+renderer draws **stand-ins**, and only the current area is real:
+
+| What snaps | Why |
+|---|---|
+| Ground colour | The verge always carries the *current* area's grass 16 tiles past the border, so the colour line jumps 16 tiles when "current" changes |
+| Grass tufts | Ground cover is only planted inside the current area |
+| Trees across the border | Continuation stand-ins; next to Elaris they are low-poly silhouettes (`lightweight`) |
+| Caches, field sites, creatures | Only drawn for the current area |
+| Sky, fog and ambient tint | Set per area on the swap |
+| Raiders | The simulation clears them on an area change (`activateArea`, `raidSettledAreaKeys`) |
+
+**A. Show the real neighbour (presentation, Claude's lane).** The neighbour's
+real world is already built ahead (step 2). Draw it at its offset instead of
+the stand-ins.
+
+1. **Draw the ready spare slot** at `(dx, dy) × 160`. In each slot, hide the
+   three continuation strips (straight and two diagonals) facing the other.
+   Each region then has exactly one owner, with no overlap. Each slot keeps
+   streaming its entities and vegetation around the player (the neighbour
+   through its view). Its creatures stand still until the simulation ticks
+   neighbours (Phase 5).
+2. **Area-origin uniform** for the four shaders that sample area-local
+   textures by world position: meadow (`uGroundOrigin` exists), water depth
+   mask, road mask and street softening. A slot drawn at an offset must
+   subtract its origin.
+3. **Symmetric ground blend.** Each area's ground eases its colour toward the
+   neighbour's over 8 tiles inside each border. Every area does the same, so
+   the blend is a function of world position and never moves on a swap.
+4. **Sky, fog and light** lerp between the two areas' palettes by the
+   player's distance to the border (±16 tiles), not on the swap.
+5. Later, a **warm set of up to 3** neighbours, so corners stop using stand-ins
+   too. Memory near a corner is the risk to measure on a phone first.
+
+Cost: near a border, two areas draw. Entity streaming (step 3) limits each to
+nearby visuals, and the ground meshes are a few draws.
+
+**B. Raiders and chasers carry across (simulation, Phases 4–5).** These touch
+files Codex edits, so they need a handoff note first. A crossing becomes a home
+switch that keeps raiders and the encounter, shifting their coordinates by
+±2,560 px. Raids settle by leash distance from their anchor, not when the area
+changes. Phase 4 also lets the player walk into the 4-tile margin, so
+"current area" stops being something the player can feel.
+
+Handoff for Codex: [raiders-across-borders-handoff.md](raiders-across-borders-handoff.md)
+(B1 chasers cross keeping their ids, B2 each area keeps its roamers and guards;
+the raid settle rule stays as it is).
+
+B1/B2 landed (2026-11-21): raiders carry across borders and resting roamers/guards persist; B3 (wild creature chasers) skipped.
+
+#### Part A results (2026-11-21)
+
+Built and checked on desktop with `crossing-snap.perf.ts`. Screenshots from the
+same spot before and after a crossing now match, overhead and first person:
+the same ground colours either side of the border, grass tufts on both sides,
+the real trees, both caches, and the same tint.
+
+- The ready spare slot is drawn at its offset (`syncShownNeighbour`), and
+  `applyStandIns` hides the facing stand-ins in both slots. After a swap, the
+  area just left stays drawn as the neighbour. Its view previews the state the
+  simulation saved for it (`previewSlot`), so it never reads the new current
+  area. Every slot now reads through a view (`makeView`), including the one a
+  full load builds.
+- The shown neighbour keeps streaming vegetation and entities around the
+  player (`maintainShownNeighbour`). Its lamps join the light pool.
+- `areaFrame.origin` (src/three/areaFrame.ts) is the slot origin that the
+  meadow, road, water and street shaders subtract.
+- Ground noise and turf sample world-wide coordinates (`uAreaCell`), so the
+  pattern runs on across a border.
+- The old one-sided 16-tile verge is replaced by **border skirts**. Each area
+  draws its own ground 8 tiles past every border, half opaque at the border
+  (`BORDER_SKIRT_TILES`). A stand-in strip carries the neighbour's skirt over
+  the current area's edge, so stand-in and real neighbour look the same. The
+  skirts are thin bands, about 90k fewer triangles than the old verge in
+  Elaris.
+- Sky, fog and ambient light ease toward the neighbour's palette within 16
+  tiles of a border (`regionPalette`).
+- Build-ahead now starts 40 tiles from a border (was 24), so the real
+  neighbour usually replaces the stand-ins before the border is in view. It is
+  released at 64 tiles.
+
+**Desktop** (`area-baseline`, compared with the Phase 1 run):
+
+| | Phase 1 | Now |
+|---|---|---|
+| Overhead frame work p95, corner | 2.6–4.3 ms | 2.1–2.9 ms |
+| Overhead frame work p95, mid-area | 3.5–6.7 ms | 1.9–4.4 ms |
+| Triangles at a corner, overhead | 272–367k | 403–503k |
+| Worst frame at a walking crossing | 33 ms (step 2) | 17 ms |
+
+The extra corner triangles are the real neighbour. That is GPU work, to check
+on a phone.
+
+E2E: `area-boundary` now counts neighbour strips by name (the skirts group
+sits beside them). Elaris's 1440px view fell from 701k to 645k triangles and
+the 390px view is back under its limit. The phone woodland slice now passes
+its triangle checks. The remaining failures also fail at the previous commit.
+
+Still open:
+
+- Creatures in the shown neighbour stand still until the player crosses (the
+  simulation does not tick them; Phase 5).
+- The diagonal area at a corner is still a stand-in (warm set of up to 3,
+  item 5).
+- Contact shadows and resource grounding cover only the current area's nodes.
+- Raiders (part B).
+
+**Should the square areas go?** Recommendation: no. With A and B the squares
+are invisible bookkeeping: names, themes, save buckets, raid seeds, the
+atlas. Removing them would mean global coordinates in every save and every
+system that reads `x`/`y`, for no visible gain over A + B.
 
 ### Phase 3: Edges and labels
 

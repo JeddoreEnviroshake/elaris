@@ -89,7 +89,7 @@ export function describeWoodlotPlanter(state: GameState, planter: BuildingState)
   if (woodlot.readyWood + WOODLOT_YIELD_WOOD > WOODLOT_READY_CAP && woodlot.progressTicks >= WOODLOT_GROW_TICKS) {
     return { phase: 'blocked', message: `Woodlot full — harvest ${woodlot.readyWood} wood to resume growth` };
   }
-  if (woodlot.readyWood > 0) return { phase: 'ready', message: `Woodlot ready — ${woodlot.readyWood} wood · E / Space to harvest` };
+  if (woodlot.readyWood > 0) return { phase: 'ready', message: `Woodlot ready — ${woodlot.readyWood} wood · E to harvest` };
   const secondsLeft = Math.ceil((WOODLOT_GROW_TICKS - woodlot.progressTicks) / 60);
   return { phase: 'growing', message: `Woodlot growing — wood in ${secondsLeft}s` };
 }

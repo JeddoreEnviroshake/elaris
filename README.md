@@ -40,6 +40,39 @@ real deploy).
 
 ## Primary 3D presentation
 
+The UI now shares the world's crafted materials: a brass-bound journal with a
+live character summary, parchment inventory cells, quieter pine HUD plates and
+an original locally bundled woodland welcome illustration. Portrait phones place
+the hotbar above the thumb controls; placement readouts stay clear of the centre.
+Focus navigation, reduced motion, contrast preferences and existing save flows
+remain intact. Unchanged icons and hotbar slots retain their DOM nodes, and
+unclaimed rewards use steady highlights rather than continuous glow animations.
+
+Interiors and player construction now share the same crafted finish: stocked
+furniture, shaped hearths and anvils, patterned glazing, quieter floors, wall
+joinery, four distinct construction materials, pitched-roof facilities, detailed
+workstations and steady emissive production signals. Repeating floor, wall,
+fence and bridge parts instance by spatial cell to keep larger homesteads smooth.
+Saved footprints, contents, production, door pivots and service layouts remain
+authoritative; rotated facilities are visually centred on their saved footprint.
+
+The starter woodland slice now has a carved and lantern-lit west gateway, a
+distinct copper-hooded forge and taller chimney, blended street verges, broad
+sculpted grove oaks and clustered wind-swept undergrowth. The warden's layered
+outfit and Tuftle's seed-cotton coat share the updated portrait atlas. The pass
+keeps gameplay coordinates, collision, save schemas and existing property intact.
+Rigid building surfaces are batched, repeated maps share GPU textures, and a
+bounded vegetation cache reduces scenery churn while backtracking.
+
+The wider world now follows the same finish: stone chapel arches and a bell,
+armoury battlements, striped trade awnings, a farm cupola, arcane crystal lamps
+and an arena crest. Regional service copies receive matching signs and craft.
+All six habitats have coordinated ground, water and haze, with golden oaks,
+silverwoods, firs, thorn crowns or trailing willows. The remaining eight creatures
+gain layered coats, carved plates, feather edges and clearer faces; their joints
+and interaction timing are preserved. Regional trees share cached geometry and
+each grass cell adds one instanced draw. Saved structures retain clear ground.
+
 Elaris is a fixed-camera 3D game. Three.js is the only world and arena renderer.
 Phaser runs without a renderer for keyboard input, timing and scene lifecycle;
 the shared deterministic simulation and existing saves retain their contracts.
@@ -131,6 +164,13 @@ through explicit, ordered storage destinations without losing blocked output.
 
 ## Controls
 
+Select a rune above the hotbar, then press the magic button to cast. Lightning is
+the default and supports holding to repeat. Levitation toggles floating one block
+above ground, spending 5 MP per second; cast again to land. Fireball spends all
+current MP and deals that much damage on impact. Shield costs 10 MP and prevents
+all player damage for five seconds. Selecting a rune costs no MP and keeps your
+equipped tool. Spell selection and active effects survive saving and loading.
+
 New games begin with a roadside Tuftle southeast of the starting position.
 Approach it and choose **Help Tuftle** (or press `E` / `Space`) to earn its trust.
 The guided interaction shows Calm, Fear, and each action's effect; berries come
@@ -205,6 +245,7 @@ and are never locked by a one-time device check.
 | Build menu | `B` |
 | Inventory panel | `I` |
 | Equip hotbar tool / bare hands | `1`–`5` / `0` |
+| Select magic rune | `6` Lightning, `7` Levitation, `8` Fireball, `9` Shield |
 | Place structure (in build mode) | `E`, `Space`, **Gather**, or **Place** |
 | Cancel / close menus | `Esc` |
 
@@ -273,6 +314,22 @@ Reduced-motion mode removes decorative room motion and particles without hiding
 interaction state.
 
 ---
+
+## Rebuilding Elaris
+
+After Elaris falls above level 7, **Rebuild Elaris** in the journal follows
+Mara's first return-home chapter. Find her at Cinderpost Forge, three regions
+west of Elaris (region -3, 0; X 79, Y 73). Recover her tool roll from the old
+forge doorway in Elaris at X 76, Y 80, then bring her 3 iron ore to make new
+fittings. Repair the old forge with 12 wood and 8 stone and install the fittings
+to welcome her home. Worksite prompts, a cyan beacon, and quest map markers
+follow the current objective. Tool rolls and fittings stay safe in the journal.
+
+Mara's restored forge and Elaris's public workbench reopen permanently;
+Cinderpost Forge becomes unattended. The rest of Elaris remains in ruins,
+and townwide protection is not restored. Existing construction and supplies
+are preserved. See [the rebuilding plan](elaris-rebuilding-plan.md) for the
+remaining resident chapters.
 
 ## Saves
 

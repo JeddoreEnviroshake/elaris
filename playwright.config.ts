@@ -14,7 +14,7 @@ const PORT = 4173;
  * forty-minute wait.
  */
 const DEV_PORT = 5173;
-const DEV_HANDLES = /(?:danger-sky|three-mode|first-person-polish|first-person-hands|character-models|character-animations|combat-effects|ui-overhaul|town-entrance|world-style|feature5|interior-polish|arcane-storm|creatureWander|workerCreatureAmble|enemyLevels|movement-performance|three-only-saves)\.spec\.ts/;
+const DEV_HANDLES = /(?:fishing|equipment|npc-consequences|wilderness|silverfall|earth-elevation|night-raid|area-boundary|lightning|codex|hud-hover|build-mode|interface-art|homestead-art|world-polish|woodland-slice|danger-sky|three-mode|first-person-polish|first-person-hands|character-models|character-animations|combat-effects|ui-overhaul|town-entrance|world-style|feature5|interior-polish|arcane-storm|creatureWander|workerCreatureAmble|enemyLevels|movement-performance|three-only-saves|area-spells|spell-sounds|tap-lock|spell-mastery)\.spec\.ts/;
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -38,6 +38,11 @@ export default defineConfig({
       name: 'dev-chrome',
       use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${DEV_PORT}` },
       testMatch: DEV_HANDLES,
+    },
+    {
+      name: 'dev-mobile-chrome',
+      use: { ...devices['Pixel 7'], baseURL: `http://127.0.0.1:${DEV_PORT}` },
+      testMatch: /(?:fishing|equipment|npc-consequences|earth-elevation|silverfall|wilderness)\.spec\.ts/,
     },
   ],
   // Invoke Vite through Node so these also work on Windows machines where

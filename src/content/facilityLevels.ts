@@ -41,7 +41,7 @@ export const FACILITY_LEVEL_EFFECTS: Readonly<Record<LeveledFacilityId, readonly
   warehouse: [`${WAREHOUSE_SLOTS} slots`, '32 slots', '40 slots'],
   'air-purifier': ['Outdoor radius 1 tile', 'Outdoor radius 2 tiles', 'Outdoor radius 3 tiles'],
   turret: ['Normal damage', 'Damage +50%', 'Damage +50% · range +2 tiles · fires 25% faster'],
-  'war-table': ['1 active mission', '2 active missions', '3 active missions'],
+  'war-table': ['Holds 1 commission', 'Holds 2 commissions', 'Holds 3 commissions'],
 };
 
 /** Every level past the first adds this share of the base maximum HP. */

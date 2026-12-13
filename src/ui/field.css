@@ -1,0 +1,149 @@
+/* Field HUD. Keep the navigation and input geometry in hudLayout.css. */
+@media (forced-colors: none) {
+  [data-navigation-header] > [data-compass-strip],
+  [data-navigation-header] [data-survival-timer] {
+    background: linear-gradient(90deg, transparent, #10251fd9 21% 79%, transparent) !important;
+    color: #fff0c7;
+  }
+  [data-navigation-header] [data-compass-strip] > :last-child {
+    width: 6px !important;
+    margin-left: -3px !important;
+    transform: rotate(45deg);
+    background: #ffda85 !important;
+  }
+  #mini-map[data-world-map-frame], [data-hotbar-pages] > [role=toolbar] {
+    background: linear-gradient(150deg,#284638f5,#0e241ef5) !important;
+    border-color: #d3b777 !important;
+    box-shadow: inset 0 0 0 2px #0c2019, inset 0 0 0 3px #d9be7738, 0 3px 7px #07191455 !important;
+    color: #ffe5aa !important;
+  }
+  #mini-map canvas { outline: 1px solid #d6bf8288; border-radius: 4px }
+  [data-hotbar-pages] > [role=toolbar] > button[aria-pressed=true] {
+    border-color: #ffe199 !important;
+    box-shadow: inset 0 -3px #ffdb86, inset 0 0 0 1px #e3ae56 !important;
+  }
+  .elaris-menu .elaris-bag-capacity {
+    flex-basis: 215px !important;
+    font-size: 12px !important;
+    color: #f2e6c1;
+    font-variant-numeric: tabular-nums;
+    text-align: left;
+    background: #112c24;
+  }
+  .elaris-bag-capacity::after {
+    content: '';
+    display: block;
+    height: 4px;
+    margin-top: 4px;
+    border-radius: 3px;
+    background: linear-gradient(to right,currentColor var(--weight),#465e50 var(--weight));
+  }
+  .elaris-menu .elaris-inventory-slot[data-item-kind=empty] {
+    background: #0e261e59 !important;
+    border: 1px solid #b5b88a33 !important;
+  }
+  .elaris-menu .elaris-inventory-slot[data-item-kind=empty]::after {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border: 1px solid #b6bf9944;
+    transform: rotate(45deg);
+  }
+  .elaris-inventory-slot[data-resource=berry] > .elaris-icon {color:#9b374a !important}
+  .elaris-inventory-slot[data-resource=arrow] > .elaris-icon,
+  .elaris-inventory-slot[data-resource=wood] > .elaris-icon {color:#895325 !important}
+  .elaris-inventory-slot[data-item-kind=blueprint] > div {color:#254a62 !important}
+  .elaris-inventory-slot[data-quality=rare] {border:2px solid #ba93e8 !important}
+  .elaris-inventory-slot[data-quality=uncommon] {border:2px solid #86c88e !important}
+  .elaris-menu .elaris-slot-amount {color:#394939 !important;opacity:1 !important}
+  @media (hover:hover) {
+    .elaris-menu button.elaris-inventory-slot:hover {outline:2px solid #ffdc88;outline-offset:1px}
+  }
+
+  /* School colors carry through from headings to the equipped rune bar. */
+  [data-element=arcane] {--school:#d5bcff}
+  [data-element=fire] {--school:#ffab83}
+  [data-element=water] {--school:#90ddff}
+  [data-element=earth] {--school:#dfca8e}
+  [data-element=air] {--school:#a3edce}
+  .spell-school {
+    display:flex;
+    align-items:center;
+    gap:10px;
+    color:var(--school);
+    opacity:1 !important;
+    font-weight:750;
+    margin-top:12px !important;
+  }
+  .spell-school::after {content:'';height:1px;flex:1;background:linear-gradient(to right,currentColor,transparent);opacity:.5}
+  [data-spellbook-slot] {background:#102720;color:#dbe4ce}
+  [data-spellbook-slot][data-element] {border-color:var(--school) !important;color:var(--school)}
+  [data-spellbook-spell] {
+    background:linear-gradient(110deg,#1d3b32,#112b24) !important;
+    color:#fbf1d4;
+    border-inline-start:3px solid var(--school);
+    opacity:1 !important;
+  }
+  [data-spellbook-spell][data-equipped=true] {box-shadow:inset 0 0 0 1px var(--school)}
+  [data-spellbook-spell] > div > :first-child {color:var(--school);font-size:15px}
+  [data-spellbook-spell] > div > :nth-child(2) {opacity:1 !important;color:#f2e4be}
+  [data-magic-path-tree] > div {opacity:1 !important}
+  [data-magic-path-tree] > :not([data-magic-path]) {color:#f1e3ba;margin-top:6px !important}
+  [data-magic-path][data-chosen=false] {color:#c6d8cc}
+  [data-magic-path][data-chosen=true] {border-inline-start:2px solid #ffe08a}
+
+  [data-ui-panel=npc-dialogue][role=dialog] {
+    background:linear-gradient(118deg,#294737fa,#0f271ffc 75%) !important;
+    border-color:#d0b574 !important;
+    box-shadow:inset 0 0 0 4px #122a21,inset 0 0 0 5px #d8ba7038,0 8px 24px #071c1655 !important;
+  }
+  [data-ui-panel=npc-dialogue] > [data-resident]:first-child {
+    background:radial-gradient(ellipse at top,#ffebb2,var(--resident)) !important;
+    overflow:hidden;
+    box-shadow:0 0 0 3px #14281f,0 0 0 4px #dec38977 !important;
+  }
+  .conversation-body > :first-child > :last-child {color:#d6dfbd;opacity:1 !important}
+  .conversation-body > :last-child {border-top:1px solid #c7ad7355;padding-top:12px}
+  .conversation-body [data-choice-id]:focus-visible {outline:2px solid #ffdd89;outline-offset:2px}
+}
+
+.elaris-menu .elaris-inventory-slot {
+  aspect-ratio:auto !important;
+  min-height:clamp(94px,13vh,122px) !important;
+  gap:4px;
+  overflow-wrap:anywhere;
+}
+.elaris-menu .elaris-slot-name {font-size:clamp(11px,1.2vw,14px) !important}
+.elaris-menu .elaris-slot-amount {font-size:clamp(10px,1vw,12px) !important}
+[data-spellbook-spell] {
+  align-items:flex-start !important;
+  padding:12px !important;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
+[data-spellbook-slot] {min-width:0;text-align:center;overflow-wrap:anywhere}
+[data-magic-path-tree], [data-spellbook-spell] > div > :nth-child(2) {font-size:12px !important}
+[data-resident] img {width:100%;height:100%;object-fit:cover}
+@media (min-width:960px) and (max-height:860px) {
+  .elaris-menu .elaris-bag-summary {margin-bottom:12px;padding-bottom:10px}
+  .elaris-menu .elaris-inventory-grid {gap:7px !important}
+  .elaris-menu .elaris-inventory-slot {
+    box-sizing:border-box;
+    min-height:clamp(84px,calc(25dvh - 96px),110px) !important;
+    padding:5px !important;
+    gap:2px;
+  }
+  .elaris-menu .elaris-inventory-slot > .elaris-icon {width:32px !important;height:32px !important}
+}
+@media (max-width:600px) {
+  [data-spellbook-slot] {flex-direction:column;padding:4px 0}
+  [data-spellbook-spell] {display:grid !important;grid-template-columns:auto minmax(0,1fr)}
+  [data-spellbook-action] {grid-column:2}
+  .elaris-menu .elaris-inventory-slot {min-height:84px !important}
+  [data-ui-panel=npc-dialogue] .conversation-body {display:contents}
+  .conversation-body > :first-child {align-self:center;gap:3px 10px !important}
+  .conversation-body > :not(:first-child) {grid-column:1/-1;margin-top:0 !important}
+}
+@media (max-width:380px) {
+  .elaris-menu .elaris-inventory-grid {grid-template-columns:repeat(3,minmax(0,1fr)) !important}
+}

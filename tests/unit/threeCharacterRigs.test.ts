@@ -47,7 +47,7 @@ describe('articulated 3D character rigs', () => {
     const rig = createPlayerRig();
     rig.setGatherTool('pickaxe');
     const tools = Object.fromEntries(rig.joints.toolHand.children.map((tool) => [tool.name, tool.visible]));
-    expect(tools).toEqual({ 'tool-axe': false, 'tool-pickaxe': true, 'tool-sickle': false, 'tool-staff': false });
+    expect(tools).toEqual({ 'tool-axe': false, 'tool-pickaxe': true, 'tool-sickle': false, 'tool-staff': false, 'tool-rod': false });
     rig.setGatherTool('staff');
     expect(rig.joints.toolHand.getObjectByName('tool-staff')?.visible).toBe(true);
     expect(rig.joints.toolHand.getObjectByName('tool-pickaxe')?.visible).toBe(false);

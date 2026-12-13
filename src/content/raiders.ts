@@ -1,5 +1,18 @@
 import type { RaiderKindId, ResourceId } from '../simulation/state';
 
+export const DRIFTER_WINDUP_TICKS = 45;
+export const DRIFTER_OPEN_TICKS = 75;
+
+/** Body dimensions in tiles, shared by art, aiming and swept projectile hits. */
+export const RAIDER_BODY = {
+  scavenger: { radius: .25, top: .74, chest: .46 },
+  breaker: { radius: .78, top: 3.55, chest: 2.02 },
+  stalker: { radius: .36, top: 1.85, chest: 1.02 },
+  spitter: { radius: .42, top: 1.18, chest: .74 },
+  drifter: { radius: .3, top: 1.6, chest: .78 },
+  poacher: { radius: .3, top: 1.6, chest: .96 },
+} as const satisfies Record<RaiderKindId, { radius: number; top: number; chest: number }>;
+
 /**
  * Raid-night raider catalog. Raiders are hostile, real-time, and never enter
  * the turn-based encounter system, so they carry a much smaller profile than a
@@ -28,6 +41,15 @@ export interface RaiderDefinition {
    */
   playerDamage: number;
   attackCooldownTicks: number;
+  /**
+   * Telegraph before a hit on the player, in ticks (combat-feel-plan.md).
+   * Absent or 0 keeps the old instant contact hit. With a wind-up the raider
+   * stops, marks the player's spot, and strikes it at impact — step off the
+   * mark and it misses.
+   */
+  windupTicks?: number;
+  /** After a dodged swing, how long a player hit counts as a counter. */
+  openTicks?: number;
   /**
    * Whole percent applied to damage against boundary parts; 100 leaves it
    * unchanged. A percent rather than a multiplier so the Admin panel can tune
@@ -71,6 +93,9 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     damage: 2,
     playerDamage: 6,
     attackCooldownTicks: 45,
+    // Phase 1 of combat-feel-plan.md: half a second to read, 0.75 s to punish.
+    windupTicks: 30,
+    openTicks: 45,
     wallDamagePercent: 100,
     unlockCycle: 0,
     aggroRangePx: 96,
@@ -92,7 +117,7 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     levelMultiplierBps: 2_500,
   },
   {
-    // Fast and fragile: reaches the facilities first if the outer ring is thin.
+    // Fast hunter: detects farther out and approaches the player from a flank.
     kindId: 'stalker',
     displayName: 'Stalker',
     maxHp: 45,
@@ -100,9 +125,26 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     damage: 4,
     playerDamage: 12,
     attackCooldownTicks: 30,
+    windupTicks: 24,
+    openTicks: 36,
     wallDamagePercent: 100,
     unlockCycle: 6,
     aggroRangePx: 128,
+    levelMultiplierBps: 2_500,
+  },
+  {
+    kindId: 'spitter',
+    displayName: 'Spitter',
+    maxHp: 38,
+    speedPxPerTick: 1,
+    damage: 0,
+    playerDamage: 9,
+    attackCooldownTicks: 150,
+    windupTicks: 48,
+    openTicks: 42,
+    wallDamagePercent: 0,
+    unlockCycle: 8,
+    aggroRangePx: 256,
     levelMultiplierBps: 2_500,
   },
   {
@@ -115,6 +157,9 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     damage: 0,
     playerDamage: 4,
     attackCooldownTicks: 60,
+    // Time to react on the movement pad, then step back in and swing.
+    windupTicks: DRIFTER_WINDUP_TICKS,
+    openTicks: DRIFTER_OPEN_TICKS,
     wallDamagePercent: 0,
     unlockCycle: 0,
     // Short zone: a Drifter is something a new player can walk past and choose

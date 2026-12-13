@@ -25,10 +25,12 @@ export class Sculpt {
       p.fromBufferAttribute(vertices,i);
       texel.set(uv?.getX(i) ?? 0,uv?.getY(i) ?? 0);
       color.setHex(typeof pigment === 'number' ? pigment : pigment(p,texel));
-      // Painted volume and very quiet mottling, independent of world lighting.
+      // Cool reflected light below, warm highlights on upward-facing planes.
       const grain=Math.sin(p.x*63+p.y*41+p.z*29)*Math.sin(p.y*91-p.z*47)*.018;
-      color.multiplyScalar(.94+normals.getY(i)*.055+grain);
-      colors.set([color.r,color.g,color.b],i*3);
+      const up = normals.getY(i), value = .94 + grain;
+      colors[i*3] = color.r * (value + up * .26);
+      colors[i*3+1] = color.g * (value + up * .19);
+      colors[i*3+2] = color.b * (value + up * .09);
     }
     source.setAttribute('color',new THREE.BufferAttribute(colors,3));
     if (!uv) source.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(vertices.count*2),2));
@@ -132,13 +134,39 @@ export function sculptEyes(parent: THREE.Group, direction: number, spread: numbe
   size=.052, iris=0x87683d,detail:SculptDetail='full'): void {
   const face=joint(parent,'expressive-eyes',[0,0,0]);
   const sculpt=new Sculpt(detail);
-  for(const side of [-1,1]) {
-    const x=side*spread;
-    sculpt.ellipsoid([x,y,z],[size*1.13,size*.86,size*.39],0x233331);
-    sculpt.ellipsoid([x,y+.002,z+direction*size*.18],[size*.91,size*.70,size*.34],0xece7cb);
-    sculpt.ellipsoid([x+side*size*.08,y,z+direction*size*.42],[size*.48,size*.60,size*.24],iris);
-    sculpt.ellipsoid([x+side*size*.08,y,z+direction*size*.55],[size*.24,size*.46,size*.16],0x101d24);
-    sculpt.ellipsoid([x-size*.15,y+size*.24,z+direction*size*.65],[size*.15,size*.16,size*.1],0xfffae5);
+  // One shallow, continuous cornea. Concentric rings keep the pupil, iris
+  // and lid readable without five intersecting spheres per eye.
+  const segments = detail === 'compact' ? 8 : 14;
+  const human = direction > 0;
+  const rings = [
+    [1.09,.99,-.34], [1,.93,.22], [.84,.76,.31],
+    [human ? .62 : .82,.73,.34], [human ? .54 : .69,.63,.39], [human ? .43 : .55,.54,.41], [.39,.43,.44],
+  ] as const;
+  const highlight = new THREE.Color(iris).lerp(new THREE.Color(0xffdb87), .36).getHex();
+  for (const side of [-1,1]) {
+    const x = side * spread;
+    const vertices: number[] = [], uv: number[] = [], indices: number[] = [];
+    for (let r=0; r<rings.length; r++) {
+      const [width,height,depth] = rings[r]!;
+      for (let i=0; i<segments; i++) {
+        const a = i * Math.PI * 2 / segments;
+        const dx = Math.cos(a)*width*direction;
+        vertices.push(dx, Math.sin(a)*height, direction*(depth - side*dx*.26));
+        uv.push(r,0);
+        const k = r*segments+i, next = r*segments+(i+1)%segments;
+        if (r>0) indices.push(k-segments,next-segments,k, k,next-segments,next);
+      }
+    }
+    const center = vertices.length/3;
+    vertices.push(0,0,direction*.47); uv.push(rings.length,0);
+    for (let i=0; i<segments; i++) indices.push(center-segments+i,center-segments+(i+1)%segments,center);
+    sculpt.add(surface(vertices,uv,indices), (p,t) => {
+      if ((t.x === 2 || t.x === 3) && human) return 0xffefd4;
+      if (t.x === 4 || t.x === 5) return p.y < 0 ? highlight : iris;
+      return t.x < 3 ? 0x352529 : 0x14232a;
+    }, [x,y,z], [size,size,size]);
+    sculpt.add(new THREE.SphereGeometry(1,6,4),0xfffbed,
+      [x-size*.22,y+size*.25,z+direction*size*(.47+side*.057)], [size*.22,size*.22,size*.095]);
   }
   const eyes=sculpt.finish(face,'painted-eye-surfaces',.4);eyes.castShadow=false;
 }

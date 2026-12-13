@@ -96,6 +96,9 @@ export class TouchJoystick {
       zIndex: '10',
     } satisfies Partial<CSSStyleDeclaration>);
     this.zone.setAttribute('aria-hidden', 'true');
+    // Landscape touch widens this to the whole left 40% (hudLayout.css); the
+    // rest of the canvas stays the first-person look pad.
+    this.zone.dataset.moveZone = '';
 
     this.base = document.createElement('div');
     this.base.dataset.dpadBase = '';

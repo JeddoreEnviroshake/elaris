@@ -8,7 +8,7 @@ import { recordOpeningGatherAssistance } from '../../src/simulation/onboardingPr
 import { reconcileOpeningShelter, shelterChecklist, shelterLayout } from '../../src/simulation/openingShelter';
 import { placeBuildBatch } from '../../src/simulation/batchBuilding';
 import { advanceOpeningFog, acknowledgeOpeningFog, openingFogGuidance } from '../../src/simulation/openingFog';
-import { advanceSurvivalCycle, beginPlayerDefeat, chooseRespawn, dangerGraceTimer, isPlayerSheltered, startDangerPhaseNow, survivalSchedule, survivalTimerAtTick } from '../../src/simulation/survivalCycle';
+import { ELARIS_SANCTUARY_TILE, advanceSurvivalCycle, beginPlayerDefeat, chooseRespawn, dangerGraceTimer, isPlayerSheltered, startDangerPhaseNow, survivalSchedule, survivalTimerAtTick } from '../../src/simulation/survivalCycle';
 import { advanceRaid } from '../../src/simulation/raids';
 import { advanceArcaneStorm } from '../../src/simulation/arcaneStorm';
 import { enterWorldArea, enterVisitedArea } from '../../src/simulation/areas';
@@ -111,7 +111,7 @@ describe('first fog lesson', () => {
     state.tick += (state.gameBalance.raid.graceSeconds + 1) * TPS;
     advanceSurvivalCycle(state);
     expect(state.player.hp).toBeLessThan(hp);
-    state.player.x = 70.5 * TILE_SIZE; state.player.y = 90.5 * TILE_SIZE;
+    state.player.x = (ELARIS_SANCTUARY_TILE.x + .5) * TILE_SIZE; state.player.y = (ELARIS_SANCTUARY_TILE.y + .5) * TILE_SIZE;
     expect(isPlayerSheltered(state)).toBe(true);
     advanceSurvivalCycle(state);
     expect(state.dangerExposureStartedAtTick).toBeNull();
@@ -223,6 +223,8 @@ describe('first fog lesson', () => {
     state.tick = end + (raid.safePhaseSeconds + raid.spawnDelaySeconds) * TPS;
     advanceRaid(state);
     expect(state.raidCycleIndex).toBe(1);
+    expect(state.raidEmergences!.length).toBeGreaterThan(0);
+    state.tick += 120; advanceRaid(state);
     expect(state.raiders.filter((raider) => !raider.roaming).length).toBeGreaterThan(0);
     const raidCycle = (raid.safePhaseSeconds + raid.dangerPhaseSecondsByThreat.raid) * TPS;
     state.tick = end + fogCycle + raidCycle * 2 + raid.safePhaseSeconds * TPS + 8 * TPS;

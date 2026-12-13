@@ -1,6 +1,6 @@
 import { TILE_SIZE, WORLD_TILES } from '../config/platform';
 import type { BoundaryEdge, BuildingDefinitionId, BuildingState, GameState, ResourceId } from '../simulation/state';
-import { effectiveDimensions, placementDimensions } from '../simulation/buildingGeometry';
+import { boundaryCenterPx, effectiveBoundaryEdge, effectiveDimensions, placementDimensions } from '../simulation/buildingGeometry';
 import {
   BUILD_RANGE_PX,
   BUILDABLES,
@@ -44,6 +44,10 @@ export type { BuildableDefinition, PlacementCheck, PlacementOptions, PlaceResult
 
 /** Palette copy per structure. Gates here match the sim's enforced requirements. */
 const BUILD_DESCRIPTIONS: Readonly<Record<BuildableId, string>> = {
+  'thatch-ceiling': 'Overhead tile. Connect to a wall through up to 10 ceiling tiles.',
+  'wood-ceiling': 'Wooden overhead tile. Connect to a wall through up to 10 ceiling tiles.',
+  'stone-ceiling': 'Stone overhead tile. Connect to a wall through up to 10 ceiling tiles.',
+  'metal-ceiling': 'Metal overhead tile. Connect to a wall through up to 10 ceiling tiles.',
   'thatch-floor': 'Indoor surface. Floors define a room’s area.',
   'wood-floor': 'Sturdier indoor surface. Floors define a room’s area.',
   'stone-floor': 'Durable stone indoor surface worth 8 Rating.',
@@ -52,14 +56,14 @@ const BUILD_DESCRIPTIONS: Readonly<Record<BuildableId, string>> = {
   'wood-ground': 'Decked ground. Defines a work yard’s area.',
   'stone-ground': 'Durable prepared stone ground worth 8 Rating.',
   'metal-ground': 'Fortified prepared metal ground worth 20 Rating.',
-  'thatch-wall': 'Closes a floor’s perimeter.',
-  'wood-wall': 'Sturdier wall. Closes a floor’s perimeter.',
-  'stone-wall': 'Durable wall. Closes a floor’s perimeter.',
-  'metal-wall': 'Fortified wall. Closes a floor’s perimeter.',
-  'thatch-door': 'Walk-through boundary for rooms.',
-  'wood-door': 'Sturdier walk-through boundary for rooms.',
-  'stone-door': 'Durable walk-through boundary for rooms.',
-  'metal-door': 'Fortified walk-through boundary for rooms.',
+  'thatch-wall': 'Closes a floor’s perimeter. Place on an existing wall to stack higher.',
+  'wood-wall': 'Sturdier wall. Place on an existing wall to stack higher.',
+  'stone-wall': 'Durable wall. Place on an existing wall to stack higher.',
+  'metal-wall': 'Fortified wall. Place on an existing wall to stack higher.',
+  'thatch-door': 'Two-block-tall doorway. Supports walls and ceilings above it.',
+  'wood-door': 'Two-block-tall wooden doorway. Supports walls and ceilings above it.',
+  'stone-door': 'Two-block-tall stone doorway. Supports walls and ceilings above it.',
+  'metal-door': 'Two-block-tall metal doorway. Supports walls and ceilings above it.',
   'thatch-fence': 'Closes a work yard’s perimeter.',
   'wood-fence': 'Sturdier fence. Closes a work yard’s perimeter.',
   'stone-fence': 'Durable fence. Closes a work yard’s perimeter.',
@@ -69,6 +73,7 @@ const BUILD_DESCRIPTIONS: Readonly<Record<BuildableId, string>> = {
   'stone-gate': 'Durable walk-through boundary for yards.',
   'metal-gate': 'Fortified walk-through boundary for yards.',
   'wood-bridge': 'Two-tile wooden crossing. Place over water and rotate to span either direction.',
+  'wood-stairs': 'Four-tile staircase up to a two-block wall top or roof. Climbs away from where you stand; rotate to turn it.',
   'stone-bridge': 'Two-tile stone crossing. Place over water and rotate to span either direction.',
   water: 'Shape the map with shallow, boatable water. Bridges can be placed over it.',
   'environment-marker': 'Legacy environment anchor retained for existing saves.',
@@ -87,7 +92,7 @@ const BUILD_DESCRIPTIONS: Readonly<Record<BuildableId, string>> = {
   'garden-bed': 'Grows fiber renewably wherever its footprint is open.',
   'woodlot-planter': 'Grows renewable wood wherever its footprint is open.',
   'war-table': 'Plans the defence of your base. Unlocks Turrets and reports the coming raid.',
-  turret: 'Shoots raiders during the danger minute. Load it with arrows to keep it firing.',
+  turret: 'Shoots the Hollow during a raid. Load it with arrows to keep it firing.',
 };
 
 export function describeBuildable(id: BuildableId): string {
@@ -165,6 +170,17 @@ export function boundaryPlacementNearSurface(
   worldY: number,
 ): { tileX: number; tileY: number; boundaryEdge: BoundaryEdge } {
   if (def.layer !== 'boundary' || !def.boundaryClass) return boundaryPlacementFromWorld(worldX, worldY);
+  if (def.boundaryClass === 'wall') {
+    for (const building of buildings) {
+      const kind = buildableById(building.definitionId).boundaryClass;
+      if (kind !== 'wall' && kind !== 'door') continue;
+      const edge = effectiveBoundaryEdge(building);
+      const center = boundaryCenterPx(building.tileX, building.tileY, edge, 1);
+      if (Math.hypot(worldX - center.x, worldY - center.y) <= TILE_SIZE * .25) {
+        return { tileX: building.tileX, tileY: building.tileY, boundaryEdge: edge };
+      }
+    }
+  }
   const targetKind = def.boundaryClass === 'wall' || def.boundaryClass === 'door' ? 'floor' : 'ground';
   const matchingCells = new Set<string>();
   for (const building of buildings) {
@@ -257,6 +273,7 @@ export function placementTargetFromWorld(
   worldX: number,
   worldY: number,
   options: PlacementOptions = {},
+  snapToValid = true,
 ): PlacementTarget {
   if (def.layer === 'boundary') {
     const target = boundaryPlacementNearSurface(state.buildings, def, worldX, worldY);
@@ -270,7 +287,7 @@ export function placementTargetFromWorld(
     def,
     options.rotated === true,
   );
-  if (checkPlacement(state, state.buildings, def, raw.tileX, raw.tileY, options).ok) {
+  if (!snapToValid || checkPlacement(state, state.buildings, def, raw.tileX, raw.tileY, options).ok) {
     return { ...raw, magnetized: false };
   }
 

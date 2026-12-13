@@ -63,7 +63,10 @@ test('Elaris streets and service entrances stay readable in both camera views', 
     return { addedDrawCalls: before.drawCalls - hidden.drawCalls };
   });
   expect(artCost.addedDrawCalls).toBeLessThan(85);
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await page.evaluate(async () => {
+    const path = '/src/three/firstPersonView.ts';
+    (await import(path)).firstPersonView.setRequested('first-person');
+  });
   for (const id of ids) {
     const info = await page.evaluate(async id => {
       const debug = globalThis as unknown as Debug;
@@ -105,7 +108,10 @@ test('Elaris streets and service entrances stay readable in both camera views', 
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: testInfo.outputPath('elaris-arena-mobile.png') });
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await page.evaluate(async () => {
+    const path = '/src/three/firstPersonView.ts';
+    (await import(path)).firstPersonView.setRequested('overhead');
+  });
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__renderer3d.firstPersonFrame)).toBe(false);
   expect(errors).toEqual([]);
 });
@@ -205,8 +211,12 @@ test('leaving and returning to Elaris retires old scenery and creature rigs', as
   },original);
   await expect.poll(() => page.evaluate(() => {
     const debug = globalThis as unknown as Debug;
+    const state = debug.__game.scene.getScene('world').state;
+    // Creature rigs stream by distance (Elaris3DRenderer ENTITY_STREAM_IN_TILES = 56).
+    const nearby = state.wildCreatures.filter((creature: { x: number; y: number }) =>
+      Math.hypot(creature.x - state.player.x, creature.y - state.player.y) / 16 <= 56).length;
     return !!debug.__renderer3d.worldRoot.getObjectByName('town.weaponsmith')?.userData.entranceForgeReady
-      && debug.__renderer3d.creatureRigs.size === debug.__game.scene.getScene('world').state.wildCreatures.length;
+      && nearby > 0 && debug.__renderer3d.creatureRigs.size === nearby;
   })).toBe(true);
   expect(errors).toEqual([]);
 });

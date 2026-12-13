@@ -72,7 +72,7 @@ export class CreatureAnimator {
       const breath=Math.sin(t*(this.species==='bulwark-boar'?1.7:2.1)+phaseSeed);
       this.body.scale.y=1+breath*.012;this.body.scale.x=1-breath*.004;
       if(head){head.rotation.x+=Math.sin(t*1.35+phaseSeed)*.018;head.rotation.y+=Math.sin(t*.65+phaseSeed)*.045;}
-      if(!walking)this.idle(t,phaseSeed);
+      if(motion==='idle')this.idle(t,phaseSeed);
     }
     let bob=0;
     if(walking&&!reduced){
@@ -120,8 +120,12 @@ export class CreatureAnimator {
     }
     const turn=THREE.MathUtils.clamp(frame?.turn??0,-3,3)*still;
     this.body.rotation.z-=turn*(this.species==='bulwark-boar'?.008:.015);
-    if(tail){tail.rotation.y+=Math.sin(t*(walking?4:2.1)-.6)*.14*still-turn*.035;tail.rotation.x+=Math.sin(t*2.8-.9)*.035*still;}
-    if(this.tailFlex)this.tailFlex.angles.set(Math.sin(t*(walking?5:2)-.8)*.09*still,Math.sin(t*(walking?5:2)-1.5)*.13*still);
+    const sway=walking?p:t*2.1;
+    if(tail){
+      tail.rotation.y+=Math.sin(sway-.6)*(run?.24:.14)*still-turn*.055;
+      tail.rotation.x+=Math.sin(sway*2-.9)*(run?.08:.035)*still;
+    }
+    if(this.tailFlex)this.tailFlex.angles.set(Math.sin(sway-.8)*.09*still,Math.sin(sway-1.5)*.13*still);
     for(const [index,leaf] of this.leaves.entries()){
       const side=index===0?-1:1;
       leaf.root.rotation.z=-side*.22+Math.sin(t*(walking?6:2.5)-index*.45)*.09*still;
@@ -135,7 +139,12 @@ export class CreatureAnimator {
       wing.flex.angles.set(Math.sin(t*rate-.65)*.12*still,Math.sin(t*rate-1.3)*.18*still);
     }
     if(this.species==='mistmoth'&&!reduced){this.root.position.y=.06+Math.sin(t*2.7)*.035;this.body.rotation.x+=Math.sin(t*2.1)*.035;}
-    if(motion==='alert'&&!reduced){if(head){head.rotation.x-=.10;head.rotation.y*=.3;}this.body.rotation.x-=.02;}
+    if(motion==='alert'&&!reduced){
+      const listen=envelope((time-this.started)/1000,0,.18,.65);
+      if(head){head.rotation.x+=.07+.10*listen;head.rotation.y*=.25;head.rotation.z+=listen*.12;}
+      this.body.rotation.x+=.025;
+      for(const leaf of this.leaves)leaf.root.rotation.z*=.5-.35*listen;
+    }
     if(['attack','hit','dodge','defeat','capture','assist'].includes(motion))this.action(motion,reduced?1:frame?.progress??cycle((time-this.started)/900),reduced);
     this.pose.blend(frame,reduced);
     for(const leg of this.legs)leg.flex.angles.set(leg.knee.rotation.x,leg.ankle.rotation.x);
@@ -164,7 +173,18 @@ export class CreatureAnimator {
     const head=this.joints.head??this.joints.neck;
     const wind=envelope(p,0,.24,.40),strike=envelope(p,.25,.45,.77),recoil=envelope(p,0,.18,1);
     if(motion==='attack'){
-      this.body.position.y-=wind*.045;this.body.rotation.x=-wind*.10+strike*.18;
+      // Local -Z faces the target. Keep the simulation root and ground contacts fixed.
+      const heavy=this.species==='bulwark-boar'||this.species==='craghopper';
+      const settle=envelope(p,.45,.68,.98);
+      this.body.position.y-=wind*(heavy?.084:.045)+settle*(heavy?.042:.018);
+      this.body.rotation.x=-wind*.10+strike*.18-settle*.055;
+      this.body.position.z+=wind*.045-strike*(heavy?.115:.068);
+      if(this.species==='snarlfox'||this.species==='slingtail'){
+        this.body.rotation.y+=wind*.18-strike*.14;
+        if(head)head.position.z-=strike*.06;
+      }
+      for(const leaf of this.leaves)leaf.root.rotation.x+=wind*.32-strike*.42+settle*.24;
+      for(const wing of this.wings)wing.root.rotation.z+=wing.side*(wind*.32-strike*.47);
       if(head)head.rotation.x+=this.species==='glade-stag'?wind*.18-strike*.34:wind*.07-strike*.20;
       for(const leg of this.legs)leg.root.rotation.x+=(leg.name.startsWith('front')?-.25:.16)*strike;
       if(this.species==='tuftle'||this.species==='craghopper')this.root.position.y+=strike*.17;

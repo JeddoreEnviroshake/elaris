@@ -1,3 +1,7 @@
+import { advanceMagic, galeDashing, isLevitating, spellBalance } from './magicStatus';
+import { GALE } from '../content/spells';
+import { advanceNpcCombat } from './npcCombat';
+import { reconcileCodexDiscoveries } from './codex';
 import { SLOW_WALK_FACTOR, TILE_SIZE, WORLD_PX } from '../config/platform';
 import type { Facing, GameState } from './state';
 import { advanceGroundDropExpiry, advanceResourceRenewal, advanceTuftleWork, expireToolDrops } from './gameplayCommands';
@@ -5,16 +9,22 @@ import { expireBlueprintDrops } from './carriedBlueprints';
 import { advanceDeathCacheExpiry } from './deathCache';
 import { advanceGardenBeds } from './gardenBeds';
 import { advanceWoodlotPlanters } from './woodlotPlanters';
-import { canSprint, movementSpeed, recoverPlayer, sprintStaminaPerSecond } from './characterProgression';
+import { canSprint, movementSpeed, recoverPlayer, sprintResumeStamina, sprintStaminaPerSecond } from './characterProgression';
 import { describeArea, enterAdjacentArea } from './areas';
 import { resolveTownMovement } from './town';
 import { advanceFurnaces } from './processing';
-import { isBuildingBoundaryStepBlocked } from './buildingCollision';
+import {
+  authoredPlatformsAt, boundaryStepBlockedAt, buildVerticalIndex, floorAt, stairStepBlockedAt, surfacesAt,
+  BODY_HEIGHT, COYOTE_TICKS, GRAVITY, JUMP_BUFFER_TICKS, JUMP_VELOCITY, MAX_FALL_SPEED, STEP_UP,
+  type VerticalIndex,
+} from './verticalMovement';
 import { buildOccupancy, type Occupancy } from './environmentProgress';
 import { advanceSurvivalCycle, type PlayerDefeatResult } from './survivalCycle';
 import { advanceArcaneStorm } from './arcaneStorm';
 import { advanceRaid, advanceRoamers, type AbsentBaseRaidReport } from './raids';
 import { advanceWildCreatures } from './creatureCombat';
+import { advancePlayerArrows } from './playerArrows';
+import { advanceSpellField } from './spellAreas';
 import { terrainAllows, terrainAtWithBuildings } from './landscape';
 import { canTravelToWorldArea } from '../content/world';
 import { discoverNearbyRegionalLandmark } from './regionalProgress';
@@ -23,7 +33,16 @@ import { advanceLogisticsRouting } from './logistics';
 import { advanceExpeditions } from './expeditions';
 import { advanceCreatureWorkPassives } from './creatureWorkPassives';
 import { advanceOpeningFog } from './openingFog';
-import { advanceSiteSearch, discoverNearbySites, type SiteSearchResult } from './sites';
+import { advanceSiteSearch, discoverNearbySites, siteById, type SiteSearchResult } from './sites';
+import { advanceCommissions, recordCommissionSearch } from './commissions';
+import { advanceFishing, type FishingEvent } from './fishing';
+import {
+  advanceTemples, templeFlowPush, templeTileWindWall, templeJumpNeedsRecovery, templeRespawnPoint, templeTileBlocked, templeTileBridged, templeTileDrowns,
+  templeTileFlooded, templeTileJumpable, templeTileUnsafeFooting, tryTemplePush,
+} from './temples';
+import { worldPlatforms, silverfallMissedJump } from './silverfall';
+import { SILVERFALL } from '../content/silverfall';
+import { platformContains, platformTopAt } from '../content/templeElevation';
 
 /**
  * Transient per-tick movement intention derived from input. Not part of saved
@@ -35,11 +54,12 @@ import { advanceSiteSearch, discoverNearbySites, type SiteSearchResult } from '.
 export interface MoveIntent {
   x: number;
   y: number;
-  /** Explicit slow-walk request (Shift), independent of magnitude. */
+  /** Explicit slow-walk request, independent of magnitude. No key binds it now that Shift toggles sprint. */
   slow: boolean;
   /**
-   * The Sprint toggle. Optional so the many call sites that never sprint —
-   * interiors, tests, scripted movement — keep reading as plain walking.
+   * A sprint request: the stick pushed past its sprint threshold, or the
+   * keyboard's Shift toggle. Optional so the many call sites that never sprint
+   * — interiors, tests, scripted movement — keep reading as plain walking.
    */
   sprint?: boolean;
   /** Held controls walk freely; a non-continuous intent is a one-tile d-pad tap. */
@@ -81,12 +101,31 @@ export interface GridMovementState {
    * partial point the bar cannot represent.
    */
   sprintTicks: number;
+  /**
+   * Set when a sprint ran the bar dry. The player walks, sprint request or
+   * not, until stamina is back to `sprintResumeStamina`.
+   */
+  winded: boolean;
+  /** Ticks a jump press stays remembered (courtyard-style buffer). */
+  jumpBuffer: number;
+  /** Ticks after walking off an edge in which a jump still counts. */
+  coyote: number;
+  /** Standing on the ground or a surface at the end of the last tick. */
+  grounded: boolean;
+  /** Last spot the player stood on safely; a jump that lands in water returns here. */
+  lastSafe: { areaKey: string; x: number; y: number; elevation: number } | null;
+}
+
+/** Ask for a jump; it fires on the next tick the player is (or was just) on solid footing. */
+export function requestJump(movement: GridMovementState): void {
+  movement.jumpBuffer = JUMP_BUFFER_TICKS;
 }
 
 export function createGridMovementState(): GridMovementState {
   return {
     moving: false, targetX: 0, targetY: 0, directionX: 0, directionY: 0, slow: false,
-    subX: 0, subY: 0, tapRemaining: 0, sprintTicks: 0,
+    subX: 0, subY: 0, tapRemaining: 0, sprintTicks: 0, winded: false,
+    jumpBuffer: 0, coyote: 0, grounded: true, lastSafe: null,
   };
 }
 
@@ -126,7 +165,7 @@ const PLAYER_HALF = TILE_SIZE / 2;
 const PLAYER_BOX_HALF = 5;
 
 /** Fixed-point sub-pixel units per pixel carried between ticks. */
-const SUBPIXELS_PER_PIXEL = 1000;
+export const SUBPIXELS_PER_PIXEL = 1000;
 
 /** Length of a quantised direction vector; diagonals come out slightly under. */
 export const DIRECTION_SCALE = 1024;
@@ -182,12 +221,17 @@ export function stepMovement(
   onAbsentBaseRaids?: (reports: readonly AbsentBaseRaidReport[]) => void,
   onPlayerDamaged?: (damage: number) => void,
   onSiteSearch?: (result: SiteSearchResult) => void,
+  onFishing?: (event: FishingEvent) => void,
 ): boolean {
   if (state.pendingRespawn) {
+    state.playerArrowFlight = null;
     resetGridMovement(movement);
     return false;
   }
   state.tick += 1;
+  const magicChanged = advanceMagic(state);
+  const arrowsChanged = advancePlayerArrows(state);
+  const spellsChanged = advanceSpellField(state);
   const openingChanged = advanceOpeningFog(state);
   const protectionExpired = state.respawnProtectionUntilTick !== null
     && state.tick >= state.respawnProtectionUntilTick;
@@ -211,6 +255,9 @@ export function stepMovement(
   hpBeforeHostile = state.player.hp;
   const creatures = advanceWildCreatures(state);
   if (state.player.hp < hpBeforeHostile) onPlayerDamaged?.(hpBeforeHostile - state.player.hp);
+  hpBeforeHostile = state.player.hp;
+  const residents = advanceNpcCombat(state);
+  if (state.player.hp < hpBeforeHostile) onPlayerDamaged?.(hpBeforeHostile - state.player.hp);
   if (raid.absentReports) onAbsentBaseRaids?.(raid.absentReports);
   // A raider's hit can drop the player, and that respawn is reported through the
   // same callback exposure death uses — the player should not have to care which
@@ -220,13 +267,13 @@ export function stepMovement(
   // phase the player is more likely to be in when both could fire.
   // An arcane impact kills exactly as a raider does, and reports through the
   // same callback: the player should not have to care which danger phase it was.
-  const hostileDefeat = storm.defeat ?? raid.defeat ?? roamers.defeat ?? creatures.defeat;
+  const hostileDefeat = storm.defeat ?? raid.defeat ?? roamers.defeat ?? creatures.defeat ?? residents.defeat;
   if (hostileDefeat) {
     resetGridMovement(movement);
     onPlayerDefeated?.(hostileDefeat);
     return true;
   }
-  const raidChanged = openingChanged || storm.changed || raid.changed || roamers.changed || creatures.changed;
+  const raidChanged = magicChanged || arrowsChanged || spellsChanged || openingChanged || storm.changed || raid.changed || roamers.changed || creatures.changed || residents.changed;
   const workerChanged = advanceTuftleWork(state);
   // Work passives run after production and after the hostiles have moved, so a
   // Masonmole repairs the wall a raider just hit rather than the one it is
@@ -249,11 +296,14 @@ export function stepMovement(
   const toolDropsExpired = expireToolDrops(state);
   const deathCacheExpired = advanceDeathCacheExpiry(state);
   const dropsChanged = groundDropsExpired || blueprintDropsExpired || toolDropsExpired || deathCacheExpired;
-  // Sprinting is only under way when the toggle is on, the player is actually
-  // travelling, and there is stamina left to bill for the second.
-  const sprinting = intent.sprint === true
-    && canSprint(state)
+  // Sprinting is only under way when it is requested, the player is actually
+  // travelling, there is stamina left to bill for the second, and a sprint
+  // that emptied the bar has recovered enough to resume.
+  const wantsSprint = intent.sprint === true
     && (movement.moving || cardinalDirection(intent) !== null);
+  if (movement.winded && state.player.stamina >= sprintResumeStamina(state)) movement.winded = false;
+  if (wantsSprint && !movement.winded && !canSprint(state)) movement.winded = true;
+  const sprinting = wantsSprint && !movement.winded;
   const recoveryChanged = recoverPlayer(state, sprinting);
   const staminaBeforeSprint = state.player.stamina;
   if (sprinting) {
@@ -268,32 +318,63 @@ export function stepMovement(
   const sprintSpent = state.player.stamina !== staminaBeforeSprint;
 
   if (intent.continuous) movement.slow = intent.slow;
-  advanceFreeMovement(state, intent, Math.max(0, stepMs), sprinting, movement);
+  // Mid-Gale the dash carries the player; their own steps and any wind or current wait.
+  if (galeDashing(state)) advanceGale(state, movement);
+  else {
+    if (state.galeDash) delete state.galeDash;
+    advanceFreeMovement(state, intent, Math.max(0, stepMs), sprinting, movement);
+    if (state.templeInstance) advanceTempleFlow(state);
+  }
+  advanceVertical(state, movement);
   const exposureStartedAtTick = state.dangerExposureStartedAtTick;
   const hpBeforeExposure = state.player.hp;
   const defeat = advanceSurvivalCycle(state);
   if (state.player.hp < hpBeforeExposure) onPlayerDamaged?.(hpBeforeExposure - state.player.hp);
+  // Elemental temples: interior puzzles, temple fog, the boss and the outer gates.
+  const hpBeforeTemple = state.player.hp;
+  const temple = defeat ? { changed: false, defeat: null } : advanceTemples(state);
+  if (state.player.hp < hpBeforeTemple) onPlayerDamaged?.(hpBeforeTemple - state.player.hp);
+  if (temple.defeat) {
+    resetGridMovement(movement);
+    onPlayerDefeated?.(temple.defeat);
+  }
   const landmarkDiscovered = discoverNearbyRegionalLandmark(state) !== null;
   const sitesDiscovered = discoverNearbySites(state);
   // Judged after this tick's hostiles, movement and exposure, so a step or a
   // hit on the same tick a search would finish still interrupts it.
   const hadSearch = state.activeSearch !== null;
-  const search = advanceSiteSearch(state);
+  let search = advanceSiteSearch(state);
+  if (search?.kind === 'completed') {
+    const container = siteById(state.seed, search.siteId)?.containers[search.containerIndex];
+    const note = container ? recordCommissionSearch(state, search.siteId, container.strongbox, container.x, container.y) : null;
+    if (note) search = { ...search, message: `${search.message} · ${note}` };
+  }
   if (search) onSiteSearch?.(search);
+  const commissionsChanged = advanceCommissions(state);
   const searchChanged = search !== null || hadSearch !== (state.activeSearch !== null);
+  // Fishing is judged at the same point as a search, for the same reason.
+  const fishing = advanceFishing(state);
+  if (fishing) onFishing?.(fishing);
   if (defeat) {
     resetGridMovement(movement);
     onPlayerDefeated?.(defeat);
   }
+  const codexChanged = reconcileCodexDiscoveries(state);
   const exposureChanged = exposureStartedAtTick !== state.dangerExposureStartedAtTick;
   const healthChanged = hpBeforeExposure !== state.player.hp;
-  return protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || landmarkDiscovered || sitesDiscovered || searchChanged;
+  return temple.changed || temple.defeat !== null || codexChanged || protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || landmarkDiscovered || sitesDiscovered || searchChanged || commissionsChanged || fishing !== null;
 }
 
 interface StepContext {
   occupancy: Occupancy;
+  vertical: VerticalIndex;
+  /** Feet height for this tick's horizontal steps, and how high a step may climb. */
+  feet: number;
+  allowance: number;
   /** Walkability by tile, memoised for the pixels stepped in one tick. */
   tiles: Map<string, boolean>;
+  /** A Gale dash: airborne over water and gaps, straight through wind walls. */
+  gale?: boolean;
 }
 
 /**
@@ -370,16 +451,22 @@ function advanceFreeMovement(
     pixelsY = Math.sign(pixelsY) * Math.min(Math.abs(pixelsY), movement.tapRemaining);
   }
 
-  const context: StepContext = { occupancy: buildOccupancy(state.buildings), tiles: new Map() };
+  const feet = player.elevation ?? 0;
+  const context: StepContext = {
+    occupancy: buildOccupancy(state.buildings), vertical: buildVerticalIndex(state.buildings, worldPlatforms(state)), tiles: new Map(),
+    feet, allowance: movement.grounded && !isLevitating(state) ? STEP_UP : 0,
+  };
   const areaKey = state.currentArea.key;
   const movedX = stepAxis(state, true, pixelsX, context);
   if (state.currentArea.key !== areaKey) {
     resetGridMovement(movement);
+    resetVerticalForTravel(state, movement);
     return;
   }
   const movedY = stepAxis(state, false, pixelsY, context);
   if (state.currentArea.key !== areaKey) {
     resetGridMovement(movement);
+    resetVerticalForTravel(state, movement);
     return;
   }
   if (movedX !== pixelsX) movement.subX = 0;
@@ -389,6 +476,43 @@ function advanceFreeMovement(
     const blocked = movedX !== pixelsX || movedY !== pixelsY;
     if (blocked || movement.tapRemaining <= 0) resetGridMovement(movement);
   }
+}
+
+/**
+ * One tick of a Gale dash: move toward where the dash should be by now, through
+ * the same collision as walking (airborne, and wind walls let it pass). Stone,
+ * a closed door or the world edge ends it early.
+ */
+function advanceGale(state: GameState, movement: GridMovementState): void {
+  const dash = state.galeDash!;
+  const elapsed = Math.min(GALE.ticks, state.tick - dash.startTick);
+  const along = Math.floor(elapsed * GALE.distancePx / GALE.ticks);
+  const wantX = dash.originX + Math.round(dash.dx * along / 1000) - state.player.x;
+  const wantY = dash.originY + Math.round(dash.dy * along / 1000) - state.player.y;
+  const context: StepContext = {
+    occupancy: buildOccupancy(state.buildings), vertical: buildVerticalIndex(state.buildings, worldPlatforms(state)), tiles: new Map(),
+    feet: state.player.elevation ?? 0, allowance: 0, gale: true,
+  };
+  resetGridMovement(movement);
+  const areaKey = state.currentArea.key;
+  const movedX = stepAxis(state, true, wantX, context);
+  const movedY = state.currentArea.key === areaKey ? stepAxis(state, false, wantY, context) : 0;
+  if (state.currentArea.key !== areaKey || movedX !== wantX || movedY !== wantY) delete state.galeDash;
+}
+
+/**
+ * Temple currents carry the player after their own step, through the same
+ * collision, so a current presses you against a wall rather than through it.
+ */
+function advanceTempleFlow(state: GameState): void {
+  const push = templeFlowPush(state, isLevitating(state));
+  if (!push.x && !push.y) return;
+  const context: StepContext = {
+    occupancy: buildOccupancy(state.buildings), vertical: buildVerticalIndex(state.buildings, worldPlatforms(state)), tiles: new Map(),
+    feet: state.player.elevation ?? 0, allowance: 0,
+  };
+  stepAxis(state, true, push.x, context);
+  stepAxis(state, false, push.y, context);
 }
 
 /** Step whole pixels along one axis until done or blocked; returns the signed distance moved. */
@@ -416,7 +540,10 @@ function stepAxis(state: GameState, horizontal: boolean, pixels: number, context
 }
 
 function canStepTo(state: GameState, fromX: number, fromY: number, toX: number, toY: number, context: StepContext): boolean {
-  if (isBuildingBoundaryStepBlocked(state.buildings, fromX, fromY, toX, toY, context.occupancy)) return false;
+  // Walking into a temple push block shoves it a tile; the step itself waits.
+  if (state.templeInstance && tryTemplePush(state, fromX, fromY, toX, toY)) { context.tiles.clear(); return false; }
+  if (boundaryStepBlockedAt(context.vertical, fromX, fromY, toX, toY, context.feet, context.allowance)) return false;
+  if (stairStepBlockedAt(context.vertical, fromX, fromY, toX, toY, context.feet, context.allowance)) return false;
   const destinationBlocked = blockedBoxCorners(state, toX, toY, context);
   // A box already overlapping bad ground (an old save, an off-centre area
   // entry, or a bridge just demolished) may move anywhere that is no worse, so
@@ -446,7 +573,15 @@ function tileAllows(state: GameState, tileX: number, tileY: number, context: Ste
   let allowed = context.tiles.get(key);
   if (allowed === undefined) {
     const terrain = terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, tileX, tileY);
-    allowed = terrainAllows(terrain, state.player.traversalMode ?? 'foot');
+    // A flooded temple pool is deep water over its floor.
+    const flooded = !!state.templeInstance && templeTileFlooded(state, tileX, tileY);
+    const water = terrain === 'shallow-water' || terrain === 'deep-water' || flooded;
+    // Off the ground (a jump or Levitation) the player passes over water; temples keep theirs solid.
+    allowed = (water && (isLevitating(state) || context.gale || (context.feet > 0 && (!state.templeInstance || templeTileJumpable(state, tileX, tileY)))))
+      || (!flooded && terrainAllows(terrain, state.player.traversalMode ?? 'foot'));
+    // Temple parts: closed doors, barriers and blocks are solid; a lowered bridge spans the chasm.
+    if (state.templeInstance) allowed = !templeTileBlocked(state, tileX, tileY) && (allowed || templeTileBridged(state, tileX, tileY))
+      && (!!context.gale || !templeTileWindWall(state, tileX, tileY));
     context.tiles.set(key, allowed);
   }
   return allowed;
@@ -462,6 +597,131 @@ function tryEnterAdjacentArea(state: GameState, direction: Facing): boolean {
   const tileX = direction === 'left' ? WORLD_PX / TILE_SIZE - 1 : direction === 'right' ? 0 : Math.floor(state.player.x / TILE_SIZE);
   const tileY = direction === 'up' ? WORLD_PX / TILE_SIZE - 1 : direction === 'down' ? 0 : Math.floor(state.player.y / TILE_SIZE);
   const destinationBuildings = state.visitedAreas[destination.key]?.buildings ?? [];
-  if (!terrainAllows(terrainAtWithBuildings(state.seed, destination, destinationBuildings, tileX, tileY), state.player.traversalMode ?? 'foot')) return false;
+  const terrain = terrainAtWithBuildings(state.seed, destination, destinationBuildings, tileX, tileY);
+  if (!(isLevitating(state) && (terrain === 'shallow-water' || terrain === 'deep-water'))
+    && !terrainAllows(terrain, state.player.traversalMode ?? 'foot')) return false;
   return enterAdjacentArea(state, direction);
+}
+
+/** Crossing into another area starts on that area's ground (Levitation keeps its height). */
+function resetVerticalForTravel(state: GameState, movement: GridMovementState): void {
+  movement.lastSafe = null;
+  if (isLevitating(state)) return;
+  delete state.player.elevation;
+  delete state.player.verticalVelocity;
+  movement.grounded = true;
+}
+
+function writeVertical(state: GameState, elevation: number, velocity: number): void {
+  // Zero is stored as absent so a player who never leaves the ground saves exactly as before.
+  if (elevation > 0) state.player.elevation = elevation; else delete state.player.elevation;
+  if (velocity !== 0) state.player.verticalVelocity = velocity; else delete state.player.verticalVelocity;
+}
+
+/**
+ * One tick of courtyard vertical motion: buffered jump with coyote time,
+ * gravity or Levitation's hover spring, head bumps, landing on the highest
+ * surface underneath, easing down single stair risers, and a safe return to
+ * the last footing when a jump comes down in water.
+ */
+function advanceVertical(state: GameState, movement: GridMovementState): void {
+  const player = state.player;
+  if ((player.traversalMode ?? 'foot') === 'boat') {
+    writeVertical(state, 0, 0);
+    delete player.hoverElevation;
+    movement.grounded = true; movement.jumpBuffer = 0;
+    return;
+  }
+  const levitating = isLevitating(state);
+  let feet = player.elevation ?? 0;
+  const index = buildVerticalIndex(state.buildings, worldPlatforms(state));
+  // Old flat-floor saves resume atop new stairs and enclosed gallery decks.
+  if (feet === 0 && movement.grounded && !player.verticalVelocity) {
+    const embedded = authoredPlatformsAt(index, player.x, player.y).filter(p => (p.stair || p.recoverToTop)
+      && platformContains(p, player.x / TILE_SIZE, player.y / TILE_SIZE))
+      .map(p => platformTopAt(p, player.x / TILE_SIZE, player.y / TILE_SIZE)).filter(top => top > STEP_UP);
+    if (embedded.length) feet = Math.max(...embedded);
+  }
+  if (levitating && player.hoverElevation === undefined) player.hoverElevation = feet + spellBalance(state).levitation.liftMilliblocks;
+  if (!levitating && player.hoverElevation !== undefined) delete player.hoverElevation;
+  let velocity = player.verticalVelocity ?? 0;
+
+  movement.coyote = movement.grounded ? COYOTE_TICKS : Math.max(0, movement.coyote - 1);
+  if (movement.jumpBuffer > 0 && movement.coyote > 0 && !levitating) {
+    velocity = JUMP_VELOCITY;
+    movement.grounded = false; movement.coyote = 0; movement.jumpBuffer = 0;
+  } else {
+    movement.jumpBuffer = Math.max(0, movement.jumpBuffer - 1);
+  }
+  if (levitating) {
+    const hover = player.hoverElevation ?? feet;
+    velocity = Math.max(-50, Math.min(50, Math.trunc((hover - feet) * 8 / 60)));
+    if (velocity === 0 && hover !== feet) velocity = Math.sign(hover - feet);
+  } else {
+    velocity = Math.max(-MAX_FALL_SPEED, velocity - GRAVITY);
+  }
+  let next = feet + velocity;
+
+  if (velocity > 0) {
+    for (const hit of surfacesAt(index, player.x, player.y)) {
+      if (hit.bottom > 0 && feet + BODY_HEIGHT <= hit.bottom && next + BODY_HEIGHT > hit.bottom) {
+        next = Math.min(next, hit.bottom - BODY_HEIGHT);
+        velocity = 0;
+        if (levitating) player.hoverElevation = next;
+      }
+    }
+  }
+
+  const wasGrounded = movement.grounded;
+  const floor = floorAt(index, player.x, player.y, wasGrounded && !levitating ? feet + STEP_UP : feet).top;
+  let grounded = next <= floor && velocity <= 0;
+  if (grounded) { next = floor; velocity = 0; }
+  else if (wasGrounded && !levitating && velocity <= 0) {
+    // Walking down stairs: settle onto the next tread instead of free-falling a riser.
+    const below = floorAt(index, player.x, player.y, feet).top;
+    if (below < feet && feet - below <= STEP_UP) { next = below; velocity = 0; grounded = true; }
+  }
+  movement.grounded = grounded;
+  writeVertical(state, Math.max(0, next), velocity);
+
+  // Mid-Gale the player is airborne: footing is judged where the dash ends.
+  if (galeDashing(state)) return;
+  const missedTempleJump = !levitating && (templeJumpNeedsRecovery(state, Math.max(0, next)) || silverfallMissedJump(state, Math.max(0, next)));
+  if (!grounded && !missedTempleJump) return;
+  const elevation = Math.max(0, next);
+  const tileX = Math.floor(player.x / TILE_SIZE), tileY = Math.floor(player.y / TILE_SIZE);
+  // Rising temple water (or a gate closing on you) takes the footing away too.
+  const drowned = elevation === 0 && !!state.templeInstance && templeTileDrowns(state, tileX, tileY);
+  const onFoot = !missedTempleJump && !drowned && (elevation > 0 || templeTileBridged(state, tileX, tileY)
+    || terrainAllows(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, tileX, tileY), 'foot'));
+  if (onFoot) {
+    // A lava crust melts again, water rises, a float sinks: a fall returns you to the stone you stepped off.
+    if (!templeTileUnsafeFooting(state, tileX, tileY)) movement.lastSafe = { areaKey: state.currentArea.key, x: player.x, y: player.y, elevation };
+    return;
+  }
+  // Came down in water: back to the last footing, like a missed courtyard jump.
+  const safe = movement.lastSafe;
+  if (safe && safe.areaKey === state.currentArea.key) {
+    player.x = safe.x; player.y = safe.y;
+    writeVertical(state, safe.elevation, 0);
+    movement.grounded = true;
+    movement.subX = 0; movement.subY = 0;
+    resetGridMovement(movement);
+  } else {
+    // Old saves may start on a newly authored break, with no transient footing.
+    const shrine = templeRespawnPoint(state);
+    if (shrine) {
+      player.x = shrine.x; player.y = shrine.y;
+      writeVertical(state, 0, 0);
+      movement.grounded = true;
+      movement.subX = 0; movement.subY = 0;
+      resetGridMovement(movement);
+    } else if (state.currentArea.key === SILVERFALL.areaKey) {
+      // A save reloaded in the aqueduct break has no transient last footing.
+      player.x = 86 * TILE_SIZE; player.y = 52 * TILE_SIZE;
+      writeVertical(state, SILVERFALL.height, 0);
+      movement.grounded = true; movement.subX = 0; movement.subY = 0;
+      resetGridMovement(movement);
+    }
+  }
 }

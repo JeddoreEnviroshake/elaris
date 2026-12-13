@@ -1,4 +1,6 @@
 import { buildingAtWorld } from '../presentation/worldHitTests';
+import { wallPlacementLevel } from '../simulation/wallStacking';
+import { ceilingPlacementLevel } from '../simulation/ceilingSupport';
 
 import type { BoundaryEdge, BuildingState, EnvironmentKind, GameState } from '../simulation/state';
 import type { CommandResult } from '../simulation/gameplayCommands';
@@ -7,8 +9,8 @@ import { effectiveBoundaryEdge, effectiveBuildingDimensions, effectiveDimensions
 import type { BuildPlacementPresentation } from '../three/presentationState';
 import { buildableById, checkPlacement, clampTileToBounds, defaultGhostTile, defaultBoundaryEdgeFromFacing, placeBuilding, placementTargetFromWorld, undoBuildingPlacement, type BuildableDefinition, type BuildableId, type PlacementCheck, type PlaceResult } from './buildPlacement';
 import { nearestBuilding, nextBuildingInDirection } from './deleteSelection';
-import { upgradeTarget } from '../simulation/partUpgrades';
-import { batchCost, checkBuildBatch, placeBuildBatch, shapedBuildRequests, undoBuildGroup, type BuildRequest, type PlacementShape } from '../simulation/batchBuilding';
+import { partUpgradeBlockedReason, upgradeTarget } from '../simulation/partUpgrades';
+import { batchCost, defaultPlacementShape, orderedBuildRequests, checkBuildBatch, placeBuildBatch, shapedBuildRequests, undoBuildGroup, type BuildRequest, type PlacementShape } from '../simulation/batchBuilding';
 export interface BatchPreview { mode: PlacementShape; anchored: boolean; count: number; cost: ReturnType<typeof batchCost>; fixed: boolean }
 
 export interface BuildModeCallbacks {
@@ -49,6 +51,7 @@ export class BuildModeController {
   private readonly placementHistory: string[][] = [];
   private shape: PlacementShape = 'single';
   private batchAnchor: { tileX: number; tileY: number; edge: BoundaryEdge } | null = null;
+  private wallHeight = 1;
   private fixedBatch: BuildRequest[] | null = null;
   private batchCacheKey = '';
   private batchCheck: PlacementCheck | null = null;
@@ -71,11 +74,6 @@ export class BuildModeController {
 
   get placing(): boolean { return this.def !== null; }
 
-  setShape(shape: PlacementShape): void {
-    this.shape = shape; this.batchAnchor = null; this.fixedBatch = null;
-    this.refreshValidity(true);
-  }
-
   setBatchRequests(requests: BuildRequest[]): void {
     if (!this.def || !requests.length) return;
     this.fixedBatch = requests;
@@ -93,15 +91,21 @@ export class BuildModeController {
       return this.fixedBatch.map((request) => ({ ...request, tileX: request.tileX + this.ghostTileX - first.tileX, tileY: request.tileY + this.ghostTileY - first.tileY }));
     }
     if (this.shape === 'single' || !this.batchAnchor) return [];
-    return shapedBuildRequests(this.def.id, this.shape, this.batchAnchor, { tileX: this.ghostTileX, tileY: this.ghostTileY }, this.batchAnchor.edge);
+    return shapedBuildRequests(this.def.id, this.shape, this.batchAnchor, { tileX: this.ghostTileX, tileY: this.ghostTileY }, this.batchAnchor.edge, this.wallHeight);
   }
 
   getBatchPresentationStates(): BuildPlacementPresentation[] {
-    const requests = this.batchRequests();
+    const requests = orderedBuildRequests(this.state.buildings, this.batchRequests());
+    const draft = [...this.state.buildings];
     const check = this.lastValidity ?? { ok: true, message: '' };
     return requests.map((request) => {
       const definition = buildableById(request.definitionId);
+      const wallLevel = wallPlacementLevel(draft, definition, request.tileX, request.tileY, request);
+      const ceilingLevel = definition.layer === 'ceiling' ? ceilingPlacementLevel(draft, request.tileX, request.tileY) ?? 1 : undefined;
+      draft.push({ id: `preview-${draft.length}`, ...request, wallLevel, ...(ceilingLevel !== undefined ? { ceilingLevel } : {}) });
       return { definitionId: request.definitionId, tileX: request.tileX, tileY: request.tileY,
+        wallLevel,
+        ...(ceilingLevel !== undefined ? { ceilingLevel } : {}),
         ...placementDimensions(definition, request), rotated: request.rotated ?? false,
         boundaryEdge: request.boundaryEdge ?? null, environmentKind: null, layer: definition.layer,
         valid: check.ok, message: check.message, blockedCells: check.blockedCells ?? [] };
@@ -123,6 +127,8 @@ export class BuildModeController {
       : effectiveDimensions(this.def, this.ghostRotated);
     return {
       definitionId: this.def.id,
+      wallLevel: wallPlacementLevel(this.state.buildings, this.def, this.ghostTileX, this.ghostTileY, this.placementOptions()),
+      ...(this.def.layer === 'ceiling' ? { ceilingLevel: ceilingPlacementLevel(this.state.buildings, this.ghostTileX, this.ghostTileY) ?? 1 } : {}),
       tileX: this.ghostTileX,
       tileY: this.ghostTileY,
       tilesWide: dimensions.tilesWide,
@@ -142,7 +148,10 @@ export class BuildModeController {
     };
   }
 
-  /** Red silhouette for the selected building, mirroring the blocked-ghost read in 3D. */
+  /**
+   * Silhouette for the selected building. Delete reads red; Upgrade reads
+   * green when the upgrade can go ahead now (blueprint, range, materials).
+   */
   getSelectionPresentationState(): BuildPlacementPresentation | null {
     const building = this.selectedBuildingId
       ? this.state.buildings.find((candidate) => candidate.id === this.selectedBuildingId)
@@ -157,6 +166,8 @@ export class BuildModeController {
       : effectiveBuildingDimensions(building);
     return {
       definitionId: def.id,
+      wallLevel: building.wallLevel ?? 0,
+      ...(building.ceilingLevel !== undefined ? { ceilingLevel: building.ceilingLevel } : {}),
       tileX: building.tileX,
       tileY: building.tileY,
       tilesWide: dimensions.tilesWide,
@@ -165,7 +176,7 @@ export class BuildModeController {
       boundaryEdge: def.layer === 'boundary' ? effectiveBoundaryEdge(building) : null,
       environmentKind: building.environmentKind ?? null,
       layer: def.layer,
-      valid: false,
+      valid: this.upgradeMode && partUpgradeBlockedReason(this.state, building) === null,
       message: '',
       blockedCells: [],
     };
@@ -237,15 +248,33 @@ export class BuildModeController {
   }
 
   /** A world press in Delete mode aims the cursor, the way it aims the ghost. */
-  aimDeleteAtWorld(worldX: number, worldY: number): boolean {
+  aimDeleteAtWorld(worldX: number, worldY: number, clearOnMiss = false): boolean {
     if (!this.deleting) return false;
-    const building = this.buildingAt(worldX, worldY);
+    const hit = this.buildingAt(worldX, worldY);
+    const building = hit && (this.cursorPurpose === 'delete' || upgradeTarget(buildableById(hit.definitionId)) !== null) ? hit : null;
     if (building && building.id !== this.selectedBuildingId) {
       this.setSelectedBuilding(building.id);
       this.callbacks.onDeleteTarget(building);
     }
+    if (!building && clearOnMiss && this.selectedBuildingId !== null) {
+      this.setSelectedBuilding(null);
+      this.callbacks.onDeleteTarget(null);
+    }
     // The tap is consumed either way: Delete mode never gathers or swings.
     return true;
+  }
+
+  /**
+   * First person: light exactly the part under the crosshair, or nothing. A
+   * part Upgrade Mode cannot raise (already metal) still blocks the view, so
+   * it clears the cursor rather than letting a part behind it light up.
+   */
+  aimDeleteAtBuilding(hit: BuildingState | null): void {
+    if (!this.deleting) return;
+    const building = hit && (this.cursorPurpose === 'delete' || upgradeTarget(buildableById(hit.definitionId)) !== null) ? hit : null;
+    if ((building?.id ?? null) === this.selectedBuildingId) return;
+    this.setSelectedBuilding(building?.id ?? null);
+    this.callbacks.onDeleteTarget(building);
   }
 
   /** Re-anchor the cursor after the world changed under it (a demolition, a load). */
@@ -274,6 +303,7 @@ export class BuildModeController {
     this.placementHistory.push(...history);
     this.callbacks.onUndoAvailable(history.length > 0);
     this.def = buildableById(id);
+    this.shape = defaultPlacementShape(id);
     const { tileX, tileY } = defaultGhostTile(this.state, this.def);
     this.ghostTileX = tileX;
     this.ghostTileY = tileY;
@@ -292,7 +322,7 @@ export class BuildModeController {
   }
 
   /** Snap the ghost to the tile under a world position (pointer move/tap). */
-  moveGhostToWorld(worldX: number, worldY: number): void {
+  moveGhostToWorld(worldX: number, worldY: number, preserveRotation = false): void {
     if (!this.def) return;
     const placement = placementTargetFromWorld(
       this.state,
@@ -300,18 +330,19 @@ export class BuildModeController {
       worldX,
       worldY,
       this.placementOptions(),
+      this.shape !== 'area',
     );
     if (this.def.layer === 'boundary' && placement.boundaryEdge) {
       if (
         placement.tileX === this.ghostTileX &&
         placement.tileY === this.ghostTileY &&
         placement.boundaryEdge === this.ghostBoundaryEdge &&
-        !this.ghostRotated
+        (!this.ghostRotated || preserveRotation)
       ) return;
       this.ghostTileX = placement.tileX;
       this.ghostTileY = placement.tileY;
       this.ghostBoundaryEdge = placement.boundaryEdge;
-      this.ghostRotated = false;
+      if (!preserveRotation) this.ghostRotated = false;
 
       this.refreshValidity();
       return;
@@ -332,6 +363,13 @@ export class BuildModeController {
   handleWorldPointerMove(worldX: number, worldY: number, _pointerId: number | null = null): void {
     if (!this.def) return;
     this.moveGhostToWorld(worldX, worldY);
+  }
+
+  /** Vertical drag keeps the selected starting edge and adds whole wall rows. */
+  setWallDragHeight(height: number): void {
+    if (!this.batchAnchor || this.fixedBatch || this.def?.boundaryClass !== 'wall') return;
+    this.wallHeight = Math.max(1, Math.floor(height));
+    this.refreshValidity();
   }
 
   /**
@@ -397,13 +435,13 @@ export class BuildModeController {
     if (result.ok) {
       this.syncPlaced();
       this.refreshValidity(true);
-    }
+    } else this.placementHistory.push(group);
     this.callbacks.onUndoAvailable(this.placementHistory.length > 0);
     this.callbacks.onUndo(result);
     return result.ok;
   }
 
-  confirm(): boolean {
+  confirm(advance = true): boolean {
     if (!this.def) return false;
     if (this.shape !== 'single' && !this.fixedBatch && !this.batchAnchor) {
       this.batchAnchor = { tileX: this.ghostTileX, tileY: this.ghostTileY, edge: this.ghostBoundaryEdge ?? 'north' };
@@ -415,6 +453,7 @@ export class BuildModeController {
       if (result.ok && result.buildings) {
         this.placementHistory.push(result.buildings.map((building) => building.id));
         this.batchAnchor = null;
+        this.wallHeight = 1;
         this.callbacks.onUndoAvailable(true);
         this.refreshValidity(true);
       }
@@ -431,7 +470,7 @@ export class BuildModeController {
     );
     if (result.ok && result.building) {
       this.placementHistory.push([result.building.id]);
-      this.advanceAfterPlacement();
+      if (advance) this.advanceAfterPlacement();
       this.refreshValidity(true);
       this.callbacks.onUndoAvailable(true);
     }
@@ -459,6 +498,7 @@ export class BuildModeController {
   }
 
   cancel(): void {
+    this.wallHeight = 1;
     this.shape = 'single'; this.batchAnchor = null; this.fixedBatch = null; this.batchCacheKey = ''; this.batchCheck = null;
     this.callbacks.onBatchPreview?.(null);
 

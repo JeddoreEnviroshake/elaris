@@ -42,11 +42,12 @@ export default defineConfig({
         description: 'A top-down creature-taming survival-builder.',
         start_url: '/',
         scope: '/',
-        display: 'standalone',
+        // Supported phones hide system bars; others fall back to standalone.
+        display: 'fullscreen',
         // Rotation is never forced; both orientations are supported.
         orientation: 'any',
         background_color: '#0f1512',
-        theme_color: '#1f6f43',
+        theme_color: '#0f1512',
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
@@ -55,10 +56,12 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2,glb,txt}'],
-        // Phaser, Three.js, and the renderer-neutral interior presentation ship
-        // in the offline game bundle, above Workbox's conservative 2 MiB default.
-        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        // Shared GLB textures are WebP (scripts/webp-shared-textures.py); the
+        // models reference them by uri, so they must be precached for offline.
+        globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2,glb,txt,hdr}', 'assets/3d/**/*.webp', 'assets/residents/*.webp'],
+        // Rollup can join the character rigs into the main 3D game bundle
+        // (currently ~4.3 MB). Cache that entry too so offline installs work.
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         // Keep the previous build serving old clients until the user consents.
         clientsClaim: false,

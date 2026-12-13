@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openApp, waitForDebugHandles } from './app';
 
-// Walk-in rooms in Elaris (the Farm and the Arcanum stand in other areas).
+// Walk-in rooms in Elaris, including the apprentice-run magic branch.
 const BUILDINGS = [
   ['weaponsmith', 'weaponsmith-forge', 'interior-forge'],
   ['market', 'elaris-market', 'interior-market'],
   ['church', 'elaris-church', 'interior-sanctuary'],
   ['armoury', 'elaris-armoury', 'interior-armoury'],
+  ['magic-shop', 'elaris-magic-shop', 'interior-arcanum'],
   ['tavern', 'elaris-tavern', 'interior-tavern'],
   ['arena', 'elaris-arena', 'interior-arena'],
 ] as const;

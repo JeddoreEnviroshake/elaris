@@ -5,6 +5,7 @@ import { SaveController } from './persistence/saveController';
 import { initPwa, setBeforeReload } from './platform/updates';
 import { createInitialState } from './simulation/state';
 import { createPlayerState } from './simulation/state';
+import { createHollowRaidPlaytest } from './simulation/hollowRaidPlaytest';
 import { applyGameBalance } from './simulation/admin';
 import { recordHighestAreaTier } from './simulation/environmentProgress';
 import { WorldScene } from './scenes/WorldScene';
@@ -55,12 +56,13 @@ async function showMenu(): Promise<void> {
   }
 }
 
-async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
-  if (starting || activeController) return;
+async function startWorld(world: LocalWorld | null, fresh = false): Promise<void> {
+  if (starting || activeController || document.documentElement.dataset.hollowRaidPlaytest) return;
   let sessionGame: Phaser.Game | null = null;
+  let playtestReady = false;
 
-  const state = createInitialState(world.seed);
-  const controller = new SaveController(state, {
+  const state = world ? createInitialState(world.seed) : createHollowRaidPlaytest();
+  const controller = world ? new SaveController(state, {
     repository: { worldId: world.id },
     requireExistingSave: true,
     onStatus: (status, detail) => {
@@ -85,14 +87,14 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
       ].filter(Boolean);
       chrome.flashSaved(`While you were away: ${parts.join(' · ')}`);
     },
-  });
+  }) : null;
   starting = true;
   activeController = controller;
   try {
 
     // Load/lease before rendering so the world reflects the persisted save.
-    await controller.start();
-    if (controller.status !== 'writer') throw new Error('This world is already open in another window. Close it there, then try again.');
+    await controller?.start();
+    if (controller && controller.status !== 'writer') throw new Error('This world is already open in another window. Close it there, then try again.');
     // Reconcile derived enclosure progress on load. This recovers saves whose room
     // was already complete before edge-placement/enclosure fixes were installed.
     recordHighestAreaTier(state);
@@ -102,7 +104,7 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
     // `?localBalance=1` keeps the bundled defaults instead of the published global
     // values. Browser tests rely on it so an admin publishing new balance can never
     // change what a spec asserts; normal sessions always take the Firebase copy.
-    const pinLocalBalance = new URLSearchParams(window.location.search).has('localBalance');
+    const pinLocalBalance = !world || new URLSearchParams(window.location.search).has('localBalance');
     const loadedGlobalBalance = await globalBalanceService.load(state.gameBalance, { remote: !pinLocalBalance });
     // A silent fallback pins the publish revision at 0, so every later publish fails
     // the revision guard with no hint of why. Say which source won at boot.
@@ -111,9 +113,11 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
     if (fresh && loadedGlobalBalance.source !== 'local-fallback') {
       state.player = createPlayerState(loadedGlobalBalance.values);
     }
-    const globalApply = applyGameBalance(state, loadedGlobalBalance.values);
-    if (!globalApply.ok) console.warn('[global-balance]', globalApply.message);
-    else await controller.saveCritical();
+    if (controller) {
+      const globalApply = applyGameBalance(state, loadedGlobalBalance.values);
+      if (!globalApply.ok) console.warn('[global-balance]', globalApply.message);
+      else await controller.saveCritical();
+    }
 
     const game = new Phaser.Game({
       type: Phaser.HEADLESS,
@@ -133,7 +137,7 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
     sessionGame = game;
     const threeHost = document.getElementById('three-game');
     if (!threeHost) throw new Error('Missing #three-game host');
-    const renderer3d = new Elaris3DRenderer(threeHost, state);
+    const renderer3d = new Elaris3DRenderer(threeHost, state, !world);
     // The camera angle is a published global value, so the loaded balance decides
     // how the world is framed before the first frame rather than the default tilt.
     renderer3d.setCameraOrientation(cameraOrientationFromTenths(state.gameBalance.camera));
@@ -141,6 +145,17 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
     document.documentElement.dataset.presentation = '3d';
     const systemControls = {
       quitToMenu,
+      saveNow: async (): Promise<string> => {
+        if (!controller) return 'Practice raid';
+        if (!controller.repo.isWriter()) return 'Read-only';
+        try {
+          await controller.saveCritical();
+          return 'Saved ✓';
+        } catch (error) {
+          console.warn('[save]', error);
+          return 'Save failed';
+        }
+      },
       camera: {
         // Preview only: the published balance is what every client actually loads.
         set: (orientation: ElarisCameraOrientation) => renderer3d.setCameraOrientation(orientation),
@@ -148,15 +163,21 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
       getOfflineReady: () => chrome.isOfflineReady,
       openDiagnostics: () => chrome.openAbout(),
       resetGame: async () => {
-        await controller.reset();
-        restartWorld();
+        if (controller) {
+          await controller.reset();
+          restartWorld();
+        } else window.location.reload();
       },
     };
     game.scene.add('world', WorldScene, true, {
       state,
       onStateChanged,
-      onTransitionStarted: () => controller.prepareCriticalSave(),
+      onTransitionStarted: () => { controller?.prepareCriticalSave(); },
+      areaPresented: () => renderer3d.areaPresented,
+      seamlessArea: (areaKey: string) => renderer3d.canSwapTo(areaKey),
       globalBalance: globalBalanceService,
+      hideRaiderNameplates: !world,
+      simulationReady: () => !!world || playtestReady,
       system: systemControls,
     });
     renderer3d.setPresentationProvider(() => {
@@ -169,9 +190,9 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
       game.events.off(Phaser.Core.Events.POST_STEP, renderer3d.renderFrame);
       renderer3d.dispose();
     });
-    renderer3d.setWorldPointerHandler((worldX, worldY, intent, clientX, clientY) => {
+    renderer3d.setWorldPointerHandler((worldX, worldY, intent, clientX, clientY, wallHeight, project) => {
       const scene = game.scene.getScene('world') as WorldScene | null;
-      scene?.handle3DWorldPointer(worldX, worldY, intent, clientX, clientY);
+      scene?.handle3DWorldPointer(worldX, worldY, intent, clientX, clientY, wallHeight, project);
     });
 
     // --- orientation-change scale correction ---
@@ -213,17 +234,21 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
     chrome.setDiagnosticsProvider(() => {
       const scene = game.scene.getScene('world') as WorldScene | null;
       const worldPerformance = scene?.getPerformanceSnapshot();
-      const savePerformance = controller.getPerformanceSnapshot();
+      const savePerformance = controller?.getPerformanceSnapshot();
       const frames = worldPerformance?.frameTimes;
       const entities = worldPerformance?.entities;
       const queries = worldPerformance?.interactionQueries;
-      const lastSave = savePerformance.last;
+      const lastSave = savePerformance?.last;
       const threePerformance = renderer3d.getSnapshot();
       return {
-        World: world.name,
+        World: world?.name ?? 'Hollow raid playtest',
         Viewport: `${Math.round(game.scale.gameSize.width)}×${Math.round(game.scale.gameSize.height)}`,
         Presentation: '3D',
         Renderer: 'Three.js WebGL',
+        'Graphics device': threePerformance.graphicsDevice,
+        'Graphics mode': threePerformance.graphicsMode === 'performance' ? 'Performance · up to 30 FPS' : 'Quality',
+        'World FPS': threePerformance.renderIntervals.meanMs ? (1000 / threePerformance.renderIntervals.meanMs).toFixed(1) : '—',
+        'World render resolution': `${threePerformance.renderWidth}×${threePerformance.renderHeight} · ${threePerformance.renderPixelRatio.toFixed(2)}× scale`,
         '3D scene': `${threePerformance.visibleModels} models · ${threePerformance.drawCalls} draws · ${threePerformance.triangles} tris`,
         FPS: frames?.meanMs ? `${(1000 / frames.meanMs).toFixed(1)} avg` : '—',
         'Frame time': frames?.p50Ms != null
@@ -249,12 +274,12 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
         'Last save': lastSave
           ? `${lastSave.kind} ${formatMs(lastSave.totalMs)} (snapshot ${formatMs(lastSave.snapshotMs)})`
           : '—',
-        'Save p95': savePerformance.durations.p95Ms != null ? formatMs(savePerformance.durations.p95Ms) : '—',
+        'Save p95': formatMs(savePerformance?.durations.p95Ms ?? null),
         'Global balance': `${loadedGlobalBalance.source} r${loadedGlobalBalance.revision}`,
         'SW controller': navigator.serviceWorker?.controller ? 'active' : 'none',
       };
     });
-    chrome.setSaveActions({
+    chrome.setSaveActions(controller ? {
       onExport: () => controller.exportToFile(),
       onImport: async () => {
         if (await controller.importFromFile()) restartWorld();
@@ -263,18 +288,20 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
         await controller.reset();
         restartWorld();
       },
-    });
+    } : null);
 
     function onStateChanged(kind: 'ordinary' | 'critical'): void {
-      if (kind === 'critical') void controller.saveCritical();
-      else controller.markDirty();
+      if (kind === 'critical') void controller?.saveCritical();
+      else controller?.markDirty();
     }
 
     function restartWorld(): void {
       game.scene.getScene('world')?.scene.restart({
         state,
         onStateChanged,
-        onTransitionStarted: () => controller.prepareCriticalSave(),
+        onTransitionStarted: () => { controller?.prepareCriticalSave(); },
+      areaPresented: () => renderer3d.areaPresented,
+      seamlessArea: (areaKey: string) => renderer3d.canSwapTo(areaKey),
         globalBalance: globalBalanceService,
           system: systemControls,
       });
@@ -292,19 +319,21 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
       appEl.inert = true;
       try {
         // Pause first, then save the final pose before releasing this world's lease.
-        await controller.saveCritical();
-        await worlds.markPlayed(world.id);
-        await controller.flushAndRelease();
+        if (world && controller) {
+          await controller.saveCritical();
+          await worlds.markPlayed(world.id);
+          await controller.flushAndRelease();
+        }
       } catch (error) {
         appEl.inert = false;
         quitting = false;
-        if (controller.repo.isWriter()) game.scene.resume('world');
+        if (controller?.repo.isWriter()) game.scene.resume('world');
         chrome.flashSaved(`Could not save: ${String(error)}. Your world is still open; try again.`);
         return;
       }
       game.scene.stop('world');
       activeController = null;
-      controller.dispose();
+      controller?.dispose();
       chrome.setSaveActions(null);
       chrome.setDiagnosticsProvider(() => ({}));
       if (import.meta.env.DEV) {
@@ -318,6 +347,12 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
       appEl.inert = false;
       delete document.documentElement.dataset.worldDatabase;
       delete document.documentElement.dataset.worldId;
+      if (!world) {
+        delete document.documentElement.dataset.hollowRaidPlaytest;
+        const url = new URL(window.location.href);
+        url.searchParams.delete('hollowRaid');
+        window.history.replaceState(null, '', url);
+      }
       await showMenu();
     }
 
@@ -325,21 +360,28 @@ async function startWorld(world: LocalWorld, fresh = false): Promise<void> {
     if (import.meta.env.DEV) {
       const g = globalThis as unknown as {
         __game: Phaser.Game;
-        __controller: SaveController;
+        __controller: SaveController | null;
         __renderer3d: Elaris3DRenderer;
       };
       g.__game = game;
       g.__controller = controller;
       g.__renderer3d = renderer3d;
     }
-    await worlds.markPlayed(world.id);
-    document.documentElement.dataset.worldDatabase = worldDatabaseName('default', world.id);
-    document.documentElement.dataset.worldId = world.id;
+    await renderer3d.prepare();
+    if (world) {
+      await worlds.markPlayed(world.id);
+      document.documentElement.dataset.worldDatabase = worldDatabaseName('default', world.id);
+      document.documentElement.dataset.worldId = world.id;
+    } else {
+      document.documentElement.dataset.hollowRaidPlaytest = 'active';
+      chrome.flashSaved('Hollow raid practice · Take cover behind the wall on your left');
+      playtestReady = true;
+    }
     menu.hide();
   } catch (error) {
     sessionGame?.destroy(true);
-    await controller.repo.releaseWriter().catch(() => undefined);
-    controller.dispose();
+    await controller?.repo.releaseWriter().catch(() => undefined);
+    controller?.dispose();
     activeController = null;
     throw error;
   } finally {
@@ -361,4 +403,7 @@ window.addEventListener('pagehide', (event: PageTransitionEvent) => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') void activeController?.flush();
 });
-await showMenu();
+if (new URLSearchParams(window.location.search).get('hollowRaid') === '1') {
+  try { await startWorld(null); }
+  catch (error) { menu.show([], error instanceof Error ? error.message : String(error)); }
+} else await showMenu();

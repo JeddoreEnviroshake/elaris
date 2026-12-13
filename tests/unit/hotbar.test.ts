@@ -10,28 +10,102 @@ function addTool(state: GameState, instanceId: string, definitionId: ToolDefinit
 }
 
 function slots(): HTMLButtonElement[] {
-  return [...document.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')];
+  return [...document.querySelectorAll<HTMLButtonElement>('[role="toolbar"][aria-label="Hotbar"] button')];
+}
+
+function pointer(target: EventTarget, type: string, x = 20, y = 120): void {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
+  Object.defineProperty(event, 'pointerId', { value: 1 });
+  target.dispatchEvent(event);
 }
 
 function press(slot: HTMLButtonElement): void {
-  slot.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  pointer(slot, 'pointerdown');
 }
 
-function release(slot: HTMLButtonElement): void {
-  slot.dispatchEvent(new Event('pointerup', { bubbles: true }));
+function release(slot: HTMLButtonElement, x = 20, y = 120): void {
+  pointer(slot, 'pointerup', x, y);
   slot.dispatchEvent(new Event('click', { bubbles: true }));
 }
 
-describe('hotbar press-and-hold removal', () => {
+describe('hotbar hold-and-drag editing', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     window.localStorage.clear();
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const index = slots().indexOf(this as HTMLButtonElement);
+      const left = index >= 0 ? index * 52 : 0;
+      return { left, right: left + (index >= 0 ? 46 : 260), top: 100, bottom: 146,
+        width: index >= 0 ? 46 : 260, height: 46, x: left, y: 100, toJSON: () => ({}) } as DOMRect;
+    });
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
     document.body.replaceChildren();
     window.localStorage.clear();
+  });
+
+  it('switches to bare hands when the equipped slot is clicked again, then re-equips on the next click', () => {
+    const state = createInitialState(7);
+    addTool(state, 'bow-1', 'bow');
+    state.equippedToolId = 'bow-1';
+    const hotbar = new Hotbar(document.body, state, {
+      onEquipTool: (id) => { state.equippedToolId = id; hotbar.refresh(); },
+      onEquipBareHands: () => { state.equippedToolId = null; hotbar.refresh(); },
+    });
+    slots()[0]!.click();
+    expect(state.equippedToolId).toBeNull();
+    expect(slots()[0]!.getAttribute('aria-pressed')).toBe('false');
+    expect(hotbar.isAssigned('bow-1')).toBe(true);
+    slots()[0]!.click();
+    expect(state.equippedToolId).toBe('bow-1');
+    expect(slots()[0]!.getAttribute('aria-pressed')).toBe('true');
+    hotbar.destroy();
+  });
+
+  it('swipes between one visible bar at a time without using items or selecting spells', () => {
+    const state = createInitialState(7);
+    const actions = { onEquipTool: vi.fn(), onEquipBareHands: vi.fn(), onUseItem: vi.fn(), onSelectMagic: vi.fn() };
+    const hotbar = new Hotbar(document.body, state, actions);
+    hotbar.assignItem('berry');
+    const tools = document.querySelector<HTMLElement>('[aria-label="Hotbar"]')!;
+    const magic = document.querySelector<HTMLElement>('[aria-label="Magic runes"]')!;
+    expect(tools.style.display).toBe('flex');
+    expect(magic.style.display).toBe('none');
+    pointer(slots()[0]!, 'pointerdown', 120, 120);
+    pointer(window, 'pointermove', 60, 120);
+    release(slots()[0]!, 60, 120);
+    expect(tools.style.display).toBe('none');
+    expect(magic.style.display).toBe('flex');
+    expect(actions.onUseItem).not.toHaveBeenCalled();
+    const rune = magic.querySelector('button')!;
+    pointer(rune, 'pointerdown', 60, 120);
+    pointer(window, 'pointerup', 120, 120);
+    rune.click();
+    expect(tools.style.display).toBe('flex');
+    expect(magic.style.display).toBe('none');
+    expect(actions.onSelectMagic).not.toHaveBeenCalled();
+    hotbar.destroy();
+  });
+
+  it('supports swiping empty slots and an accessible toggle while ignoring vertical or cancelled swipes', () => {
+    const hotbar = new Hotbar(document.body, createInitialState(7), { onEquipTool: vi.fn(), onEquipBareHands: vi.fn() });
+    const magic = document.querySelector<HTMLElement>('[aria-label="Magic runes"]')!;
+    press(slots()[0]!);
+    pointer(window, 'pointerup', 24, 180);
+    expect(magic.style.display).toBe('none');
+    press(slots()[0]!);
+    pointer(window, 'pointercancel', 100, 120);
+    pointer(window, 'pointerup', 100, 120);
+    expect(magic.style.display).toBe('none');
+    press(slots()[0]!);
+    pointer(window, 'pointerup', 100, 120);
+    expect(magic.style.display).toBe('flex');
+    document.querySelector<HTMLButtonElement>('[aria-label="Show tools hotbar"]')!.click();
+    expect(magic.style.display).toBe('none');
+    hotbar.destroy();
   });
 
   it('drops the held tool off the bar and slides the rest up, without equipping it', () => {
@@ -43,7 +117,7 @@ describe('hotbar press-and-hold removal', () => {
 
     press(slots()[0]!);
     vi.advanceTimersByTime(600);
-    release(slots()[0]!);
+    release(slots()[0]!, 20, 60);
 
     expect(onEquipTool).not.toHaveBeenCalled();
     expect(slots()[0]!.getAttribute('aria-label')).toContain('Stone Pick');
@@ -64,6 +138,99 @@ describe('hotbar press-and-hold removal', () => {
     hotbar.destroy();
   });
 
+  it('picks up on hold without removing or using the entry when released in place', () => {
+    const state = createInitialState(7);
+    const onUseItem = vi.fn();
+    const hotbar = new Hotbar(document.body, state, {
+      onEquipTool: vi.fn(), onEquipBareHands: vi.fn(), onUseItem,
+    });
+    hotbar.assignItem('berry');
+    press(slots()[0]!);
+    vi.advanceTimersByTime(600);
+    expect(hotbar.isItemAssigned('berry')).toBe(true);
+    expect(document.body.textContent).toContain('Drag to rearrange');
+    release(slots()[0]!);
+    expect(hotbar.isItemAssigned('berry')).toBe(true);
+    expect(onUseItem).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain('Drag to rearrange');
+    hotbar.destroy();
+  });
+
+  it('reorders mixed items and tools in both directions and remembers the layout', () => {
+    const state = createInitialState(7);
+    addTool(state, 'axe-1', 'stone-axe');
+    addTool(state, 'pick-1', 'stone-pick');
+    state.equippedToolId = 'axe-1';
+    const actions = { onEquipTool: vi.fn(), onEquipBareHands: vi.fn(), onUseItem: vi.fn() };
+    const hotbar = new Hotbar(document.body, state, actions);
+    hotbar.assignItem('berry');
+    press(slots()[0]!);
+    vi.advanceTimersByTime(600);
+    pointer(window, 'pointermove', 124, 120);
+    release(slots()[0]!, 124, 120);
+    expect(slots()[0]!.getAttribute('aria-label')).toContain('Stone Axe');
+    expect(slots()[1]!.getAttribute('aria-label')).toContain('Stone Pick');
+    expect(slots()[2]!.dataset.hotbarItem).toBe('berry');
+    // Move the pick back to the front.
+    pointer(slots()[1]!, 'pointerdown', 72, 120);
+    vi.advanceTimersByTime(600);
+    release(slots()[1]!, 20, 120);
+    expect(slots()[0]!.getAttribute('aria-label')).toContain('Stone Pick');
+    expect(state.equippedToolId).toBe('axe-1');
+    expect(actions.onEquipTool).not.toHaveBeenCalled();
+    expect(actions.onEquipBareHands).not.toHaveBeenCalled();
+    expect(actions.onUseItem).not.toHaveBeenCalled();
+    hotbar.destroy();
+    const restored = new Hotbar(document.body, state, actions);
+    expect(slots()[0]!.getAttribute('aria-label')).toContain('Stone Pick');
+    expect(slots()[1]!.getAttribute('aria-label')).toContain('Stone Axe');
+    expect(slots()[2]!.dataset.hotbarItem).toBe('berry');
+    restored.destroy();
+  });
+
+  it('removes an item by dragging up without consuming its inventory', () => {
+    const state = createInitialState(7);
+    state.inventory.berry = 7;
+    const onUseItem = vi.fn();
+    const hotbar = new Hotbar(document.body, state, { onEquipTool: vi.fn(), onEquipBareHands: vi.fn(), onUseItem });
+    hotbar.assignItem('berry');
+    press(slots()[0]!);
+    vi.advanceTimersByTime(600);
+    pointer(window, 'pointermove', 20, 60);
+    expect(document.body.textContent).toContain('Release to remove');
+    release(slots()[0]!, 20, 60);
+    expect(hotbar.isItemAssigned('berry')).toBe(false);
+    expect(state.inventory.berry).toBe(7);
+    expect(onUseItem).not.toHaveBeenCalled();
+    hotbar.destroy();
+  });
+
+  it('cancels edits on pointer cancellation or an invalid drop and cleans up the preview', () => {
+    const state = createInitialState(7);
+    addTool(state, 'axe-1', 'stone-axe');
+    const onEquipTool = vi.fn();
+    const hotbar = new Hotbar(document.body, state, { onEquipTool, onEquipBareHands: vi.fn() });
+    press(slots()[0]!);
+    vi.advanceTimersByTime(600);
+    pointer(window, 'pointercancel', 20, 60);
+    expect(hotbar.isAssigned('axe-1')).toBe(true);
+    expect(slots()[0]!.style.visibility).toBe('');
+    expect(document.body.textContent).not.toContain('Drag to rearrange');
+    press(slots()[0]!);
+    vi.advanceTimersByTime(600);
+    release(slots()[0]!, 400, 120);
+    expect(hotbar.isAssigned('axe-1')).toBe(true);
+    expect(onEquipTool).not.toHaveBeenCalled();
+    // Early movement must cancel the hold rather than picking up later.
+    press(slots()[0]!);
+    pointer(window, 'pointermove', 80, 120);
+    vi.advanceTimersByTime(600);
+    release(slots()[0]!);
+    expect(document.body.textContent).not.toContain('Drag to rearrange');
+    expect(onEquipTool).not.toHaveBeenCalled();
+    hotbar.destroy();
+  });
+
   it('unequips a tool removed while it was in hand', () => {
     const state = createInitialState(7);
     addTool(state, 'axe-1', 'stone-axe');
@@ -75,6 +242,7 @@ describe('hotbar press-and-hold removal', () => {
 
     press(slots()[0]!);
     vi.advanceTimersByTime(600);
+    release(slots()[0]!, 20, 60);
 
     expect(onEquipBareHands).toHaveBeenCalled();
     expect(slots()[0]!.getAttribute('aria-label')).toContain('empty');
@@ -113,6 +281,7 @@ describe('hotbar press-and-hold removal', () => {
     const first = new Hotbar(document.body, state, { onEquipTool: vi.fn(), onEquipBareHands: vi.fn() });
     press(slots()[0]!);
     vi.advanceTimersByTime(600);
+    release(slots()[0]!, 20, 60);
     first.destroy();
 
     const second = new Hotbar(document.body, state, { onEquipTool: vi.fn(), onEquipBareHands: vi.fn() });

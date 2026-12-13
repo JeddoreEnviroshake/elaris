@@ -1,4 +1,6 @@
 import type { BuildingDefinitionId, GameState, ToolDefinitionId } from './state';
+import { SPELL_SCROLL_IDS, type SpellScrollId } from '../content/spells';
+import { GLYPH_RECIPE_IDS, isFoundOnlyMagicPaper, type GlyphRecipeId } from '../content/glyphs';
 
 /**
  * What the player knows how to make.
@@ -26,9 +28,15 @@ export type ConsumableBlueprintId =
 
 export type BlueprintItemId =
   | Exclude<BuildingDefinitionId, 'environment-marker'>
-  // The Magic Staff is bought at the Magic Shop, never learned, so it stays out.
-  | Exclude<ToolDefinitionId, 'magic-staff'>
-  | ConsumableBlueprintId;
+  // The Magic Staff and the Willow Rod are bought from a keeper, never learned,
+  // so they stay out.
+  | Exclude<ToolDefinitionId, 'magic-staff' | 'willow-rod'>
+  | ConsumableBlueprintId
+  // Spell scrolls are paper too: carried, hunted, filed at a workbench. Filing
+  // one teaches its spell (registerCarriedBlueprint).
+  | SpellScrollId
+  // Glyph recipes (Phase 3b): found paper that teaches a glyph to craft.
+  | GlyphRecipeId;
 
 /**
  * Kept nameable on its own because the consumables are the one class of
@@ -56,6 +64,7 @@ export const VARIANT_BLUEPRINT_IDS: readonly BlueprintItemId[] = [
  * that need determinism sort.
  */
 export const BLUEPRINT_ITEM_IDS: readonly BlueprintItemId[] = [
+  'thatch-ceiling', 'wood-ceiling', 'stone-ceiling', 'metal-ceiling',
   'thatch-floor', 'thatch-ground', 'thatch-wall', 'thatch-door', 'thatch-fence', 'thatch-gate',
   'wood-floor', 'wood-ground', 'wood-wall', 'wood-door', 'wood-fence', 'wood-gate',
   'stone-floor', 'stone-ground', 'stone-wall', 'stone-door', 'stone-fence', 'stone-gate',
@@ -63,12 +72,14 @@ export const BLUEPRINT_ITEM_IDS: readonly BlueprintItemId[] = [
   'wooden-axe', 'wooden-pick', 'wooden-sickle', 'wooden-sword',
   'stone-axe', 'stone-pick', 'stone-sickle', 'stone-sword',
   'iron-axe', 'iron-pick', 'iron-sickle', 'iron-sword',
-  'wood-bridge', 'stone-bridge', 'water', 'field-cache', 'bow',
+  'wood-bridge', 'stone-bridge', 'water', 'wood-stairs', 'field-cache', 'bow',
   'workbench', 'furnace', 'farm-counter', 'small-pen', 'barn', 'stone-yard',
   'cart-dock', 'warehouse', 'logistics-hub', 'bed', 'air-purifier',
   'garden-bed', 'woodlot-planter', 'war-table', 'turret',
   ...CONSUMABLE_BLUEPRINT_IDS,
   ...VARIANT_BLUEPRINT_IDS,
+  ...SPELL_SCROLL_IDS,
+  ...GLYPH_RECIPE_IDS,
 ];
 
 const BLUEPRINT_ITEM_ID_SET: ReadonlySet<string> = new Set(BLUEPRINT_ITEM_IDS);
@@ -89,6 +100,8 @@ export function knowsBlueprint(state: GameState, id: string): boolean {
 export function learnBlueprint(state: GameState, id: string): boolean {
   if (knowsBlueprint(state, id)) return false;
   state.unlockedItemIds.push(id);
+  // A spell scroll's spell is unlocked by the caller (registerCarriedBlueprint,
+  // storm caches): magicStatus cannot be imported here without a load cycle.
   return true;
 }
 
@@ -102,5 +115,6 @@ export function blueprintLockedReason(state: GameState, id: string): string | nu
 
 /** Blueprints the player has yet to learn, sorted so rolls stay reproducible. */
 export function unknownBlueprintIds(state: GameState): string[] {
-  return BLUEPRINT_ITEM_IDS.filter((id) => !knowsBlueprint(state, id)).sort();
+  // Spell scrolls are found, never sold or drafted, so they are not "blueprints left to learn".
+  return BLUEPRINT_ITEM_IDS.filter((id) => !isFoundOnlyMagicPaper(id) && !knowsBlueprint(state, id)).sort();
 }

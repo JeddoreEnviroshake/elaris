@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../config/platform';
+import { usesDirectionalArrows } from '../simulation/playerArrows';
 import { buildingCenter, playerShotDamage, playerShotRangePx, turrets } from '../simulation/raids';
 import type { GameState } from '../simulation/state';
 import { turretStats } from '../simulation/facilityLevels';
@@ -101,7 +102,7 @@ export class ArrowShotTracker {
 
     const spentArrow = state.inventory.arrow < this.arrows;
     const pushedCooldown = state.actionCooldownUntilTick > this.cooldownUntil;
-    if (spentArrow && pushedCooldown) {
+    if (spentArrow && pushedCooldown && !usesDirectionalArrows(state)) {
       const player = state.player;
       const range = playerShotRangePx(state);
       // The player can click any raider, not just the closest, so prefer the

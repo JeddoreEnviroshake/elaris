@@ -109,10 +109,12 @@ test('R rotates and a world click only aims the ghost until Place is pressed', a
 
   await page.keyboard.press('r');
 
-  // Aiming is not building: the click moves the 1x2 ghost and spends nothing.
-  await tapWorld(page, {x:81.5*16,y:81.5*16}, {x:80*16,y:80*16});
+  // Aim beyond the existing 1.35-tile magnet to the valid floor pad. A near-edge
+  // tap intentionally snaps back to that pad and would still enable Place.
+  await tapWorld(page, {x:83.5*16,y:78.5*16}, {x:80*16,y:80*16});
   await expect(place).toBeDisabled();
-  await tapWorld(page, {x:80.5*16,y:81.5*16}, {x:80*16,y:80*16});
+  // Approach the valid pad from above the floating material buttons.
+  await tapWorld(page, {x:80.5*16,y:80.8*16}, {x:80*16,y:80*16});
   await expect(place).toBeEnabled();
   await expect(place).toBeVisible();
   expect((await readSavedState(page))!.buildings.some((b) => b.definitionId === 'workbench')).toBe(false);
@@ -158,9 +160,9 @@ test('placing hides the thumb controls and offers the material family as quick s
   await palette(page).getByRole('button', { name: /Thatch Wall/ }).click();
   await expect(page.getByRole('button', { name: 'Place' })).toBeEnabled();
 
-  // Sprint and the thumb action are dead weight while a ghost is out.
+  // The spell and the thumb action (which also carries jump) step aside while a ghost is out.
   await expect(page.locator('[data-action-button]')).toBeHidden();
-  await expect(page.locator('[data-sprint-toggle]')).toBeHidden();
+  await expect(page.locator('[data-magic-attack]')).toBeHidden();
 
   // The row swaps within the material without a trip back to the palette.
   const related = page.getByRole('group', { name: 'Related parts' });

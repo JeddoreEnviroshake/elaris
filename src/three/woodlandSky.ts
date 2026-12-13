@@ -1,11 +1,29 @@
 import * as THREE from 'three';
 import { DANGER_PRESENTATION } from '../scenes/dangerPresentation';
 import type { DangerThreat } from '../simulation/survivalCycle';
+import { artNoise } from './visualNoise';
 
+const CLEAR_ZENITH = new THREE.Color(0x21649f);
+const SUNLIT_CLOUD = new THREE.Color(0xfff2d7);
 const THREAT_SLOT: Readonly<Record<DangerThreat, number>> = { fog: 0, raid: 1, storm: 2 };
 
+/** Spend the original dome budget on longitude. Both ridges wrap at the seam. */
+function paintedDome() {
+  const segments = 120;
+  const geometry = new THREE.SphereGeometry(95, segments, 6);
+  const heights = new Float32Array(geometry.attributes.position!.count * 2);
+  for (let i = 0; i < heights.length / 2; i++) {
+    const col = (i % (segments + 1)) % segments;
+    const a = col * Math.PI * 2 / segments;
+    heights[i*2] = .087 + .042*Math.sin(5*a) + .026*Math.cos(11*a) + .047*artNoise(991,col,0);
+    heights[i*2+1] = .061 + .019*Math.cos(8*a) + .023*artNoise(537,col,0);
+  }
+  geometry.setAttribute('ridgeHeight', new THREE.BufferAttribute(heights,2));
+  return geometry;
+}
+
 /**
- * One unlit draw: the painted sky dome. Fair weather is a still gradient with
+ * One unlit draw: the painted sky dome. Fair weather is a gradient with drifting
  * soft clouds; a danger phase paints its own sky over it — rolling poison murk,
  * a starlit raid night with a moon, or a slow violet storm vortex — so the sky
  * names the threat even from inside a sealed room.
@@ -30,12 +48,13 @@ export class WoodlandSky {
       raidAccent: { value: new THREE.Color(DANGER_PRESENTATION.raid.skyAccent) },
       stormAccent: { value: new THREE.Color(DANGER_PRESENTATION.storm.skyAccent) },
     },
-    vertexShader: `varying vec3 vDirection;
+    vertexShader: `varying vec3 vDirection; attribute vec2 ridgeHeight; varying vec2 vRidge;
       void main() {
+        vRidge = ridgeHeight;
         vDirection = position;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
-    fragmentShader: `varying vec3 vDirection;
+    fragmentShader: `varying vec3 vDirection; varying vec2 vRidge;
       uniform vec3 horizon; uniform vec3 zenith; uniform vec3 cloud; uniform float daylight;
       uniform float time; uniform vec3 eventMix;
       uniform vec3 fogAccent; uniform vec3 raidAccent; uniform vec3 stormAccent;
@@ -52,16 +71,24 @@ export class WoodlandSky {
       void main() {
         vec3 d=normalize(vDirection);
         float up=max(d.y,0.);
-        vec3 color=mix(horizon,zenith,smoothstep(0.,.85,up));
+        vec3 color=mix(horizon,zenith,smoothstep(0.,.46,up));
         // Project above the horizon so the cloud pattern has no longitude seam.
-        vec2 p=d.xz/max(.14,d.y)*2.2;
+        // The offset keeps the projection compressing all the way down: a
+        // clamped denominator stops varying with height and smears the noise
+        // into white vertical streaks over the distant ridges.
+        vec2 p=d.xz/(max(d.y,0.)+.06)*2.2;
         float calm=1.-max(eventMix.x,max(eventMix.y,eventMix.z));
-        float n=noise(p)*.62+noise(p*2.1)*.26+noise(p*4.3)*.12;
-        float clouds=smoothstep(.53,.76,n)*smoothstep(.07,.26,d.y);
-        color=mix(color,cloud,clouds*.40*daylight*calm);
+        vec2 wind=vec2(.024,.014)*time;
+        vec2 cloudUV=p*.73-wind;
+        float body=noise(cloudUV);
+        float n=body*.59+noise(cloudUV*2.1)*.27+noise(cloudUV*4.3-wind*.35)*.14;
+        float clouds=smoothstep(.47,.61,n)*smoothstep(.04,.20,d.y);
+        vec3 cloudShade=mix(horizon*.76,cloud*1.33,smoothstep(.49,.79,n));
+        color=mix(color,cloudShade,clouds*.91*daylight*calm);
         vec3 sunDirection=normalize(vec3(-24.,34.,-18.));
-        float glow=pow(max(dot(d,sunDirection),0.),40.);
-        color+=vec3(.15,.10,.035)*glow*daylight*calm;
+        float sunFace=max(dot(d,sunDirection),0.);
+        float glow=pow(sunFace,24.)+smoothstep(.9989,.9996,sunFace)*3.;
+        color+=vec3(.54,.36,.16)*glow*daylight*calm*(1.-clouds*.74);
 
         // Poison: heavy murk banks that roll low over the horizon, lit sickly
         // from beneath, with a thinner green haze reaching up overhead.
@@ -114,10 +141,19 @@ export class WoodlandSky {
         }
         gl_FragColor=vec4(color,1.);
         #include <tonemapping_fragment>
+        // Direct-to-canvas fog is mixed after tone mapping. Match its horizon
+        // before sRGB encoding, leaving the event skies and HDR pass alone.
+        #ifdef TONE_MAPPING
+          gl_FragColor.rgb=mix(gl_FragColor.rgb,horizon,calm*(1.-smoothstep(.0,.19,up)));
+        #endif
+        // Low contrast silhouettes dissolve where the terrain meets distance fog.
+        vec2 ridge = smoothstep(vec2(-.002),vec2(.002),vRidge-d.y);
+        float mist = smoothstep(.022,.112,d.y)*daylight*calm;
+        gl_FragColor.rgb *= 1.-mist*(ridge.x*vec3(.26,.16,.085)+ridge.y*vec3(.20,.14,.10));
         #include <colorspace_fragment>
       }`,
   });
-  readonly mesh = new THREE.Mesh(new THREE.SphereGeometry(95, 32, 20), this.material);
+  readonly mesh = new THREE.Mesh(paintedDome(), this.material);
   private readonly eventZenith = new THREE.Color();
 
   constructor() {
@@ -146,12 +182,12 @@ export class WoodlandSky {
     this.mesh.position.copy(camera.position);
     uniforms.horizon!.value.copy(horizon);
     const zenith = uniforms.zenith!.value as THREE.Color;
-    zenith.copy(horizon).lerp(new THREE.Color(0x648fa5), .48 * (1 - night)).multiplyScalar(1 - night * .48);
+    zenith.copy(horizon).lerp(CLEAR_ZENITH, .88 * (1 - night)).multiplyScalar(1 - night * .48);
     const strength = threat ? THREE.MathUtils.clamp(eventStrength, 0, 1) : 0;
     if (threat && strength > 0) {
       zenith.lerp(this.eventZenith.setHex(DANGER_PRESENTATION[threat].skyZenith), strength);
     }
-    uniforms.cloud!.value.copy(horizon).lerp(new THREE.Color(0xf4ebd5), .55 * (1 - night));
+    uniforms.cloud!.value.copy(horizon).lerp(SUNLIT_CLOUD, .85 * (1 - night));
     uniforms.daylight!.value = 1 - night;
     uniforms.time!.value = seconds;
     const mix = uniforms.eventMix!.value as THREE.Vector3;

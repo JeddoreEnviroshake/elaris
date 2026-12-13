@@ -15,6 +15,7 @@ import {
   shellDoorstep,
   shellThreshold,
   townBuildingShell,
+  townInteriorDefinition,
   townShellBlocks,
   type InteriorDefinition,
 } from '../../src/content/interiors';
@@ -43,14 +44,14 @@ function worldPoint(building: typeof weaponsmith, local: { x: number; y: number 
 
 describe('walk-in town interiors', () => {
   it('defines one valid, linked room for every town building', () => {
-    // One room per blueprint, not per placement: a field copy of a service is
-    // furnished exactly like its Elaris original, and validated at its own site.
-    expect(INTERIOR_DEFINITIONS).toHaveLength(TOWN_BUILDING_BLUEPRINTS.length);
+    // The Elaris magic branch has its own keeper; other field copies share rooms.
+    // The sixteen district buildings each have a keeper and a room of their own.
+    expect(INTERIOR_DEFINITIONS).toHaveLength(TOWN_BUILDING_BLUEPRINTS.length + 1 + 16);
     expect(interiorContentValidationErrors()).toEqual([]);
     for (const building of TOWN_BUILDINGS) {
-      const interior = interiorDefinitionById(building.interiorId);
+      const interior = townInteriorDefinition(building);
       expect(interior.buildingId).toBe(building.id);
-      expect(interiorDefinitionForBuilding(building.id)).toBe(interior);
+      expect(interiorDefinitionForBuilding(building.id).buildingId).toBe(building.id);
       expect(interior.npcSpawns.some((spawn) => spawn.npcId === building.npcId)).toBe(true);
     }
   });
@@ -169,7 +170,7 @@ describe('walk-in town interiors', () => {
 
   it('lets a player stuck inside something solid walk free', () => {
     const state = createInitialState(45);
-    const anvil = interiorDefinitionForBuilding('weaponsmith').props.find((prop) => prop.id === 'anvil')!;
+    const anvil = townInteriorDefinition(weaponsmith).props.find((prop) => prop.id === 'anvil')!;
     const stuck = worldPoint(weaponsmith, anvil);
     state.player.x = stuck.x;
     state.player.y = stuck.y;

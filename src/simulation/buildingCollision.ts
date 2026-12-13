@@ -57,7 +57,7 @@ export function isBuildingBoundaryStepBlocked(
   // and the centre may not step into its open interior. A centre already inside
   // one (a legacy save) may always step, so nobody is ever trapped.
   const walls = buildings
-    .filter((building) => buildableById(building.definitionId).boundaryClass === 'wall')
+    .filter((building) => buildableById(building.definitionId).boundaryClass === 'wall' && (building.wallLevel ?? 0) === 0)
     .map(wallSpriteBounds);
   return pointInsideWallArt(toX, toY, walls) && !pointInsideWallArt(fromX, fromY, walls);
 }
@@ -67,7 +67,7 @@ export function isBuildingBoundaryStepBlocked(
  * Two squares side by side share a seam; a point on that seam is still inside
  * the solid run of wall, so it must not count as a gap.
  */
-function pointInsideWallArt(x: number, y: number, walls: readonly Bounds[]): boolean {
+export function pointInsideWallArt(x: number, y: number, walls: readonly Bounds[]): boolean {
   if (walls.some((bounds) => pointInsideOpenBounds(x, y, bounds))) return true;
   const straddles = (onSeam: (bounds: Bounds) => 'low' | 'high' | null) => {
     let low = false;
@@ -130,7 +130,7 @@ export function isBuildingBoundaryCrossingBlocked(
   // walks through the wall. Treat every wall sprite as the same axis-aligned
   // square so its collision is universal and does not depend on orientation.
   return buildings.some((building) => {
-    if (buildableById(building.definitionId).boundaryClass !== 'wall') return false;
+    if (buildableById(building.definitionId).boundaryClass !== 'wall' || (building.wallLevel ?? 0) > 0) return false;
     const bounds = wallSpriteBounds(building);
     return directionX !== 0
       ? horizontalMoveIntersectsOpenBounds(currentX, currentX + directionX * TILE_SIZE, currentY, bounds)
@@ -209,9 +209,9 @@ export function solidBoundaryBetween(
   return null;
 }
 
-interface Bounds { left: number; right: number; top: number; bottom: number }
+export interface Bounds { left: number; right: number; top: number; bottom: number }
 
-function wallSpriteBounds(building: BuildingState): Bounds {
+export function wallSpriteBounds(building: BuildingState): Bounds {
   const edge = effectiveBoundaryEdge(building);
   const centerX = (building.tileX + (edge === 'east' ? 1 : edge === 'west' ? 0 : 0.5)) * TILE_SIZE;
   const centerY = (building.tileY + (edge === 'south' ? 1 : edge === 'north' ? 0 : 0.5)) * TILE_SIZE;

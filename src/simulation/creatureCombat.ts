@@ -1,3 +1,8 @@
+import { magicShieldActive } from './magicStatus';
+import { silverfallGroundBlocked, silverfallTerrainAt } from '../content/silverfall';
+import { wildernessGroundBlocked } from '../content/wildernessLandforms';
+import { isWildernessArea } from '../content/worldGeography';
+import { terrainAtWithBuildings, terrainCapabilities } from './landscape';
 import { leveledCreatureDefinition } from '../config/balance';
 import { isOpeningTuftle } from '../content/onboarding';
 import { TILE_SIZE, WORLD_PX } from '../config/platform';
@@ -10,6 +15,8 @@ import { solidBoundaryBetween } from './buildingCollision';
 import { beginPlayerDefeat, type PlayerDefeatResult } from './survivalCycle';
 import type { GameState, WildCreatureState } from './state';
 import { isHeldInPlace } from './tameChance';
+import { isSpellStunned } from './spellStatus';
+import { BOSS_CROSS_HALF_WIDTH_PX, BOSS_CROSS_REACH_PX, BOSS_FROST_INNER_PX, BOSS_FROST_OUTER_PX, BOSS_SLAM_RADIUS_PX, dungeonBossFor, dungeonForInstance, dungeonPathClear, inDungeonBossArena, type DungeonBoss } from '../content/dungeons';
 
 /**
  * Wild creatures as real-time inhabitants of the overworld.
@@ -42,7 +49,7 @@ import { isHeldInPlace } from './tameChance';
  *     wildlife chipping at it too would turn every trip into a repair bill.
  */
 
-/** How long a provoked creature stays hostile after it last saw the player. */
+/** How long provocation remains active; refreshed while the player is within escape distance. */
 export const CREATURE_AGGRO_MEMORY_TICKS = 600;
 
 /** How long a skittish creature runs after being provoked. */
@@ -109,15 +116,74 @@ export function advanceWildCreatures(state: GameState): CreatureAdvanceResult {
   // through stale decisions made against a dead player.
   for (const creature of [...state.wildCreatures]) {
     if (isOpeningTuftle(state, creature.id)) continue;
+    const boss = dungeonBossFor(state.currentArea.key, creature.id);
+    if (boss && creature.hp > 0) {
+      const step = advanceDungeonBoss(state, creature, boss);
+      changed ||= step.changed;
+      if (step.defeat) return step;
+      continue;
+    }
     // Staggered or eating: it neither moves nor bites. That stillness is what
     // the tame bonus for both is paying for.
     if (isHeldInPlace(state, creature)) continue;
+    if (isSpellStunned(state, 'creature', creature.id)) continue;
     const definition = leveledCreatureDefinition(state, creature);
     const step = advanceCreature(state, creature, definition, huntable);
     if (step.changed) changed = true;
     if (step.defeat) return { changed: true, defeat: step.defeat };
   }
   return { changed };
+}
+
+function advanceDungeonBoss(state: GameState, creature: WildCreatureState, boss: DungeonBoss): CreatureAdvanceResult {
+  const player = state.player;
+  if (!inDungeonBossArena(boss, player.y) || !playerIsHuntable(state)) {
+    const hadAttack = creature.bossSlam !== undefined || creature.aggroUntilTick !== 0;
+    delete creature.bossSlam;
+    creature.aggroUntilTick = 0;
+    const moved = stepCreature(state, creature, 1, { x: creature.homeX, y: creature.homeY });
+    return { changed: moved || hadAttack };
+  }
+
+  creature.aggroUntilTick = state.tick + CREATURE_AGGRO_MEMORY_TICKS;
+  const cross = boss.attack === 'cross';
+  const frost = boss.attack === 'frost';
+  const wounded = creature.hp * 2 <= creature.maxHp;
+  const slam = creature.bossSlam;
+  if (slam) {
+    if (state.tick < slam.impactTick) return { changed: true };
+    if (frost && wounded && !slam.core) {
+      creature.bossSlam = { ...slam, core: true, impactTick: state.tick + 51 };
+    } else {
+      delete creature.bossSlam;
+      creature.nextAttackTick = state.tick + (frost ? 66 : cross ? 72 : 80);
+    }
+    const dx = Math.abs(player.x - slam.x);
+    const dy = Math.abs(player.y - slam.y);
+    const distance = Math.hypot(dx, dy);
+    let hit: boolean;
+    if (frost) hit = (slam.core ? distance < BOSS_FROST_INNER_PX : distance >= BOSS_FROST_INNER_PX && distance <= BOSS_FROST_OUTER_PX)
+      && dungeonPathClear(state.currentArea.key, slam.x, slam.y, player.x, player.y);
+    else if (cross) hit = Math.min(dx, dy) <= BOSS_CROSS_HALF_WIDTH_PX && Math.max(dx, dy) <= BOSS_CROSS_REACH_PX
+      && dungeonPathClear(state.currentArea.key, slam.x, slam.y, player.x, player.y);
+    else hit = distance <= BOSS_SLAM_RADIUS_PX;
+    if (!hit || magicShieldActive(state)) return { changed: true };
+    const attack = leveledCreatureDefinition(state, creature).encounter.attackPower + (frost ? 16 : cross ? 6 : 0);
+    player.hp = Math.max(0, player.hp - Math.max(1, attack - defensePower(state)));
+    if (player.hp > 0) return { changed: true };
+    state.dangerExposureStartedAtTick = null;
+    return { changed: true, defeat: beginPlayerDefeat(state, 'creature') };
+  }
+
+  const distance = Math.hypot(player.x - creature.x, player.y - creature.y);
+  if (distance > (frost ? 6 : cross ? 5 : 3) * TILE_SIZE || (frost && distance >= BOSS_FROST_INNER_PX && state.tick < creature.nextAttackTick)) {
+    stepCreature(state, creature, cross || frost ? 2 : 1, { x: Math.round(player.x), y: Math.round(player.y) });
+  } else if (state.tick >= creature.nextAttackTick) {
+    const warningTicks = frost ? (wounded ? 50 : 61) : cross ? (wounded ? 44 : 56) : (wounded ? 39 : 53);
+    const target = frost ? creature : player;
+    creature.bossSlam = { x: Math.round(target.x), y: Math.round(target.y), impactTick: state.tick + warningTicks };
+  }
+  return { changed: true };
 }
 
 function advanceCreature(
@@ -130,7 +196,7 @@ function advanceCreature(
   const player = state.player;
   const playerDistanceSq = squaredDistance(creature.x, creature.y, player.x, player.y);
   const homeDistanceSq = squaredDistance(creature.x, creature.y, creature.homeX, creature.homeY);
-  const leashed = homeDistanceSq > profile.leashPx * profile.leashPx;
+  const leashed = playerDistanceSq > profile.leashPx * profile.leashPx;
 
   if (huntable && creature.fleeUntilTick > state.tick) {
     return flee(state, creature, definition);
@@ -140,8 +206,9 @@ function advanceCreature(
   // everything but the aggressive roster, so a Tuftle is only ever dangerous to
   // a player who swung first.
   const noticesPlayer = profile.aggroRangePx > 0
-    && playerDistanceSq <= profile.aggroRangePx * profile.aggroRangePx;
-  if (huntable && !leashed && noticesPlayer) {
+    && playerDistanceSq <= profile.aggroRangePx * profile.aggroRangePx
+    && dungeonPathClear(state.currentArea.key, creature.x, creature.y, player.x, player.y);
+  if (huntable && !leashed && (noticesPlayer || creature.aggroUntilTick > state.tick)) {
     creature.aggroUntilTick = state.tick + CREATURE_AGGRO_MEMORY_TICKS;
   }
 
@@ -252,7 +319,8 @@ function hunt(
 ): CreatureAdvanceResult {
   const profile = definition.encounter;
   const player = state.player;
-  const inReach = playerDistanceSq <= profile.attackRangePx * profile.attackRangePx;
+  const inReach = playerDistanceSq <= profile.attackRangePx * profile.attackRangePx
+    && dungeonPathClear(state.currentArea.key, creature.x, creature.y, player.x, player.y);
 
   if (!inReach) {
     // Rounded because the player walks on interpolated, fractional pixels while
@@ -292,9 +360,9 @@ function flee(
 ): CreatureAdvanceResult {
   const profile = definition.encounter;
   const player = state.player;
-  // Flight ends at the leash rather than running the full timer, so a startled
-  // creature cannot end up on the far side of the map from where it lives.
-  const atLeash = squaredDistance(creature.x, creature.y, creature.homeX, creature.homeY)
+  // Flight ends once the creature has put enough distance between itself
+  // and the player, wherever the chase has taken them.
+  const atLeash = squaredDistance(creature.x, creature.y, player.x, player.y)
     > profile.leashPx * profile.leashPx;
   if (atLeash) {
     creature.fleeUntilTick = 0;
@@ -335,7 +403,7 @@ function contactAttack(
   // The encounter's contact formula, moved intact: armour shaves the hit, but a
   // connected hit always costs at least a point.
   const damage = Math.max(1, definition.encounter.attackPower - defensePower(state));
-  state.player.hp = Math.max(0, state.player.hp - damage);
+  if (!magicShieldActive(state)) state.player.hp = Math.max(0, state.player.hp - damage);
   if (state.player.hp > 0) return { changed: true };
   // Cleared so a stale start tick cannot bill the defeated player for exposure
   // seconds spent on the respawn screen.
@@ -373,6 +441,17 @@ function stepCreature(
   const step = Math.min(speedPxPerTick, Math.abs(horizontal ? dx : dy));
   const nextX = clampToWorld(creature.x + directionX * step);
   const nextY = clampToWorld(creature.y + directionY * step);
+  if (dungeonForInstance(state.currentArea.key)
+    && !dungeonPathClear(state.currentArea.key, creature.x, creature.y, nextX, nextY)) return false;
+  if (isWildernessArea(state.currentArea)) {
+    const blocked = (x: number, y: number) => wildernessGroundBlocked(state.seed, state.currentArea, x / TILE_SIZE, y / TILE_SIZE)
+      || !terrainCapabilities(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))).walkable;
+    if (blocked(nextX, nextY) && !blocked(creature.x, creature.y)) return false;
+  }
+  const silverfallBlocked = (x: number, y: number) => silverfallGroundBlocked(state.currentArea.key, state.currentArea.landClearingTiles, x / TILE_SIZE, y / TILE_SIZE)
+    || (state.currentArea.key === '0,-1' && !state.currentArea.landClearingTiles?.includes(`${Math.floor(x / TILE_SIZE)},${Math.floor(y / TILE_SIZE)}`)
+      && !!silverfallTerrainAt(state.currentArea.key, x / TILE_SIZE, y / TILE_SIZE)?.endsWith('water'));
+  if (silverfallBlocked(nextX, nextY) && !silverfallBlocked(creature.x, creature.y)) return false;
   if (nextX === creature.x && nextY === creature.y) return false;
   creature.x = nextX;
   creature.y = nextY;

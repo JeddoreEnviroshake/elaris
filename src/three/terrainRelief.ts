@@ -1,0 +1,287 @@
+import * as THREE from 'three';
+import { GROUND_CONTACT_FRAGMENT, GROUND_CONTACT_VARYING } from './realismFinish';
+import { WORLD_TILES } from '../config/platform';
+import { describeArea } from '../simulation/areas';
+import { terrainAt } from '../simulation/landscape';
+import { areaSites } from '../simulation/sites';
+import { townPrecinctForArea } from '../content/townBuildings';
+import { TEMPLE_CORNERS } from './templeExteriors';
+import { isSilverfallReserved } from '../content/silverfall';
+import { geographyHeight, geographyInfluence } from '../content/worldGeography';
+import { wildernessReserved } from '../content/wildernessLandforms';
+import { isRoadPosition } from '../content/roads';
+import { dungeonForInstance, isDungeonApproach } from '../content/dungeons';
+import type { AreaDescriptor, AreaThemeId, GameState } from '../simulation/state';
+
+const BORDER = 80;
+const SIZE = WORLD_TILES + BORDER * 2 + 1;
+const HEIGHT_RANGE = 4;
+const smooth = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
+const profiles: Record<AreaThemeId, { height: number; rx: number; rz: number }> = {
+  elaris: { height: .85, rx: 23, rz: 20 },
+  meadow: { height: 1.45, rx: 27, rz: 23 },
+  forest: { height: 1.9, rx: 17, rz: 33 },
+  thicket: { height: 1.25, rx: 24, rz: 18 },
+  mountain: { height: 2.8, rx: 22, rz: 31 },
+  marsh: { height: .35, rx: 28, rz: 21 },
+};
+
+/** Sparse, broad landforms. Feet heights in the simulation remain relative to
+ * the local ground, so walking, jumping and combat retain their existing rules. */
+export class TerrainRelief {
+  readonly data = new Uint8Array(SIZE * SIZE);
+  readonly texture = new THREE.DataTexture(this.data, SIZE, SIZE, THREE.RedFormat);
+  /**
+   * Heights that `heightAt` reads. Normally the drawn `data`; while a
+   * neighbour's world is being built ahead it points at that area's heights,
+   * so its ground and strips bend to its own relief.
+   */
+  sampling: Uint8Array = this.data;
+  private readonly uniform = { value: this.texture };
+  private readonly patched = new WeakSet<THREE.Material>();
+  /** Materials of ground meshes, whose geometry already holds the heights. */
+  private readonly fixed = new WeakSet<THREE.Material>();
+  private readonly meshes = new WeakSet<THREE.Object3D>();
+  private readonly bounded = new WeakSet<THREE.BufferGeometry>();
+
+  constructor() {
+    this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
+    this.texture.generateMipmaps = false;
+    this.texture.needsUpdate = true;
+  }
+
+  rebuild(state: GameState): void {
+    const steps = this.compute(state);
+    let step = steps.next();
+    while (!step.done) step = steps.next();
+    this.apply(step.value);
+  }
+
+  /** Show heights computed by `compute` (an area swap or a rebuild). */
+  apply(heights: Uint8Array): void {
+    this.data.set(heights);
+    this.texture.needsUpdate = true;
+  }
+
+  /**
+   * Compute an area's relief into a new buffer, yielding between row bands
+   * so it can be spread over frames.
+   */
+  *compute(state: GameState): Generator<void, Uint8Array> {
+    const data = new Uint8Array(SIZE * SIZE);
+    if (dungeonForInstance(state.currentArea.key)) return data;
+    // Interiors have authored floors; temple exteriors retain their approaches.
+    const areas = new Map<string, { area: AreaDescriptor; precinct: ReturnType<typeof townPrecinctForArea>;
+      sites: ReturnType<typeof areaSites>; variation: number; sin: number; cos: number }>();
+    const distances = new Float32Array(SIZE * SIZE).fill(1000);
+    const heights = new Float32Array(SIZE * SIZE);
+    for (let row = 0; row < SIZE; row++) {
+      if (row % 4 === 3) yield;
+      for (let col = 0; col < SIZE; col++) {
+      const x = col - BORDER, z = row - BORDER;
+      const dx = Math.floor(x / WORLD_TILES), dz = Math.floor(z / WORLD_TILES);
+      const ax = state.currentArea.x + dx, az = state.currentArea.y + dz;
+      const key = `${ax},${az}`;
+      let context = areas.get(key);
+      if (!context) {
+        const variation = ((Math.imul(ax + 7, 73856093) ^ Math.imul(az + 7, 19349663) ^ state.seed) >>> 0) / 4294967296;
+        const area = key === state.currentArea.key ? state.currentArea : state.visitedAreas[key] ?? describeArea(state.seed, ax, az);
+        context = { area,
+          precinct: townPrecinctForArea(key), sites: areaSites(state.seed, area, state.gameBalance.outlands.sitesPerArea), variation,
+          sin: Math.sin(variation * Math.PI), cos: Math.cos(variation * Math.PI) };
+        areas.set(key, context);
+      }
+      const { area, precinct, variation, sin, cos, sites } = context;
+      const lx = x - dx * WORLD_TILES, lz = z - dz * WORLD_TILES;
+      const index = row * SIZE + col;
+      const flat = Math.abs(ax) > 3 || Math.abs(az) > 3 || !!TEMPLE_CORNERS[key]
+        || !!area.landClearingTiles?.includes(`${Math.floor(lx)},${Math.floor(lz)}`)
+        || isRoadPosition(key, lx, lz)
+        || isDungeonApproach(key, lx, lz, 2)
+        || wildernessReserved(state.seed, area, lx, lz, 3)
+        || isSilverfallReserved(key, lx, lz, 5)
+        || sites.some(site => Math.abs(lx - site.anchorTileX) < 5 && Math.abs(lz - site.anchorTileY) < 5)
+        || (precinct.tilesWide > 0 && lx >= precinct.tileX - 3 && lx <= precinct.tileX + precinct.tilesWide + 3
+          && lz >= precinct.tileY - 3 && lz <= precinct.tileY + precinct.tilesHigh + 3);
+      if (flat || terrainAt(state.seed, area, Math.floor(lx), Math.floor(lz)) !== 'ground') {
+        distances[index] = 0; continue;
+      }
+      const profile = profiles[area.theme];
+      // Two offset summits leave most of each area quiet. Region coordinates
+      // turn the long axis and move summits without changing saved generation.
+      for (let hill = 0; hill < 2; hill++) {
+        const cx = hill ? 116 - variation * 12 : 32 + variation * 17;
+        const cz = hill ? 118 - variation * 20 : 39 + variation * 18;
+        const u = lx - cx, v = lz - cz;
+        const a = (u * cos + v * sin) / profile.rx;
+        const b = (-u * sin + v * cos) / profile.rz;
+        const falloff = Math.max(0, 1 - a * a - b * b);
+        heights[index] = Math.max(heights[index]!, profile.height * falloff * falloff);
+      }
+      heights[index] = heights[index]! * smooth(Math.min(lx, lz, WORLD_TILES - lx, WORLD_TILES - lz) / 10);
+      const gx = ax * WORLD_TILES + lx, gz = az * WORLD_TILES + lz, influence = geographyInfluence(gx, gz);
+      heights[index] = heights[index]! * (1 - influence) + geographyHeight(state.seed, gx, gz) * influence;
+      }
+    }
+    yield;
+    // Distance to water, bridges, level precincts and temple reservations.
+    // A twelve-tile transition keeps banks level without abrupt cut-off slopes.
+    for (let row = 0; row < SIZE; row++) for (let col = 0; col < SIZE; col++) {
+      const i = row * SIZE + col;
+      if (col) distances[i] = Math.min(distances[i]!, distances[i - 1]! + 1);
+      if (row) distances[i] = Math.min(distances[i]!, distances[i - SIZE]! + 1);
+    }
+    for (let row = SIZE - 1; row >= 0; row--) for (let col = SIZE - 1; col >= 0; col--) {
+      const i = row * SIZE + col;
+      if (col < SIZE - 1) distances[i] = Math.min(distances[i]!, distances[i + 1]! + 1);
+      if (row < SIZE - 1) distances[i] = Math.min(distances[i]!, distances[i + SIZE]! + 1);
+      data[i] = Math.round(255 * heights[i]! * smooth((distances[i]! - 2) / 12) / HEIGHT_RANGE);
+    }
+    return data;
+  }
+
+  /**
+   * The height of the drawn ground at (x, z). Interpolates across the same two
+   * triangles per tile that the ground mesh is built from (PlaneGeometry splits
+   * each cell along its (0,1)–(1,0) diagonal), never bilinearly: on a ridge a
+   * bilinear height sits up to ~12 cm above the mesh and props float.
+   * The shader's `reliefAt` must stay identical.
+   */
+  heightAt(x: number, z: number): number {
+    const u = THREE.MathUtils.clamp(x + BORDER, 0, SIZE - 1), v = THREE.MathUtils.clamp(z + BORDER, 0, SIZE - 1);
+    const col = Math.min(SIZE - 2, Math.floor(u)), row = Math.min(SIZE - 2, Math.floor(v));
+    const i = row * SIZE + col, fx = u - col, fz = v - row;
+    const data = this.sampling;
+    const h00 = data[i]!, h10 = data[i + 1]!, h01 = data[i + SIZE]!, h11 = data[i + SIZE + 1]!;
+    const height = fx + fz <= 1
+      ? h00 + fx * (h10 - h00) + fz * (h01 - h00)
+      : h11 + (1 - fx) * (h01 - h11) + (1 - fz) * (h10 - h11);
+    return height * HEIGHT_RANGE / 255;
+  }
+
+  /** Undo the ground's bend along short ray segments for wall/roof aiming. */
+  rayTarget<T>(ray: THREE.Ray, distance: number,
+    target: (origin: THREE.Vector3, direction: THREE.Vector3, length: number) => T | null): T | null {
+    const from = ray.origin.clone(); from.y -= this.heightAt(from.x, from.z);
+    const to = new THREE.Vector3(), direction = new THREE.Vector3();
+    for (let t = 1; t <= distance; t++) {
+      ray.at(t, to); to.y -= this.heightAt(to.x, to.z);
+      direction.subVectors(to, from);
+      const length = direction.length(); direction.normalize();
+      const hit = target(from, direction, length);
+      if (hit) return hit;
+      from.copy(to);
+    }
+    return null;
+  }
+
+  /** The floor uses actual geometry for correct normals and pointer picking. */
+  groundGeometry(width: number, depth: number, centerX: number, centerZ: number): THREE.PlaneGeometry {
+    const steps = this.groundGeometrySteps(width, depth, centerX, centerZ);
+    let step = steps.next();
+    while (!step.done) step = steps.next();
+    return step.value;
+  }
+
+  /** `groundGeometry`, yielding between bands so it can be spread over frames. */
+  *groundGeometrySteps(width: number, depth: number, centerX: number, centerZ: number): Generator<void, THREE.PlaneGeometry> {
+    const geometry = new THREE.PlaneGeometry(width, depth, Math.ceil(width), Math.ceil(depth)).rotateX(-Math.PI / 2);
+    const positions = geometry.getAttribute('position');
+    for (let i = 0; i < positions.count; i++) {
+      if (i % 8192 === 8191) yield;
+      positions.setY(i, this.heightAt(positions.getX(i) + centerX, positions.getZ(i) + centerZ));
+    }
+    yield;
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+
+  /** Everything rendered on the ground shares one deformation, including
+   * instanced grass, animated actors, placement ghosts and their shadows. */
+  dress(root: THREE.Object3D): void {
+    root.traverse(child => {
+      if (child.userData.reliefGround) {
+        // Ground geometry already holds the heights, so its material must
+        // never be bent too. Sharing it with a dressed mesh doubles every hill.
+        const ground = (child as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        for (const material of Array.isArray(ground) ? ground : [ground]) {
+          if (!material || this.fixed.has(material)) continue;
+          this.fixed.add(material);
+          if (import.meta.env.DEV && this.patched.has(material)) console.warn('Terrain relief: a ground material is shared with a dressed mesh; hills draw twice as tall.', child);
+        }
+        return;
+      }
+      if (!(child instanceof THREE.Mesh || child instanceof THREE.Sprite || child instanceof THREE.Points || child instanceof THREE.Line)) return;
+      const materials = Array.isArray(child.material) ? child.material : [child.material];
+      materials.forEach(material => this.patch(material));
+      if (!(child instanceof THREE.Mesh) || this.meshes.has(child)) return;
+      this.meshes.add(child);
+      if (child.castShadow) {
+        child.customDepthMaterial ??= new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+        this.patch(child.customDepthMaterial);
+        if (child.customDistanceMaterial) this.patch(child.customDistanceMaterial);
+      }
+      // GPU displacement can raise geometry beyond its original bounds.
+      if (!this.bounded.has(child.geometry)) {
+        this.bounded.add(child.geometry);
+        child.geometry.computeBoundingSphere();
+        if (child.geometry.boundingSphere) child.geometry.boundingSphere.radius += HEIGHT_RANGE;
+      }
+    });
+  }
+
+  private patch(material: THREE.Material): void {
+    if (this.patched.has(material) || this.fixed.has(material)) return;
+    this.patched.add(material);
+    const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
+    material.onBeforeCompile = (shader, renderer) => {
+      previous.call(material, shader, renderer);
+      shader.uniforms.uTerrainRelief = this.uniform;
+      shader.vertexShader = `uniform sampler2D uTerrainRelief;
+        ${GROUND_CONTACT_VARYING}
+        float reliefTexel(vec2 c) { return texture2D(uTerrainRelief,(c+.5)/${SIZE}.).r; }
+        // Same triangles as the ground mesh and TerrainRelief.heightAt, so
+        // whatever is planted on the ground meets it exactly.
+        float reliefAt(vec2 p) {
+          vec2 u=clamp(p+${BORDER}.,0.,${SIZE - 1}.), c=min(floor(u),vec2(${SIZE - 2}.)), f=u-c;
+          float h00=reliefTexel(c), h10=reliefTexel(c+vec2(1.,0.)), h01=reliefTexel(c+vec2(0.,1.)), h11=reliefTexel(c+vec2(1.));
+          float h=f.x+f.y<=1. ? h00+f.x*(h10-h00)+f.y*(h01-h00) : h11+(1.-f.x)*(h01-h11)+(1.-f.y)*(h10-h11);
+          return h*${HEIGHT_RANGE}.;
+        }
+        ${shader.vertexShader}`;
+      // Lit materials darken toward the ground; the height is free here.
+      // Unlit ones (water, rings, decals) also carry the AO hook but no
+      // surface normal or lighting, so they are left alone.
+      if (shader.vertexShader.includes('#include <project_vertex>') && shader.fragmentShader.includes('#include <aomap_fragment>')
+        && shader.fragmentShader.includes('#include <lights_fragment_begin>') && shader.fragmentShader.includes('#include <normal_fragment_begin>')) {
+        shader.fragmentShader = `${GROUND_CONTACT_VARYING}
+${shader.fragmentShader}`
+          .replace('#include <aomap_fragment>', GROUND_CONTACT_FRAGMENT);
+      }
+      if (shader.vertexShader.includes('#include <project_vertex>')) {
+        shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+          vec4 reliefPosition=vec4(transformed,1.);
+          #ifdef USE_BATCHING
+            reliefPosition=batchingMatrix*reliefPosition;
+          #endif
+          #ifdef USE_INSTANCING
+            reliefPosition=instanceMatrix*reliefPosition;
+          #endif
+          reliefPosition=modelMatrix*reliefPosition;
+          float reliefHeight=reliefAt(reliefPosition.xz);
+          vGroundContactHeight=reliefPosition.y;
+          mvPosition+=viewMatrix*vec4(0.,reliefHeight,0.,0.);
+          gl_Position=projectionMatrix*mvPosition;`)
+          .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined(USE_ENVMAP) || defined(DISTANCE) || defined(USE_SHADOWMAP) || defined(USE_TRANSMISSION) || NUM_SPOT_LIGHT_COORDS > 0\nworldPosition.y+=reliefHeight;\n#endif');
+      } else {
+        // Sprites billboard in view space, so raise their anchor only.
+        shader.vertexShader = shader.vertexShader.replace('gl_Position = projectionMatrix * mvPosition;',
+          'mvPosition += viewMatrix * vec4(0.,reliefAt(modelMatrix[3].xz),0.,0.);\ngl_Position = projectionMatrix * mvPosition;');
+      }
+    };
+    material.customProgramCacheKey = () => `${key}:terrain-relief-v3`;
+    material.needsUpdate = true;
+  }
+
+  dispose(): void { this.texture.dispose(); }
+}

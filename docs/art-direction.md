@@ -2,6 +2,231 @@
 
 ## Primary 3D presentation: painted woodland fantasy
 
+### Old Cinder Quarry — deployed landmark pass, November 26, 2026
+
+Cinderpost's first authored focal point is an abandoned quarry below a broken
+mining lookout. Pale worked faces contrast with its natural basalt crowns;
+chisel scars, angular fallen stone, low scree and sparse timber debris suggest
+past use. A weathered hoist and missing roof boards carry the distant silhouette.
+Keep this visibly ruined: it is scenery, with no completed service or new
+resident restoration state. A worn track connects to the trade road and broad
+bench ramps climb to the lookout. Keep the existing natural mountains intact.
+
+Shared cut-stone, ramp, boulder and timber solids drive rendering, footing and
+collision. At most four merged meshes add no textures or lights. Saved clearings
+clip the landmark; schema 127 reconciles only Cinderpost. First/third-person and
+portrait-phone captures have been inspected. The quarry is deployed to Elaris;
+actual-phone exploration feedback is pending. See `src/content/cinderpostQuarry.ts`,
+`src/three/cinderpostQuarryArt.ts` and `graphics-improvement-plan.md`.
+
+### Regional highland expansion — deployed November 26, 2026
+
+The user approved the Ironwatch formations after trying them on the phone.
+Other wilderness highlands now use region-specific compositions: elongated
+slate ridge country, pale chalk tablelands, ironstone crowns or mixed passes.
+Cinderpost favours darker basalt-tinted crowns. Do not repeat the three reference
+formations as a fixed set in every area. Neighbouring generated regions have
+different families; wet plots can reduce the number/size without changing water.
+
+Seeded proportions, heights, rotations, mirrored approaches, bent shoulders and
+exposed-rock erosion vary silhouettes and climbs. Routes follow the same surface
+transformation; erosion stays away from the climb. Quiet plateau/rim walks,
+crossing ridge trails and compact notch ascents retain their different rhythms.
+The map, movement, clipping and camera use the same solid facets. Regional geology
+uses the existing materials with bounded colour shifts, no additional assets or
+lighting. Ironwatch, Silverfall, temples and non-mountain landforms stay authored
+as before. The regional expansion is live; schema 126 protects old properties.
+See `graphics-improvement-plan.md` and `src/content/regionalHighlands.ts`.
+
+### Ironwatch mountain formation trial — November 26, 2026
+
+Ironwatch (0,-3) trials three original landforms before a wider terrain rollout:
+the Splitback's sloping slate shoulders and twin uneven peaks, Pale Table's
+weathered limestone mesa and broad flat summit, and the Ember Teeth's narrow
+rusty spires above a fractured southern notch. Their main walkable shelves rise 6.6, 4.4 and 8.8 blocks;
+summit rock reaches 9.9 and 11 blocks on the ridge and crags respectively.
+Sediment bands, fractures, mineral seams and low moss distinguish geology.
+Each landform merges into one rock surface. Trails and the mesa's summit turf
+use vertex colours; the trial adds no lights, textures or render passes.
+
+Contours and optional affine surface heights own art, collision and map contours
+together. Splitback has continuous faceted slopes and a pale winding gravel trail
+in place of the terrace stack and central stair. A broken, steeper north face and
+subdued irregular slate seams contrast with the longer south shoulder. Its
+6.6-block resting shelf sits between peaks of 9.9 and 8.8 blocks. Pale Table has
+scalloped shoulders, quiet sediment bands and a broad western rim walk to its
+4.4-block summit. Ember Teeth have three unequal pointed spires (11 / 8.5 / 6.6)
+and shorter turns through a tight notch to an 8.8-block resting ledge. Both use
+continuous slopes, replacing their shelf stacks and stairs. Mineral lines remain
+subtle on limestone and broken on rust rock, so geometry carries the identity.
+Dry plots avoid roads, water and the service precinct. A denser plot search and
+smaller footprints accommodate watery seeds without filling their rivers.
+Clear-weather Ironwatch uses the existing longer vista fog range even at ground
+level; danger atmosphere still wins. Existing property is protected through the
+123 save migration, followed by 124 for Splitback and 125 for the other two. Other regions and
+resident restoration remain unchanged.
+See `graphics-improvement-plan.md` for review criteria and the remaining terrain
+priorities. All three were deployed November 26 and approved by the user after
+the phone playtest. They remain the reference for subsequent terrain work.
+
+### Elaris to Silverfall material study
+
+The north road and Silverfall Heights now use original seamless turf, compacted
+gravel, weathered limestone and paving surfaces, with normal relief and varying
+roughness. Ground shoulders blend earth back into turf. Moss darkens the feet
+of the cliffs; a damp gravel strip, finer reeds and a visible shallow lakebed
+connect dry ground to the lake. These are presentation changes over the existing
+terrain, stairs, jump, water contour and saved construction.
+
+Two shared 512×512 atlases contain colour/occlusion and normal/roughness. Vite
+gives them content-hashed offline URLs. They add approximately 0.87 MiB to the
+download and 2.67 MiB including GPU mipmaps. Run
+`node scripts/generate-route-surfaces.mjs` to regenerate the original maps.
+Atlas sampling uses continuous derivatives; distant relief fades before it
+shimmers. Performance mode keeps the colour detail with simpler lighting.
+
+Original tapered grass and small stones draw in bounded 16-tile patches,
+including the actual neighbouring area at the north border. Planting avoids
+roads, paving, stairs, water, service footprints and saved clearings. Player
+construction suppresses overlapping instances and removing it restores them.
+Wind respects reduced motion. Silverfall's rigid stonework merges by material
+and 24-tile cell; the journal and shortcut bars keep their independent states.
+No new lights, render targets or postprocessing passes are introduced.
+
+The route review and safety checks live in `tests/perf/silverfall-*.perf.ts`;
+the real climb/save walkthrough also runs through
+`tests/perf/playwright.silverfall.config.ts`. Desktop GPU captures with Pixel 7
+dimensions verify layout and rendering budgets, not physical-phone frame rates.
+
+### Crafted interface
+
+`interface.css` refines the shared woodland controls into carved pine plates,
+parchment inventory cells and brass folio edges. The journal retains its tabs and
+actions, with an atlas portrait, existing level/coin summary and current location.
+World, service, facility and item menus share typography, focus rings and surface
+hierarchy. The welcome view uses the original local `journal-woodland.svg`, with
+the town gate, layered forest and a quiet winding trail. No remote fonts, image
+services or additional WebGL contexts are used.
+
+HUD status remains in the original corner stacks. Health, stamina and mana have
+local symbols while keeping their textual and screen-reader names. Portrait-phone
+hotbars sit above the movement/action controls; placement readouts occupy the
+lower field rather than the aiming area. Short landscape layouts keep their
+compact side navigation. Safe-area, keyboard, reduced-motion, higher-contrast and
+forced-colour handling are retained. Rewards have steady gold frames, with bounded
+arrival/collection effects, rather than repeating glow repaints.
+
+Icons retain identical SVG nodes between requests, and hotbar slots refresh only
+when their displayed equipment, stock or wear changes. The journal's existing
+inventory reconciliation and paused world drawing are preserved. These changes
+do not alter save schemas, inventories, equipment, crafting or gameplay timing.
+`interface-art.spec.ts` captures welcome, HUD, six journal sections and item cards
+at desktop, phone and landscape sizes, verifies saved progress, and measures held
+movement; artifacts are written to `tmp/interface-art/`. Device emulation on a
+desktop GPU does not establish physical-phone performance.
+
+### Furnished rooms and player construction
+
+All 32 furniture prefabs use original vertex-painted sculpts sized to the existing
+layout and collider clearances. Recessed stone fireboxes, copper hoods, shaped
+anvils, stocked shelves, leather-bound books, carved pews, an inlaid altar,
+patterned glazing, crockery and woven banners carry the exterior's material
+language indoors. Static details merge into at most two surfaces per prop;
+flames, floating books and runes retain independent motion groups. Room floors
+use quieter borrowed stone/timber maps, joint lines and inlays. Low wall panelling
+stays against the existing shell and leaves the original doorway open. Ruins
+remain empty, room audio/hotspots are unchanged, and rooms still share one light.
+
+All available player-built parts have matching native geometry: woven thatch,
+pegged timber, coursed masonry and riveted patinated metal, alongside pitched-roof
+storehouses, stocked worktables, carts, beds, kilns and crystal devices. Placed
+doors retain their pivots; two gate leaves still span exactly two tiles. Rotated
+facilities centre on the authoritative saved footprint. Garden/woodlot growth,
+production indicators and upgrade ranks follow existing state. Emissive cores
+replace per-facility point lights, keeping the scene's light count stable.
+
+`ConstructionArt` caches immutable geometry and instances repeating floors,
+walls, fences and bridges by definition and 12-tile cell. An edit updates that
+membership without rebuilding neighbours. Moving hinges remain separate. Each
+facility owns its materials; cached geometry survives depletion, demolition and
+area travel and is disposed at renderer teardown. No save schema or simulation
+rules change. `homestead-art.spec.ts` captures all eight rooms and validates a
+saved dense homestead on desktop and a reduced-motion phone viewport; outputs
+are in `tmp/homestead-art/`. Physical-phone performance requires device testing.
+Facility dialogs defer quest and blueprint reward banners until they close, so
+the banners cannot cover production and worker buttons on narrow screens.
+
+### Whole-world finish
+
+Service buildings retain their walk-in shells and original entrances. Original
+merged trim adds chapel buttresses, a stone arch, rosette and open belfry;
+armoury roof bastions; striped market and tavern awnings; a hayloft window and
+wheat cupola at the farm; crystal lanterns and an orbital spire at the Arcanum;
+and a banner gate and crest at the arena. Field settlements share the signs,
+trade props and service-specific craft, including the authored forge hearth.
+Ornate trim is omitted from ruins. No new collision or point lights are added.
+
+`regionalPalette.ts` coordinates six habitat profiles: sage Elaris, golden
+meadow, mossy silverwood forest, slate mountain, russet thicket and peat marsh.
+Each profile controls ground pigments, root litter, undergrowth, water and haze.
+Mountain ground uses mineral strata rather than the meadow map. Original
+regional tree silhouettes use two merged surfaces and three variants per theme;
+their immutable geometry is cached, while individual fade/wind materials remain
+independent. The more detailed entrance grove stays intact. Low grass streams
+with the existing bounded cell cache and avoids roads, water and saved property.
+
+The remaining eight creatures receive layered fur and throat crests, moss and
+etched stone, larger eyes, bark scoring, feather edging or moon-patterned wings.
+Their original action joints, tool and saddle anchors, and animation timing are
+unchanged. All nine remain under 8,000 triangles and twelve surface meshes. The
+menu portraits are rendered again from these same models.
+
+`tests/e2e/world-polish.spec.ts` tours all six themes in overhead and first
+person, measures stationary and moving frames, and walks through the service
+doors. Captures and timings are written to `tmp/world-polish/`. Unit checks cover
+shared geometry ownership, door clearance, ruined trim and deterministic planting
+clear of saved structures across the 49 world areas. These are presentation-only
+changes: no world generation, economy, collision rules or save schema changes.
+
+### Starter woodland slice
+
+The west entrance is an original carved timber gateway with ashlar piers, a
+patinated canopy, a readable Elaris plaque and two warm lanterns. Its opening
+retains the saved gate/bridge axis and clearance. The forge retains its walk-in
+shell and door, with a taller coursed chimney, copper extraction hood, firebrick
+hearth and stacked fuel. Roof pigment is muted copper. Ruined buildings lose
+their roof-level craft, fire and smoke as before.
+
+Continuous signed-distance road verges soften the existing stone streets into
+weathered soil and sage turf. Ground colour has broad moss variation, quiet
+texture and foundation shading. These masks affect pixels only. Grove resource
+trees use original branching oak sculpts and broad layered crowns; harvesting
+still removes the same resource at the same saved position. Low tapered grass
+blades form clustered undergrowth in one instanced draw. Wind bends the tips on
+the GPU. Planting avoids roads, water, service shells and saved player structures;
+adding or removing structures refreshes the undergrowth.
+
+The warden has stronger teal/linen separation, edged lapels, shoulder folds and
+a wider fern-embroidered cloak. Tuftle has pale seed-cotton puffs, mint facial
+planes, larger expressive eyes and leaf buds. Both retain their original joints,
+action timing, tool pivots, foot placement and mount contracts. The portrait atlas
+is regenerated from the same rigs.
+
+Sky/earth reflections are generated once locally; no remote light maps are
+required. Static imported building modules merge by matching surface and texture
+while doors, furnished rooms and actors remain independent. Identical named maps
+within each curated pack share GPU textures. Resource contact-shadow matrices
+upload only after resource changes, and wildlife shadows follow rendered poses.
+Vegetation retains a bounded cache for backtracking: nine live cells plus at most
+twelve cached cells overhead. Initial shared textures and hidden-room shaders
+are prepared under the loading menu.
+
+`tests/e2e/woodland-slice.spec.ts` captures the same seed on desktop and a touch
+phone viewport, walks from the grove through the gate, checks rendering budgets
+and reloads an existing companion/inventory save. Review captures and measured
+timings go to `tmp/woodland-slice/`. Hardware desktop results with a phone viewport
+do not establish performance on a physical phone.
+
 The main game combines Quaternius' textured medieval architecture and nature
 models with original articulated characters. Aim for an inviting woodland town:
 quiet sage meadows, dark forest silhouettes, worn timber, warm windows and brass

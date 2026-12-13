@@ -27,7 +27,7 @@ export async function worldPoint(page: Page, world: { x: number; y: number }, pl
   const saved = await readSavedState(page);
   const at = player ?? saved?.player;
   if (!at) throw new Error('No player position available');
-  const viewHeight = Math.min(box.width, box.height) <= 480 ? 23 : Math.min(box.width, box.height) <= 900 ? 25 : 27;
+  const viewHeight = Math.min(box.width, box.height) <= 480 ? 21.5 : Math.min(box.width, box.height) <= 900 ? 23 : 25;
   const aspect = box.width / box.height;
   const camera = new OrthographicCamera(-viewHeight * aspect / 2, viewHeight * aspect / 2, viewHeight / 2, -viewHeight / 2, .1, 160);
   const orientation = cameraOrientationFromTenths(ELARIS_CAMERA_DEFAULT_TENTHS);

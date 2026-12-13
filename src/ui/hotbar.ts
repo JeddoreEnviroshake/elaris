@@ -1,3 +1,8 @@
+import { setTempleRuneIcon } from './templeIcons';
+import { MAGIC_LOADOUT_SLOTS, equippedMagic, magicAbility, magicDescription, magicForRuneKey, selectedMagic, type MagicAbility } from '../simulation/magicStatus';
+import { SpellbookPanel } from './spellbookPanel';
+import type { InventoryPanel } from './inventoryPanel';
+import { anyPendingPathPick } from '../simulation/spellMastery';
 import { toolDefinition } from '../config/balance';
 import type { GameState, ResourceId } from '../simulation/state';
 import { isHotbarItem } from '../simulation/hotbarItems';
@@ -7,8 +12,8 @@ import { BAG_ITEM_LABELS } from '../config/balance';
 
 export const HOTBAR_SLOTS = 5;
 
-/** Hold duration before a slot drops its tool, matching the world long-press. */
-const REMOVE_HOLD_MS = 550;
+/** Hold duration before a slot can be dragged, matching the world long-press. */
+const DRAG_HOLD_MS = 550;
 /** Preference-sized, so localStorage rather than the save repository. */
 const LAYOUT_STORAGE_KEY = 'elaris.hotbar-layout';
 
@@ -23,19 +28,23 @@ type ToolSlot = Extract<SlotEntry, { kind: 'tool' }>;
 type HotbarEntry = { kind: 'tool'; entry: ToolSlot } | { kind: 'item'; resource: ResourceId; count: number };
 
 export interface HotbarActions {
+  /** Select a rune without casting or replacing the equipped tool. */
+  onSelectMagic?: (ability: MagicAbility) => void;
   /** A slot holding a tool was selected (tap/click or 1–5 key). */
   onEquipTool: (toolId: string) => void;
   /** A slot holding a usable item (food, snare) was selected: use it now. */
   onUseItem?: (resource: ResourceId) => void;
   /** An empty slot or the dedicated 0 shortcut was selected. */
   onEquipBareHands: () => void;
+  /** The spellbook changed the rune bar (or refused to); save and say so. */
+  onLoadoutChanged?: (message: string, ok: boolean) => void;
 }
 
 /**
  * Bottom-center 1–5 hotbar mirroring the first HOTBAR_SLOTS tool slots of the
- * inventory. Selecting a slot equips its tool (explicit, like everywhere
- * else); pressing and holding a slot removes that tool from the bar, letting
- * the tools behind it slide up. Removal only hides the tool here — it stays in
+ * inventory. Selecting an equipped tool switches to bare hands; selecting
+ * another equips it. Hold to drag a slot into a new position, or drop it above
+ * the bar to remove it. Removal only hides the tool here — it stays in
  * the inventory, and equipping it there puts it back on the bar. Slots shrink
  * via CSS clamp on narrow phones so the strip clears the joystick and the
  * Gather button; it hides while a build ghost is out because the placement
@@ -51,19 +60,34 @@ interface SlotElements {
 export class Hotbar {
   private readonly column: HTMLDivElement;
   private readonly root: HTMLDivElement;
+  private readonly runeBar: HTMLDivElement;
+  private readonly pageToggle: HTMLButtonElement;
+  private magicPage = false;
+  private swipe: { pointerId: number; x: number; y: number } | null = null;
   /** Arrow readout above the strip; only on screen while a Bow is equipped. */
   private readonly quiver: HTMLDivElement;
   private readonly quiverCount: HTMLSpanElement;
+  private readonly runes: HTMLButtonElement[] = [];
+  /** Every spell; the rune bar carries four of them. */
+  readonly spellbook: SpellbookPanel;
+  /** The same spellbook, embedded as the menu's Magic tab. */
+  private menuSpellbook: SpellbookPanel | null = null;
+  private readonly spellbookButton: HTMLButtonElement;
   private readonly slots: SlotElements[] = [];
+  private readonly slotSignatures:string[]=Array(HOTBAR_SLOTS).fill('');
+  private quiverSignature='';
   private suppressed = false;
-  /** Tool instance ids the player long-pressed off the bar. */
+  /** Tool instance ids the player dragged off the bar. */
   private readonly hidden: Set<string>;
   /** Tool instance ids assigned from the Bag, in slot order. */
   private assigned: string[];
   private holdTimer = 0;
-  private holdSlot: HTMLButtonElement | null = null;
-  /** Set when a hold fired, so the trailing click does not also equip. */
-  private removedByHold = false;
+  private gesture: { index: number; id: string; pointerId: number; x: number; y: number;
+    startX: number; startY: number; dragging: boolean } | null = null;
+  private dragPreview: HTMLButtonElement | null = null;
+  private dragHint: HTMLDivElement | null = null;
+  /** Consume the click generated after a drag or cancelled gesture. */
+  private suppressClick = false;
 
   constructor(
     parent: HTMLElement,
@@ -74,10 +98,11 @@ export class Hotbar {
     this.hidden = new Set(layout.hidden);
     this.assigned = layout.assigned.slice(0, HOTBAR_SLOTS);
     this.column = document.createElement('div');
+    this.column.dataset.hotbarDock='';
     Object.assign(this.column.style, {
       position: 'absolute',
       left: '50%',
-      bottom: 'calc(env(safe-area-inset-bottom) + 12px)',
+      bottom: 'calc(env(safe-area-inset-bottom) + 6px)',
       transform: 'translateX(-50%)',
       display: 'flex',
       flexDirection: 'column',
@@ -170,29 +195,159 @@ export class Hotbar {
       slot.append(key, icon, bar);
       slot.addEventListener('click', (event) => {
         event.stopPropagation();
-        if (this.removedByHold) return;
+        if (this.suppressClick) { this.suppressClick = false; return; }
         this.select(index);
       });
       slot.addEventListener('pointerdown', (event) => {
         event.stopPropagation();
-        this.beginHold(index);
+        if (event.button !== 0 || event.isPrimary === false) return;
+        this.beginHold(index, event);
       });
-      for (const done of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
-        slot.addEventListener(done, () => this.cancelHold());
-      }
+      slot.addEventListener('contextmenu', (event) => event.preventDefault());
+      slot.addEventListener('lostpointercapture', this.cancelDrag);
       this.slots.push({ slot, icon, bar, fill });
       this.root.appendChild(slot);
     }
 
-    this.column.appendChild(this.root);
+    const runeBar = document.createElement('div');
+    runeBar.className = 'elaris-panel';
+    runeBar.setAttribute('role', 'toolbar');
+    runeBar.setAttribute('aria-label', 'Magic runes');
+    this.runeBar = runeBar;
+    Object.assign(runeBar.style, { display: 'none', gap: '6px', padding: '4px', pointerEvents: 'auto', borderRadius: '9px' });
+    // Four loadout slots. What each holds comes from the saved loadout on every
+    // refresh; an empty slot opens the spellbook instead of selecting.
+    for (let index = 0; index < MAGIC_LOADOUT_SLOTS; index += 1) {
+      const rune = document.createElement('button');
+      rune.className = 'elaris-button';
+      rune.dataset.magicRune = '';
+      rune.dataset.runeSlot = String(index);
+      // ChatGPT's rune icon (src/ui/templeIcons.ts) lives in its own span so the key hint survives.
+      const icon = document.createElement('span');
+      icon.dataset.runeIcon = '';
+      Object.assign(icon.style, { display: 'inline-flex', pointerEvents: 'none' });
+      rune.appendChild(icon);
+      Object.assign(rune.style, { position: 'relative', flex: '1', minWidth: '0', padding: '2px', fontSize: '18px', touchAction: 'none' });
+      const keyHint = document.createElement('small');
+      keyHint.dataset.runeKey = '';
+      keyHint.textContent = String(index + 6);
+      Object.assign(keyHint.style, { position: 'absolute', top: '1px', left: '3px', fontSize: '9px', opacity: '.65' });
+      rune.appendChild(keyHint);
+      rune.addEventListener('pointerdown', event => event.stopPropagation());
+      rune.addEventListener('click', event => {
+        event.stopPropagation();
+        if (this.suppressClick) { this.suppressClick = false; return; }
+        this.selectRune(index);
+      });
+      this.runes.push(rune);
+      runeBar.appendChild(rune);
+    }
+    const book = document.createElement('button');
+    book.className = 'elaris-button';
+    book.dataset.spellbookOpen = '';
+    book.textContent = '📖';
+    book.title = 'Spellbook · choose the four spells on your rune bar';
+    book.setAttribute('aria-label', 'Open spellbook');
+    Object.assign(book.style, { flex: '0 0 auto', minWidth: '34px', padding: '2px', fontSize: '16px', touchAction: 'none' });
+    book.addEventListener('pointerdown', event => event.stopPropagation());
+    book.addEventListener('click', event => {
+      event.stopPropagation();
+      if (this.suppressClick) { this.suppressClick = false; return; }
+      this.spellbook.toggle();
+    });
+    runeBar.appendChild(book);
+    this.spellbookButton = book;
+    this.spellbook = new SpellbookPanel(parent, state, (message, ok) => {
+      this.actions.onLoadoutChanged?.(message, ok);
+      this.refresh();
+    });
+    const pages = document.createElement('div');
+    pages.dataset.hotbarPages = '';
+    Object.assign(pages.style, { width: '200px', height: '42px', pointerEvents: 'auto', touchAction: 'none' });
+    this.root.style.height = runeBar.style.height = '100%';
+    this.root.style.boxSizing = runeBar.style.boxSizing = 'border-box';
+    pages.append(this.root, runeBar);
+    pages.addEventListener('pointerdown', this.beginSwipe, true);
+    pages.addEventListener('pointerdown', event => event.stopPropagation());
+    this.pageToggle = document.createElement('button');
+    this.pageToggle.className = 'elaris-button';
+    this.pageToggle.dataset.hotbarPageToggle = '';
+    // Beside the strip, not under it, so the whole bar hugs the bottom edge.
+    Object.assign(this.pageToggle.style, {
+      pointerEvents: 'auto', padding: '0 6px', minWidth: '34px', minHeight: '0', alignSelf: 'stretch',
+      fontSize: '10px', lineHeight: '1.1', touchAction: 'none', whiteSpace: 'normal',
+    });
+    this.pageToggle.addEventListener('pointerdown', event => event.stopPropagation());
+    this.pageToggle.addEventListener('click', event => { event.stopPropagation(); this.showPage(!this.magicPage); });
+    this.showPage(false);
+    const strip = document.createElement('div');
+    strip.dataset.hotbarStrip = '';
+    Object.assign(strip.style, { display: 'flex', alignItems: 'stretch', gap: '4px', pointerEvents: 'none' });
+    strip.append(pages, this.pageToggle);
+    this.column.append(strip);
     parent.appendChild(this.column);
     this.refresh();
   }
 
-  /** Equip the tool in the given 0-based slot, use its item, or go bare-handed when it is empty. */
+  private showPage(magic: boolean): void {
+    this.magicPage = magic;
+    this.root.style.display = magic ? 'none' : 'flex';
+    this.runeBar.style.display = magic ? 'flex' : 'none';
+    this.pageToggle.textContent = magic ? 'Magic 2/2' : 'Tools 1/2';
+    this.pageToggle.setAttribute('aria-label', `Show ${magic ? 'tools' : 'magic'} hotbar`);
+    this.pageToggle.title = 'Swipe left or right on the hotbar to switch';
+  }
+
+  private beginSwipe = (event: PointerEvent): void => {
+    if (event.button !== 0 || event.isPrimary === false || this.swipe) return;
+    this.suppressClick = false;
+    this.swipe = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    (event.target as HTMLElement).setPointerCapture?.(event.pointerId);
+    window.addEventListener('pointerup', this.finishSwipe, true);
+    window.addEventListener('pointercancel', this.cancelSwipe);
+    window.addEventListener('blur', this.cancelSwipe);
+  };
+
+  private finishSwipe = (event: PointerEvent): void => {
+    if (!this.swipe || event.pointerId !== this.swipe.pointerId) return;
+    const dx = event.clientX - this.swipe.x;
+    const dy = event.clientY - this.swipe.y;
+    if (!this.gesture?.dragging && Math.abs(dx) >= 32 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cancelHold();
+      this.suppressClick = true;
+      this.showPage(!this.magicPage);
+    }
+    this.cancelSwipe();
+  };
+
+  private cancelSwipe = (): void => {
+    this.swipe = null;
+    window.removeEventListener('pointerup', this.finishSwipe, true);
+    window.removeEventListener('pointercancel', this.cancelSwipe);
+    window.removeEventListener('blur', this.cancelSwipe);
+  };
+
+  /** Keys 6–9: the spell in that loadout slot (simulation/magicStatus). */
+  selectRuneKey(keyIndex: number): void {
+    if (magicForRuneKey(this.state, keyIndex)) this.selectRune(keyIndex);
+  }
+
+  /** Select the spell in a loadout slot; an empty slot opens the spellbook. */
+  selectRune(index: number): void {
+    if (this.suppressed) return;
+    const ability = equippedMagic(this.state)[index];
+    if (!ability) { this.spellbook.open(); return; }
+    this.actions.onSelectMagic?.(ability);
+    this.refresh();
+  }
+
+  /** Equip a tool, use an item, or select bare hands for an empty slot. */
   select(index: number): void {
     const entry = this.entries()[index];
     if (entry?.kind === 'item') this.actions.onUseItem?.(entry.resource);
+    else if (entry?.entry.equipped) this.selectBareHands();
     else if (entry) this.actions.onEquipTool(entry.entry.tool.instanceId);
     else this.selectBareHands();
   }
@@ -255,39 +410,183 @@ export class Hotbar {
     return this.entries().some((entry) => entry.kind === 'tool' && entry.entry.tool.instanceId === instanceId);
   }
 
-  private beginHold(index: number): void {
+  private entryId(entry: HotbarEntry): string {
+    return entry.kind === 'item' ? ITEM_PREFIX + entry.resource : entry.entry.tool.instanceId;
+  }
+
+  private beginHold(index: number, event: PointerEvent): void {
     this.cancelHold();
-    this.removedByHold = false;
-    if (!this.entries()[index]) return;
-    this.holdSlot = this.slots[index]!.slot;
-    // Shrinks over the hold so the wait reads as a deliberate gesture.
-    this.holdSlot.style.transition = `transform ${REMOVE_HOLD_MS}ms linear`;
-    this.holdSlot.style.transform = 'scale(0.82)';
+    this.suppressClick = false;
+    const entry = this.entries()[index];
+    if (!entry) return;
+    this.gesture = { index, id: this.entryId(entry), pointerId: event.pointerId,
+      x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, dragging: false };
+    const slot = this.slots[index]!.slot;
+    slot.setPointerCapture?.(event.pointerId);
+    slot.style.transition = `transform ${DRAG_HOLD_MS}ms linear`;
+    slot.style.transform = 'scale(0.9)';
+    window.addEventListener('pointermove', this.moveDrag);
+    window.addEventListener('pointerup', this.finishDrag);
+    window.addEventListener('pointercancel', this.cancelDrag);
+    window.addEventListener('blur', this.cancelDrag);
     this.holdTimer = window.setTimeout(() => {
       this.holdTimer = 0;
-      this.removedByHold = true;
-      this.cancelHold();
-      this.removeSlot(index);
-    }, REMOVE_HOLD_MS);
+      if (!this.gesture) return;
+      this.gesture.dragging = true;
+      this.suppressClick = true;
+      this.dragPreview = slot.cloneNode(true) as HTMLButtonElement;
+      Object.assign(this.dragPreview.style, { position: 'fixed', width: `${slot.getBoundingClientRect().width}px`,
+        pointerEvents: 'none', zIndex: '1000', margin: '0', transition: 'none', transform: 'translate(-50%, -50%) scale(1.1)' });
+      this.dragPreview.setAttribute('aria-hidden', 'true');
+      this.dragPreview.tabIndex = -1;
+      document.body.appendChild(this.dragPreview);
+      this.dragHint = document.createElement('div');
+      this.dragHint.textContent = 'Drag to rearrange · Drag up to remove';
+      Object.assign(this.dragHint.style, { position: 'absolute', bottom: '100%', marginBottom: '12px',
+        whiteSpace: 'nowrap', padding: '6px 10px', borderRadius: '8px', background: '#09140e',
+        color: '#ffe08a', font: '600 12px system-ui', pointerEvents: 'none' });
+      this.column.appendChild(this.dragHint);
+      slot.style.visibility = 'hidden';
+      this.updateDrag();
+    }, DRAG_HOLD_MS);
   }
+
+  private moveDrag = (event: PointerEvent): void => {
+    const gesture = this.gesture;
+    if (!gesture || event.pointerId !== gesture.pointerId) return;
+    gesture.x = event.clientX;
+    gesture.y = event.clientY;
+    if (!gesture.dragging) {
+      if (Math.hypot(gesture.x - gesture.startX, gesture.y - gesture.startY) > 10) this.cancelDrag();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    this.updateDrag();
+  };
+
+  private dropTarget(x: number, y: number): number {
+    return this.slots.findIndex(({ slot }) => {
+      const rect = slot.getBoundingClientRect();
+      return x >= rect.left - 3 && x <= rect.right + 3 && y >= rect.top && y <= rect.bottom;
+    });
+  }
+
+  private updateDrag(): void {
+    const gesture = this.gesture;
+    if (!gesture || !this.dragPreview) return;
+    this.dragPreview.style.left = `${gesture.x}px`;
+    this.dragPreview.style.top = `${gesture.y}px`;
+    const remove = gesture.y < this.root.getBoundingClientRect().top - 16;
+    this.dragPreview.style.outline = remove ? '2px solid #ff9d8a' : '2px solid #ffe08a';
+    if (this.dragHint) this.dragHint.textContent = remove ? 'Release to remove from hotbar' : 'Drag to rearrange · Drag up to remove';
+    const target = remove ? -1 : this.dropTarget(gesture.x, gesture.y);
+    this.slots.forEach(({ slot }, index) => { slot.style.outline = index === target ? '2px solid #ffe08a' : ''; });
+  }
+
+  private finishDrag = (event: PointerEvent): void => {
+    const gesture = this.gesture;
+    if (!gesture || event.pointerId !== gesture.pointerId) return;
+    if (gesture.dragging) {
+      event.stopPropagation();
+      const entries = this.entries();
+      const source = entries.findIndex((entry) => this.entryId(entry) === gesture.id);
+      if (source !== -1) {
+        if (event.clientY < this.root.getBoundingClientRect().top - 16) this.removeSlot(source);
+        else {
+          const target = this.dropTarget(event.clientX, event.clientY);
+          if (target !== -1 && target !== source) {
+            const ids = entries.map((entry) => this.entryId(entry));
+            ids.splice(source, 1);
+            ids.splice(Math.min(target, ids.length), 0, gesture.id);
+            this.assigned = ids;
+            this.persist();
+            this.refresh();
+          }
+        }
+      }
+    }
+    this.cancelHold();
+  };
+
+  private cancelDrag = (event?: Event): void => {
+    if (!this.gesture || (event && 'pointerId' in event && event.pointerId !== this.gesture.pointerId)) return;
+    this.suppressClick = true;
+    this.cancelHold();
+  };
 
   private cancelHold(): void {
     if (this.holdTimer) {
       window.clearTimeout(this.holdTimer);
       this.holdTimer = 0;
     }
-    if (!this.holdSlot) return;
-    this.holdSlot.style.transition = 'transform 120ms ease-out';
-    this.holdSlot.style.transform = '';
-    this.holdSlot = null;
+    window.removeEventListener('pointermove', this.moveDrag);
+    window.removeEventListener('pointerup', this.finishDrag);
+    window.removeEventListener('pointercancel', this.cancelDrag);
+    window.removeEventListener('blur', this.cancelDrag);
+    const gesture = this.gesture;
+    this.gesture = null;
+    if (gesture) {
+      const slot = this.slots[gesture.index]!.slot;
+      if (slot.hasPointerCapture?.(gesture.pointerId)) slot.releasePointerCapture(gesture.pointerId);
+      slot.style.transition = 'transform 120ms ease-out';
+      slot.style.transform = '';
+      slot.style.visibility = '';
+    }
+    this.slots.forEach(({ slot }) => { slot.style.outline = ''; });
+    this.dragPreview?.remove();
+    this.dragPreview = null;
+    this.dragHint?.remove();
+    this.dragHint = null;
   }
 
+  private runeBalance: GameState['gameBalance'] | null = null;
+
   refresh(): void {
+    const loadout = equippedMagic(this.state);
+    const selected = selectedMagic(this.state);
+    // A published Global Values change swaps the whole balance object, so the
+    // rune tooltips re-read their costs only then, never every frame.
+    const retuned = this.runeBalance !== this.state.gameBalance;
+    this.runeBalance = this.state.gameBalance;
+    this.runes.forEach((rune, index) => {
+      const id = loadout[index] ?? null;
+      if (retuned || rune.dataset.magicRune !== (id ?? '')) {
+        rune.dataset.magicRune = id ?? '';
+        rune.dataset.locked = 'false';
+        const icon = rune.querySelector<HTMLElement>('[data-rune-icon]');
+        if (icon) { if (id) setTempleRuneIcon(icon, id, false, 22); else { icon.replaceChildren(); icon.textContent = '+'; } }
+        const ability = id ? magicAbility(id) : null;
+        const description = id ? magicDescription(this.state, id) : '';
+        rune.title = ability ? `${index + 6}: ${ability.label} · ${description}` : `${index + 6}: empty · open the spellbook`;
+        rune.setAttribute('aria-label', ability ? `Select ${ability.label}: ${description}` : `Empty rune slot ${index + 6}: open the spellbook`);
+        rune.style.opacity = id ? '1' : '.55';
+      }
+      const active = id !== null && id === selected;
+      rune.setAttribute('aria-pressed', String(active));
+      rune.style.border = active ? '2px solid #b9d9ff' : '1px solid rgba(255,255,255,.2)';
+      rune.style.background = active ? '#344b78' : 'rgba(9,20,14,.9)';
+    });
+    this.spellbook.render();
+    this.menuSpellbook?.render();
+    // A spell rank waiting on its path marks the spellbook button.
+    const pathWaiting = anyPendingPathPick(this.state);
+    if (this.spellbookButton.dataset.pathWaiting !== String(pathWaiting)) {
+      this.spellbookButton.dataset.pathWaiting = String(pathWaiting);
+      this.spellbookButton.textContent = pathWaiting ? '📖!' : '📖';
+      this.spellbookButton.title = pathWaiting
+        ? 'Spellbook · a spell rank is waiting · choose its path at a Workbench'
+        : 'Spellbook · choose the four spells on your rune bar';
+    }
     const entries = this.entries();
     this.refreshQuiver();
     for (let index = 0; index < HOTBAR_SLOTS; index += 1) {
       const { slot, icon, bar, fill } = this.slots[index]!;
       const current = entries[index];
+      const signature=JSON.stringify(current?.kind==='item'?['item',current.resource,current.count]:
+        current?['tool',current.entry.tool,current.entry.equipped]:['empty']);
+      if(signature===this.slotSignatures[index])continue;
+      this.slotSignatures[index]=signature;slot.dataset.hotbarKind=current?.kind??'empty';
       delete slot.dataset.hotbarItem;
       if (current?.kind === 'item') {
         const label = BAG_ITEM_LABELS[current.resource];
@@ -296,7 +595,7 @@ export class Hotbar {
         slot.style.opacity = current.count > 0 ? '1' : '0.45';
         slot.style.borderColor = 'rgba(255,224,138,0.45)';
         slot.setAttribute('aria-pressed', 'false');
-        slot.setAttribute('aria-label', `Hotbar slot ${index + 1}: ${label} ×${current.count}. Tap to use. Hold to remove from the bar.`);
+        slot.setAttribute('aria-label', `Hotbar slot ${index + 1}: ${label} ×${current.count}. Tap to use. Hold and drag to rearrange; drag up to remove from the bar.`);
         setUiIcon(icon, ITEM_ICONS[current.resource] ?? 'bag', 19);
         bar.style.display = 'none';
         let count = slot.querySelector<HTMLSpanElement>('[data-item-count]');
@@ -330,7 +629,7 @@ export class Hotbar {
       slot.setAttribute('aria-pressed', equipped ? 'true' : 'false');
       slot.setAttribute(
         'aria-label',
-        `Hotbar slot ${index + 1}: ${toolDefinition(tool.definitionId).displayName} ${tool.durability}/${tool.maxDurability}. Hold to remove from the bar.`,
+        `Hotbar slot ${index + 1}: ${toolDefinition(tool.definitionId).displayName} ${tool.durability}/${tool.maxDurability}. Tap to ${equipped ? 'switch to bare hands' : 'equip'}. Hold and drag to rearrange; drag up to remove from the bar.`,
       );
       setUiIcon(icon, toolDefinition(tool.definitionId).kind, 19);
       bar.style.display = 'block';
@@ -347,9 +646,10 @@ export class Hotbar {
    * from beyond the five hotbar slots still counts.
    */
   private refreshQuiver(): void {
-    const bowEquipped = inventorySlotEntries(this.state).some((entry) => entry.kind === 'tool'
-      && entry.equipped
-      && toolDefinition(entry.tool.definitionId).kind === 'bow');
+    const equipped=this.state.tools.find(tool=>tool.instanceId===this.state.equippedToolId);
+    const bowEquipped=!!equipped&&toolDefinition(equipped.definitionId).kind==='bow';
+    const signature=`${bowEquipped}:${this.state.inventory.arrow}`;
+    if(signature===this.quiverSignature)return;this.quiverSignature=signature;
     this.quiver.style.display = bowEquipped ? 'flex' : 'none';
     if (!bowEquipped) return;
     const arrows = this.state.inventory.arrow;
@@ -363,6 +663,7 @@ export class Hotbar {
   setSuppressed(suppressed: boolean): void {
     if (suppressed === this.suppressed) return;
     this.suppressed = suppressed;
+    if (suppressed) { this.cancelDrag(); this.cancelSwipe(); }
     this.column.style.display = suppressed ? 'none' : 'flex';
   }
 
@@ -422,14 +723,27 @@ export class Hotbar {
     }
   }
 
+  /** Mount the spellbook as the menu's Magic tab: the same spells, paths, glyphs and signatures, plus the full path trees. */
+  attachMagicTab(menu: InventoryPanel): void {
+    const holder = document.createElement('div');
+    this.menuSpellbook = new SpellbookPanel(holder, this.state, (message, ok) => {
+      this.actions.onLoadoutChanged?.(message, ok);
+      this.refresh();
+    }, true);
+    menu.registerTab('magic', 'Magic', this.menuSpellbook.element, () => this.menuSpellbook?.open());
+  }
+
   destroy(): void {
+    this.cancelSwipe();
     this.cancelHold();
     this.column.remove();
+    this.spellbook.destroy();
+    this.menuSpellbook?.destroy();
   }
 }
 
 interface HotbarLayout {
-  /** Tools long-pressed off the bar. */
+  /** Tools dragged off the bar. */
   hidden: string[];
   /** Tools assigned from the Bag, in slot order. */
   assigned: string[];

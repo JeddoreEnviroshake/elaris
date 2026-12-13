@@ -4,7 +4,22 @@ import { createInitialState, type GameState } from '../../src/simulation/state';
 
 function reorderedCopy(state: GameState): GameState {
   return {
+    equipment: structuredClone(state.equipment),
+    equippedEquipment: structuredClone(state.equippedEquipment),
+    equipmentDrops: structuredClone(state.equipmentDrops),
+    codex: structuredClone(state.codex),
+    playerArrowFlight: structuredClone(state.playerArrowFlight),
+    templeInstance: structuredClone(state.templeInstance),
+    elementalTemples: structuredClone(state.elementalTemples),
+    unlockedMagic: [...state.unlockedMagic],
+    equippedMagic: [...state.equippedMagic],
+    spellMastery: structuredClone(state.spellMastery),
+    glyphStash: { ...state.glyphStash },
+    spellField: structuredClone(state.spellField),
     onboarding: structuredClone(state.onboarding),
+    restoration: structuredClone(state.restoration),
+    civic: structuredClone(state.civic),
+    townServices: structuredClone(state.townServices),
     tools: state.tools.map((tool) => ({
       maxDurability: tool.maxDurability,
       durability: tool.durability,
@@ -62,6 +77,7 @@ function reorderedCopy(state: GameState): GameState {
       nextStrikeIndex: state.arcaneStorm.nextStrikeIndex,
       cycleIndex: state.arcaneStorm.cycleIndex,
     },
+    ...(state.raidEmergences ? { raidEmergences: structuredClone(state.raidEmergences) } : {}),
     raidCycleIndex: state.raidCycleIndex,
     raidSettledAreaKeys: [...state.raidSettledAreaKeys],
     ownedCreatures: state.ownedCreatures.map((creature) => ({
@@ -98,6 +114,10 @@ function reorderedCopy(state: GameState): GameState {
     },
     nextEntityId: state.nextEntityId,
     inventory: {
+      'reed-minnow': state.inventory['reed-minnow'], 'brook-perch': state.inventory['brook-perch'],
+      mudgill: state.inventory.mudgill, stonebass: state.inventory.stonebass,
+      'thicket-pike': state.inventory['thicket-pike'], 'silverfall-trout': state.inventory['silverfall-trout'],
+      'lantern-carp': state.inventory['lantern-carp'], 'bramble-eel': state.inventory['bramble-eel'],
       fiber: state.inventory.fiber, stone: state.inventory.stone, wood: state.inventory.wood,
       'iron-ore': state.inventory['iron-ore'], 'iron-ingot': state.inventory['iron-ingot'],
       'taming-snare': state.inventory['taming-snare'],
@@ -118,6 +138,10 @@ function reorderedCopy(state: GameState): GameState {
       'sealed-satchel': state.inventory['sealed-satchel'], 'ancient-alloy': state.inventory['ancient-alloy'],
       'construct-core': state.inventory['construct-core'], 'arcane-dust': state.inventory['arcane-dust'],
       lens: state.inventory.lens, clockwork: state.inventory.clockwork, 'scrap-iron': state.inventory['scrap-iron'],
+      'greater-mana-potion': state.inventory['greater-mana-potion'], 'greater-stamina-potion': state.inventory['greater-stamina-potion'],
+      'greater-health-potion': state.inventory['greater-health-potion'], 'minor-mana-potion': state.inventory['minor-mana-potion'],
+      'minor-stamina-potion': state.inventory['minor-stamina-potion'], 'minor-health-potion': state.inventory['minor-health-potion'],
+      cornerstone: state.inventory.cornerstone,
     },
     inventoryStacks: structuredClone(state.inventoryStacks),
     expeditions: state.expeditions.map((expedition) => ({
@@ -137,7 +161,9 @@ function reorderedCopy(state: GameState): GameState {
     toolDrops: state.toolDrops.map((drop) => ({ ...drop, tool: { ...drop.tool } })),
     blueprintProgress: structuredClone(state.blueprintProgress),
     activeSearch: state.activeSearch ? { ...state.activeSearch } : null,
+    fishing: structuredClone(state.fishing),
     siteProgress: structuredClone(state.siteProgress),
+    commissions: structuredClone(state.commissions),
     coins: state.coins,
     resourcesSold: state.resourcesSold,
     firstTamedSpeciesIds: [...state.firstTamedSpeciesIds],
@@ -152,6 +178,7 @@ function reorderedCopy(state: GameState): GameState {
     repairsMade: state.repairsMade,
     completedQuestIds: [...state.completedQuestIds],
     claimedQuestRewardIds: [...state.claimedQuestRewardIds],
+    npcConsequences: structuredClone(state.npcConsequences),
     npcMemory: {
       visits: { ...state.npcMemory.visits },
       seenMomentIds: [...state.npcMemory.seenMomentIds],

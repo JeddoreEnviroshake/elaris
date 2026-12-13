@@ -1,22 +1,23 @@
+import { drawMapRelief, drawPlayerArrow } from './mapArt';
+import { drawWildernessContours } from './geographyMap';
 import { WORLD_PX, WORLD_TILES } from '../config/platform';
 import type { GameState, ResourceNodeState } from '../simulation/state';
-import { areaPalette } from '../simulation/areas';
 import { areaDisplayName } from '../simulation/elarisFall';
-import { activeQuest } from '../simulation/progression';
-import { shelterChecklist } from '../simulation/openingShelter';
-import { openingFogGuidance } from '../simulation/openingFog';
-import { paddockView } from '../simulation/openingPaddock';
-import { supplyRunAvailable, supplyRunTarget } from '../simulation/openingSupplyRun';
+import { pinQuest, pinnedQuest } from './questPin';
+import { supplyRunTarget } from '../simulation/openingSupplyRun';
 import { openingGardenAvailable, openingGardenTarget } from '../simulation/openingGarden';
+import { maraChapterWaypoint } from '../simulation/restoration';
 import { terrainAtWithBuildings } from '../simulation/landscape';
 import { ELARIS_WATER_TEMPLE } from '../content/elarisWaters';
 import { WorldMapPanel } from './worldMapPanel';
-import {createUiIcon} from './icons';
 import { deathCacheView } from '../simulation/deathCache';
-import { BEACON_COLOR, drawBeaconMarker } from './mapMarkers';
+import { BEACON_COLOR, drawBeaconMarker, drawPassageMarker } from './mapMarkers';
+import { DUNGEONS } from '../content/dungeons';
+import { drawUndergroundMap, undergroundMapFor } from './undergroundMap';
 import { regionalIdentityForArea } from '../content/regions';
-import { hasDiscoveredRegionalLandmark, regionalContractView, regionalMasteryView } from '../simulation/regionalProgress';
-import type { WaystoneTravelResult } from '../simulation/waystones';
+import { hasDiscoveredRegionalLandmark } from '../simulation/regionalProgress';
+import { isNearWaystone, waystoneOriginView, waystoneDestinations, type WaystoneTravelResult } from '../simulation/waystones';
+import { ELARIS_WAYSTONE_TILE } from '../content/townDefences';
 import { siteViewsForArea } from '../presentation/siteViews';
 import { drawSiteMarker } from './mapMarkers';
 
@@ -33,13 +34,47 @@ export function worldCoordinates(x: number, y: number): { x: number; y: number }
   return { x: toTile(x), y: toTile(y) };
 }
 
-/** Compact, non-interactive map and live coordinate readout for orientation. */
+/** A compact, see-through message card that never swallows taps itself. */
+function promptCard(): HTMLDivElement {
+  const card = document.createElement('div');
+  Object.assign(card.style, {
+    display: 'none', alignItems: 'center', gap: '4px 6px', boxSizing: 'border-box',
+    width: 'min(250px, 100%)', padding: '5px 5px 5px 9px', borderRadius: '8px',
+    background: 'rgba(9,24,18,0.72)', border: '1px solid rgba(184,164,115,0.45)',
+    color: '#e8f0ea', font: '11px system-ui, sans-serif', lineHeight: '1.35',
+    pointerEvents: 'none',
+  } satisfies Partial<CSSStyleDeclaration>);
+  return card;
+}
+
+function dismissButton(label: string, onClick: () => void): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = '×';
+  button.dataset.promptDismiss = '';
+  button.setAttribute('aria-label', label);
+  Object.assign(button.style, {
+    flex: '0 0 auto', width: '26px', height: '26px', padding: '0', border: '0',
+    borderRadius: '6px', background: 'rgba(255,255,255,0.08)', color: '#e8d9aa',
+    font: '700 16px/1 system-ui, sans-serif', cursor: 'pointer',
+    pointerEvents: 'auto', touchAction: 'manipulation',
+  } satisfies Partial<CSSStyleDeclaration>);
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+/** Compact, clickable map and live coordinate readout for orientation. */
 export class WorldNavigator {
   private readonly root: HTMLDivElement;
+  private readonly waystonePrompt: HTMLDivElement;
+  private readonly waystoneStatus: HTMLDivElement;
+  private readonly waystoneButton: HTMLButtonElement;
+  private readonly waystoneDismiss: HTMLButtonElement;
+  private readonly prompts: HTMLDivElement;
+  private waystoneDismissed = false;
   private readonly mapPanel: HTMLDivElement;
   private readonly coordinates: HTMLDivElement;
   private readonly cacheTimer: HTMLDivElement;
-  private readonly worldMapButton: HTMLButtonElement;
   private readonly worldMap: WorldMapPanel;
   private readonly canvas: HTMLCanvasElement;
   private readonly context: CanvasRenderingContext2D;
@@ -48,29 +83,15 @@ export class WorldNavigator {
   private readonly questList: HTMLDivElement;
   private readonly questTitle: HTMLElement;
   private readonly questObjective: HTMLDivElement;
-  private readonly shelterSummary: HTMLDivElement;
-  private readonly shelterButton: HTMLButtonElement;
-  private readonly paddockButton: HTMLButtonElement;
-  private readonly paddockSummary: HTMLDivElement;
-  private readonly supplyRunButton: HTMLButtonElement;
-  private readonly gardenButton: HTMLButtonElement;
-  private readonly regionalActivity: HTMLDivElement;
   private lastDrawAt = 0;
   private terrainLayer: HTMLCanvasElement | null = null;
   private terrainSignature = '';
-  private collapsed = false;
-  private questsExpanded = true;
   private battleMode = false;
 
   constructor(
     parent: HTMLElement,
     private readonly state: GameState,
-    coinBadge?: HTMLElement,
     onWaystoneTravel?: (destinationAreaKey: string) => WaystoneTravelResult,
-    onShelterOpen?: () => void,
-    onPaddockOpen?: () => void,
-    onSupplyRunOpen?: () => void,
-    onGardenOpen?: () => void,
   ) {
     this.root = document.createElement('div');
     this.root.dataset.worldJournal = '';
@@ -93,7 +114,7 @@ export class WorldNavigator {
       padding: '5px',
       borderRadius: '9px',
       background: 'rgba(9,20,14,0.84)',
-      border: '1px solid rgba(255,255,255,0.16)',
+      border: '1px solid #a18a54',
       boxShadow: '0 3px 12px rgba(0,0,0,0.3)',
       color: '#e8f0ea',
       font: '600 11px system-ui, sans-serif',
@@ -105,20 +126,21 @@ export class WorldNavigator {
     this.mapPanel.classList.add('elaris-panel');
     this.mapPanel.setAttribute('role', 'button');
     this.mapPanel.setAttribute('tabindex', '0');
-    this.mapPanel.setAttribute('aria-label', 'Toggle world map');
-    this.mapPanel.setAttribute('aria-expanded', 'true');
+    this.mapPanel.setAttribute('aria-label', 'Open full-screen map');
+    this.mapPanel.id = 'mini-map';
+    this.mapPanel.setAttribute('aria-haspopup', 'dialog');
 
     this.canvas = document.createElement('canvas');
     this.canvas.width = MAP_SIZE;
     this.canvas.height = MAP_SIZE;
     this.canvas.setAttribute('role', 'img');
-    this.canvas.setAttribute('aria-label', 'World map');
+    this.canvas.setAttribute('aria-label', 'Local map: arrow shows your facing, circles are creatures, coral triangles are hostiles, and roof shapes are buildings');
     Object.assign(this.canvas.style, {
       display: 'block',
       width: `${MAP_SIZE}px`,
       height: `${MAP_SIZE}px`,
       borderRadius: '5px',
-      imageRendering: 'pixelated',
+      imageRendering: 'auto',
     } satisfies Partial<CSSStyleDeclaration>);
     const context = this.canvas.getContext('2d');
     if (!context) throw new Error('Mini map canvas is unavailable');
@@ -141,32 +163,10 @@ export class WorldNavigator {
       font: '700 10px system-ui, sans-serif',
     } satisfies Partial<CSSStyleDeclaration>);
     this.mapPanel.append(this.canvas, this.coordinates, this.cacheTimer);
-    this.mapPanel.addEventListener('click', this.toggleCollapsed);
+    this.mapPanel.addEventListener('click', this.openWorldMap);
     this.mapPanel.addEventListener('keydown', this.onKeyDown);
 
     this.worldMap = new WorldMapPanel(parent, state, onWaystoneTravel);
-    this.worldMapButton = document.createElement('button');
-    this.worldMapButton.type = 'button';
-    this.worldMapButton.append(createUiIcon('compass',18));
-    this.worldMapButton.classList.add('elaris-button');
-    this.worldMapButton.setAttribute('aria-label', 'Open large map');
-    Object.assign(this.worldMapButton.style, {
-      position: 'absolute',
-      top: coinBadge ? '47px' : '7px',
-      left: `${MAP_SIZE - 28}px`,
-      minWidth: '29px',
-      minHeight: '22px',
-      padding: '2px 3px',
-      color: '#e8d9aa',
-      font: '700 8px system-ui, sans-serif',
-      letterSpacing: '0.04em',
-      opacity: '0.78',
-      cursor: 'pointer',
-      pointerEvents: 'auto',
-      touchAction: 'manipulation',
-      zIndex: '1',
-    } satisfies Partial<CSSStyleDeclaration>);
-    this.worldMapButton.addEventListener('click', this.openWorldMap);
 
     this.questPanel = document.createElement('div');
     Object.assign(this.questPanel.style, {
@@ -175,7 +175,7 @@ export class WorldNavigator {
       borderRadius: '7px',
       overflow: 'hidden',
       background: 'rgba(9,20,14,0.9)',
-      border: '1px solid rgba(255,255,255,0.16)',
+      border: '1px solid #a18a54',
       boxShadow: '0 3px 12px rgba(0,0,0,0.3)',
       color: '#e8f0ea',
       font: '12px system-ui, sans-serif',
@@ -201,15 +201,13 @@ export class WorldNavigator {
       cursor: 'pointer',
       touchAction: 'manipulation',
     } satisfies Partial<CSSStyleDeclaration>);
-    this.questButton.setAttribute('aria-expanded', 'true');
-    this.questButton.setAttribute('aria-controls', 'active-quest-list');
-    this.questButton.setAttribute('aria-label', 'Hide active quest');
+    this.questButton.setAttribute('aria-label', 'Unpin quest objective');
     this.questButton.addEventListener('click', this.toggleQuests);
 
     const questLabel = document.createElement('span');
-    questLabel.textContent = 'Quests';
+    questLabel.textContent = 'Pinned objective';
     const questChevron = document.createElement('span');
-    questChevron.textContent = '▾';
+    questChevron.textContent = 'Close';
     questChevron.setAttribute('aria-hidden', 'true');
     questChevron.dataset.questChevron = '';
     this.questButton.append(questLabel, questChevron);
@@ -234,49 +232,45 @@ export class WorldNavigator {
       fontSize: '11px',
       opacity: '0.82',
     } satisfies Partial<CSSStyleDeclaration>);
-    this.regionalActivity = document.createElement('div');
-    Object.assign(this.regionalActivity.style, {
-      display: 'none',
-      marginTop: '7px',
-      paddingTop: '6px',
-      borderTop: '1px solid rgba(255,255,255,0.1)',
-      color: '#dcebb8',
-      fontSize: '10px',
-    } satisfies Partial<CSSStyleDeclaration>);
-    this.shelterSummary = document.createElement('div');
-    Object.assign(this.shelterSummary.style, { marginTop: '6px', fontSize: '11px', color: '#b5edb5', display: 'none' });
-    this.shelterSummary.setAttribute('role', 'status');
-    this.shelterButton = document.createElement('button');
-    this.shelterButton.textContent = 'Shelter guide';
-    Object.assign(this.shelterButton.style, { minHeight: '44px', width: '100%', marginTop: '5px', cursor: 'pointer', display: 'none', color: '#f5ecd6', background: '#31543b', border: '1px solid #8ca776', borderRadius: '5px' });
-    this.shelterButton.addEventListener('click', () => onShelterOpen?.());
-    this.paddockSummary = document.createElement('div');
-    Object.assign(this.paddockSummary.style, { marginTop: '6px', fontSize: '11px', color: '#b5edb5', display: 'none' });
-    this.paddockSummary.setAttribute('role', 'status');
-    this.paddockButton = document.createElement('button'); this.paddockButton.textContent = 'Paddock guide';
-    this.paddockButton.style.cssText = this.shelterButton.style.cssText;
-    this.paddockButton.addEventListener('click', () => onPaddockOpen?.());
-    this.supplyRunButton = document.createElement('button'); this.supplyRunButton.textContent = 'Supply run guide';
-    this.supplyRunButton.style.cssText = this.shelterButton.style.cssText;
-    this.supplyRunButton.addEventListener('click', () => onSupplyRunOpen?.());
-    this.gardenButton = document.createElement('button'); this.gardenButton.textContent = 'Garden guide';
-    this.gardenButton.style.cssText = this.shelterButton.style.cssText;
-    this.gardenButton.addEventListener('click', () => onGardenOpen?.());
-    this.questList.append(this.questTitle, this.questObjective, this.shelterSummary, this.shelterButton, this.paddockSummary, this.paddockButton, this.supplyRunButton, this.gardenButton, this.regionalActivity);
+    this.questList.append(this.questTitle, this.questObjective);
     this.questPanel.append(this.questButton, this.questList);
-    this.root.append(this.mapPanel, this.questPanel, this.worldMapButton);
-    if (coinBadge) {
-      Object.assign(coinBadge.style, {
-        width: `${PANEL_WIDTH}px`,
-        pointerEvents: 'auto',
-      } satisfies Partial<CSSStyleDeclaration>);
-      this.root.prepend(coinBadge);
-    }
+    // Contextual messages sit top-center under the compass, never in the left
+    // column where they used to grow down over the movement pad. The cards are
+    // tap-through (pointer-events none) so a tap meant for a control underneath
+    // still lands; only their own buttons catch taps. Each has an × to dismiss.
+    this.prompts = document.createElement('div');
+    this.prompts.dataset.worldPrompts = '';
+    Object.assign(this.prompts.style, {
+      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px',
+      width: '100%', pointerEvents: 'none', textShadow: 'none',
+    } satisfies Partial<CSSStyleDeclaration>);
+
+    this.root.append(this.mapPanel, this.questPanel);
+    this.waystonePrompt = promptCard();
+    this.waystonePrompt.dataset.waystonePrompt = '';
+    this.waystonePrompt.setAttribute('aria-label', 'Nearby waystone');
+    Object.assign(this.waystonePrompt.style, { flexWrap: 'wrap', color: '#e0f7ec' });
+    const title = document.createElement('strong');
+    title.textContent = 'Waystone - Fast travel';
+    Object.assign(title.style, { flex: '1', color: '#e8d9aa', fontSize: '11px' });
+    this.waystoneDismiss = dismissButton('Hide waystone message', this.dismissWaystone);
+    this.waystoneStatus = document.createElement('div');
+    Object.assign(this.waystoneStatus.style, { flexBasis: '100%', fontSize: '11px', opacity: '0.85' });
+    this.waystoneButton = document.createElement('button');
+    this.waystoneButton.type = 'button';
+    this.waystoneButton.classList.add('elaris-button');
+    this.waystoneButton.textContent = 'Choose destination';
+    Object.assign(this.waystoneButton.style, { minHeight: '32px', flexBasis: '100%', marginTop: '2px',
+      pointerEvents: 'auto', touchAction: 'manipulation' });
+    this.waystoneButton.addEventListener('click', this.openWaystone);
+    this.waystonePrompt.append(title, this.waystoneDismiss, this.waystoneStatus, this.waystoneButton);
+    this.prompts.append(this.waystonePrompt);
+    this.root.append(this.prompts);
     parent.appendChild(this.root);
     this.refresh(true);
   }
 
-  /** Gold, mini map, and quests belong to the overworld; battle hides them. */
+  /** The mini map and pinned objective belong to the overworld; battle hides them. */
   setBattleMode(active: boolean): void {
     this.battleMode = active;
     if (active) this.worldMap.close();
@@ -292,101 +286,75 @@ export class WorldNavigator {
     if (this.battleMode) return;
     const { x, y } = worldCoordinates(this.state.player.x, this.state.player.y);
     this.coordinates.textContent = `${areaDisplayName(this.state)} · X ${x}  Y ${y}`;
-    const cache = deathCacheView(this.state);
+    const nearWaystone = isNearWaystone(this.state);
+    if (!nearWaystone) this.waystoneDismissed = false;
+    this.waystonePrompt.style.display = nearWaystone && !this.waystoneDismissed ? 'flex' : 'none';
+    if (nearWaystone) {
+      const origin = waystoneOriginView(this.state);
+      const count = waystoneDestinations(this.state).length;
+      this.waystoneStatus.textContent = !origin.active ? origin.reason
+        : count ? `${count} destination${count === 1 ? '' : 's'} available.`
+        : 'No routes unlocked yet. Your first expedition will open the network.';
+    }
+    const underground = undergroundMapFor(this.state.currentArea.key);
+    const cacheView = deathCacheView(this.state);
+    const cache = !underground || cacheView?.inCurrentArea ? cacheView : null;
     this.cacheTimer.style.display = cache ? 'block' : 'none';
     this.cacheTimer.textContent = cache
       ? cache.inCurrentArea
         ? `▲ Cache ${cache.label} · X ${cache.tileX} Y ${cache.tileY}`
         : `▲ Cache ${cache.label} · ${cache.cache.areaName}`
       : '';
-    const quest = activeQuest(this.state);
-    this.questTitle.textContent = quest?.title ?? 'All quests complete';
-    this.questObjective.textContent = quest
-      ? `${quest.objective}${quest.reward ? ` · Reward: ${quest.reward}` : ''}`
-      : 'Your milestone journey is complete.';
-    this.questTitle.style.color = quest ? '#ffe08a' : '#b8e6c5';
-    const fog = openingFogGuidance(this.state);
-    const chapter = this.state.onboarding;
-    const supplyActive = supplyRunAvailable(this.state);
-    const gardenActive = openingGardenAvailable(this.state);
-    this.supplyRunButton.style.display = supplyActive && !gardenActive ? 'block' : 'none';
-    this.gardenButton.style.display = gardenActive ? 'block' : 'none';
-    this.gardenButton.textContent = chapter.status === 'complete' ? 'Journey recap' : 'Garden guide';
-    const paddockActive = !supplyActive && chapter.completedMilestoneIds.includes('weather-fog') && (chapter.status === 'active' || chapter.production?.plan?.areaKey === this.state.currentArea.key);
-    const shelterActive = quest?.id === 'opening-build-shelter' || quest?.id === 'opening-weather-fog' || fog?.notice || fog?.departureWarning
-      || (!supplyActive && !paddockActive && this.state.onboarding.completedMilestoneIds.includes('build-shelter') && this.state.onboarding.shelterHome?.areaKey === this.state.currentArea.key);
-    this.shelterSummary.style.display = shelterActive ? 'block' : 'none';
-    this.shelterButton.style.display = shelterActive ? 'block' : 'none';
-    if (shelterActive) {
-      const check = shelterChecklist(this.state);
-      const done = [check.floor, check.enclosed, check.entrance, check.purifier, check.storage, check.breathable].filter(Boolean).length;
-      this.shelterSummary.textContent = `${done}/6 ready · ${check.area}/8 floor tiles · ${check.protectedHere ? 'Protected here' : 'Outside purified air'}`;
-      if (fog && (quest?.id === 'opening-weather-fog' || fog.notice || fog.departureWarning)) this.shelterSummary.textContent = `${fog.title} · ${check.protectedHere ? 'Protected here' : 'Outside purified air'}`;
-    }
-    this.paddockButton.style.display = paddockActive ? 'block' : 'none';
-    this.paddockSummary.style.display = paddockActive ? 'block' : 'none';
-    if (paddockActive) {
-      const view = paddockView(this.state);
-      this.paddockSummary.textContent = view.working ? `${view.full ? 'Storage full' : `Next fiber in ${view.nextDeliverySeconds}s`} · ${view.bin}/${view.binCapacity} stored`
-        : chapter.completedMilestoneIds.includes('return-to-follow') ? 'Tuftle following · housing reserved' : `${view.area}/8 yard tiles · ${view.creature?.role === 'follow' ? 'Tuftle following' : 'Assign Work in the guide'}`;
-    }
-    const regional = regionalContractView(this.state, this.state.currentArea.key);
-    if (regional) {
-      const discovered = hasDiscoveredRegionalLandmark(this.state, this.state.currentArea.key);
-      const mastery = regionalMasteryView(this.state, this.state.currentArea.key)!;
-      this.regionalActivity.style.display = 'block';
-      this.regionalActivity.textContent = regional.completed
-        ? `${regional.definition.contract.title} complete · Mastery: ${mastery.tier} · Landmark: ${discovered ? regional.definition.landmark.name : 'undiscovered'}`
-        : `${regional.definition.contract.title} ${regional.progress}/${regional.definition.contract.target} ${regional.definition.contract.resourceId} · ${regional.definition.contract.rewardCoins} coins · Mastery: ${mastery.tier} · Landmark: ${discovered ? regional.definition.landmark.name : 'undiscovered'}`;
-    } else {
-      this.regionalActivity.style.display = 'none';
-      this.regionalActivity.textContent = '';
-    }
+    const quest = pinnedQuest(this.state);
+    this.questPanel.style.display = quest ? 'block' : 'none';
+    this.questTitle.textContent = quest?.title ?? '';
+    this.questObjective.textContent = quest?.objective ?? '';
     const now = performance.now();
     if (!force && now - this.lastDrawAt < 125) return;
     this.lastDrawAt = now;
-    this.draw();
+    this.draw(underground);
     this.worldMap.refresh();
   }
 
   destroy(): void {
-    this.mapPanel.removeEventListener('click', this.toggleCollapsed);
+    this.mapPanel.removeEventListener('click', this.openWorldMap);
     this.mapPanel.removeEventListener('keydown', this.onKeyDown);
-    this.worldMapButton.removeEventListener('click', this.openWorldMap);
     this.questButton.removeEventListener('click', this.toggleQuests);
+    this.waystoneButton.removeEventListener('click', this.openWaystone);
+    this.waystoneDismiss.removeEventListener('click', this.dismissWaystone);
     this.worldMap.destroy();
+    this.prompts.remove();
     this.root.remove();
   }
 
-  private toggleCollapsed = (): void => {
-    this.collapsed = !this.collapsed;
-    this.canvas.style.display = this.collapsed ? 'none' : 'block';
-    this.worldMapButton.style.display = this.collapsed ? 'none' : 'block';
-    this.mapPanel.style.width = this.collapsed ? 'auto' : `${MAP_SIZE}px`;
-    this.coordinates.style.marginTop = this.collapsed ? '0' : '4px';
-    this.mapPanel.setAttribute('aria-expanded', this.collapsed ? 'false' : 'true');
+  /** Re-home the contextual messages into the top-center navigation header. */
+  attachPromptsTo(host: HTMLElement): void {
+    host.append(this.prompts);
+  }
+
+  private dismissWaystone = (): void => {
+    this.waystoneDismissed = true;
+    this.refresh(true);
   };
 
   private toggleQuests = (): void => {
-    this.questsExpanded = !this.questsExpanded;
-    this.questList.style.display = this.questsExpanded ? 'block' : 'none';
-    this.questPanel.style.opacity = this.questsExpanded ? '1' : '0.42';
-    this.questPanel.style.background = this.questsExpanded ? 'rgba(9,20,14,0.9)' : 'rgba(9,20,14,0.45)';
-    this.questButton.setAttribute('aria-expanded', this.questsExpanded ? 'true' : 'false');
-    this.questButton.setAttribute('aria-label', this.questsExpanded ? 'Hide active quest' : 'Show active quest');
-    const chevron = this.questButton.querySelector<HTMLElement>('[data-quest-chevron]');
-    if (chevron) chevron.textContent = this.questsExpanded ? '▾' : '▸';
+    pinQuest(null);
+    this.refresh(true);
   };
 
   private onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      this.toggleCollapsed();
+      this.openWorldMap();
     }
   };
 
+  private openWaystone = (): void => {
+    this.worldMap.showWaystone(this.waystoneButton);
+  };
+
   private openWorldMap = (): void => {
-    this.worldMap.show(this.worldMapButton);
+    this.worldMap.show(this.mapPanel);
   };
 
   /** Rebuild static terrain only when the area or player landscaping changes. */
@@ -404,42 +372,24 @@ export class WorldNavigator {
     if (!ctx) throw new Error('Mini map terrain context is unavailable');
     this.terrainLayer = layer;
     this.terrainSignature = signature;
-    ctx.fillStyle = areaPalette(this.state.currentArea.theme).minimap;
-    ctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
-
-    // Landscape is sampled from the same authoritative terrain queries as
-    // movement and both world renderers. Two-tile sampling keeps this redraw
-    // inexpensive while retaining rivers, lakes, bridges, and ridge walls.
-    for (let tileY = 0; tileY < WORLD_TILES; tileY += 2) {
-      for (let tileX = 0; tileX < WORLD_TILES; tileX += 2) {
-        const terrain = terrainAtWithBuildings(this.state.seed, this.state.currentArea, this.state.buildings, tileX, tileY);
-        if (terrain === 'ground') continue;
-        ctx.fillStyle = terrain === 'deep-water' ? '#245f78'
-          : terrain === 'shallow-water' ? '#4a9ca0'
-            : terrain === 'bridge' ? '#b3834f'
-              : '#4d5653';
-        const x = Math.floor(tileX / WORLD_TILES * MAP_SIZE);
-        const y = Math.floor(tileY / WORLD_TILES * MAP_SIZE);
-        const size = Math.max(1, Math.ceil(2 / WORLD_TILES * MAP_SIZE));
-        ctx.fillRect(x, y, size, size);
-      }
-    }
-
-    // A subtle grid makes the 160-tile coordinate system legible without noise.
-    ctx.strokeStyle = 'rgba(232,240,234,0.14)';
-    ctx.lineWidth = 1;
-    for (let tile = 40; tile < WORLD_TILES; tile += 40) {
-      const p = Math.round(tile / WORLD_TILES * MAP_SIZE) + 0.5;
-      ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, MAP_SIZE); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(MAP_SIZE, p); ctx.stroke();
-    }
+    drawMapRelief(ctx, MAP_SIZE, 2, area.theme, (x, y) =>
+      terrainAtWithBuildings(this.state.seed, area, this.state.buildings, x, y));
+    drawWildernessContours(ctx, this.state.seed, area, MAP_SIZE);
+    ctx.fillStyle = '#fff0c1'; ctx.font = 'bold 9px Georgia, serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText('N', 4, 3);
 
     return layer;
   }
 
-  private draw(): void {
+  private draw(underground: ReturnType<typeof undergroundMapFor>): void {
     const ctx = this.context;
     ctx.clearRect(0, 0, MAP_SIZE, MAP_SIZE);
+    this.canvas.setAttribute('aria-label', underground ? `${underground.name} minimap with your position and the exit`
+      : 'Local map: arrow shows your facing, circles are creatures, coral triangles are hostiles, and roof shapes are buildings');
+    if (underground) {
+      drawUndergroundMap(ctx, underground, this.state, MAP_SIZE);
+      return;
+    }
     ctx.drawImage(this.cachedTerrain(), 0, 0);
     for (const node of this.state.resourceNodes) this.drawNode(node);
     for (const building of this.state.buildings) {
@@ -454,21 +404,55 @@ export class WorldNavigator {
         landscape ? 2 : 3,
         landscape ? 2 : 3,
       );
+      if (!landscape) {
+        const x = building.tileX / WORLD_TILES * MAP_SIZE;
+        const y = building.tileY / WORLD_TILES * MAP_SIZE;
+        ctx.strokeStyle = '#544630'; ctx.lineWidth = 1;
+        if (building.definitionId === 'bed') {
+          ctx.fillStyle = '#fff0c1'; ctx.fillRect(x - 2, y - 1, 4, 2);
+          ctx.strokeRect(x - 2, y - 1, 4, 2);
+        } else {
+          ctx.beginPath(); ctx.moveTo(x - 2, y - 1); ctx.lineTo(x, y - 3);
+          ctx.lineTo(x + 2, y - 1); ctx.stroke();
+        }
+      }
     }
-    for (const creature of this.state.wildCreatures) this.dot(creature.x, creature.y, '#b995df', 2);
+    for (const creature of this.state.wildCreatures) {
+      const x = creature.x / WORLD_PX * MAP_SIZE; const y = creature.y / WORLD_PX * MAP_SIZE;
+      ctx.fillStyle = '#d8b6ee'; ctx.strokeStyle = '#493a52'; ctx.lineWidth = .8;
+      ctx.beginPath(); ctx.arc(x, y, 1.7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
     // Hostiles read as red so a danger minute is legible at a glance.
-    for (const raider of this.state.raiders) this.dot(raider.x, raider.y, '#ff4136', 3);
+    for (const raider of this.state.raiders) {
+      const x = raider.x / WORLD_PX * MAP_SIZE; const y = raider.y / WORLD_PX * MAP_SIZE;
+      ctx.fillStyle = '#ff6c51'; ctx.strokeStyle = '#492b25'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, y - 3); ctx.lineTo(x + 3, y + 2);
+      ctx.lineTo(x - 3, y + 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    if (this.state.currentArea.key === '0,0') {
+      const x = (ELARIS_WAYSTONE_TILE.x + .5) / WORLD_TILES * MAP_SIZE;
+      const y = (ELARIS_WAYSTONE_TILE.y + .5) / WORLD_TILES * MAP_SIZE;
+      ctx.fillStyle = '#9bf2e9'; ctx.strokeStyle = '#183c34'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, y - 3); ctx.lineTo(x + 3, y);
+      ctx.lineTo(x, y + 3); ctx.lineTo(x - 3, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
     this.drawWaterTemple();
     this.drawRegionalLandmark();
     this.drawSites();
     this.drawDeathBeacon();
-    const target = openingGardenAvailable(this.state) ? openingGardenTarget(this.state) : supplyRunTarget(this.state);
+    for (const { entrance } of DUNGEONS) {
+      if (entrance.areaKey === this.state.currentArea.key) {
+        drawPassageMarker(ctx, (entrance.x + .5) / WORLD_TILES * MAP_SIZE, (entrance.y + .5) / WORLD_TILES * MAP_SIZE, 4);
+      }
+    }
+    const target = maraChapterWaypoint(this.state) ?? (openingGardenAvailable(this.state) ? openingGardenTarget(this.state) : supplyRunTarget(this.state));
     if (target) {
       const x = (target.tileX + .5) / WORLD_TILES * MAP_SIZE; const y = (target.tileY + .5) / WORLD_TILES * MAP_SIZE;
       ctx.fillStyle = '#8de4ed'; ctx.strokeStyle = '#122d35'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x + 4, y); ctx.lineTo(x, y + 4); ctx.lineTo(x - 4, y); ctx.closePath(); ctx.fill(); ctx.stroke();
     }
-    this.dot(this.state.player.x, this.state.player.y, '#fff4bd', 3);
+    drawPlayerArrow(ctx, Math.max(5, Math.min(MAP_SIZE - 5, this.state.player.x / WORLD_PX * MAP_SIZE)),
+      Math.max(5, Math.min(MAP_SIZE - 5, this.state.player.y / WORLD_PX * MAP_SIZE)), this.state.player.facing, 5);
   }
 
   /**
@@ -544,7 +528,13 @@ export class WorldNavigator {
 
   private drawNode(node: ResourceNodeState): void {
     const color = node.hp <= 0 ? '#617165' : node.kind === 'tree' ? '#123d25' : node.kind === 'stone' ? '#9ca8a0' : node.kind === 'berry-bush' ? '#c75b72' : '#86bd5f';
-    this.dot(node.x, node.y, color, 1);
+    const x = node.x / WORLD_PX * MAP_SIZE; const y = node.y / WORLD_PX * MAP_SIZE;
+    if (node.kind === 'tree' && node.hp > 0) {
+      this.context.fillStyle = 'rgba(20,40,24,.25)'; this.context.fillRect(x, y, 3, 3);
+      this.context.fillStyle = '#315a3b'; this.context.beginPath();
+      this.context.arc(x, y, 1.8, 0, Math.PI * 2); this.context.fill();
+      this.context.fillStyle = '#6e9860'; this.context.fillRect(x - 1, y - 1, 1, 1);
+    } else this.dot(node.x, node.y, color, node.kind === 'stone' ? 2 : 1);
   }
 
   private dot(x: number, y: number, color: string, size: number): void {

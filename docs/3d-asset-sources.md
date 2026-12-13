@@ -61,12 +61,39 @@ are capped at 256 pixels for these small architectural details.
 
 ### Original terrain and finishing work
 
-`public/assets/terrain/painted-meadow.png` is an original AI-generated,
-tileable diffuse texture created for Elaris on 2026-11-14 with OpenAI image
-generation. It is separate from the third-party CC0 model packs; no external
-artist or third-party texture library is attributed to it. The source brief
-specified a quiet hand-painted sage/olive meadow viewed directly from above.
-The texture ships locally and is shared between overworld and battle ground.
+`src/ui/assets/journal-woodland.svg` is an original code-authored vector
+illustration for the welcome screen, using Elaris' gate, forest and regional
+pigments. It is bundled locally alongside the existing portrait atlas and
+included in offline caching. The crafted interface surfaces, borders and
+patterns in `interface.css` use CSS rather than downloaded textures. No additional
+third-party artwork, font licenses or runtime media service is introduced.
+
+The furnished-room and homestead pass is original code-authored work in
+`craftGeometry.ts`, `craftedFurniture.ts`, `interiorCraft.ts`,
+`constructionModels.ts` and `constructionArt.ts`. It adds no downloaded assets,
+licenses, runtime dependencies or texture services. The room floors continue to
+borrow the locally bundled Quaternius stone and timber maps, with quieter material
+contrast and original floor inlays. Furniture and construction surfaces use
+merged vertex paint. Shared construction templates are renderer-owned; individual
+facilities own cloned materials and borrow immutable geometry. Repeated structural
+parts use cell-sized instance batches with independent moving doors and gates.
+
+The 2026-11-16 world finish adds original code-authored geometry in
+`settlementCraft.ts`, `regionalTrees.ts` and `regionalLandmarks.ts`: architectural
+trim, bells, awnings, roof bastions, lanterns, cupolas, regional trees and landmark
+inlays. `regionalPalette.ts` supplies six original pigment profiles for terrain,
+water, haze and vegetation. These additions use no new downloaded assets, external
+services or third-party licenses. Regional tree templates share immutable geometry
+and retain independent instance materials for occlusion and wind. The original
+entrance grove sculpts remain in use around the west gate.
+
+The meadow ground texture is original code-authored work in
+`src/three/meadowTexture.ts`: a seeded, seamlessly tiling 1024px canvas of
+mottled sage/olive turf, fanned grass tufts, leafy clumps and a few straw
+blades, painted once at runtime. It replaced the 2.5 MB AI-generated
+`painted-meadow.png` (2026-11-14) on 2026-11-20 with matched colour and
+contrast, and uses no downloaded asset or third-party license. Only the Elaris
+theme shows it; regional themes overwrite the ground colour in the shader.
 
 Roof recoloring preserves the Quaternius tile wear and normals. The water-depth
 blend, woven rug patterns, soft instanced contact shadows, rounded character
@@ -96,11 +123,13 @@ each service. Their field copies use the same architecture. Original arena
 geometry and construction surfaces borrow the matching stone and timber maps;
 Pens use the authored railing and Barns use the tiled roof.
 
-All live trees, stone and iron nodes, fiber plants, berry bushes, and planted
-crops use the shared nature palette. Low decorative planting streams through
+Live trees now use original regional sculpts; stone and iron nodes, fiber plants,
+berry bushes and planted crops retain the curated nature models with original
+merged ore and fruit details. Low decorative planting streams through
 nine nearby 12-by-12-tile cells, with different densities for forest, thicket,
 meadow, mountain and marsh. Cells unload their instance resources as the player
-moves; asynchronous loads are retired on cell/room/region changes. No decorative
+moves, retaining at most twelve detached cells for backtracking; asynchronous
+loads are retired on cell/room/region changes. No decorative
 tree is added over a gameplay resource. Roads and water retain their simulation
 masks. Road texture sampling is continuous in world space, bridges gain authored
 decking, and water uses a restrained animated surface that freezes with reduced

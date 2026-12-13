@@ -2,35 +2,21 @@ import { expect, test } from '@playwright/test';
 import { openApp } from './app';
 
 /**
- * The Sprint toggle is presentation state — the scene reads it each frame to
- * build the move intent — so it is asserted through the button's own DOM hooks.
- * How far a sprint travels and what it costs in stamina are covered by the
- * deterministic movement unit tests.
+ * Sprint has no button: the stick sprints when pushed most of the way out and
+ * the keyboard toggles it with Shift. How far a sprint travels, what it costs
+ * and when a winded player may sprint again are covered by the deterministic
+ * movement unit tests; this only checks the controls reach the HUD.
  */
 
-const sprint = '[data-sprint-toggle]';
-
-test('offers a Sprint toggle that starts off', async ({ page }) => {
+test('has no dedicated Sprint button', async ({ page }) => {
   await openApp(page);
-  const button = page.locator(sprint);
-  await expect(button).toBeVisible();
-  await expect(button).toHaveText('Sprint');
-  await expect(button).toHaveAttribute('aria-pressed', 'false');
-  await expect(button).toHaveAttribute('data-sprint-active', 'false');
-  // The published values reach the player without opening the character sheet.
-  await expect(button).toHaveAttribute('title', 'Sprint: 1.5x walking speed for 2 SP per second');
+  await expect(page.locator('[data-sprint-toggle]')).toHaveCount(0);
 });
 
-test('turns sprinting on and off again', async ({ page }) => {
+test('Shift toggles keyboard sprint on and off', async ({ page }) => {
   await openApp(page);
-  const button = page.locator(sprint);
-  await expect(button).toBeVisible();
-
-  await button.click();
-  await expect(button).toHaveAttribute('aria-pressed', 'true');
-  await expect(button).toHaveAttribute('data-sprint-active', 'true');
-
-  await button.click();
-  await expect(button).toHaveAttribute('aria-pressed', 'false');
-  await expect(button).toHaveAttribute('data-sprint-active', 'false');
+  await page.keyboard.press('Shift');
+  await expect(page.getByText('Sprint on (Shift)')).toBeVisible();
+  await page.keyboard.press('Shift');
+  await expect(page.getByText('Sprint off (Shift)')).toBeVisible();
 });

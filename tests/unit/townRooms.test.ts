@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { interiorDefinitionById } from '../../src/content/interiors';
+import { townInteriorDefinition } from '../../src/content/interiors';
 import { TOWN_BUILDINGS } from '../../src/content/townBuildings';
 import { ModelLibrary } from '../../src/three/modelLibrary';
 import { TownRoom } from '../../src/three/townRooms';
@@ -26,7 +26,7 @@ describe('walk-in town rooms', () => {
   it('furnishes every placement in the world at its own footprint, with no lights of its own', () => {
     for (const building of TOWN_BUILDINGS) {
       const room = new TownRoom(models, building, false);
-      const interior = interiorDefinitionById(building.interiorId);
+      const interior = townInteriorDefinition(building);
       expect(room.root.position.x).toBe(building.footprint.tileX);
       expect(room.root.position.z).toBe(building.footprint.tileY);
       expect(room.snapshot().propPrefabs).toEqual(interior.props.map((prop) => prop.prefab));

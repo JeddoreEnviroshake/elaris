@@ -57,13 +57,19 @@ export class WardenAnimator {
       const p=phase*TAU,bob=(run?-.09:-.045)+Math.cos(p*2)*(run?.018:.007);
       this.hips.position.y+=bob;
       this.hips.rotation.z=Math.sin(p)*(run?.045:.025);
-      torso.rotation.y=Math.sin(p)*.075;torso.rotation.x=run?-.13:-.025;
+      // The boot reaches forward at phase zero. Oppose it with the
+      // shoulder, then let the elbows and cloth follow a little later.
+      const swing=Math.cos(p-.21);
+      torso.rotation.y=swing*(run?.13:.085);torso.rotation.x=run?-.13-sprint*.06:-.025;
+      torso.rotation.z=-this.hips.rotation.z*.65;
+      head.rotation.x=-torso.rotation.x*.65;
       head.rotation.y=-torso.rotation.y*.5;head.rotation.z=-this.hips.rotation.z*.5;
-      const amplitude=run?.65:.38;
-      leftArm.rotation.x=Math.sin(p)*amplitude;rightArm.rotation.x=-Math.sin(p)*amplitude;
+      const amplitude=run?.62+sprint*.13:.38;
+      leftArm.rotation.x=swing*amplitude;rightArm.rotation.x=-swing*amplitude;
       leftArm.rotation.z=.04;rightArm.rotation.z=-.04;
-      this.leftElbow.rotation.x=-(run?.9:.20)-Math.max(0,-Math.sin(p))*.15;
-      this.rightElbow.rotation.x=-(run?.9:.20)-Math.max(0,Math.sin(p))*.15;
+      const elbow=Math.cos(p-.54);
+      this.leftElbow.rotation.x=-(run?.9:.20)-Math.max(0,-elbow)*.23;
+      this.rightElbow.rotation.x=-(run?.9:.20)-Math.max(0,elbow)*.23;
       for(const [leg,knee,ankle,offset] of [[leftLeg,this.leftKnee,this.leftAnkle,0],[rightLeg,this.rightKnee,this.rightAnkle,.5]] as const){
         const foot=footCycle(phase+offset,run?.25+sprint*.025:.222,run?.17+sprint*.035:.115,run?.28-sprint*.05:.60);
         const solve=solveLeg(-.56-bob+foot.lift,foot.z,.30,.26);
@@ -127,9 +133,10 @@ export class WardenAnimator {
       }
       const lean=THREE.MathUtils.clamp(frame?.turn??0,-3,3);
       torso.rotation.z-=lean*.012;head.rotation.z+=lean*.008;
-      cloak.rotation.x+=(moving?.10:motion==='ride'?.12:.025)*still;
-      cloak.rotation.z=-lean*.014;
-      this.clothFlex.angles.set(Math.sin(t*(moving?7:2.3)-.6)*(moving?.065:.018),Math.sin(t*(moving?7:2.3)-1.4)*(moving?.10:.026));
+      const flutter=moving?phase*TAU*2:t*2.3;
+      cloak.rotation.x+=run?.16+sprint*.07:moving?.10:motion==='ride'?.12:.025;
+      cloak.rotation.z=-lean*.024+(moving?Math.sin(phase*TAU-.65)*.047:0);
+      this.clothFlex.angles.set(Math.sin(flutter-.6)*(moving?.065:.018),Math.sin(flutter-1.4)*(moving?.10:.026));
     } else this.clothFlex.angles.set(0,0);
     // Upper-body actions stay layered over the seated lower body.
     if(frame?.mounted&&motion!=='ride'){
@@ -149,8 +156,13 @@ export class WardenAnimator {
     const {torso,head,leftArm,rightArm,leftLeg,rightLeg}=this.w;
     const wind=envelope(p,0,.24,.40),hit=envelope(p,.25,.43,.75),hold=envelope(p,0,.35,.80);
     if(motion==='melee'){
+      const follow=envelope(p,.42,.61,.96);
+      this.hips.position.y-=wind*.032+hit*.053;
+      torso.rotation.x=-wind*.07+hit*.14+follow*.08;
+      head.rotation.y=wind*.23-hit*.25;
       torso.rotation.y=-wind*.55+hit*.60;rightArm.rotation.x=-.4-wind*1.5-hit*.8;
-      rightArm.rotation.z=-.15-hit*.5;this.rightElbow.rotation.x=-.75*wind-.15;
+      rightArm.rotation.z=-.15-hit*.5;this.rightElbow.rotation.x=-.75*wind-.15-.22*follow;
+      rightArm.rotation.y=wind*.28-hit*.33-follow*.47;
       leftArm.rotation.x=-.25-hit*.25;leftLeg.rotation.x=-hit*.20;rightLeg.rotation.x=hit*.16;
     } else if(motion==='cast'){
       const charge=envelope(p,0,.24,.43),release=envelope(p,.30,.46,.85);

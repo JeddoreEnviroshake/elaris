@@ -34,7 +34,7 @@ test('Admin exposes raid timing, wave size, and exposure tuning', async ({ page 
   // Every danger element carries its own length, and each one has to be reachable.
   await expectWholeNumber(page.getByLabel('Poison Fog phase (seconds)'));
   const raidNight = await expectWholeNumber(page.getByLabel('Night Raid phase (seconds)'));
-  const delay = await expectWholeNumber(page.getByLabel('Raider spawn delay (seconds)'));
+  const delay = await expectWholeNumber(page.getByLabel('Hollow spawn delay (seconds)'));
   // The warning window has to fit inside the raid night, or no wave ever lands.
   expect(delay).toBeLessThan(raidNight);
 
@@ -45,8 +45,8 @@ test('Admin exposes raid timing, wave size, and exposure tuning', async ({ page 
   const ceiling = await expectWholeNumber(page.getByLabel('Exposure HP/s maximum'));
   expect(first).toBeLessThanOrEqual(ceiling);
 
-  const base = await expectWholeNumber(page.getByLabel('Raiders in the first wave'));
-  const max = await expectWholeNumber(page.getByLabel('Maximum raiders per wave'));
+  const base = await expectWholeNumber(page.getByLabel('Hollow in the first wave'));
+  const max = await expectWholeNumber(page.getByLabel('Maximum regular Hollow per wave'));
   expect(base).toBeLessThanOrEqual(max);
   await expect(page.getByLabel('Target priority')).toHaveValue(/purifier-last|purifier-first|nearest/);
 });
@@ -67,7 +67,7 @@ test('Admin exposes per-raider, defence, structure, and creature stats', async (
   for (const label of [
     'Turret damage', 'Turret cooldown (ticks)', 'Turret range (tiles)', 'Turret arrow capacity',
     'Turret shots when away', 'Your shot damage', 'Your shot cooldown (ticks)', 'Your shot range (tiles)',
-    'Raider aggro range (tiles)',
+    'Hollow detection range (tiles)',
   ]) await expectWholeNumber(page.getByLabel(label));
 
   const wood = await expectWholeNumber(page.getByLabel('Wood wall HP'));

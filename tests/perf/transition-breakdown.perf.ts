@@ -10,6 +10,8 @@ test('area transition breakdown', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop');
   await openApp(page, 'render=3d');
   await waitForDebugHandles(page);
+  if (process.env.TRACE_SLOW) await page.evaluate(() => { (globalThis as any).__traceSlow = true; });
+  page.on('console', (message) => { if (process.env.TRACE_SLOW && /: \w+ \d+/.test(message.text())) console.log(message.text()); });
   const rows: string[] = [];
   for (const [x, y] of [[1, 0], [2, 0], [1, 0], [0, 0], [-1, 1]] as const) {
     const result = await page.evaluate(async ({ x, y }) => {
@@ -24,6 +26,17 @@ test('area transition breakdown', async ({ page }, testInfo) => {
         try { return original.apply(this, args); } finally { sceneRebuildMs = performance.now() - startedAt; }
       };
       renderer.frameWorkTimes = new renderer.frameWorkTimes.constructor(2_000);
+      const slow: Array<[number, string]> = [];
+      const undo: Array<() => void> = [];
+      if ((globalThis as any).__traceSlow) for (const [target, name] of [[renderer, 'streamTownRooms'], [renderer, 'prepareTownRoom'],
+        [renderer, 'streamEntities'], [renderer, 'buildAhead'], [renderer.finish, 'render'], [renderer, 'rebuildWorld'], [renderer, 'prepareSlot'],
+        [renderer.finish, 'compileAsync']] as const) {
+        const fn = (target as any)[name];
+        (target as any)[name] = function (...args: unknown[]) {
+          const t = performance.now(); try { return fn.apply(this, args); } finally { slow.push([performance.now() - t, name]); }
+        };
+        undo.push(() => { (target as any)[name] = fn; });
+      }
       const startedAt = performance.now();
       areas.enterWorldArea(scene.state, x, y);
       scene.snapRenderPoseToState();
@@ -35,6 +48,8 @@ test('area transition breakdown', async ({ page }, testInfo) => {
       const totalMs = performance.now() - startedAt;
       await new Promise((resolve) => setTimeout(resolve, 2_000));
       scene.rebuildAreaWorld = original;
+      for (const u of undo) u();
+      if (slow.length) console.log(`${scene.state.currentArea.name}: ${slow.sort((a, b) => b[0] - a[0]).slice(0, 5).map(([ms, n]) => `${n} ${ms.toFixed(0)}`).join(', ')}`);
       const work = renderer.getSnapshot().frameWork;
       return {
         name: scene.state.currentArea.name as string,

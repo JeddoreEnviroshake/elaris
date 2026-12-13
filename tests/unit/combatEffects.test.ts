@@ -5,6 +5,20 @@ const cue=(kind:CombatEffectKind,at=100):CombatEffectCue=>({kind,at,duration:100
 const batch=(effects:CombatEffects,name:string):THREE.InstancedMesh=>effects.root.getObjectByName(name) as THREE.InstancedMesh;
 
 describe('combat effect presentation',()=>{
+  it('carries sparks along the incoming direction without increasing the burst size',()=>{
+    const effects=new CombatEffects();
+    for (const side of [-1,1]) {
+      effects.clear();
+      effects.emit({...cue('impact',0),from:{x:-side*2,y:1,z:0},to:{x:0,y:1,z:0}});
+      effects.update(350,false);
+      const sparks=batch(effects,'combat-shard-batch');
+      expect(sparks.count).toBe(18);
+      let x=0;
+      for(let i=0;i<sparks.count;i++)x+=sparks.instanceMatrix.array[i*16+12]!;
+      expect(side*x/sparks.count).toBeGreaterThan(.18);
+    }
+    effects.dispose();
+  });
   it('samples identical geometry at a given age regardless of frame rate',()=>{
     const render=(fps:number):number[]=>{
       const effects=new CombatEffects();effects.emit(cue('bolt',0));

@@ -43,13 +43,10 @@ export function contentValidationErrors(): string[] {
     for (const ability of creature.encounter.battleAbilities) {
       if (!COMPANION_ABILITY_IDS.has(ability.id) || seenAbilities.has(ability.id)) errors.push(`companion ability:${ability.id} is invalid or duplicated`);
       seenAbilities.add(ability.id);
-      if (!Number.isSafeInteger(ability.cooldownTurns) || ability.cooldownTurns < 0) errors.push(`companion ability:${ability.id} has invalid cooldown`);
+      if (!Number.isSafeInteger(ability.cooldownSeconds) || ability.cooldownSeconds < 0) errors.push(`companion ability:${ability.id} has invalid cooldown`);
       if (!Number.isSafeInteger(ability.unlockBondLevel) || ability.unlockBondLevel < 1) errors.push(`companion ability:${ability.id} has invalid Bond unlock`);
-      const numericValues = Object.entries(ability.effect)
-        .filter(([key]) => key !== 'kind' && key !== 'direction')
-        .map(([, value]) => value);
-      if (numericValues.some((value) => typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0)) {
-        errors.push(`companion ability:${ability.id} has an invalid effect amount`);
+      if (!Number.isSafeInteger(ability.damageMultiplierBps) || ability.damageMultiplierBps <= 0) {
+        errors.push(`companion ability:${ability.id} has an invalid attack power`);
       }
     }
   }

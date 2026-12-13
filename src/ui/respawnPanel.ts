@@ -343,9 +343,10 @@ export class RespawnPanel {
 
 function causeText(pending: PendingRespawnState): string {
   const cause = pending.cause === 'raider'
-    ? 'Raiders cut you down'
+    ? 'The Hollow cut you down'
     : pending.cause === 'creature'
       ? 'A wild creature defeated you'
+      : pending.cause === 'npc' ? 'A resident defeated you while defending themself'
       : pending.cause === 'arcane-storm'
         ? 'The Arcane Storm struck you down'
         : 'The poison fog overcame you';

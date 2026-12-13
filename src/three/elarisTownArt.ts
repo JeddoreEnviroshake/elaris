@@ -6,6 +6,7 @@ import { isWithinTownSafeZoneWorldPosition } from '../content/townDefences';
 import { townBuildingShell } from '../content/interiors';
 import { Sculpt, type Point } from './characterSculpt';
 import type { QuaterniusArt } from './quaterniusArt';
+import { authoredWorldAreaByKey } from '../content/world';
 
 /** Presentation only: the existing roads turn to stone inside Elaris's gates. */
 export function isElarisStoneStreetTile(areaKey: string, x: number, z: number): boolean {
@@ -119,6 +120,12 @@ function entranceProps(parent: THREE.Group, id: TownBuildingId, side: number): v
     case 'church':
       bench(s, -side * 1.9); planter(s, side * 1.65);
       break;
+    case 'farm':
+      barrel(s,side*1.9,.48,.62);planter(s,-side*1.7);break;
+    case 'magic-shop':
+      planter(s,side*1.8);
+      for(const y of [.36,.51,.66])box(s,[-side*1.7,y,.48],[.72,.12,.55],y>.5?0x6d607e:0x54756f);
+      s.ellipsoid([-side*1.7,.87,.48],[.17,.20,.17],0xa2b8ac);break;
     case 'arena': {
       const x = side * 3.8;
       box(s, [x, .85, .7], [.13, 1.7, .13], DARK_WOOD);
@@ -176,6 +183,16 @@ function drawEmblem(c: CanvasRenderingContext2D, id: TownBuildingId): void {
     case 'arena':
       for (const a of [-.68, .68]) { c.save(); c.translate(0, 16); c.rotate(a); blade(); c.restore(); }
       break;
+    case 'farm':
+      for(const x of [-23,0,23]){
+        line([[x,54],[x,-34]]);
+        for(const y of [-28,-6,16]){
+          line([[x,y+12],[x-17,y-5]]);line([[x,y+12],[x+17,y-5]]);
+        }
+      }break;
+    case 'magic-shop':
+      c.beginPath();c.arc(-5,0,53,-Math.PI*.58,Math.PI*.58);c.quadraticCurveTo(-34,0,-5,-53);c.stroke();
+      line([[35,-55],[43,-28],[68,-20],[43,-11],[35,16],[27,-11],[4,-20],[27,-28],[35,-55]]);break;
     default: break;
   }
   c.restore();
@@ -199,24 +216,29 @@ function signTexture(building: TownBuildingDefinition, ruined: boolean): THREE.C
   do { c.font = `bold ${size--}px Georgia, serif`; } while (c.measureText(name).width > 465 && size > 24);
   c.fillText(name, 490, ruined ? 130 : 150);
   c.fillStyle = '#d1b777'; c.font = '24px Georgia, serif';
-  c.fillText(ruined ? 'RUINED' : 'E L A R I S', 490, 218);
+  c.fillText(ruined ? 'RUINED' : (authoredWorldAreaByKey(building.areaKey)?.settlementName ?? 'Elaris').toUpperCase(), 490, 218);
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4;
   return texture;
 }
 
 /** Physical facade signs survive view changes; all dressing is outside the doorway. */
 export function addElarisEntranceArt(parent: THREE.Group, building: TownBuildingDefinition, ruined: boolean, _art: QuaterniusArt): void {
-  if (building.areaKey !== '0,0') return;
   const frame = elarisEntranceFrame(building);
   const root = new THREE.Group(); root.name = `entrance-art.${building.id}`;
   root.position.set(frame.x, 0, frame.z); root.rotation.y = frame.rotation;
   parent.add(root);
   const sign = new THREE.Group(); sign.name = `building-sign.${building.id}`;
   sign.userData.buildingName = building.displayName;
-  // The tavern's diagonal porch braces hide a wall plaque; its sign stands
-  // on the street side of the porch instead.
-  const postMounted = building.id === 'arena' || building.id === 'tavern';
-  sign.position.set(frame.signSide * (building.id === 'arena' ? 2.25 : 1.7), 1.96, building.id === 'tavern' ? 1.8 : .17);
+  // Mount the tavern plaque high on the wall, above the awning and beside
+  // the porch braces. Only the arena needs a freestanding signpost.
+  const postMounted = building.id === 'arena';
+  const maraForge = building.id === 'weaponsmith' && building.areaKey === '0,0' && !ruined;
+  sign.position.set(frame.signSide * (building.id === 'arena' ? 2.25 : building.id === 'tavern' ? .7 : 1.7),
+    building.id === 'tavern' ? 2.79 : 1.96, .17);
+  if (maraForge) {
+    sign.position.set(0, 2.60, .23);
+    sign.scale.setScalar(.83);
+  }
   if (ruined) sign.rotation.z = .08;
   root.add(sign);
   const timber = new Sculpt('compact');

@@ -12,6 +12,8 @@ import { ELARIS_CAMERA_PITCH_TENTHS_RANGE, ELARIS_CAMERA_YAW_TENTHS_RANGE } from
 import { ATTRIBUTE_GAIN_FIELDS, ATTRIBUTE_LABELS } from './characterProgression';
 import { structureMaxHp } from './gameplayCommands';
 import { isBlueprintItemId } from './blueprintKnowledge';
+import { AREA_SPELL_IDS, type AreaSpellId } from '../content/spells';
+import { MAGIC_ABILITY_IDS, MAGIC_LOADOUT_SLOTS, type MagicAbility } from './magicStatus';
 import type { GameBalanceState, GameState, InventoryState, PlayerState, WildCreatureState } from './state';
 
 export interface AdminDraft {
@@ -19,6 +21,8 @@ export interface AdminDraft {
   inventory: InventoryState;
   coins: number;
   unlockedItemIds: string[];
+  /** Earned spells; granting one puts it on a free rune-bar slot. */
+  unlockedMagic: MagicAbility[];
   gameBalance: GameBalanceState;
 }
 
@@ -30,6 +34,7 @@ export function createAdminDraft(state: GameState): AdminDraft {
     inventory: state.inventory,
     coins: state.coins,
     unlockedItemIds: state.unlockedItemIds,
+    unlockedMagic: state.unlockedMagic,
     gameBalance: state.gameBalance,
   });
 }
@@ -64,6 +69,12 @@ function commitLocalAdminUpdate(state: GameState, draft: AdminDraft): void {
   state.inventory = structuredClone(draft.inventory);
   state.coins = draft.coins;
   state.unlockedItemIds = [...new Set(draft.unlockedItemIds)].sort();
+  const granted = (draft.unlockedMagic ?? state.unlockedMagic).filter(id => !state.unlockedMagic.includes(id));
+  state.unlockedMagic = MAGIC_ABILITY_IDS.filter(id => (draft.unlockedMagic ?? state.unlockedMagic).includes(id));
+  state.equippedMagic = state.equippedMagic.filter(id => state.unlockedMagic.includes(id));
+  for (const id of MAGIC_ABILITY_IDS) {
+    if (granted.includes(id) && state.equippedMagic.length < MAGIC_LOADOUT_SLOTS) state.equippedMagic.push(id);
+  }
 }
 
 function commitGameBalance(state: GameState, balance: GameBalanceState): void {
@@ -151,6 +162,8 @@ export function validateLocalAdminDraft(draft: AdminDraft): string | null {
   if (player.mana > player.maxMana) return 'Mana cannot exceed Max mana';
   if (new Set(draft.unlockedItemIds).size !== draft.unlockedItemIds.length
     || draft.unlockedItemIds.some((id) => !isBlueprintItemId(id))) return 'Blueprint selection is invalid';
+  if (draft.unlockedMagic && (new Set(draft.unlockedMagic).size !== draft.unlockedMagic.length
+    || draft.unlockedMagic.some(id => !MAGIC_ABILITY_IDS.includes(id)))) return 'Spell selection is invalid';
 
   return null;
 }
@@ -216,6 +229,22 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
       return `${label} must be a whole number of tenths of a degree from ${range.min} to ${range.max}`;
     }
   }
+  for (const [label, loadout] of [['Bare Hands', balance.hands], ['Bolt', balance.lightning], ...Object.entries(balance.tools)] as const) {
+    for (const target of STRIKE_TARGETS) {
+      if (!nonNegativeInteger(loadout?.damageMultiplierBpsByTarget?.[target])) return `${label} ${target} damage multiplier must be non-negative`;
+    }
+  }
+  const lightning = balance.lightning;
+  if (!lightning) return 'Bolt values are missing';
+  if (!nonNegativeInteger(lightning.manaCost)) return 'Bolt MP cost must be non-negative';
+  for (const key of ['cooldownTicks', 'rangePx', 'speedPxPerSecond'] as const) {
+    if (!positiveInteger(lightning[key])) return `Bolt ${key} must be positive`;
+  }
+  for (const target of STRIKE_TARGETS) {
+    if (!nonNegativeInteger(lightning.damageByTarget?.[target])) return `Bolt ${target} damage must be non-negative`;
+  }
+  const spellError = validateSpellBalance(balance.spells);
+  if (spellError) return spellError;
   if (!positiveInteger(balance.hands.actionTicks)) return 'Bare Hands action ticks must be positive';
   if (!positiveInteger(balance.hands.rangePx)) return 'Bare Hands range must be a positive whole number of pixels';
   for (const kind of RESOURCE_NODE_KINDS) {
@@ -247,7 +276,7 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
     }
   }
   for (const [label, value] of [
-    ['Raider spawn delay', raid.spawnDelaySeconds],
+    ['Hollow spawn delay', raid.spawnDelaySeconds],
     ['Grace seconds', raid.graceSeconds],
     ['Exposure damage', raid.exposureDamagePerSecond],
     ['Exposure ramp', raid.exposureRampPerSecond],
@@ -258,13 +287,13 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
   // Only the raid night spawns raiders, so its own length is what the warning
   // window has to fit inside — a short fog night can no longer forbid a long one.
   if (raid.spawnDelaySeconds >= raid.dangerPhaseSecondsByThreat.raid) {
-    return `Raider spawn delay must be shorter than the ${DANGER_THREAT_NAMES.raid} danger phase`;
+    return `Hollow spawn delay must be shorter than the ${DANGER_THREAT_NAMES.raid} danger phase`;
   }
   if (raid.waveBaseSize > raid.waveMaxSize) return 'Wave base size cannot exceed the maximum wave size';
   if (raid.exposureDamagePerSecond > raid.exposureMaxDamagePerSecond) {
     return 'Exposure damage cannot start above its maximum';
   }
-  if (!['purifier-first', 'purifier-last', 'nearest', 'player-first'].includes(raid.targetPriority)) return 'Raider target priority is invalid';
+  if (!['purifier-first', 'purifier-last', 'nearest', 'player-first'].includes(raid.targetPriority)) return 'Hollow target priority is invalid';
 
   const storm = balance.storm;
   if (!storm) return `${DANGER_THREAT_NAMES.storm} values are missing`;
@@ -308,7 +337,13 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
       // Zero is meaningful on both: a kind that never gives chase, and a kind
       // whose levels are cosmetic.
       ['aggro range', raider.aggroRangePx], ['Level Multiplier', raider.levelMultiplierBps],
+      ['wind-up', raider.windupTicks ?? 0], ['opening', raider.openTicks ?? 0],
     ] as const) if (!nonNegativeInteger(value)) return `${name} ${label} must be a non-negative whole number`;
+    // A wind-up as long as the cooldown would leave no gap between swings to
+    // step back in, and the telegraph would stop reading as a warning.
+    if ((raider.windupTicks ?? 0) >= raider.attackCooldownTicks) {
+      return `${name} wind-up must be shorter than its attack cooldown`;
+    }
   }
 
   const defense = balance.defense;
@@ -365,7 +400,7 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
     if (!nonNegativeInteger(blueprints.nodeTargets[kind])) return `${kind} per blueprint must be a non-negative whole number`;
   }
   for (const [label, value] of [
-    ['Raiders per blueprint', blueprints.raiderTarget],
+    ['Hollow per blueprint', blueprints.raiderTarget],
     ['Creature defeats per blueprint', blueprints.creatureTarget],
     ['Caches per storm', blueprints.stormCachesPerStorm],
     ['Blueprint fog multiplier', blueprints.fogRareMultiplierBps],
@@ -395,7 +430,7 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
   // source would silently stop producing while its counter kept resetting.
   const raiderWeightTotal = blueprints.raiderTierWeights.common
     + blueprints.raiderTierWeights.rare + blueprints.raiderTierWeights.epic;
-  if (raiderWeightTotal <= 0) return 'Raider tier weights cannot all be zero';
+  if (raiderWeightTotal <= 0) return 'Hollow tier weights cannot all be zero';
   const cacheWeightTotal = blueprints.stormCacheTierWeights.rare
     + blueprints.stormCacheTierWeights.epic + blueprints.stormCacheTierWeights.legendary;
   if (cacheWeightTotal <= 0) return 'Arcane cache tier weights cannot all be zero';
@@ -457,4 +492,37 @@ function positiveInteger(value: number): boolean {
 
 function finiteInRange(value: number, min: number, max: number): boolean {
   return Number.isFinite(value) && value >= min && value <= max;
+}
+
+const AREA_SPELL_LABELS: Readonly<Record<AreaSpellId, string>> = {
+  'chain-lightning': 'Chain Lightning', 'flame-nova': 'Flame Nova', meteor: 'Meteor',
+};
+
+/** Spells other than Bolt. Cooldowns stay at least one tick so a held button cannot cast every frame. */
+function validateSpellBalance(spells: GameBalanceState['spells'] | undefined): string | null {
+  if (!spells) return 'Spell values are missing';
+  const { fireball, levitation, shield } = spells;
+  if (!fireball || !levitation || !shield) return 'Spell values are missing';
+  for (const key of ['cooldownTicks', 'rangePx', 'speedPxPerSecond'] as const) {
+    if (!positiveInteger(fireball[key])) return `Fireball ${key} must be positive`;
+  }
+  if (!nonNegativeInteger(fireball.damagePerManaBps)) return 'Fireball damage per MP must be non-negative';
+  if (!nonNegativeInteger(levitation.manaPerSecond) || levitation.manaPerSecond > 60) return 'Levitation MP per second must be 0 to 60';
+  if (!positiveInteger(levitation.liftMilliblocks)) return 'Levitation height must be positive';
+  if (!positiveInteger(levitation.cooldownTicks)) return 'Levitation cooldown must be positive';
+  if (!nonNegativeInteger(shield.manaCost)) return 'Shield MP cost must be non-negative';
+  if (!positiveInteger(shield.durationTicks) || !positiveInteger(shield.cooldownTicks)) return 'Shield duration and cooldown must be positive';
+  for (const id of AREA_SPELL_IDS) {
+    const spell = spells.area?.[id];
+    const label = AREA_SPELL_LABELS[id];
+    if (!spell) return `${label} values are missing`;
+    for (const key of ['cooldownTicks', 'radiusPx', 'maxTargets'] as const) {
+      if (!positiveInteger(spell[key])) return `${label} ${key} must be positive`;
+    }
+    for (const key of ['manaCost', 'rangePx', 'baseDamage', 'bonusScaleBps', 'delayTicks', 'hopFalloffBps', 'burnDamage', 'burnPulses', 'stunTicks'] as const) {
+      if (!nonNegativeInteger(spell[key])) return `${label} ${key} must be non-negative`;
+    }
+    if (spell.hopFalloffBps > 10_000) return `${label} hop falloff cannot exceed 100%`;
+  }
+  return null;
 }

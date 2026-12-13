@@ -1,8 +1,9 @@
 import type { FirstPersonView } from '../three/firstPersonView';
-import { RAIL_BOTTOMS, railButton, uiButton } from './controls';
+import { uiButton } from './controls';
 
 /**
- * The first-person view's own HUD: the rail toggle, a fixed crosshair dot, the
+ * The first-person view's own HUD (first person is the standard view, with no
+ * switch to overhead): the camera-distance readout, a fixed crosshair dot, the
  * name of whatever is under it, and the second action button (inspect/repair
  * a building), which only exists in first person because world long-press does
  * not.
@@ -11,7 +12,11 @@ import { RAIL_BOTTOMS, railButton, uiButton } from './controls';
  * player's eye can rest on while the world turns around it.
  */
 export class FirstPersonHud {
-  private readonly toggleButton: HTMLButtonElement;
+  private readonly zoomReadout: HTMLDivElement;
+  private zoomReadoutTimer = 0;
+  /** The view the readout last knew, so only a real switch is announced. */
+  private shownThirdPerson: boolean | null = null;
+  private readonly unsubscribeZoom: () => void;
   private readonly crosshair: HTMLDivElement;
   private readonly targetLabel: HTMLDivElement;
   private readonly targetName: HTMLDivElement;
@@ -22,14 +27,31 @@ export class FirstPersonHud {
   private secondaryAction: (() => void) | null = null;
   private readonly unsubscribe: () => void;
 
-  constructor(parent: HTMLElement, private readonly view: FirstPersonView, onToggle: () => void) {
-    this.toggleButton = railButton('compass', 'First person', () => {
-      view.toggle();
-      onToggle();
+  constructor(parent: HTMLElement, private readonly view: FirstPersonView) {
+    // While pinching or scrolling, the distance shows for a moment so the
+    // player can tell what they settled on.
+    this.zoomReadout = document.createElement('div');
+    this.zoomReadout.dataset.cameraZoomReadout = '';
+    this.zoomReadout.setAttribute('role', 'status');
+    Object.assign(this.zoomReadout.style, {
+      position: 'absolute',
+      left: '50%',
+      top: 'calc(50% - 46px)',
+      transform: 'translateX(-50%)',
+      padding: '3px 10px',
+      borderRadius: '6px',
+      background: 'rgba(20,30,24,0.72)',
+      color: '#f5ecd6',
+      font: '600 12px system-ui, sans-serif',
+      whiteSpace: 'nowrap',
+      pointerEvents: 'none',
+      zIndex: '9',
+      display: 'none',
+    } satisfies Partial<CSSStyleDeclaration>);
+    parent.appendChild(this.zoomReadout);
+    this.unsubscribeZoom = view.onZoom((distance) => {
+      if (view.thirdPerson) this.showReadout(`Camera distance ${distance.toFixed(1)}`);
     });
-    this.toggleButton.dataset.viewToggle = '';
-    this.toggleButton.style.bottom = RAIL_BOTTOMS.view;
-    parent.appendChild(this.toggleButton);
 
     this.crosshair = document.createElement('div');
     this.crosshair.dataset.firstPersonCrosshair = '';
@@ -96,16 +118,26 @@ export class FirstPersonHud {
     this.secondaryButton.dataset.firstPersonSecondary = '';
     Object.assign(this.secondaryButton.style, {
       position: 'absolute',
-      right: 'calc(env(safe-area-inset-right) + 96px)',
-      bottom: 'calc(env(safe-area-inset-bottom) + 40px)',
+      // Its own slot directly above the action button: the thumb cluster is
+      // action + spell side by side on the bottom row, this on the row above.
+      // Fixed width so a long label wraps instead of growing sideways.
+      right: 'calc(env(safe-area-inset-right) + 18px)',
+      bottom: 'calc(env(safe-area-inset-bottom) + 94px)',
+      width: '72px',
       minWidth: '72px',
+      height: '48px',
+      padding: '2px 4px',
+      fontSize: '12px',
+      lineHeight: '1.15',
+      whiteSpace: 'normal',
+      overflow: 'hidden',
       zIndex: '11',
       display: 'none',
     } satisfies Partial<CSSStyleDeclaration>);
     parent.appendChild(this.secondaryButton);
 
-    this.unsubscribe = view.onChange(() => this.syncToggle());
-    this.syncToggle();
+    this.unsubscribe = view.onChange(() => this.syncView());
+    this.syncView();
   }
 
   /** Show or hide the first-person furniture; called every frame by WorldScene. */
@@ -139,16 +171,26 @@ export class FirstPersonHud {
     this.secondaryButton.style.display = showSecondary ? 'block' : 'none';
   }
 
-  private syncToggle(): void {
-    const firstPerson = this.view.requested === 'first-person';
-    this.toggleButton.setAttribute('aria-pressed', String(firstPerson));
-    const text = this.toggleButton.lastElementChild;
-    if (text) text.textContent = firstPerson ? 'Overhead' : 'First person';
+  private showReadout(text: string): void {
+    this.zoomReadout.textContent = text;
+    this.zoomReadout.style.display = 'block';
+    window.clearTimeout(this.zoomReadoutTimer);
+    this.zoomReadoutTimer = window.setTimeout(() => { this.zoomReadout.style.display = 'none'; }, 1400);
+  }
+
+  private syncView(): void {
+    // Zoom crosses between first and third person; say which view landed.
+    if (this.shownThirdPerson !== null && this.shownThirdPerson !== this.view.thirdPerson) {
+      this.showReadout(this.view.thirdPerson ? `Third person · ${this.view.thirdPersonZoom.toFixed(1)}` : 'First person');
+    }
+    this.shownThirdPerson = this.view.thirdPerson;
   }
 
   destroy(): void {
     this.unsubscribe();
-    this.toggleButton.remove();
+    this.unsubscribeZoom();
+    window.clearTimeout(this.zoomReadoutTimer);
+    this.zoomReadout.remove();
     this.crosshair.remove();
     this.targetLabel.remove();
     this.secondaryButton.remove();

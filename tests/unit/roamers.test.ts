@@ -78,19 +78,40 @@ describe('roaming hostiles', () => {
     expect(roamer.x).toBe(startX);
   });
 
-  it('walks home instead of chasing past its leash', () => {
+  it.each([false, true])('chases beyond home until the player escapes (guard: %s)', (guard) => {
     const state = inTheWild();
-    const leash = state.gameBalance.defense.roamerLeashTiles * TILE_SIZE;
-    // Dragged far from home but standing right on the player: the leash has to
-    // win, or one roamer could be walked across the entire map.
-    const roamer = addRoamer(state, state.player.x + 8, state.player.y);
-    roamer.homeX = Math.round(state.player.x + leash + 6 * TILE_SIZE);
-    roamer.homeY = Math.round(state.player.y);
-    const distanceHome = Math.abs(roamer.x - roamer.homeX);
-
+    const leash = (guard ? state.gameBalance.outlands.guardLeashTiles
+      : state.gameBalance.defense.roamerLeashTiles) * TILE_SIZE;
+    const roamer = addRoamer(state, state.player.x + 4 * TILE_SIZE, state.player.y);
+    if (guard) roamer.siteId = 'test-site';
+    roamer.homeX = roamer.x + leash + 6 * TILE_SIZE;
     advanceRoamers(state);
+    expect(roamer.chasingPlayer).toBe(true);
 
-    expect(Math.abs(roamer.x - roamer.homeX)).toBeLessThan(distanceHome);
+    // Detection starts the chase; the larger escape distance sustains it.
+    const gap = state.gameBalance.raiders.drifter.aggroRangePx + 1;
+    expect(gap).toBeLessThan(leash);
+    state.player.x = roamer.x - gap;
+    const before = roamer.x;
+    advanceRoamers(state);
+    expect(roamer.x).toBeLessThan(before);
+    expect(roamer.chasingPlayer).toBe(true);
+
+    state.player.x = roamer.x - leash;
+    advanceRoamers(state);
+    expect(roamer.chasingPlayer).toBe(true);
+    state.player.x = roamer.x - leash - 1;
+    const returnFrom = roamer.x;
+    advanceRoamers(state);
+    expect(roamer.chasingPlayer).toBe(false);
+    expect(roamer.x).toBeGreaterThan(returnFrom);
+
+    // Once disengaged, escape range alone cannot restart the chase.
+    state.player.x = roamer.x - gap;
+    const returning = roamer.x;
+    advanceRoamers(state);
+    expect(roamer.chasingPlayer).toBe(false);
+    expect(roamer.x).toBeGreaterThan(returning);
   });
 
   it('leaves buildings alone', () => {

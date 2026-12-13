@@ -1,10 +1,14 @@
 import { TILE_SIZE } from '../config/platform';
 import { siteKind } from '../content/sites';
 import {
+  siteById,
   currentSiteProgress, cyclesUntilRestock, isSiteDiscovered, liveAreaSites, type SiteDefinition,
 } from '../simulation/sites';
 import type { GameState } from '../simulation/state';
 import type { CompassTarget } from './compass';
+import { restorationWaypoints } from '../simulation/restoration';
+import { lyraMissionTarget } from '../simulation/npcQuestLocations';
+import { LYRA_SHOP_REBUILD, LYRA_SHOP_RETURN, LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
 
 /** One container as the renderer and HUD see it. */
 export interface SiteContainerView {
@@ -84,6 +88,17 @@ export function compassTargets(state: GameState): CompassTarget[] {
   const targets: CompassTarget[] = siteViewsForArea(state)
     .filter((view) => view.discovered)
     .map((view) => ({ id: view.id, kind: 'site' as const, label: `${view.label} · ${view.status}`, x: view.x, y: view.y }));
+  for (const [index, quest] of restorationWaypoints(state).entries()) targets.push({ id: `resident-chapter-${index}`, kind: 'quest', label: quest.label, x: (quest.tileX + .5) * TILE_SIZE, y: (quest.tileY + .5) * TILE_SIZE });
+  const lyraStep = state.elementalTemples.lyraStep;
+  const lyraStepId = LYRA_TEMPLE_STEPS[lyraStep]?.id;
+  if (lyraStepId === LYRA_SHOP_REBUILD || lyraStepId === LYRA_SHOP_RETURN) {
+    const target = lyraMissionTarget(state, lyraStep);
+    if (target?.areaKey === state.currentArea.key) targets.push({ id: lyraStepId, kind: 'quest', label: target.label,
+      x: (target.tileX + .5) * TILE_SIZE, y: (target.tileY + .5) * TILE_SIZE });
+  }
+  for (const target of commissionSiteTargets(state)) {
+    if (target.areaKey === state.currentArea.key) targets.push({ id: `commission-${target.key}`, kind: 'quest', label: target.label, x: target.x, y: target.y });
+  }
   const cache = state.deathCache;
   if (cache && cache.areaKey === state.currentArea.key) {
     targets.push({ id: cache.id, kind: 'cache', label: 'Your cache', x: cache.x, y: cache.y });
@@ -101,5 +116,18 @@ export function compassTargets(state: GameState): CompassTarget[] {
     }
   }
   if (bed) targets.push(bed);
+  return targets;
+}
+
+/** Where each active site commission points, in any area: for the compass and the world map. */
+export function commissionSiteTargets(state: GameState): Array<{ key: string; areaKey: string; label: string; x: number; y: number }> {
+  const targets: Array<{ key: string; areaKey: string; label: string; x: number; y: number }> = [];
+  for (const commission of state.commissions.active) {
+    if (!commission.siteId || commission.progress >= commission.target) continue;
+    const site = siteById(state.seed, commission.siteId);
+    if (!site) continue;
+    const label = commission.type === 'recover' ? 'Commission · strongbox' : 'Commission · survey';
+    targets.push({ key: commission.key, areaKey: site.areaKey, label, x: site.x, y: site.y });
+  }
   return targets;
 }

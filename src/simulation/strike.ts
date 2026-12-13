@@ -123,10 +123,20 @@ export function attributeStrikeBonus(state: GameState, target: StrikeTarget): nu
   return kind === 'staff' ? magicDamageBonus(state) : meleeDamageBonus(state);
 }
 
+/** Round once at the HP boundary; a positive hit always deals at least one HP. */
+export function multipliedDamage(damage: number, multiplierBps: number): number {
+  return damage > 0 && multiplierBps > 0 ? Math.max(1, Math.round(damage * multiplierBps / 10_000)) : 0;
+}
+
+export function strikeDamageMultiplier(state: GameState, target: StrikeTarget): number {
+  const tool = equippedStrikeTool(state);
+  return (tool ? state.gameBalance.tools[tool.definitionId] : state.gameBalance.hands).damageMultiplierBpsByTarget[target];
+}
+
 /** Base damage a loadout deals to a target kind; zero means ineligible. */
 export function baseStrikeDamage(state: GameState, target: StrikeTarget): number {
   const tool = equippedStrikeTool(state);
-  if (!tool) return state.gameBalance.hands.damageByTarget[target] ?? 0;
+  if (!tool) return state.gameBalance.hands.damageMultiplierBpsByTarget[target] > 0 ? state.gameBalance.hands.damageByTarget[target] : 0;
   return gameToolDefinition(state, tool.definitionId).baseDamageByTarget[target] ?? 0;
 }
 
@@ -168,10 +178,10 @@ export function strikeProfile(
   const base = definition
     ? definition.baseDamageByTarget[target] ?? 0
     : state.gameBalance.hands.damageByTarget[target] ?? 0;
-  const damage = base > 0
+  const damage = multipliedDamage(base > 0
     ? base + (tool ? tool.powerRank * TOOL_POWER_PER_RANK : 0)
       + attributeStrikeBonus(state, target) + (options.bonusDamage ?? 0)
-    : 0;
+    : 0, strikeDamageMultiplier(state, target));
 
   // Only a connected, eligible hit wears a tool: hardness × per-target wear,
   // never less than one so an off-primary swing always costs something.

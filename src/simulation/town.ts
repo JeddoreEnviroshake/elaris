@@ -1,6 +1,5 @@
 import { TILE_SIZE } from '../config/platform';
 import {
-  interiorDefinitionById,
   isInsideTownShell,
   shellDoorstep,
   townBuildingShell,
@@ -8,12 +7,13 @@ import {
   type TownBuildingShell,
 } from '../content/interiors';
 import {
-  isRuinedTownBuilding,
   townBuildingsInArea,
   type TownBuildingDefinition,
 } from '../content/townBuildings';
 import { isWithinTownSafeZoneWorldPosition, townFenceBlocksWorldMove } from '../content/townDefences';
-import { hasElarisFallen, isElarisSanctuary } from './elarisFall';
+import { elarisProtectionHolds, isTownBuildingStanding, isElarisSanctuary } from './elarisFall';
+import type { ProtectionId } from '../content/elarisProtections';
+import { npcTownInterior } from './npcPresence';
 import type { Facing, GameState } from './state';
 
 /*
@@ -68,7 +68,7 @@ export function townBuildingContaining(areaKey: string, x: number, y: number): T
 export function townBuildingAroundPlayer(state: GameState): TownBuildingDefinition | null {
   const building = townBuildingContaining(state.currentArea.key, state.player.x, state.player.y);
   if (!building) return null;
-  return isRuinedTownBuilding(building, hasElarisFallen(state)) ? null : building;
+  return npcTownInterior(state, building) ? building : null;
 }
 
 /**
@@ -77,7 +77,8 @@ export function townBuildingAroundPlayer(state: GameState): TownBuildingDefiniti
  * under a roof. A collapsed ruin offers no cover.
  */
 export function isPlayerInsideTownBuilding(state: GameState): boolean {
-  return townBuildingAroundPlayer(state) !== null;
+  const building = townBuildingContaining(state.currentArea.key, state.player.x, state.player.y);
+  return building !== null && isTownBuildingStanding(state, building);
 }
 
 /**
@@ -88,11 +89,11 @@ export function isPlayerInsideTownBuilding(state: GameState): boolean {
 export function isTownPositionBlocked(state: GameState, x: number, y: number): boolean {
   const buildings = townBuildingsInArea(state.currentArea.key);
   if (buildings.length === 0) return false;
-  let fallen: boolean | null = null;
   for (const building of buildings) {
     if (!footprintContains(building, x, y)) continue;
-    fallen ??= hasElarisFallen(state);
-    const interior = isRuinedTownBuilding(building, fallen) ? null : interiorDefinitionById(building.interiorId);
+    // A district building is an outline until the ledger completes it: nothing to bump into.
+    if (building.district && !isTownBuildingStanding(state, building)) continue;
+    const interior = npcTownInterior(state, building);
     const local = localPoint(building, x, y);
     if (townShellBlocks(townShellFor(building), interior, local.x, local.y)) return true;
   }
@@ -100,13 +101,18 @@ export function isTownPositionBlocked(state: GameState, x: number, y: number): b
 }
 
 /**
- * Elaris protection supplied by the municipal fence and purifiers. It lasts
- * exactly as long as the town does: once Elaris falls the fence is breached and
- * the purifiers are cold, so the ground inside the old perimeter is as exposed
- * as any other field.
+ * Inside the Elaris perimeter while all three of its protections hold. Once
+ * Elaris falls the fence is breached, the Great Purifier is cold and the Ward
+ * is shattered; each comes back with its own reunion project
+ * (elaris-protections-plan.md), and `isInsideElarisProtection` asks for one.
  */
 export function isElarisTownSafeZone(state: GameState): boolean {
   return isElarisSanctuary(state) && isWithinTownSafeZoneWorldPosition(state.player.x, state.player.y);
+}
+
+/** The player stands inside the perimeter and that one protection holds. */
+export function isInsideElarisProtection(state: GameState, id: ProtectionId): boolean {
+  return elarisProtectionHolds(state, id) && isWithinTownSafeZoneWorldPosition(state.player.x, state.player.y);
 }
 
 /**
@@ -124,11 +130,12 @@ export function resolveTownMovement(
   const stuck = isTownPositionBlocked(state, currentX, currentY);
   let x = currentX;
   let y = currentY;
-  // The breached fence of a fallen Elaris stops nobody.
+  // The breached fence of a fallen Elaris stops nobody until the walls are rebuilt.
+  const walls = elarisProtectionHolds(state, 'walls');
   if ((stuck || !isTownPositionBlocked(state, nextX, currentY))
-    && (!isElarisSanctuary(state) || !townFenceBlocksWorldMove(currentX, currentY, nextX, currentY))) x = nextX;
+    && (!walls || !townFenceBlocksWorldMove(currentX, currentY, nextX, currentY))) x = nextX;
   if ((stuck || !isTownPositionBlocked(state, x, nextY))
-    && (!isElarisSanctuary(state) || !townFenceBlocksWorldMove(x, currentY, x, nextY))) y = nextY;
+    && (!walls || !townFenceBlocksWorldMove(x, currentY, x, nextY))) y = nextY;
   return { x, y };
 }
 

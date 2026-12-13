@@ -1,3 +1,5 @@
+import { EquipmentPanel, type EquipmentPanelActions } from './equipmentPanel';
+import { equipmentDefinition, EQUIPMENT_SLOT_LABELS } from '../content/equipment';
 import { isHotbarItem } from '../simulation/hotbarItems';
 import { BAG_ITEM_LABELS, INVENTORY_SLOTS, toolDefinition } from '../config/balance';
 import { nextRepairCost, usedInventorySlots } from '../simulation/gameplayCommands';
@@ -7,8 +9,11 @@ import { canAffordCost, stockedCostText } from './costs';
 import { RAIL_BOTTOMS, div, railButton, uiButton, wireDisclosure } from './controls';
 import { durabilityColor, inventorySlotEntries } from './inventorySlots';
 import { createUiIcon, setUiIcon, type UiIconName } from './icons';
+import { characterPortrait } from './portraits';
+import { createGraphicsControl } from './graphicsControl';
+import { createSoundControl } from './soundControl';
 
-export interface InventoryPanelActions {
+export interface InventoryPanelActions extends EquipmentPanelActions {
   /** A tool cell was tapped; equipping stays explicit. */
   onEquipTool: (toolId: string) => void;
   /** Restore a worn tool to full, charged at the same price the Craft panel used. */
@@ -28,18 +33,17 @@ export interface InventoryPanelActions {
   /** Drop the whole selected resource stack into the world. */
   onDropStack: (resource: ResourceId, stackIndex: number) => void;
   /** File a carried blueprint at a workbench, making it permanent. */
-  onRegisterBlueprint?: (instanceId: string) => void;
   /** Put a carried blueprint on the ground — a trade handoff, or shedding heat. */
   onDropBlueprint?: (instanceId: string) => void;
-  /** Break a carried blueprint down for Draft Parchment, at a workbench. */
-  onScrapBlueprint?: (instanceId: string) => void;
   /** The panel opened; the scene closes competing panels (craft/build). */
   onOpened: () => void;
   /** Save this world and return to the device's world list. */
   onQuitToMenu?: () => void | Promise<void>;
+  /** Durably save this world right now; resolves to the message to show. */
+  onSaveNow?: () => Promise<string>;
 }
 
-export type MenuTabId = 'bag' | 'craft' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden';
+export type MenuTabId = 'settings' | 'codex' | 'bag' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration' | 'magic';
 
 interface MenuTab {
   label:string;
@@ -48,9 +52,13 @@ interface MenuTab {
   onActivate: (() => void) | undefined;
 }
 
-const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'blueprints', 'quests', 'creatures', 'character', 'shelter', 'paddock', 'supply-run', 'garden'];
+const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'build', 'blueprints', 'magic', 'quests', 'restoration', 'creatures', 'codex', 'character', 'shelter', 'paddock', 'supply-run', 'garden', 'settings'];
 const TAB_ART:Record<MenuTabId,{icon:UiIconName;description:string}>={
-  bag:{icon:'bag',description:'Equipment & supplies'},craft:{icon:'craft',description:'Make something lasting'},
+  settings:{icon:'gear',description:'Graphics & device preferences'},
+  codex:{icon:'quest',description:'Discoveries, uses & creature foods'},
+  restoration:{icon:'shelter',description:'Bring the people of Elaris home'},
+  magic:{icon:'staff',description:'Spells, ranks, paths & glyphs'},
+  bag:{icon:'bag',description:'Equipment & supplies'},craft:{icon:'craft',description:'Tools, equipment & supplies'},build:{icon:'build',description:'Structures, furniture & workstations'},
   blueprints:{icon:'blueprint',description:'Your collected knowledge'},quests:{icon:'quest',description:'Stories worth following'},
   creatures:{icon:'creature',description:'Wild hearts, shared paths'},character:{icon:'character',description:'Grow into your journey'},
   shelter:{icon:'shelter',description:'A place to weather the fog'},paddock:{icon:'creature',description:'A home for your companions'},
@@ -59,6 +67,8 @@ const TAB_ART:Record<MenuTabId,{icon:UiIconName;description:string}>={
 const RESOURCE_ART:Partial<Record<ResourceId,UiIconName>>={wood:'wood',stone:'stone',fiber:'fiber',berry:'berry',
   'iron-ore':'ore','iron-ingot':'ingot',arrow:'arrow','taming-snare':'snare','reinforced-snare':'snare','cloth-mask':'mask',
   'draft-parchment':'blueprint'};
+
+const MENU_REOPEN_GUARD_MS=450;
 
 /**
  * Shared gameplay menu: a Menu toggle plus a centered, tabbed panel whose Bag
@@ -81,15 +91,22 @@ export class InventoryPanel {
   private readonly backdrop:HTMLDivElement;
   private readonly subtitle:HTMLDivElement;
   private readonly headerActions: HTMLDivElement;
+  private readonly identityLevel:HTMLSpanElement;
+  private readonly identityCoins:HTMLSpanElement;
+  private readonly location:HTMLSpanElement;
   private activeTab: MenuTabId = 'bag';
+  /** The tap that closes the menu must never land on the Menu toggle beneath it and reopen it. */
+  private toggleBlockedUntil = 0;
   private actionOverlay: HTMLDivElement | null = null;
   private inventorySignature='';
+  private readonly equipmentPanel: EquipmentPanel;
 
   constructor(
     parent: HTMLElement,
     private readonly state: GameState,
     private readonly actions: InventoryPanelActions,
   ) {
+    this.equipmentPanel = new EquipmentPanel(state, actions);
     this.root = div({ position: 'absolute', inset: '0', pointerEvents: 'none', zIndex: '13' });
     this.backdrop=div({position:'absolute',inset:'0',display:'none',pointerEvents:'auto'});
     this.backdrop.className='elaris-menu-backdrop';
@@ -97,6 +114,7 @@ export class InventoryPanel {
 
     this.menuButton = railButton('bag', 'Menu', () => this.toggle());
     this.menuButton.style.bottom = RAIL_BOTTOMS.menu;
+    this.menuButton.dataset.gameplayMenuButton = '';
 
     this.panel = div({
       position: 'absolute',
@@ -129,7 +147,7 @@ export class InventoryPanel {
 
     const header = div({ display: 'flex', alignItems: 'center', gap: '10px' });
     header.className='elaris-menu-header';
-    const crest=createUiIcon('crest',36);crest.classList.add('elaris-journal-crest');
+    const crest=characterPortrait('player',62);crest.className='elaris-journal-avatar';
     const identity=div({minWidth:'0',flex:'1'});
     const overline=div({});overline.className='elaris-menu-overline';overline.textContent='Elaris · Field journal';
     this.heading = document.createElement('h1');
@@ -145,7 +163,13 @@ export class InventoryPanel {
     Object.assign(close.style, { minHeight: '44px', background: 'rgba(30,48,37,0.94)' });
     this.headerActions = div({ display: 'flex', alignItems: 'center', gap: '8px', alignSelf: 'flex-start' });
     this.headerActions.append(close);
-    header.append(crest,identity,this.headerActions);
+    const status=div({});status.className='elaris-journal-status';status.setAttribute('role','group');status.setAttribute('aria-label','Character summary');
+    const level=document.createElement('span'),coins=document.createElement('span');
+    this.identityLevel=document.createElement('span');this.identityCoins=document.createElement('span');
+    level.append(createUiIcon('crest',15),this.identityLevel);coins.dataset.menuGold = '';
+    coins.append(createUiIcon('coin',20),this.identityCoins);
+    identity.append(coins);
+    status.append(level);header.append(crest,identity,status,this.headerActions);
 
     this.tabs = div({
       display: 'flex',
@@ -181,17 +205,40 @@ export class InventoryPanel {
 
     this.bagContent.append(bagSummary,this.grid);
     const footer=div({});footer.className='elaris-menu-footer';
-    const motto=document.createElement('span');motto.textContent='A world to wander. A place to belong.';
+    const motto=document.createElement('span');motto.className='elaris-menu-location';this.location=document.createElement('span');
+    motto.append(createUiIcon('compass',14),this.location);
     const hint=document.createElement('span');hint.className='elaris-menu-key-hint';hint.textContent='Arrow keys · Browse     Esc · Return';
     footer.append(motto,hint);
+    const footerActions=div({display:'flex',alignItems:'center',gap:'8px'});
+    if (this.actions.onSaveNow) {
+      const save = uiButton('Save', () => {
+        if (save.disabled) return;
+        save.disabled = true; save.textContent = 'Saving…';
+        void this.actions.onSaveNow!().then(message => {
+          save.textContent = message;
+          window.setTimeout(() => { save.textContent = 'Save'; save.disabled = false; }, 1_400);
+        });
+      });
+      save.dataset.menuSave = '';
+      footerActions.append(save);
+    }
     if (this.actions.onQuitToMenu) {
       const quit = uiButton('Quit to Menu', () => { void this.actions.onQuitToMenu?.(); });
-      hint.replaceWith(quit);
+      footerActions.append(quit);
     }
+    if (footerActions.childElementCount) hint.replaceWith(footerActions);
     this.panel.append(header, this.tabs, this.bagContent,footer);
     this.root.append(this.menuButton,this.backdrop,this.panel);
     parent.appendChild(this.root);
     this.registerTab('bag', 'Bag', this.bagContent, () => this.refresh());
+    const settings = div({});
+    const graphicsHeading = document.createElement('h2'); graphicsHeading.textContent = 'Graphics';
+    const graphicsHint = document.createElement('p');
+    graphicsHint.textContent = 'Automatic chooses Performance when software rendering is detected. Choose Performance on slower computers for a softer world image, simpler effects and up to 30 FPS. Interface text, controls and gameplay stay the same.';
+    Object.assign(graphicsHint.style, { lineHeight: '1.6', maxWidth: '520px' });
+    const soundHeading = document.createElement('h2'); soundHeading.textContent = 'Sound';
+    settings.append(soundHeading, createSoundControl(), graphicsHeading, createGraphicsControl(), graphicsHint);
+    this.registerTab('settings', 'Settings', settings);
   }
 
   get open(): boolean {
@@ -204,6 +251,7 @@ export class InventoryPanel {
   }
 
   toggle(): void {
+    if (!this.open && performance.now() < this.toggleBlockedUntil) return;
     if (this.open) this.close();
     else {
       this.openTab(this.activeTab);
@@ -217,11 +265,18 @@ export class InventoryPanel {
     this.backdrop.style.display='none';
     document.documentElement.classList.remove('elaris-journal-open');
     this.menuButton.setAttribute('aria-expanded', 'false');
-    if(wasOpen)this.menuButton.focus({preventScroll:true});
+    if(wasOpen){
+      // Close sits over the top-right Menu toggle; swallow the rest of this tap (and a ghost click) so it only closes.
+      this.toggleBlockedUntil=performance.now()+MENU_REOPEN_GUARD_MS;
+      this.menuButton.style.pointerEvents='none';
+      window.setTimeout(()=>{this.menuButton.style.pointerEvents='auto';},MENU_REOPEN_GUARD_MS);
+      this.menuButton.focus({preventScroll:true});
+    }
   }
 
   /** Add one of the existing gameplay panels to the shared menu popup. */
   registerTab(id: MenuTabId, label: string, content: HTMLElement, onActivate?: () => void): void {
+    if (id === 'character') content.prepend(this.equipmentPanel.root);
     const button = uiButton(label, () => this.openTab(id));
     button.dataset.menuTab=id;
     const copy=div({});copy.className='elaris-menu-nav-copy';
@@ -280,6 +335,7 @@ export class InventoryPanel {
     this.menuButton.setAttribute('aria-expanded', 'true');
     this.heading.textContent = next.label;
     this.subtitle.textContent=TAB_ART[id].description;
+    this.refreshIdentity();
     this.slotCount.style.display = id === 'bag' ? '' : 'none';
     for (const [tabId, tab] of this.tabViews) {
       const selected = tabId === id;
@@ -290,6 +346,7 @@ export class InventoryPanel {
       tab.button.style.borderColor = selected ? '#ffe08a' : 'rgba(255,255,255,0.16)';
     }
     next.button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    this.equipmentPanel.refresh();
     next.onActivate?.();
     if(!wasOpen)next.button.focus({preventScroll:true});
   }
@@ -321,13 +378,27 @@ export class InventoryPanel {
     }
   };
 
+  private refreshIdentity():void {
+    const level=`Level ${this.state.player.level}`,coins=`Gold ${this.state.coins.toLocaleString('en-US')}`;
+    const location=`${this.state.currentArea.name} · ${Math.floor(this.state.player.x/16)}, ${Math.floor(this.state.player.y/16)}`;
+    if(this.identityLevel.textContent!==level)this.identityLevel.textContent=level;
+    if(this.identityCoins.textContent!==coins)this.identityCoins.textContent=coins;
+    if(this.location.textContent!==location)this.location.textContent=location;
+  }
+
   /** Rebuild the grid from state; cheap at INVENTORY_SLOTS cells. */
   refresh(): void {
+    this.equipmentPanel.refresh();
     if (!this.open) return;
+    this.refreshIdentity();
     const currentWeight = bagWeightHundredths(this.state);
     const capacity = effectiveBagCapacityHundredths(this.state);
-    this.slotCount.textContent = `${usedInventorySlots(this.state)}/${INVENTORY_SLOTS} slots · Weight ${formatWeight(currentWeight)}/${formatWeight(capacity)}`;
-    this.slotCount.style.color = isBagOverweight(this.state) ? '#ff9b7b' : '';
+    const summary = `${usedInventorySlots(this.state)}/${INVENTORY_SLOTS} slots · Weight ${formatWeight(currentWeight)}/${formatWeight(capacity)}`;
+    if (this.slotCount.textContent !== summary) {
+      this.slotCount.textContent = summary;
+      this.slotCount.style.color = isBagOverweight(this.state) ? '#ff9b7b' : '';
+      this.slotCount.style.setProperty('--weight', Math.min(100,100*currentWeight/Math.max(1,capacity))+'%');
+    }
     const entries=inventorySlotEntries(this.state);
     const signature=JSON.stringify([entries,entries.map(entry=>entry.kind==='resource'?bagItemWeightHundredths(this.state,entry.resource):0)]);
     if(signature===this.inventorySignature)return;
@@ -337,6 +408,7 @@ export class InventoryPanel {
       if (entry.kind === 'resource') {
         const cell = this.cell('button') as HTMLButtonElement;
         cell.dataset.itemKind='resource';
+        cell.dataset.resource=entry.resource;
         const icon=createUiIcon(RESOURCE_ART[entry.resource]??'bag',32);
         cell.setAttribute('aria-label', `${BAG_ITEM_LABELS[entry.resource]} stack, ${entry.amount}`);
         cell.addEventListener('click', (event) => {
@@ -350,6 +422,18 @@ export class InventoryPanel {
         amount.textContent = `×${entry.amount} · Weight ${formatWeight(totalWeight)}`;
         name.className='elaris-slot-name';amount.className='elaris-slot-amount';
         cell.append(icon,name, amount);
+      } else if (entry.kind === 'equipment') {
+        const definition = equipmentDefinition(entry.item.definitionId);
+        const cell = this.cell('button') as HTMLButtonElement;
+        cell.dataset.itemKind = 'equipment';
+        cell.dataset.quality = definition.quality;
+        cell.setAttribute('aria-label', `${definition.name}, ${EQUIPMENT_SLOT_LABELS[definition.slot]}, ${definition.quality}`);
+        cell.style.borderColor = definition.quality === 'rare' ? '#b99be4' : definition.quality === 'uncommon' ? '#91bd83' : '#a2ab93';
+        const icon = createUiIcon('character', 32);
+        const name = div({ fontSize: '12px', fontWeight: '600' }); name.textContent = definition.name;
+        const hint = div({ fontSize: '10px', opacity: '0.8' }); hint.textContent = `${EQUIPMENT_SLOT_LABELS[definition.slot]} · Compare / equip`;
+        cell.append(icon, name, hint);
+        cell.addEventListener('click', () => { this.equipmentPanel.selectItem(entry.item); this.openTab('character'); });
       } else if (entry.kind === 'blueprint') {
         // Unregistered, so it reads as cargo rather than as knowledge: the
         // name is plain, and the cell says what it is still waiting for.
@@ -549,7 +633,7 @@ export class InventoryPanel {
   }
 
   /**
-   * Register, or put it down. Dropping is a real choice rather than a mistake:
+   * Put it down. Registering and scrapping live in the Workbench menu. Dropping is a real choice rather than a mistake:
    * it is how a trade is handed over, and how a player sheds the raider heat
    * when a run home has stopped being survivable.
    */
@@ -573,19 +657,9 @@ export class InventoryPanel {
     title.textContent = name;
     title.style.textTransform = 'capitalize';
     const note = div({ marginTop: '6px', fontSize: '12px', opacity: '0.8' });
-    note.textContent = 'Unregistered. Raiders are drawn to it until it is filed at a workbench. '
-      + 'Registering and scrapping both need a workbench; Tavi buys it anywhere.';
+    note.textContent = 'Unregistered. The Hollow are drawn to it until it is filed at a workbench. '
+      + 'Open a Workbench to register or scrap it. Tavi buys it anywhere.';
     const actions = div({ display: 'grid', gap: '9px', marginTop: '14px' });
-    const register = uiButton(`Register ${name}`, () => {
-      this.closeItemActions();
-      this.actions.onRegisterBlueprint?.(instanceId);
-    });
-    register.style.background = '#2f5f3f';
-    const scrap = uiButton('Scrap for Draft Parchment', () => {
-      this.closeItemActions();
-      this.actions.onScrapBlueprint?.(instanceId);
-    });
-    scrap.style.background = '#5a4a2a';
     const drop = uiButton('Drop', () => {
       this.closeItemActions();
       this.actions.onDropBlueprint?.(instanceId);
@@ -593,13 +667,13 @@ export class InventoryPanel {
     drop.dataset.tone='danger';
     drop.style.background = '#71392f';
     const cancel = uiButton('Cancel', () => this.closeItemActions());
-    actions.append(register, scrap, drop, cancel);
+    actions.append(drop, cancel);
     card.append(title, note, actions);
     overlay.appendChild(card);
     overlay.addEventListener('click', (event) => { if (event.target === overlay) this.closeItemActions(); });
     this.panel.appendChild(overlay);
     this.actionOverlay = overlay;
-    ([register,scrap,drop].find(button=>!button.disabled)??cancel).focus();
+    drop.focus();
   }
 
   private showSplitPrompt(card: HTMLDivElement, resource: ResourceId, stackIndex: number, amount: number): void {

@@ -10,10 +10,12 @@ import {
 } from '../../src/simulation/commands';
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
-import { staminaRegeneration } from '../../src/simulation/characterProgression';
+import { sprintResumeStamina, staminaRegeneration } from '../../src/simulation/characterProgression';
 import { beginPlayerDefeat } from '../../src/simulation/survivalCycle';
 import { provokeCreature } from '../../src/simulation/creatureCombat';
 import { newWildCreature } from '../../src/simulation/worldGeneration';
+import { describeArea, saveCurrentArea } from '../../src/simulation/areas';
+import { terrainAtWithBuildings } from '../../src/simulation/landscape';
 
 const SEED = 1234;
 const tileCentre = (tile: number) => tile * TILE_SIZE + TILE_SIZE / 2;
@@ -155,6 +157,70 @@ describe('free movement', () => {
     state.player.y = tileCentre(41);
     run(state, hold(0, -1), 40);
     expect(state.player.y).toBe(tileCentre(40));
+  });
+
+  it('crosses water while levitating and can leave the water after landing', () => {
+    const state = createInitialState(SEED);
+    state.player.x = tileCentre(40);
+    state.player.y = tileCentre(40);
+    state.buildings = [{ id: 'water', definitionId: 'water', tileX: 41, tileY: 40 }];
+    state.levitationPaidUntilTick = state.tick + 60;
+    run(state, hold(1, 0), 10);
+    expect(Math.floor(state.player.x / TILE_SIZE)).toBe(41);
+    state.levitationPaidUntilTick = 0;
+    run(state, hold(1, 0), 30);
+    expect(state.player.x).toBeGreaterThan(tileCentre(42));
+  });
+
+  it('still respects two-block walls while levitating, but floats over a single block', () => {
+    const state = createInitialState(SEED);
+    state.player.x = tileCentre(40);
+    state.player.y = tileCentre(40);
+    state.levitationPaidUntilTick = state.tick + 600;
+    state.buildings = [
+      { id: 'wall', definitionId: 'wood-wall', tileX: 40, tileY: 40, boundaryEdge: 'east' },
+      { id: 'wall-2', definitionId: 'wood-wall', tileX: 40, tileY: 40, boundaryEdge: 'east', wallLevel: 1 },
+    ];
+    run(state, hold(1, 0), 60);
+    expect(state.player.x).toBeLessThan(41 * TILE_SIZE);
+    state.buildings = [{ id: 'wall', definitionId: 'wood-wall', tileX: 40, tileY: 40, boundaryEdge: 'east' }];
+    run(state, hold(1, 0), 60);
+    expect(state.player.x).toBeGreaterThan(41 * TILE_SIZE);
+  });
+
+  it.each(['shallow-water', 'deep-water'] as const)('levitates across natural %s', (kind) => {
+    const state = createInitialState(SEED);
+    state.buildings = [];
+    let start: { x: number; y: number } | undefined;
+    for (let y = 2; y < 150 && !start; y++) {
+      for (let x = 2; x < 150; x++) {
+        if ([0, 1].every(dx => terrainAtWithBuildings(SEED, state.currentArea, [], x + dx, y) === kind)) {
+          start = { x: tileCentre(x), y: tileCentre(y) }; break;
+        }
+      }
+    }
+    expect(start).toBeDefined();
+    Object.assign(state.player, start);
+    state.levitationPaidUntilTick = state.tick + 60;
+    run(state, hold(1, 0), 15);
+    expect(state.player.x).toBeGreaterThan(start!.x + TILE_SIZE);
+  });
+
+  it('crosses an area boundary into water only while levitating', () => {
+    const state = createInitialState(SEED);
+    const origin = state.currentArea;
+    state.currentArea = describeArea(SEED, 1, 0);
+    state.buildings = [0, 1].map(tileX => ({ id: `water-${tileX}`, definitionId: 'water', tileX, tileY: 40 }));
+    saveCurrentArea(state);
+    state.currentArea = origin;
+    state.buildings = [];
+    state.player.x = WORLD_PX - 5;
+    state.player.y = tileCentre(40);
+    run(state, hold(1, 0), 10);
+    expect(state.currentArea.x).toBe(0);
+    state.levitationPaidUntilTick = state.tick + 60;
+    run(state, hold(1, 0), 10);
+    expect(state.currentArea.x).toBe(1);
   });
 
   it('never tunnels through a fence edge, even sprinting through a long tick', () => {
@@ -441,6 +507,31 @@ describe('sprint and stamina', () => {
     run(tired, hold(1, 0, { sprint: true }), 30);
     expect(tired.player.x).toBe(walk.player.x);
     expect(tired.player.stamina).toBe(0);
+  });
+
+  it('stays winded after emptying the bar until a quarter of it recovers', () => {
+    const state = createInitialState(SEED);
+    const movement = createGridMovementState();
+    moveToOpenGround(state);
+    const cost = state.gameBalance.characterDefaults.sprintStaminaPerSecond;
+    const resume = sprintResumeStamina(state);
+    expect(resume).toBe(Math.max(cost, Math.ceil(state.player.maxStamina / 4)));
+    state.player.stamina = cost;
+    const right = hold(1, 0, { sprint: true });
+    // One paid second empties the bar and leaves the player winded.
+    for (let tick = 0; tick < 60; tick += 1) stepMovement(state, right, 16, movement);
+    stepMovement(state, right, 16, movement);
+    expect(movement.winded).toBe(true);
+    // Enough for one more second is not enough to resume.
+    expect(resume - 1).toBeGreaterThanOrEqual(cost);
+    state.player.stamina = resume - 1;
+    stepMovement(state, right, 16, movement);
+    expect(movement.winded).toBe(true);
+    expect(movement.sprintTicks).toBe(0);
+    state.player.stamina = resume;
+    stepMovement(state, right, 16, movement);
+    expect(movement.winded).toBe(false);
+    expect(movement.sprintTicks).toBe(1);
   });
 
   it('does not spend sprint stamina while standing still', () => {

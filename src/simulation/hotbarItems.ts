@@ -11,6 +11,8 @@
  * The aim arrives from the presentation layer as a whole-number direction
  * (any length; it is normalised here), so nothing fractional reaches state.
  */
+import { isPotionId, TOWN_SUPPLY_IDS, type PotionId } from '../content/townSupplies';
+import { drinkPotion } from './townServices';
 import { CREATURE_DEFINITIONS } from '../content/creatures';
 import { isOpeningTuftle } from '../content/onboarding';
 import { OFFER_RANGE_PX, SNARE_THROW_RANGE_PX } from '../config/balance';
@@ -33,8 +35,10 @@ export const FOOD_ITEM_IDS: readonly ResourceId[] = [
   ...new Set<ResourceId>(['berry', ...CREATURE_DEFINITIONS.map((definition) => definition.tame.favourite)]),
 ];
 
-/** Items that can sit on the hotbar and be used from it. */
-export const HOTBAR_ITEM_IDS: readonly ResourceId[] = [...SNARE_ITEM_IDS, ...FOOD_ITEM_IDS];
+const POTION_IDS: readonly PotionId[] = TOWN_SUPPLY_IDS.filter(isPotionId);
+
+/** Items that can sit on the hotbar and be used from it. Potions are drunk, never thrown. */
+export const HOTBAR_ITEM_IDS: readonly ResourceId[] = [...SNARE_ITEM_IDS, ...FOOD_ITEM_IDS, ...POTION_IDS];
 
 export function isHotbarItem(resource: ResourceId): boolean {
   return HOTBAR_ITEM_IDS.includes(resource);
@@ -119,6 +123,7 @@ export function useHotbarItem(state: GameState, item: ResourceId, aim: HotbarAim
   if (state.inventory[item] <= 0) return { ok: false, message: `No ${item} left` };
   if (isSnareItem(item)) return throwSnare(state, item, aim);
   if (FOOD_ITEM_IDS.includes(item)) return feed(state, item, aim);
+  if (isPotionId(item)) return drinkPotion(state, item);
   return { ok: false, message: 'That cannot be used from the hotbar' };
 }
 

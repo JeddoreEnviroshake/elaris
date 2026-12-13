@@ -1,4 +1,6 @@
 import { adminMenuEnabled } from '../config/adminAccess';
+import { MAGIC_ABILITIES, magicAbility } from '../simulation/magicStatus';
+import { AREA_SPELLS, AREA_SPELL_IDS } from '../content/spells';
 import {
   AREA_THEME_IDS,
   BAG_ITEM_IDS, BAG_ITEM_LABELS, BAG_WEIGHT_SCALE, RESOURCE_NODE_KINDS, STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, TICKS_PER_SECOND,
@@ -44,13 +46,15 @@ export interface AdminSystemControls {
   resetGame?: () => void | Promise<void>;
   /** Save and close the current local session. */
   quitToMenu?: () => void | Promise<void>;
+  /** Durably save the open world now; resolves to a short result label. */
+  saveNow?: () => Promise<string>;
 }
 
 const GATHERABLE_RESOURCE_IDS: readonly GatherableResourceId[] = ['wood', 'stone', 'fiber', 'iron-ore', 'iron-ingot'];
 const TARGET_LABELS: Readonly<Record<StrikeTarget, string>> = {
   tree: 'Tree → wood', stone: 'Stone → stone', metal: 'Metal → iron ore',
   plant: 'Plant → fiber', 'berry-bush': 'Berry Bush → fiber + berries',
-  raider: 'Raider (combat)', creature: 'Wild Creature (combat)',
+  raider: 'Hollow (combat)', creature: 'Wild Creature (combat)',
   structure: 'Structure (walls, facilities)',
 };
 
@@ -152,6 +156,11 @@ export class AdminPanel {
     this.pushButton.style.fontWeight = '700';
     const footer = div({ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', borderTop: '1px solid rgba(255,255,255,0.12)', background: 'rgba(15,31,22,0.98)' });
     footer.append(this.status, reset, this.pushButton);
+    // Hooks for the short-landscape layout in hudLayout.css, where the whole
+    // panel scrolls as one so the editor is not squeezed into a sliver.
+    this.panel.dataset.adminPanel = '';
+    this.content.dataset.adminContent = '';
+    footer.dataset.adminFooter = '';
     this.panel.append(header, this.systemBar, nav, this.content, footer);
     // Peeking hides everything but the camera sliders so the angle can be judged
     // against the live world instead of a menu.
@@ -498,6 +507,17 @@ export class AdminPanel {
     }
     this.content.appendChild(unlocks);
 
+    this.content.append(this.heading('Known spells'));
+    const spells = this.grid();
+    for (const ability of MAGIC_ABILITIES) {
+      spells.appendChild(this.checkboxField(ability.label, this.draft.unlockedMagic.includes(ability.id), (checked) => {
+        this.draft.unlockedMagic = checked
+          ? [...new Set([...this.draft.unlockedMagic, ability.id])]
+          : this.draft.unlockedMagic.filter((candidate) => candidate !== ability.id);
+      }));
+    }
+    this.content.appendChild(spells);
+
     this.renderResetGame();
   }
 
@@ -626,14 +646,31 @@ export class AdminPanel {
     }
     this.content.appendChild(tiers);
 
+    const damageHelp = div({ margin: '12px 0', fontSize: '12px', lineHeight: '1.5' });
+    damageHelp.textContent = 'Damage = (target base + stat and equipment bonuses) × damage multiplier. '
+      + 'Use 1 for normal damage, 1.5 for 50% more, 2 for double, or 0.25 for a quarter. '
+      + 'Zero disables that target. Damage rounds to whole HP, with a minimum of 1 for an enabled hit. '
+      + 'Bow shots use Your shot damage as their base.';
+    this.content.append(damageHelp, this.heading('Bolt'));
+    const lightning = this.draft.gameBalance.lightning;
+    const spell = this.details('Bolt', `${lightning.manaCost} MP per shot`);
+    const spellBody = spell.querySelector('[data-body]')!;
+    spellBody.append(
+      this.numberField('MP per shot', lightning.manaCost, v => { lightning.manaCost = v; }, 0),
+      this.numberField('Shot cooldown (ticks, lower is faster)', lightning.cooldownTicks, v => { lightning.cooldownTicks = v; }, 1),
+      this.numberField('Range (pixels)', lightning.rangePx, v => { lightning.rangePx = v; }, 1),
+      this.numberField('Bolt speed (pixels per second)', lightning.speedPxPerSecond, v => { lightning.speedPxPerSecond = v; }, 1),
+    );
+    for (const target of STRIKE_TARGETS) spellBody.appendChild(this.damageTargetEditor(target, lightning));
+    this.content.appendChild(spell);
+    this.renderSpellValues();
+
     this.content.append(this.heading('Bare Hands'));
     const hands = this.details('Bare Hands', `Speed ${this.draft.gameBalance.hands.actionTicks} ticks`);
     const handBody = hands.querySelector('[data-body]')!;
     handBody.appendChild(this.numberField('Action ticks (lower is faster)', this.draft.gameBalance.hands.actionTicks, (v) => { this.draft.gameBalance.hands.actionTicks = v; }, 1));
     handBody.appendChild(this.numberField('Range (pixels)', this.draft.gameBalance.hands.rangePx, (v) => { this.draft.gameBalance.hands.rangePx = v; }, 1));
-    for (const kind of STRIKE_TARGETS) handBody.appendChild(this.targetEditor(kind, this.draft.gameBalance.hands.damageByTarget[kind], 0, (damage) => {
-      this.draft.gameBalance.hands.damageByTarget[kind] = damage;
-    }, false));
+    for (const kind of STRIKE_TARGETS) handBody.appendChild(this.damageTargetEditor(kind, this.draft.gameBalance.hands));
     this.content.appendChild(hands);
 
     // Base tiers first, then one heading per variant grade. Variants all carry
@@ -678,11 +715,8 @@ export class AdminPanel {
         const costs = this.grid();
         for (const resource of GATHERABLE_RESOURCE_IDS) costs.appendChild(this.numberField(this.pretty(resource), editable.craftCost[resource], (v) => { editable.craftCost[resource] = v; }, 0));
         body.appendChild(costs);
-        body.appendChild(this.subheading('Valid objects, damage & target wear'));
-        for (const kind of STRIKE_TARGETS) body.appendChild(this.targetEditor(
-          kind, editable.damageByTarget[kind], editable.wearMultiplierByTarget[kind],
-          (damage, wear) => { editable.damageByTarget[kind] = damage; editable.wearMultiplierByTarget[kind] = wear; },
-        ));
+        body.appendChild(this.subheading('Valid objects, damage multipliers & target wear'));
+        for (const kind of STRIKE_TARGETS) body.appendChild(this.damageTargetEditor(kind, editable, definition.kind === 'bow' ? this.draft.gameBalance.defense.playerShotDamage : undefined));
         this.content.appendChild(details);
       }
     }
@@ -693,6 +727,79 @@ export class AdminPanel {
    * sentence the character sheet shows the player, and that sentence is built
    * from these values, so the promise and the simulation cannot disagree.
    */
+  /**
+   * Every spell but Bolt (which sits just above with its per-target damage).
+   * Times are ticks (60 = one second) and distances pixels, like Bolt, so the
+   * saved document stays whole-numbered; each summary shows the friendly form.
+   */
+  private renderSpellValues(): void {
+    const spells = this.draft.gameBalance.spells;
+    this.content.append(this.heading('Spells'));
+    const help = div({ margin: '6px 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
+    help.textContent = `60 ticks = 1 second; one tile is ${TILE_SIZE}px; one block of height is 1000. `
+      + 'Area spell damage = base damage + Magic bonus × bonus scale (1 = the full Magic bonus). '
+      + 'Burn deals its damage once every half second for the given number of pulses; 0 switches burn or stun off. '
+      + 'Changes apply to the next cast.';
+    this.content.appendChild(help);
+    const seconds = (ticks: number) => `${Math.round(ticks / 6) / 10}s`;
+
+    const { fireball, levitation, shield } = spells;
+    const fire = this.details('Fireball', `all MP × ${fireball.damagePerManaBps / 10_000} damage · ${seconds(fireball.cooldownTicks)} cooldown`);
+    fire.querySelector('[data-body]')!.appendChild(this.gridOf(
+      this.scaledField('Damage per MP spent', fireball.damagePerManaBps, 10_000, v => { fireball.damagePerManaBps = v; }, 0),
+      this.numberField('Cooldown (ticks)', fireball.cooldownTicks, v => { fireball.cooldownTicks = v; }, 1),
+      this.numberField('Range (pixels)', fireball.rangePx, v => { fireball.rangePx = v; }, 1),
+      this.numberField('Speed (pixels per second)', fireball.speedPxPerSecond, v => { fireball.speedPxPerSecond = v; }, 1),
+    ));
+
+    const lev = this.details('Levitation', `${levitation.manaPerSecond} MP/s · ${levitation.liftMilliblocks / 1000} blocks up`);
+    lev.querySelector('[data-body]')!.appendChild(this.gridOf(
+      this.numberField('MP per second (0 = free, max 60)', levitation.manaPerSecond, v => { levitation.manaPerSecond = v; }, 0, 60),
+      this.scaledField('Float height (blocks)', levitation.liftMilliblocks, 1000, v => { levitation.liftMilliblocks = v; }, 0.001),
+      this.numberField('Toggle cooldown (ticks)', levitation.cooldownTicks, v => { levitation.cooldownTicks = v; }, 1),
+    ));
+
+    const guard = this.details('Shield', `${shield.manaCost} MP · ${seconds(shield.durationTicks)} invincible`);
+    guard.querySelector('[data-body]')!.appendChild(this.gridOf(
+      this.numberField('MP cost', shield.manaCost, v => { shield.manaCost = v; }, 0),
+      this.numberField('Duration (ticks)', shield.durationTicks, v => { shield.durationTicks = v; }, 1),
+      this.numberField('Cooldown (ticks)', shield.cooldownTicks, v => { shield.cooldownTicks = v; }, 1),
+    ));
+    this.content.append(fire, lev, guard);
+
+    for (const id of AREA_SPELL_IDS) {
+      const spell = spells.area[id];
+      const shape = AREA_SPELLS[id].shape;
+      const label = magicAbility(id).label;
+      const details = this.details(label, `${spell.manaCost} MP · ${spell.baseDamage} base damage · ${seconds(spell.cooldownTicks)} cooldown`);
+      const fields = [
+        this.numberField('MP cost', spell.manaCost, v => { spell.manaCost = v; }, 0),
+        this.numberField('Cooldown (ticks)', spell.cooldownTicks, v => { spell.cooldownTicks = v; }, 1),
+        this.numberField('Base damage', spell.baseDamage, v => { spell.baseDamage = v; }, 0),
+        this.scaledField('Magic bonus scale', spell.bonusScaleBps, 10_000, v => { spell.bonusScaleBps = v; }, 0),
+        this.numberField('Max targets', spell.maxTargets, v => { spell.maxTargets = v; }, 1),
+      ];
+      if (shape !== 'self') fields.push(this.numberField(shape === 'chain' ? 'Range to first target (pixels)' : 'Cast range (pixels)', spell.rangePx, v => { spell.rangePx = v; }, 0));
+      fields.push(this.numberField(shape === 'chain' ? 'Hop distance (pixels)' : 'Blast radius (pixels)', spell.radiusPx, v => { spell.radiusPx = v; }, 1));
+      if (shape === 'chain') fields.push(this.scaledField('Damage kept per hop (%)', spell.hopFalloffBps, 100, v => { spell.hopFalloffBps = v; }, 0));
+      if (shape === 'ground') fields.push(this.numberField('Impact delay (ticks)', spell.delayTicks, v => { spell.delayTicks = v; }, 0));
+      // Chains stun; novas and meteors burn. A field the shape never reads stays hidden.
+      if (shape === 'chain') fields.push(this.numberField('Stun (ticks)', spell.stunTicks, v => { spell.stunTicks = v; }, 0));
+      else fields.push(
+        this.numberField('Burn damage per pulse', spell.burnDamage, v => { spell.burnDamage = v; }, 0),
+        this.numberField('Burn pulses (half seconds)', spell.burnPulses, v => { spell.burnPulses = v; }, 0),
+      );
+      details.querySelector('[data-body]')!.appendChild(this.gridOf(...fields));
+      this.content.appendChild(details);
+    }
+  }
+
+  private gridOf(...fields: HTMLElement[]): HTMLDivElement {
+    const grid = this.grid();
+    grid.append(...fields);
+    return grid;
+  }
+
   private renderAttributeGainValues(): void {
     const gains = this.draft.gameBalance.attributeGains;
     this.content.append(this.heading('Per attribute point'));
@@ -799,7 +906,7 @@ export class AdminPanel {
     const refreshBands = (): void => {
       bands.textContent = [
         ...RESOURCE_NODE_KINDS.map((kind) => `${TARGET_LABELS[kind]} ${band(blueprints.nodeTargets[kind])}`),
-        `raiders ${band(blueprints.raiderTarget)}`,
+        `Hollow ${band(blueprints.raiderTarget)}`,
         `creatures ${band(blueprints.creatureTarget)}`,
       ].join(' · ');
     };
@@ -810,7 +917,7 @@ export class AdminPanel {
         (v) => { blueprints.nodeTargets[kind] = v; refreshBands(); },
         0,
       )),
-      this.numberField('Raiders per blueprint', blueprints.raiderTarget, (v) => { blueprints.raiderTarget = v; refreshBands(); }, 0),
+      this.numberField('Hollow per blueprint', blueprints.raiderTarget, (v) => { blueprints.raiderTarget = v; refreshBands(); }, 0),
       this.numberField('Creature defeats per blueprint', blueprints.creatureTarget, (v) => { blueprints.creatureTarget = v; refreshBands(); }, 0),
       this.numberField('Jitter (basis points)', blueprints.jitterBps, (v) => { blueprints.jitterBps = v; refreshBands(); }, 0, 10_000),
     );
@@ -820,7 +927,7 @@ export class AdminPanel {
     this.content.appendChild(this.subheading('Rarity by region'));
     const rarityHelp = div({ margin: '0 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
     rarityHelp.textContent = 'Odds a node find comes out Rare rather than Common, in basis points where 100 is 1%. '
-      + 'Gathering never produces better than Rare however these are set — Epic comes from raiders and creatures, '
+      + 'Gathering never produces better than Rare however these are set — Epic comes from the Hollow and creatures, '
       + 'Legendary only from arcane storm caches. Poison fog multiplies the region value up to the maximum.';
     this.content.appendChild(rarityHelp);
     const rarity = this.grid();
@@ -864,9 +971,9 @@ export class AdminPanel {
     const raiderWeights = blueprints.raiderTierWeights;
     const cacheWeights = blueprints.stormCacheTierWeights;
     weights.append(
-      this.numberField('Raider · Common weight', raiderWeights.common, (v) => { raiderWeights.common = v; }, 0),
-      this.numberField('Raider · Rare weight', raiderWeights.rare, (v) => { raiderWeights.rare = v; }, 0),
-      this.numberField('Raider · Epic weight', raiderWeights.epic, (v) => { raiderWeights.epic = v; }, 0),
+      this.numberField('Hollow · Common weight', raiderWeights.common, (v) => { raiderWeights.common = v; }, 0),
+      this.numberField('Hollow · Rare weight', raiderWeights.rare, (v) => { raiderWeights.rare = v; }, 0),
+      this.numberField('Hollow · Epic weight', raiderWeights.epic, (v) => { raiderWeights.epic = v; }, 0),
       this.numberField('Arcane cache · Rare weight', cacheWeights.rare, (v) => { cacheWeights.rare = v; }, 0),
       this.numberField('Arcane cache · Epic weight', cacheWeights.epic, (v) => { cacheWeights.epic = v; }, 0),
       this.numberField('Arcane cache · Legendary weight', cacheWeights.legendary, (v) => { cacheWeights.legendary = v; }, 0),
@@ -948,7 +1055,7 @@ export class AdminPanel {
     const timing = this.grid();
     timing.append(
       this.numberField('Safe phase (seconds)', raid.safePhaseSeconds, (v) => { raid.safePhaseSeconds = v; }, 1),
-      this.numberField('Raider spawn delay (seconds)', raid.spawnDelaySeconds, (v) => { raid.spawnDelaySeconds = v; }, 0),
+      this.numberField('Hollow spawn delay (seconds)', raid.spawnDelaySeconds, (v) => { raid.spawnDelaySeconds = v; }, 0),
       this.numberField('Grace before exposure (seconds)', raid.graceSeconds, (v) => { raid.graceSeconds = v; }, 0),
       this.numberField('Exposure HP/s at first', raid.exposureDamagePerSecond, (v) => { raid.exposureDamagePerSecond = v; }, 0),
       this.numberField('Exposure ramp HP/s', raid.exposureRampPerSecond, (v) => { raid.exposureRampPerSecond = v; }, 0),
@@ -959,9 +1066,9 @@ export class AdminPanel {
     this.content.appendChild(this.subheading('Wave size'));
     const wave = this.grid();
     wave.append(
-      this.numberField('Raiders in the first wave', raid.waveBaseSize, (v) => { raid.waveBaseSize = v; }, 1),
-      this.numberField('Maximum raiders per wave', raid.waveMaxSize, (v) => { raid.waveMaxSize = v; }, 1),
-      this.numberField('Extra raiders per cycle (tenths)', raid.waveGrowthTenths, (v) => { raid.waveGrowthTenths = v; }, 0),
+      this.numberField('Hollow in the first wave', raid.waveBaseSize, (v) => { raid.waveBaseSize = v; }, 1),
+      this.numberField('Maximum regular Hollow per wave', raid.waveMaxSize, (v) => { raid.waveMaxSize = v; }, 1),
+      this.numberField('Extra Hollow per cycle (tenths)', raid.waveGrowthTenths, (v) => { raid.waveGrowthTenths = v; }, 0),
       this.numberField('Extra per Homestead Rating (tenths)', raid.waveRatingTenths, (v) => { raid.waveRatingTenths = v; }, 0),
       this.selectField('Target priority', raid.targetPriority, ['purifier-last', 'purifier-first', 'nearest', 'player-first'], (v) => {
         raid.targetPriority = v as RaidTargetPriority;
@@ -971,7 +1078,7 @@ export class AdminPanel {
 
     this.renderArcaneStormValues();
 
-    this.content.append(this.heading('Raiders'));
+    this.content.append(this.heading('The Hollow'));
     for (const definition of RAIDER_DEFINITIONS) {
       const editable = this.draft.gameBalance.raiders[definition.kindId];
       const details = this.details(definition.displayName, `${editable.maxHp} HP · ${editable.damage} damage`);
@@ -982,7 +1089,9 @@ export class AdminPanel {
       // doing the arithmetic to find out that 250 was a typo for 2500.
       const refresh = (): void => {
         const bps = editable.levelMultiplierBps;
+        const windup = editable.windupTicks ?? definition.windupTicks ?? 0;
         note.textContent = `Hits about every ${(editable.attackCooldownTicks / TICKS_PER_SECOND).toFixed(1)}s`
+          + (windup > 0 ? ` · winds up for ${(windup / TICKS_PER_SECOND).toFixed(2)}s` : ' · hits without warning')
           + ` · ${Math.floor(editable.damage * editable.wallDamagePercent / 100)} damage against walls`
           + ` · worth ${raiderBounty(editable)} coins`
           + ` · chases from ${(editable.aggroRangePx / TILE_SIZE).toFixed(1)} tiles`
@@ -997,6 +1106,9 @@ export class AdminPanel {
         this.numberField('Damage per hit', editable.damage, (v) => { editable.damage = v; refresh(); }, 0),
         this.numberField('Damage to you', editable.playerDamage, (v) => { editable.playerDamage = v; refresh(); }, 0),
         this.numberField('Attack cooldown (ticks)', editable.attackCooldownTicks, (v) => { editable.attackCooldownTicks = v; refresh(); }, 1),
+        // Shown with the shipped value when an older save has none stored.
+        this.numberField('Wind-up before a hit (ticks, 0 = instant)', editable.windupTicks ?? definition.windupTicks ?? 0, (v) => { editable.windupTicks = v; refresh(); }, 0),
+        this.numberField('Open after a dodge (ticks)', editable.openTicks ?? definition.openTicks ?? 0, (v) => { editable.openTicks = v; refresh(); }, 0),
         this.numberField('Wall damage (%)', editable.wallDamagePercent, (v) => { editable.wallDamagePercent = v; refresh(); }, 0),
         this.numberField('First raid it appears', editable.unlockCycle, (v) => { editable.unlockCycle = v; }, 0),
         this.numberField('Aggro range (px, 0 = never)', editable.aggroRangePx, (v) => { editable.aggroRangePx = v; refresh(); }, 0),
@@ -1019,7 +1131,7 @@ export class AdminPanel {
       this.numberField('Turret shots when away', defense.turretAbsentRoundShots, (v) => { defense.turretAbsentRoundShots = v; }, 0),
       this.numberField('Your shot damage', defense.playerShotDamage, (v) => { defense.playerShotDamage = v; }, 0),
       this.numberField('Your shot cooldown (ticks)', defense.playerShotCooldownTicks, (v) => { defense.playerShotCooldownTicks = v; }, 1),
-      this.numberField('Raider aggro range (tiles)', defense.raiderAggroRangeTiles, (v) => { defense.raiderAggroRangeTiles = v; }, 1),
+      this.numberField('Hollow detection range (tiles)', defense.raiderAggroRangeTiles, (v) => { defense.raiderAggroRangeTiles = v; }, 1),
       this.numberField('Roamer leash (tiles)', defense.roamerLeashTiles, (v) => { defense.roamerLeashTiles = v; }, 1),
       this.numberField('Roamers per area', defense.roamersPerArea, (v) => { defense.roamersPerArea = v; }, 0),
       this.numberField('Roamer respawn (ticks)', defense.roamerRespawnTicks, (v) => { defense.roamerRespawnTicks = v; }, 1),
@@ -1059,7 +1171,7 @@ export class AdminPanel {
     const summary = div({ margin: '8px 0 0', opacity: '0.72', fontSize: '12px', lineHeight: '1.45' });
     help.textContent = 'Levels come from distance, never from your character level: every band of tiles out from '
       + 'the middle of an area adds one, and every ring of areas away from home adds more on top. '
-      + 'A creature or raider is stamped with its level when it spawns and keeps it — changing these '
+      + 'A creature or Hollow keeps the level it spawned with. Changing these values '
       + 'values re-ranks what generates next, not what is already standing in the world.';
     this.content.appendChild(help);
 
@@ -1137,23 +1249,40 @@ export class AdminPanel {
     }
   }
 
+  private damageTargetEditor(
+    kind: StrikeTarget,
+    loadout: { damageByTarget: Record<StrikeTarget, number>; damageMultiplierBpsByTarget: Record<StrikeTarget, number>; wearMultiplierByTarget?: Record<StrikeTarget, number> },
+    shotBase?: number,
+  ): HTMLElement {
+    const base = loadout.damageByTarget[kind];
+    return this.targetEditor(kind, base > 0 ? loadout.damageMultiplierBpsByTarget[kind] : 0,
+      loadout.wearMultiplierByTarget?.[kind] ?? 0, (multiplier, wear) => {
+        loadout.damageMultiplierBpsByTarget[kind] = multiplier;
+        if (multiplier > 0 && loadout.damageByTarget[kind] === 0) {
+          loadout.damageByTarget[kind] = Math.max(1, ...Object.values(loadout.damageByTarget));
+        }
+        if (loadout.wearMultiplierByTarget) loadout.wearMultiplierByTarget[kind] = wear;
+      }, !!loadout.wearMultiplierByTarget, shotBase ?? (base || Math.max(1, ...Object.values(loadout.damageByTarget))));
+  }
+
   private targetEditor(
     kind: StrikeTarget,
     initialDamage: number,
     initialWear: number,
     set: (damage: number, wear: number) => void,
     showWear = true,
+    baseDamage = 1,
   ): HTMLElement {
     const row = div({ display: 'grid', gridTemplateColumns: 'minmax(145px, 1.2fr) 1fr 1fr', gap: '8px', alignItems: 'end', marginTop: '8px', padding: '9px', borderRadius: '9px', background: 'rgba(255,255,255,0.045)' });
     let damage = initialDamage; let wear = initialWear;
     const enabled = this.checkboxField(TARGET_LABELS[kind], damage > 0, (checked) => {
-      damage = checked ? Math.max(1, damage) : 0;
+      damage = checked ? Math.max(10_000, damage) : 0;
       if (checked) wear = Math.max(1, wear);
-      damageInput.value = String(damage); wearInput.value = String(wear);
+      damageInput.value = String(damage / 10_000); wearInput.value = String(wear);
       damageInput.disabled = !checked; wearInput.disabled = !checked || !showWear;
       set(damage, wear);
     });
-    const damageField = this.numberField('Damage', damage, (v) => { damage = v; set(damage, wear); }, 0);
+    const damageField = this.scaledField(`Damage multiplier (base ${baseDamage})`, damage, 10_000, (v) => { damage = v; set(damage, wear); });
     const damageInput = damageField.querySelector('input')!;
     const wearField = this.numberField('Wear multiplier', wear, (v) => { wear = v; set(damage, wear); }, 0);
     const wearInput = wearField.querySelector('input')!;

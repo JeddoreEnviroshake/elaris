@@ -1,10 +1,12 @@
 import {expect,test} from '@playwright/test';
+import type {Mesh} from 'three';
 import type {GameState,OwnedCreatureState} from '../../src/simulation/state';
 import type {PlayerRig,CreatureRig} from '../../src/three/characterRigs';
 import {openApp,waitForDebugHandles} from './app';
 
 type Debug={__game:{scene:{getScene(key:string):{state:GameState;scene:{pause():void};snapRenderPoseToState():void;performContextAction():void}}};
-  __renderer3d:{playerRig:PlayerRig;mountRig:CreatureRig|null;creatureRigs:Map<string,CreatureRig>}};
+  __renderer3d:{playerRig:PlayerRig;mountRig:CreatureRig|null;creatureRigs:Map<string,CreatureRig>;
+    magicShield:Mesh;thirdPersonFrame:boolean}};
 
 test('locomotion bends the ranger knees while moving and settles when released',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
@@ -63,4 +65,60 @@ test('gathering from a mount keeps the seated legs and animates the upper body',
     return r.playerRig.root.userData.animationMotion==='gather'&&r.mountRig?.speciesId==='glade-stag'
       &&Math.abs(r.playerRig.joints.leftLeg.rotation.x+.8)<.05;
   }),{timeout:15_000}).toBe(true);
+});
+
+test('the third-person Shield encloses the player on foot and on a Glade Stag', async ({page}, testInfo) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('elaris.testViewMode', 'first-person');
+    localStorage.setItem('elaris.thirdPerson', '1');
+  });
+  await openApp(page, 'render=3d', 40_000);
+  await waitForDebugHandles(page);
+  await page.evaluate(() => {
+    const scene = (globalThis as unknown as Debug).__game.scene.getScene('world');
+    scene.state.magicShieldUntilTick = scene.state.tick + 60 * 60;
+  });
+
+  async function shieldFit(species: 'glade-stag' | null): Promise<number> {
+    return page.evaluate(expectedMount => {
+      const {thirdPersonFrame, magicShield, playerRig, mountRig} = (globalThis as unknown as Debug).__renderer3d;
+      if (!thirdPersonFrame || !magicShield.visible || (mountRig?.speciesId ?? null) !== expectedMount) return 2;
+      magicShield.updateWorldMatrix(true, false);
+      const intoShield = magicShield.matrixWorld.clone().invert();
+      const vertex = magicShield.position.clone();
+      let farthest = 0;
+      for (const root of mountRig ? [playerRig.root, mountRig.root] : [playerRig.root]) {
+        root.updateWorldMatrix(true, true);
+        root.traverseVisible(part => {
+          const mesh = part as Mesh;
+          if (!mesh.isMesh) return;
+          const positions = mesh.geometry.getAttribute('position');
+          const transform = intoShield.clone().multiply(mesh.matrixWorld);
+          for (let i = 0; i < positions.count; i++) {
+            const distance = vertex.fromBufferAttribute(positions, i).applyMatrix4(transform).length();
+            farthest = Math.max(farthest, distance);
+          }
+        });
+      }
+      return farthest;
+    }, species);
+  }
+
+  // Vertices are in unit-sphere coordinates. Leave clearance for its faceted surface.
+  await expect.poll(() => shieldFit(null)).toBeLessThan(.98);
+  await page.screenshot({path: testInfo.outputPath('shield-on-foot.png')});
+  const stag: OwnedCreatureState = {id:'shield-stag', speciesId:'glade-stag', name:'Fern', role:'follow',
+    assignment:null, worksiteId:null, nextWorkTick:0, bondXp:0, selectedBattleAbilityId:'glade-stag-forward'};
+  await page.evaluate(mount => (globalThis as unknown as Debug).__game.scene.getScene('world').state.ownedCreatures.push(mount), stag);
+  await expect.poll(() => shieldFit('glade-stag')).toBeLessThan(.98);
+  await page.screenshot({path: testInfo.outputPath('shield-on-stag.png')});
+  await page.evaluate(() => {
+    (globalThis as unknown as Debug).__game.scene.getScene('world').state.ownedCreatures = [];
+  });
+  await expect.poll(() => shieldFit(null)).toBeLessThan(.98);
+  await page.evaluate(() => {
+    (globalThis as unknown as Debug).__game.scene.getScene('world').state.magicShieldUntilTick = 0;
+  });
+  await expect.poll(() => page.evaluate(() =>
+    (globalThis as unknown as Debug).__renderer3d.magicShield.visible)).toBe(false);
 });

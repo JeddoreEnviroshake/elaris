@@ -1,4 +1,13 @@
+import { RESIDENT_CHAPTERS } from './residentRestoration';
+import type { NpcId } from './npcs';
+import { LYRA_ELARIS, LYRA_SHOP_REBUILD, LYRA_TEMPLE_STEPS, lyraTempleChapterOpen } from './lyraTempleChapter';
 import { CRAFTABLE_TOOL_DEFINITIONS, TOOL_DEFINITIONS } from '../config/balance';
+import { MARA_CHAPTER_STEPS, MARA_STAGES } from './restoration';
+import { maraChapterStepAt, protectionChapterOpen, protectionChapterStepAt, residentChapterStepAt } from '../simulation/restoration';
+import { PROTECTION_CHAPTERS } from './elarisProtections';
+import { lyraMissionObjective, lyraMissionTarget } from '../simulation/npcQuestLocations';
+import { hasElarisFallen } from '../simulation/elarisFall';
+import { hollowEvidenceQuests } from './hollowQuestEvidence';
 import { BUILDABLES, buildableById } from './buildingParts';
 import { COMPANION_ABILITIES, creatureBondLevel } from './companionAbilities';
 import { CREATURE_DEFINITIONS } from './creatures';
@@ -30,6 +39,9 @@ export type QuestReward = {
 };
 
 export interface QuestDefinition {
+  requiredNpc?: NpcId;
+  ghostPlayable?: boolean;
+  destination?: (state: GameState) => { areaKey: string; label: string } | null;
   id: QuestId;
   title: string;
   category: QuestCategory;
@@ -39,6 +51,7 @@ export interface QuestDefinition {
   locationLabel?: string;
   objective: (state: GameState) => string;
   complete: (state: GameState) => boolean;
+  available?: (state: GameState) => boolean;
   reward?: QuestReward;
 }
 
@@ -56,6 +69,12 @@ export const QUEST_CATEGORY_LABELS: Readonly<Record<QuestCategory, string>> = {
 const coins = (amount: number): QuestReward => ({ kind: 'coins', amount });
 const progress = (value: number, target: number): string => `${Math.min(value, target)}/${target}`;
 const count = (record: Record<string, number>, key: string): number => record[key] ?? 0;
+
+function returnedFromEasternJourney(state: GameState): boolean {
+  return state.questProgress.areaKeysVisited.includes('1,0')
+    && state.questProgress.areaKeysVisited.includes('2,0')
+    && state.currentArea.key === '0,0';
+}
 
 const mainQuests: QuestDefinition[] = [
   {
@@ -156,7 +175,9 @@ const mainQuests: QuestDefinition[] = [
     mapAreaKey: '1,0',
     locationLabel: 'Verdant Reach',
     reward: coins(8),
-    objective: () => 'Follow the eastern road to Verdant Reach and find Orin’s farm',
+    objective: (state) => state.questProgress.areaKeysVisited.includes('1,0')
+      ? 'A wagon turned up with its grain untouched and its Elarium crate torn open. Ask Orin about the blackened crops at Verdant Reach.'
+      : 'Follow the eastern road to Verdant Reach. Tavi is missing a shipment of grain and Elarium from Orin’s farm.',
     complete: (state) => state.questProgress.areaKeysVisited.includes('1,0'),
   },
   {
@@ -167,7 +188,9 @@ const mainQuests: QuestDefinition[] = [
     mapAreaKey: '2,0',
     locationLabel: 'Sylvaren',
     reward: coins(10),
-    objective: () => 'Continue east to seek Selene’s counsel in the elven city of Sylvaren',
+    objective: (state) => state.questProgress.areaKeysVisited.includes('2,0')
+      ? 'Selene traces the scorch marks to a pulse of Elarium magic. The old ward stones answer to Elaris’s Ward.'
+      : 'Seek Selene at the Sylvaren Arcanum. Orin found blight in a ring around a cracked ward stone.',
     complete: (state) => state.questProgress.areaKeysVisited.includes('2,0'),
   },
   {
@@ -178,10 +201,16 @@ const mainQuests: QuestDefinition[] = [
     mapAreaKey: '0,0',
     locationLabel: 'Elaris',
     reward: coins(13),
-    objective: () => 'Return to Elaris after reaching Verdant Reach and Sylvaren',
-    complete: (state) => state.questProgress.areaKeysVisited.includes('1,0')
-      && state.questProgress.areaKeysVisited.includes('2,0')
-      && state.currentArea.key === '0,0',
+    objective: (state) => {
+      if (!state.completedQuestIds.includes('news-for-elaris') && !returnedFromEasternJourney(state)) {
+        return 'Return to Elaris after reaching Verdant Reach and Sylvaren. Bring Selene’s warning about the Ward.';
+      }
+      if (hasElarisFallen(state)) {
+        return 'The Ward flared just before the north gate fell. Claw marks lead into Elaris and drag ruts lead back out.';
+      }
+      return 'The Elarium in Elaris’s Ward is sending out pulses. A tremor follows every flash.';
+    },
+    complete: returnedFromEasternJourney,
   },
 ];
 
@@ -196,7 +225,7 @@ const unlockSpecs: readonly UnlockQuestSpec[] = [
   ['wood-ground', 'The Wooden Yard', 5, 8], ['wood-wall', 'Stronger Walls', 5, 8],
   ['wood-door', "Carpenter's Door", 4, 1], ['wood-fence', 'Sturdy Perimeter', 5, 8],
   ['wood-gate', 'The Main Gate', 4, 1], ['stone-axe', 'Stone Woodcutter', 6, 1],
-  ['wood-bridge', 'Bridge the Gap', 6, 1], ['water', 'Shape the Shore', 4, 4],
+  ['wood-bridge', 'Bridge the Gap', 6, 1], ['wood-stairs', 'Taking the High Road', 2, 1], ['water', 'Shape the Shore', 4, 4],
   ['stone-floor', 'Stone Foundations', 8, 8], ['stone-ground', 'Flagstone Yard', 8, 8],
   ['stone-wall', 'Masonry Walls', 9, 8], ['stone-door', 'Mason’s Door', 8, 1],
   ['stone-fence', 'Stone Perimeter', 9, 8], ['stone-gate', 'Stone Gateway', 8, 1],
@@ -216,6 +245,8 @@ const unlockSpecs: readonly UnlockQuestSpec[] = [
   ['war-table', 'Plans for the Worst', 9, 1], ['turret', 'Hold the Line', 14, 2],
   ['wooden-sword', 'First Blade', 4, 1], ['stone-sword', 'Tempered Edge', 7, 1],
   ['iron-sword', 'Iron Blade', 13, 1], ['bow', 'Ready the Bow', 6, 1],
+  ['thatch-ceiling', 'A Roof Overhead', 2, 4], ['wood-ceiling', 'Timber Overhead', 5, 8],
+  ['stone-ceiling', 'Stone Above', 8, 8], ['metal-ceiling', 'Iron Above', 15, 8],
 ];
 
 const toolIds = new Set<string>(TOOL_DEFINITIONS.map((definition) => definition.definitionId));
@@ -503,9 +534,61 @@ const explorationQuests: QuestDefinition[] = [
   },
 ];
 
+const maraQuests: QuestDefinition[] = MARA_CHAPTER_STEPS.map((step, index) => ({
+  requiredNpc: 'mara-smith',
+  ghostPlayable: true,
+  destination: state => maraChapterStepAt(state, step.stage)?.destination ?? null,
+  id: step.id, title: step.title, category: 'main', tier: 3,
+  mapAreaKey: step.destination.areaKey, locationLabel: step.destination.label,
+  objective: state => maraChapterStepAt(state, step.stage)?.objective ?? step.objective,
+  available: (state) => hasElarisFallen(state)
+    && MARA_STAGES.indexOf(state.restoration.maraStage) >= index,
+  complete: (state) => MARA_STAGES.indexOf(state.restoration.maraStage) > index,
+}));
+
 export const QUEST_DEFINITIONS: readonly QuestDefinition[] = [
-  ...mainQuests, ...unlockQuests, ...craftingQuests, ...creatureQuests,
-  ...buildingQuests, ...facilityQuests, ...economyQuests, ...explorationQuests,
+  ...maraQuests,
+  ...RESIDENT_CHAPTERS.flatMap(chapter => chapter.steps.map((step, index): QuestDefinition => ({
+    requiredNpc: chapter.npcId,
+    ghostPlayable: true,
+    destination: state => residentChapterStepAt(state, chapter.id, index)?.target ?? null,
+    id: `${chapter.id}-restoration-${step.id}`, title: step.title, category: 'main', tier: 3,
+    mapAreaKey: step.target.areaKey, locationLabel: step.target.label,
+    objective: state => residentChapterStepAt(state, chapter.id, index)?.objective ?? step.objective,
+    available: state => hasElarisFallen(state) && state.restoration.residents[chapter.id].step >= index,
+    complete: state => state.restoration.residents[chapter.id].step > index,
+  }))),
+  // Reunion quests (elaris-protections-plan.md): open once every resident is home.
+  ...PROTECTION_CHAPTERS.flatMap(chapter => chapter.steps.map((step, index): QuestDefinition => ({
+    ghostPlayable: true,
+    requiredNpc: chapter.npcId,
+    destination: state => protectionChapterStepAt(state, chapter.id, index)?.target ?? null,
+    id: `protection-${chapter.id}-${step.id}`, title: step.title, category: 'main', tier: 3,
+    mapAreaKey: step.target.areaKey, locationLabel: step.target.label,
+    objective: state => protectionChapterStepAt(state, chapter.id, index)?.objective ?? step.objective,
+    available: state => protectionChapterOpen(state) && state.restoration.protections[chapter.id].step >= index,
+    complete: state => state.restoration.protections[chapter.id].step > index,
+  }))),
+  // Lyra's temple chapter (elemental temples); the fade notice points here.
+  ...LYRA_TEMPLE_STEPS.map((step, index): QuestDefinition => {
+    const target = step.target === 'lyra' ? LYRA_ELARIS : step.target;
+    return {
+      id: `lyra-temple-${step.id}`, title: step.title, category: 'main', tier: 3,
+      requiredNpc: 'lyra-apprentice',
+      ghostPlayable: true,
+      destination: state => lyraMissionTarget(state, index),
+      ...(step.id === LYRA_SHOP_REBUILD ? {} : { mapAreaKey: target.areaKey, locationLabel: target.label }),
+      objective: state => lyraMissionObjective(state, index),
+      available: state => state.elementalTemples.lyraStep >= index && lyraTempleChapterOpen(state.elementalTemples.lyraStep, state.player.level),
+      complete: state => state.elementalTemples.lyraStep > index,
+    };
+  }),
+  ...mainQuests, ...hollowEvidenceQuests, ...unlockQuests, ...craftingQuests, ...creatureQuests,
+  ...buildingQuests, ...facilityQuests, ...economyQuests.map((quest): QuestDefinition => {
+    if (quest.id.includes('merchant') || quest.id === 'market-regular' || quest.id === 'trading-company') return { ...quest, requiredNpc: 'tavi-trader' };
+    if (quest.id.startsWith('farm-order-') || quest.id === 'trusted-stockkeeper') return { ...quest, requiredNpc: 'orin-stockkeeper' };
+    return quest;
+  }), ...explorationQuests,
 ];
 
 export const QUEST_IDS = new Set<string>(QUEST_DEFINITIONS.map((quest) => quest.id));

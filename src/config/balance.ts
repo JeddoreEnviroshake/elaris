@@ -1,3 +1,4 @@
+import { dungeonBossFor } from '../content/dungeons';
 import type {
   AreaThemeId,
   BagItemId, BuildingDefinitionId, DangerThreat, EditableArcaneStormBalance, EditableBlueprintBalance,
@@ -11,7 +12,10 @@ import { scaleByLevel } from '../simulation/enemyLevels';
 import type { NonEmptyEfficiencyAxes } from '../content/efficiency';
 import type { BuildingMaterialId } from '../content/buildingParts';
 import { CREATURE_DEFINITIONS, creatureDefinition, type CreatureDefinition } from '../content/creatures';
-import { RAIDER_DEFINITIONS, raiderDefinition, type RaiderDefinition } from '../content/raiders';
+import { DRIFTER_OPEN_TICKS, DRIFTER_WINDUP_TICKS, RAIDER_DEFINITIONS, raiderDefinition, type RaiderDefinition } from '../content/raiders';
+import { FISH_DEFINITIONS, FISH_IDS } from '../content/fish';
+import { createDefaultSpellBalance } from '../content/spells';
+import { TOWN_SUPPLY_DEFINITIONS, TOWN_SUPPLY_IDS } from '../content/townSupplies';
 import { ELARIS_CAMERA_DEFAULT_TENTHS } from '../three/cameraControls';
 import {
   FIXED_STEP_MS, PLAYER_SPEED_PX_PER_S, SPRINT_SPEED_TENTHS, SPRINT_STAMINA_PER_SECOND, TILE_SIZE,
@@ -51,6 +55,8 @@ export const BAG_ITEM_IDS: readonly BagItemId[] = [
   'tuftle-down', 'craghopper-shell', 'stag-antler', 'snarlfox-pelt',
   'masonmole-claw', 'boar-tusk', 'quillfinch-quill', 'mistmoth-scale', 'slingtail-stone',
   'scrap-iron', 'clockwork', 'lens', 'arcane-dust', 'construct-core', 'ancient-alloy', 'sealed-satchel', 'vault-key', 'recall-flare',
+  ...FISH_IDS,
+  ...TOWN_SUPPLY_IDS,
 ];
 /** Display names for every Bag item; ids stay kebab-case in the simulation. */
 export const BAG_ITEM_LABELS: Readonly<Record<BagItemId, string>> = {
@@ -66,6 +72,8 @@ export const BAG_ITEM_LABELS: Readonly<Record<BagItemId, string>> = {
   'scrap-iron': 'Scrap Iron', clockwork: 'Clockwork', lens: 'Glass Lens', 'arcane-dust': 'Arcane Dust',
   'construct-core': 'Construct Core', 'ancient-alloy': 'Ancient Alloy',
   'sealed-satchel': 'Sealed Satchel', 'vault-key': 'Vault Key', 'recall-flare': 'Recall Flare',
+  ...Object.fromEntries(FISH_IDS.map((id) => [id, FISH_DEFINITIONS[id].label])) as Record<(typeof FISH_IDS)[number], string>,
+  ...Object.fromEntries(TOWN_SUPPLY_IDS.map((id) => [id, TOWN_SUPPLY_DEFINITIONS[id].label])) as Record<(typeof TOWN_SUPPLY_IDS)[number], string>,
 };
 export const DEFAULT_ITEM_WEIGHT_HUNDREDTHS: Readonly<Record<BagItemId, number>> = {
   'taming-snare': 100,
@@ -105,6 +113,10 @@ export const DEFAULT_ITEM_WEIGHT_HUNDREDTHS: Readonly<Record<BagItemId, number>>
   'sealed-satchel': 300,
   'vault-key': 25,
   'recall-flare': 100,
+  // Fish weigh what their table says: a bag of eels is a real haul home.
+  ...Object.fromEntries(FISH_IDS.map((id) => [id, FISH_DEFINITIONS[id].weightHundredths])) as Record<(typeof FISH_IDS)[number], number>,
+  // Elarium is heavy on purpose: carrying a stack home is a run worth guarding.
+  ...Object.fromEntries(TOWN_SUPPLY_IDS.map((id) => [id, TOWN_SUPPLY_DEFINITIONS[id].weightHundredths])) as Record<(typeof TOWN_SUPPLY_IDS)[number], number>,
 };
 
 export const RESOURCE_BALANCE: Readonly<Record<ResourceNodeKind, EditableResourceBalance>> = {
@@ -202,6 +214,8 @@ export const PLAYER_SHOT_DAMAGE = 18;
 export const PLAYER_SHOT_COOLDOWN_TICKS = 24;
 export const PLAYER_SHOT_RANGE_TILES = 6;
 export const PLAYER_SHOT_RANGE_PX = TILE_SIZE * PLAYER_SHOT_RANGE_TILES;
+/** Gravity lowers a level shot this many tiles by its effective bow range. */
+export const PLAYER_ARROW_DROP_AT_RANGE_TILES = 0.8;
 
 /**
  * How close an unsheltered player has to be before raiders drop the base and
@@ -458,7 +472,7 @@ export const WOODLOT_YIELD_WOOD = 4;
 export const WOODLOT_READY_CAP = 12;
 export const WOODLOT_GROWTH_STEP_TICKS = 60;
 
-export type ToolKind = 'axe' | 'pick' | 'sickle' | 'sword' | 'bow' | 'staff';
+export type ToolKind = 'axe' | 'pick' | 'sickle' | 'sword' | 'bow' | 'staff' | 'rod';
 
 /** Tool material tiers as numeric ranks for minimum-tier gates (hands are 0). */
 export const TOOL_TIER_RANK: Readonly<Record<'wooden' | 'stone' | 'iron', number>> = {
@@ -504,6 +518,9 @@ export const TOOL_USE_COST_BY_KIND: Readonly<Record<ToolKind, ToolUseCost>> = {
   // falls back to the bare-hand stamina cost — see `strikeUseCost`, which is
   // what keeps a player with no arrows left weak rather than unable to act.
   bow: { resource: 'arrow', amount: 1 },
+  // A rod never strikes: casting is free, and a bare-handed shove with it is
+  // billed like any other swing.
+  rod: { resource: 'stamina', amount: 2 },
 };
 
 export interface ToolDefinition {
@@ -511,7 +528,7 @@ export interface ToolDefinition {
   displayName: string;
   kind: ToolKind;
   /** Omitted for ordinary recipes; shop tools can only enter play through their named service. */
-  shopService?: 'magic-shop';
+  shopService?: 'magic-shop' | 'market';
   tier: 'wooden' | 'stone' | 'iron';
   /**
    * Set on the rare above-Wooden recipe that is still made in the hands, so the
@@ -586,6 +603,11 @@ const BASE_TOOL_DEFINITIONS: readonly ToolRow[] = [
   // Selene's shop-exclusive universal weapon. Its material cost is used only
   // for repairs; the staff itself is purchased with coins, never crafted.
   { definitionId: 'magic-staff', displayName: 'Magic Staff', kind: 'staff', shopService: 'magic-shop', tier: 'iron', craftCost: { wood: 2, 'iron-ingot': 5 }, maxDurability: 240, damage: 18, actionTicks: 14, wearPerHit: 1, rangePx: INTERACTION_RANGE_PX, baseDamageByTarget: { tree: 12, stone: 12, metal: 12, plant: 12, 'berry-bush': 12, raider: 18, creature: 18 }, wearMultiplierByTarget: { tree: 2, stone: 2, metal: 2, plant: 2, 'berry-bush': 2, raider: 1, creature: 1 }, repairBasisCost: { wood: 2, 'iron-ingot': 5 }, efficiencyAxes: ['break', 'uptime'] },
+  // Tavi's fishing rod (fishing-and-cooking-plan.md). It strikes nothing: in
+  // hand, the action button casts at water in reach instead. Wear is spent per
+  // fish landed or line snapped, never per cast. Bought, so its material cost
+  // only prices repairs.
+  { definitionId: 'willow-rod', displayName: 'Willow Rod', kind: 'rod', shopService: 'market', tier: 'wooden', craftCost: { wood: 6, fiber: 4 }, maxDurability: 60, damage: 0, actionTicks: 30, wearPerHit: 1, rangePx: TILE_SIZE * 4, baseDamageByTarget: {}, wearMultiplierByTarget: {}, repairBasisCost: { wood: 6, fiber: 4 }, efficiencyAxes: ['uptime'] },
 ];
 
 /**
@@ -796,6 +818,7 @@ export function createDefaultGameBalance(): GameBalanceState {
       wearPerHit: definition.wearPerHit,
       rangePx: definition.rangePx,
       damageByTarget,
+      damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number>,
       wearMultiplierByTarget,
     }];
   })) as GameBalanceState['tools'];
@@ -848,7 +871,11 @@ export function createDefaultGameBalance(): GameBalanceState {
       itemHundredths: { ...DEFAULT_ITEM_WEIGHT_HUNDREDTHS },
     },
     camera: { ...ELARIS_CAMERA_DEFAULT_TENTHS },
-    hands: { actionTicks: HANDS_ACTION_TICKS, rangePx: INTERACTION_RANGE_PX, damageByTarget: handDamage },
+    hands: { actionTicks: HANDS_ACTION_TICKS, rangePx: INTERACTION_RANGE_PX, damageByTarget: handDamage, damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number> },
+    lightning: { manaCost: 2, cooldownTicks: 15, rangePx: TILE_SIZE * 3, speedPxPerSecond: TILE_SIZE * 30,
+      damageByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 1])) as Record<StrikeTarget, number>,
+      damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number> },
+    spells: createDefaultSpellBalance(),
     objects: structuredClone(RESOURCE_BALANCE),
     tools,
     raiders: Object.fromEntries(RAIDER_DEFINITIONS.map((definition) => [definition.kindId, {
@@ -857,6 +884,10 @@ export function createDefaultGameBalance(): GameBalanceState {
       damage: definition.damage,
       playerDamage: definition.playerDamage,
       attackCooldownTicks: definition.attackCooldownTicks,
+      // Only kinds that telegraph carry these, so a level 1 enemy of any other
+      // kind still reads back exactly as it shipped.
+      ...(definition.windupTicks ? { windupTicks: definition.windupTicks } : {}),
+      ...(definition.openTicks ? { openTicks: definition.openTicks } : {}),
       wallDamagePercent: definition.wallDamagePercent,
       unlockCycle: definition.unlockCycle,
       aggroRangePx: definition.aggroRangePx,
@@ -934,6 +965,14 @@ export const OUTLANDS_BALANCE: Readonly<EditableOutlandsBalance> = {
   dangerBonusRolls: 1,
 };
 
+/** Translate the old default timing in saved and published balance values. */
+export function upgradeDrifterTiming(drifter: GameBalanceState['raiders']['drifter']): void {
+  if (drifter.windupTicks === 30 && drifter.attackCooldownTicks > DRIFTER_WINDUP_TICKS) {
+    drifter.windupTicks = DRIFTER_WINDUP_TICKS;
+  }
+  if (drifter.openTicks === 45) drifter.openTicks = DRIFTER_OPEN_TICKS;
+}
+
 /** Immutable raider identity plus the save-backed numbers the Admin panel edits. */
 export function gameRaiderDefinition(state: GameState, kindId: RaiderKindId): RaiderDefinition {
   const shipped = raiderDefinition(kindId);
@@ -958,17 +997,19 @@ export function gameCreatureDefinition(state: GameState, speciesId: SpeciesId): 
  */
 export function leveledCreatureDefinition(
   state: GameState,
-  creature: Pick<WildCreatureState, 'speciesId' | 'level'>,
+  creature: Pick<WildCreatureState, 'speciesId' | 'level'> & Partial<Pick<WildCreatureState, 'id'>>,
 ): CreatureDefinition {
-  const base = gameCreatureDefinition(state, creature.speciesId);
+  const species = gameCreatureDefinition(state, creature.speciesId);
+  const boss = dungeonBossFor(state.currentArea.key, creature.id);
+  const base = boss ? { ...species, displayName: boss.name } : species;
   const level = Math.max(1, creature.level);
-  if (level === 1) return base;
+  if (level === 1 && !boss?.bonusHp) return base;
   const bps = base.encounter.levelMultiplierBps;
   return {
     ...base,
     encounter: {
       ...base.encounter,
-      maxHp: scaleByLevel(base.encounter.maxHp, level, bps),
+      maxHp: scaleByLevel(base.encounter.maxHp, level, bps) + (boss?.bonusHp ?? 0),
       attackPower: scaleByLevel(base.encounter.attackPower, level, bps),
       defense: scaleByLevel(base.encounter.defense, level, bps),
     },
@@ -1000,10 +1041,10 @@ export function gameToolDefinition(state: GameState, id: ToolDefinitionId): Tool
   // 'structure' here would silently zero a tool's combat and wall rows the
   // moment the definition was read back through save-backed balance.
   const baseDamageByTarget = Object.fromEntries(STRIKE_TARGETS
-    .filter((target) => editable.damageByTarget[target] > 0)
+    .filter((target) => editable.damageByTarget[target] > 0 && editable.damageMultiplierBpsByTarget[target] > 0)
     .map((target) => [target, editable.damageByTarget[target]])) as Partial<Record<StrikeTarget, number>>;
   const wearMultiplierByTarget = Object.fromEntries(STRIKE_TARGETS
-    .filter((target) => editable.damageByTarget[target] > 0)
+    .filter((target) => editable.damageByTarget[target] > 0 && editable.damageMultiplierBpsByTarget[target] > 0)
     .map((target) => [target, editable.wearMultiplierByTarget[target]])) as Partial<Record<StrikeTarget, number>>;
   const craftCost = Object.fromEntries(GATHERABLE_RESOURCE_IDS
     .filter((resource) => editable.craftCost[resource] > 0)
