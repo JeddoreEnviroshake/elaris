@@ -107,3 +107,47 @@ export function* naturalWaterGeometrySteps(distanceAt: (x: number, z: number) =>
   };
   return { water: geometry(water), bank: geometry(bank) };
 }
+
+
+/** March between tile centres. A centre sample resolves diagonal saddles
+ * without favouring either diagonal. Keep every gameplay tile centre intact. */
+export function* tiledWaterSteps(mask: Uint8Array, size: number): Generator<void, THREE.BufferGeometry> {
+  const positions: number[] = [], margins: number[] = [];
+  const vertex = (i: number, j: number): BankVertex => {
+    const x = Math.max(0, Math.min(size, i + .5)), z = Math.max(0, Math.min(size, j + .5));
+    const index = Math.min(size-1, Math.floor(z))*size + Math.min(size-1, Math.floor(x));
+    const variation = .10*Math.sin(x*1.37 + z*.69) + .06*Math.sin(z*2.13 - x*.83);
+    return { x, z, distance: (mask[index] ? -.5 : .5) + variation };
+  };
+  const emit = (v: BankVertex) => {
+    positions.push(v.x, 0, v.z);
+    margins.push(-v.distance);
+  };
+  let row = Array.from({length:size+2}, (_, i) => vertex(i-1,-1));
+  for (let j = 0; j <= size; j++) {
+    if (j % 16 === 15) yield;
+    const next = Array.from({length:size+2}, (_, i) => vertex(i-1,j));
+    for (let i = 0; i <= size; i++) {
+      const a=row[i]!, b=next[i]!, c=next[i+1]!, d=row[i+1]!;
+      if (Math.min(a.distance,b.distance,c.distance,d.distance)>0) continue;
+      if (Math.max(a.distance,b.distance,c.distance,d.distance)<0) {
+        emit(a); emit(b); emit(c); emit(a); emit(c); emit(d);
+        continue;
+      }
+      const centre = {x:(a.x+c.x)/2, z:(a.z+c.z)/2, distance:(a.distance+b.distance+c.distance+d.distance)/4};
+      const corners = [a,b,c,d,a];
+      for (let k=0;k<4;k++) {
+        const polygon = clip([corners[k]!,corners[k+1]!,centre],0,true);
+        for (let t=2;t<polygon.length;t++) {
+          emit(polygon[0]!); emit(polygon[t-1]!); emit(polygon[t]!);
+        }
+      }
+    }
+    row = next;
+  }
+  const result = new THREE.BufferGeometry();
+  result.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  result.setAttribute('shoreInset',new THREE.Float32BufferAttribute(margins,1));
+  result.computeVertexNormals();
+  return result;
+}

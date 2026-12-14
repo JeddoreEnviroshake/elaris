@@ -95,7 +95,7 @@ export function performMaraAction(state: GameState, action: MaraAction): Restora
   return { ok: true, message: {
     accept: 'Mara asks you to recover her old tool roll from the forge doorway in Elaris. Rebuild Elaris has the directions.',
     'recover-tools': 'You find Mara’s worn hammer and a scorched piece of Elarium folded inside the tool roll. Bring the roll and 3 iron ore to Cinderpost.',
-    'forge-fittings': 'Mara runs a finger over the black groove. “When the Ward flared, even the offcuts sparked. A clean groove holds the light inside.” The new fittings are ready. She hands you a cool piece of Elarium for the forge.',
+    'forge-fittings': 'Mara quenches the last hinge. “There. When the Ward flared, every scrap of Elarium in town sparked at once. These grooves will keep the new piece from doing that.” The fittings are ready, and she hands you a piece of Elarium for the forge.',
     'repair-forge': 'The forge stands again. Install the saved fittings to welcome Mara home.',
     'light-forge': 'The first hammer strike rings out. Mara’s forge is open.',
   }[action] };

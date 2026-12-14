@@ -90,7 +90,7 @@ export const GLOWSTONE_CAVE: DungeonDefinition = {
   evidence: {
     questId: 'hollow-glowstone-nest', x: 84, y: 71, title: 'The Empty Nest',
     action: 'Inspect the brood beds',
-    clue: 'Three hollows in the rock are lined with dead Elarium. One shard still bears Elaris’s market seal. In the dust, small claw marks follow it to a shaft scraped open from below.',
+    clue: 'Three nests in the rock are lined with drained Elarium, and one shard still has Elaris’s market seal on it. This is where Tavi’s stolen Elarium went. Small claw tracks lead to a shaft dug up from below.',
   },
   map: expandDungeonMap({
     x: 60, y: 67,
@@ -151,7 +151,7 @@ export const SOUTHWATCH_VAULT: DungeonDefinition = {
   evidence: {
     questId: 'hollow-southwatch-shafts', x: 44, y: 37, title: 'The Roads Beneath',
     action: 'Read the shaft survey',
-    clue: 'The old survey marks a chain of vents beneath the roads. Fresh Stalker tracks gather at the slits and lead up to the surface. The broadest shaft starts beyond Elaris’s north gate and runs under Rimegate Bastion.',
+    clue: 'The survey shows a chain of vents under the roads, which is how the Hollow get around unseen. Fresh Stalker tracks lead up out of them. The widest shaft starts outside Elaris’s north gate and runs to Rimegate Bastion.',
   },
   map: expandDungeonMap({
     x: 27, y: 24,
@@ -372,7 +372,7 @@ export const RIMEGATE_BASTION: DungeonDefinition = {
   evidence: {
     questId: 'hollow-rimegate-keystone', x: 46, y: 28, title: 'The Stolen Keystone',
     action: 'Ground the keystone',
-    clue: 'The keystone bears the Ward’s broken mounting pins. You turn the old grounding ring and the surges fade to a steady glow. A fork in the ring still points beyond the mapped trade roads.',
+    clue: 'It’s the Ward’s stolen keystone, its broken mounting pins still attached. You turn the old grounding ring and its surges settle to a steady glow. One branch of the ring points past the mapped trade roads.',
   },
   map: expandDungeonMap({
     x: 26, y: 24,

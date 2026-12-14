@@ -1,5 +1,6 @@
 import { pendingQuestRewards, type QuestView } from '../simulation/progression';
 import type { GameState } from '../simulation/state';
+import { createUiIcon } from './icons';
 import { div } from './controls';
 
 /** How long the payout animation owns the banner before the next quest queues up. */
@@ -32,13 +33,7 @@ export class QuestCelebration {
     private readonly state: GameState,
     private readonly onClaim: (questId: string) => boolean,
   ) {
-    // The card is centred by its own strip rather than by a translate, because
-    // the arrival and payout keyframes own the card's transform outright.
     this.strip = div({
-      position: 'absolute',
-      left: '0',
-      right: '0',
-      top: 'calc(env(safe-area-inset-top) + 108px)',
       display: 'none',
       justifyContent: 'center',
       pointerEvents: 'none',
@@ -68,7 +63,8 @@ export class QuestCelebration {
     });
     // Assertive: this is the payoff, and it should not queue behind the running
     // commentary on the polite status line.
-    this.card.setAttribute('role', 'alert');
+    this.strip.setAttribute('aria-live', 'assertive');
+    this.strip.setAttribute('aria-atomic', 'true');
 
     this.eyebrow = div({
       font: '800 10px system-ui, sans-serif', letterSpacing: '0.16em',
@@ -94,19 +90,18 @@ export class QuestCelebration {
       position: 'absolute', inset: '0', overflow: 'visible', pointerEvents: 'none',
     });
 
-    this.card.append(this.eyebrow, this.title, this.objective, this.rewardLine, this.cta, this.queueBadge, this.sparkLayer);
+    this.eyebrow.dataset.rewardKind = '';
+    this.title.dataset.rewardTitle = '';
+    this.cta.dataset.rewardAction = '';
+    this.objective.dataset.rewardDetail = '';
+    this.rewardLine.dataset.rewardValue = '';
+    this.sparkLayer.setAttribute('aria-hidden','true');
+    const text = div({ flex: '1', minWidth: '0' });
+    text.append(this.eyebrow, this.title, this.objective, this.rewardLine);
+    this.card.append(createUiIcon('quest',20),text,this.cta,this.queueBadge,this.sparkLayer);
     this.card.addEventListener('click', () => this.claim());
     this.strip.appendChild(this.card);
     parent.appendChild(this.strip);
-  }
-
-  /**
-   * Where the card ends in viewport pixels, or 0 when it is not up. Other
-   * banners share this corner and stack under whatever is already there.
-   */
-  get cardBottom(): number {
-    if (this.strip.style.display === 'none') return 0;
-    return this.card.getBoundingClientRect().bottom;
   }
 
   /** A modal dialog owns the display, so the banner waits its turn. */
@@ -133,11 +128,12 @@ export class QuestCelebration {
       this.title.textContent = next.title;
       this.objective.textContent = next.objective;
       this.objective.style.display = next.objective ? 'block' : 'none';
-      this.rewardLine.textContent = next.reward ? `Reward: ${next.reward}` : 'Reward ready';
-      this.cta.textContent = 'Tap to collect';
+      this.rewardLine.textContent = next.reward ?? 'Reward ready';
+      this.cta.textContent = 'Collect';
+      this.card.title = [next.title,next.objective,this.rewardLine.textContent].join(' - ');
       this.card.setAttribute(
         'aria-label',
-        `Quest complete: ${next.title}. ${next.objective} Tap to collect ${next.reward ?? 'your reward'}.`,
+        `Quest complete: ${next.title}. ${next.objective} Collect ${next.reward ?? 'your reward'}.`,
       );
       // Restart the arrival animation for each new quest.
       this.card.classList.remove('elaris-quest-banner', 'elaris-quest-claimed');
@@ -161,6 +157,7 @@ export class QuestCelebration {
     }
     this.card.disabled = true;
     this.eyebrow.textContent = 'Collected';
+    this.card.setAttribute('aria-label', `Collected ${quest.reward ?? 'reward'} for ${quest.title}`);
     this.rewardLine.textContent = quest.reward ? `+ ${quest.reward}` : 'Reward collected';
     this.rewardLine.style.font = '900 22px system-ui, sans-serif';
     this.cta.style.display = 'none';
@@ -190,7 +187,7 @@ export class QuestCelebration {
         position: 'absolute', left: '50%', top: '52%', font: '900 13px system-ui, sans-serif',
         color: index % 2 === 0 ? '#ffd23f' : '#fff8e2',
       });
-      spark.textContent = '✦';
+      spark.textContent = '\u2726';
       spark.style.setProperty('--spark-x', `${Math.round(Math.cos(angle) * distance)}px`);
       spark.style.setProperty('--spark-y', `${Math.round(-Math.sin(angle) * distance)}px`);
       spark.style.animationDelay = `${index * 18}ms`;

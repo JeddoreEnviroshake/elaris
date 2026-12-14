@@ -1,4 +1,92 @@
 /* Field HUD. Keep the navigation and input geometry in hudLayout.css. */
+/* The two announcements share one rail. On portrait screens they follow
+   visible vitals in flow, so the centre stays clear for aiming. */
+[data-hud-status-stack] > [data-hud-rewards] {
+  display:flex; flex-direction:column; gap:8px; pointer-events:none;
+}
+[data-hud-rewards] > div {min-width:0;flex:1;container-type:inline-size}
+[data-hud-rewards] button {
+  display:flex; align-items:center; gap:9px!important; box-sizing:border-box;
+  width:100%!important; min-height:48px; padding:9px 12px!important;
+  text-align:left!important; border-radius:8px!important;
+}
+[data-hud-rewards] button:focus-visible,[data-hotbar-strip] button:focus-visible {
+  outline:3px solid #ffde8f; outline-offset:2px
+}
+[data-hud-rewards] .elaris-quest-banner {animation:elaris-quest-arrive .25s ease-out;will-change:auto}
+[data-reward-kind] {font-size:10px!important;letter-spacing:.09em!important;line-height:1.25}
+[data-reward-title] {font:700 14px/1.2 var(--elaris-font-body)!important;margin-top:2px!important}
+[data-reward-value] {font:700 12px/1.2 var(--elaris-font-body)!important;margin-top:2px!important}
+[data-reward-detail] {line-height:1.25}
+[data-quest-celebration] [data-reward-action] {
+  background:#f0d397; color:#203629!important; padding:6px 8px;
+  border-radius:5px; opacity:1!important; margin-top:0!important;
+}
+@container (max-width:260px) {
+  [data-hud-rewards] button {padding:7px 9px!important;gap:6px!important}
+  [data-reward-detail],[data-blueprint-celebration] [data-reward-action],
+  [data-quest-celebration] button>.elaris-icon {display:none!important}
+  [data-reward-title] {font-size:12px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  [data-reward-kind] {font-size:9px!important;letter-spacing:.04em!important}
+  [data-reward-value] {font-size:11px!important}
+  [data-quest-celebration] [data-reward-action] {padding:4px;font-size:10px!important}
+}
+@container (max-width:195px) {
+  [data-quest-celebration] button {flex-wrap:wrap}
+  [data-quest-celebration] [data-reward-kind] {display:none}
+  [data-quest-celebration] [data-reward-title] {white-space:normal}
+  [data-quest-celebration] [data-reward-value] {font-size:10px!important}
+  [data-quest-celebration] button:disabled [data-reward-kind] {display:block}
+}
+@media (orientation:landscape) {
+  [data-hud-status-stack] > [data-hud-rewards] {
+    position:fixed; top:calc(var(--ui-safe-top) + 70px); left:50%; transform:translateX(-50%);
+    width:min(446px,calc(100vw - 470px - 2 * var(--ui-safe-right)))!important; max-width:none!important;
+    flex-direction:row; justify-content:center; align-items:flex-start;
+  }
+  [data-hud-rewards] > div {max-width:295px}
+  [data-hud-rewards] [data-reward-detail] {display:none!important}
+}
+@media (orientation:landscape) and (max-width:880px) {
+  [data-hud-status-stack] {width:min(158px,28vw)!important}
+  [data-hud-status-stack] > [data-hud-rewards] {
+    left:calc(var(--ui-safe-left) + 115px);transform:none;
+    width:calc(100vw - var(--ui-safe-left) - var(--ui-safe-right) - 304px)!important;
+  }
+}
+@media (orientation:landscape) and (min-width:1080px) {
+  [data-hud-status-stack] > [data-hud-rewards] {
+    top:calc(var(--ui-safe-top) + 18px);left:calc(var(--ui-safe-left) + 178px);
+    transform:none;flex-direction:column;align-items:stretch;
+    width:clamp(180px,calc(50vw - 366px),282px)!important;
+  }
+  [data-hud-rewards] > div {flex:auto}
+}
+@media (prefers-reduced-motion:reduce) {
+  [data-hud-rewards] .elaris-quest-spark {display:none}
+  [data-hud-rewards] button,[data-vital-kind],[data-vital-fill] {animation:none!important;transition:none!important}
+}
+@media (forced-colors:none) {
+  [data-hud-rewards] [data-testid=quest-complete-banner] {
+    background:linear-gradient(105deg,#334831fa,#132d24fa)!important;
+    border:1px solid #d8b475!important;box-shadow:inset 3px 0 #ecc67b,0 2px 6px #06170f59!important;
+  }
+  [data-hud-rewards] [data-testid=blueprint-unlocked-banner] {
+    background:linear-gradient(105deg,#263f4dfa,#142c36fa)!important;
+    border:1px solid #89bcc3!important;box-shadow:inset 3px 0 #91cbd2,0 2px 6px #06170f59!important;
+  }
+  [data-blueprint-celebration] [data-reward-kind] {color:#a7dbe6!important}
+  [data-health-level=low] {--vital-dark:#bc732c!important;--vital-light:#ffd073!important}
+  [data-health-level=critical] {--vital-dark:#c83a39!important;--vital-light:#ff9382!important;border-color:#ff9382!important}
+  [data-health-level=critical] > span:last-child {color:#ffb1a6;font-weight:800}
+  [data-health-level=critical] > span:last-child::before {content:'! ';font-weight:900}
+  [data-hotbar-pages] button[data-hotbar-kind=empty] > span:first-child {
+    inset:0!important;display:grid;place-items:center;opacity:1!important;color:#e6d6ad;
+  }
+}
+@media (max-height:500px) {
+  [data-hud-status-stack] [data-vital-hidden=false] {height:24px!important;padding:2px 7px!important;gap:5px!important}
+}
 @media (forced-colors: none) {
   [data-navigation-header] > [data-compass-strip],
   [data-navigation-header] [data-survival-timer] {

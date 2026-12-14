@@ -1,5 +1,6 @@
 import type { SpeciesId } from '../simulation/state';
 import type { DangerThreat, SurvivalTimerView } from '../simulation/survivalCycle';
+import { TICKS_PER_SECOND } from '../config/balance';
 
 const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
 
@@ -30,6 +31,8 @@ export const POISON_FOG_FAR = 14;
 const POISON_HAZE_TINT = 0x5a7446;
 
 export interface AtmosphereCue {
+  readonly sunYaw: number;
+  readonly sunElevation: number;
   readonly safeProgress: number;
   readonly twilight: number;
   readonly night: number;
@@ -50,7 +53,7 @@ export interface AtmosphereCue {
  * readable moonlit night whose hue still distinguishes fog from a raid.
  */
 export function atmosphereCue(
-  timer: SurvivalTimerView & { openingPhase?: string | null },
+  timer: SurvivalTimerView & { openingPhase?: string | null; safeRemainingTicks?: number },
   safePhaseSeconds: number,
   dangerBlend: number,
   /**
@@ -60,35 +63,44 @@ export function atmosphereCue(
    */
   poisonBlend = dangerBlend,
 ): AtmosphereCue {
+  // Use the actual clock between countdown labels so shadows move smoothly.
+  const remaining = timer.safeRemainingTicks === undefined ? timer.secondsRemaining + 1
+    : timer.safeRemainingTicks / TICKS_PER_SECOND;
   const safeProgress = timer.openingPhase === 'waiting' ? 0.4 : timer.phase === 'safe'
-    ? clamp01(1 - (timer.secondsRemaining + 1) / Math.max(1, safePhaseSeconds))
+    ? clamp01(1 - remaining / Math.max(1, safePhaseSeconds))
     : 1;
   const dawn = timer.phase === 'safe' ? 1 - smoothstep(0.02, 0.2, safeProgress) : 0;
   const dusk = timer.phase === 'safe' ? smoothstep(0.62, 0.96, safeProgress) : 1;
   const twilight = clamp01(Math.max(dawn * 0.58, dusk) * (1 - clamp01(dangerBlend)));
-  const night = timer.phase === 'danger' ? clamp01(dangerBlend) : 0;
+  // The renderer also fades out of night after the schedule returns to safe.
+  const night = clamp01(dangerBlend);
   const daylight = 1 - Math.max(twilight * 0.62, night * 0.86);
 
   const daylightSky = 0xadcde3;
-  const duskSky = 0xd88b68;
+  const duskSky = safeProgress < .5 ? 0xffbc99 : 0xeb855e;
   const nightSky = nightTintFor(timer.threat);
   const twilightSky = mixHexColor(daylightSky, duskSky, twilight);
   // Poison fog is a fog you stand in: it closes right around the player and
   // lifts the murk to a pale, sickly green so the distance reads as haze, not
   // darkness. Raids and storms keep the open night.
-  const poison = timer.phase === 'danger' && timer.threat === 'fog' ? clamp01(poisonBlend) : 0;
+  const poison = timer.threat === 'fog' ? clamp01(poisonBlend) : 0;
   const skyTint = mixHexColor(mixHexColor(twilightSky, nightSky, night), POISON_HAZE_TINT, poison * 0.45);
   const sunColor = mixHexColor(
-    mixHexColor(0xffedc7, 0xffa55f, twilight),
+    mixHexColor(0xffedc7, 0xff9c56, twilight),
     NIGHT_SUN_TINTS[timer.threat],
     night,
   );
 
   return {
+    // Radians, positive west of north. Keep the low sun above the ridge tops.
+    sunYaw: (safeProgress - .5) * 2.1,
+    sunElevation: .235 + .78 * Math.sin(Math.PI * safeProgress),
     safeProgress,
     twilight,
     night,
-    sunIntensity: 1.2 + daylight * 1.65 + twilight * 0.55,
+    // One shadow map serves both celestial lights. Hand it over in darkness
+    // instead of sweeping shadows across the world in less than a second.
+    sunIntensity: (1.2 + daylight * 1.65 + twilight * .55) * smoothstep(.04, .49, Math.abs(night - .5)),
     hemisphereIntensity: .9 + daylight * .8 + night * .38,
     fillIntensity: .5 + twilight * .34 + night * .3,
     exposure: .98 + daylight * .1 + twilight * .05 + night * .04,
@@ -96,7 +108,7 @@ export function atmosphereCue(
     fogFar: mix(76 - twilight * 8 - night * 24, POISON_FOG_FAR, poison),
     skyTint,
     sunColor,
-    fillColor: mixHexColor(0x7aa6b6, NIGHT_FILL_TINTS[timer.threat], night),
+    fillColor: mixHexColor(mixHexColor(0x92b9cc, 0xb0a2ce, twilight), NIGHT_FILL_TINTS[timer.threat], night),
   };
 }
 

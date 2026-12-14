@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { GameState } from '../simulation/state';
 import { wildernessBluffs, wildernessPlatforms } from '../content/wildernessLandforms';
-import { isWildernessArea, geographyWaterDistance } from '../content/worldGeography';
+import { isWildernessArea, geographyHash, geographyWaterDistance } from '../content/worldGeography';
+import { isStillwaterCausewayArea } from '../content/stillwaterCauseway';
+import { SHORE } from './biomeTerrain';
 import { platformContains } from '../content/templeElevation';
 import { isRoadPosition } from '../content/roads';
 import { isWithinTownPrecinct } from '../content/townBuildings';
@@ -91,26 +93,49 @@ export function* buildWildernessSteps(state: GameState, grass: THREE.Material): 
   waterMaterial.customProgramCacheKey = () => `wilderness-water:${palette.deep}:v1`;
   const water = new THREE.Mesh(geometry.water, waterMaterial); water.position.y = -.022;
   water.name = 'wilderness.water-surface'; root.add(water);
-  const bankMaterial = new THREE.MeshStandardMaterial({ color: state.currentArea.theme === 'marsh' ? 0x7d8770 : 0xb4aa8c, roughness: 1, transparent: true, depthWrite: false });
+  const theme = state.currentArea.theme, shore = SHORE[theme];
+  const bankMaterial = new THREE.MeshStandardMaterial({ color: shore.dry, roughness: 1, transparent: true, depthWrite: false });
   bankMaterial.onBeforeCompile = shader => {
+    shader.uniforms.uWetSoil = { value: new THREE.Color(shore.wet) };
     shader.vertexShader = `attribute float bankDistance; varying float vNaturalBank; varying vec2 vBankUv;\n${shader.vertexShader}`
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvNaturalBank=bankDistance; vBankUv=uv;');
-    shader.fragmentShader = `varying float vNaturalBank; varying vec2 vBankUv;\n${shader.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
+    shader.fragmentShader = `uniform vec3 uWetSoil; varying float vNaturalBank; varying vec2 vBankUv;\n${shader.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
       float grit=fract(sin(dot(floor(vBankUv*160.),vec2(12.9898,78.233)))*43758.5453);
-      diffuseColor.rgb*=mix(.68,1.,smoothstep(0.,1.5,vNaturalBank))*(.92+grit*.16);
+      float strand=vNaturalBank+.14*sin(dot(vBankUv,vec2(13.,19.)))+.08*(grit-.5);
+      diffuseColor.rgb=mix(uWetSoil,diffuseColor.rgb,smoothstep(.08,1.36,strand));
+      diffuseColor.rgb*=.93+grit*.14+.11*(1.-smoothstep(.02,.14,abs(strand-.53)));
       diffuseColor.a*=1.-smoothstep(1.,3.,vNaturalBank);`);
   };
-  bankMaterial.customProgramCacheKey = () => 'wilderness-bank.v1';
+  bankMaterial.customProgramCacheKey = () => 'wilderness-bank.v2';
   const bank = new THREE.Mesh(geometry.bank, bankMaterial); bank.position.y = -.055; bank.receiveShadow = true; bank.name = 'wilderness.riverbanks'; root.add(bank);
   // Low vegetation and cairns distinguish overlooks without adding new quests.
-  const grassMaterial = new THREE.MeshStandardMaterial({ color: 0x7e8c59, roughness: 1 });
-  const tufts = new THREE.InstancedMesh(new THREE.ConeGeometry(.1, .4, 3), grassMaterial, 240);
-  const matrix = new THREE.Matrix4(); let count = 0;
-  for (let z = 8; z < 154; z += 5) for (let x = 7; x < 154; x += 7) {
+  // Three crossed blades replace each six-face cone in the same instance batch.
+  const grassMaterial = new THREE.MeshStandardMaterial({ vertexColors:true, side:THREE.DoubleSide, roughness:1 });
+  const blades = new THREE.BufferGeometry(), colors:number[] = [];
+  blades.setAttribute('position',new THREE.Float32BufferAttribute([
+    -.14,0,0, .02,0,0, -.29,.72,.07,
+    0,0,-.08, 0,0,.08, .05,1,-.16,
+    .04,0,-.09, .14,0,.04, .31,.84,.13,
+  ],3));
+  const base = new THREE.Color(REGIONAL_ART[theme].grass[0]), tip = new THREE.Color(shore.tip);
+  for (let i=0;i<3;i++) colors.push(...base.toArray(),...base.toArray(),...tip.toArray());
+  blades.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  blades.computeVertexNormals();
+  const tufts = new THREE.InstancedMesh(blades, grassMaterial, 240);
+  const plant = new THREE.Object3D();
+  let count = 0;
+  for (let z = 8; z < 154; z += 3) for (let x = 7; x < 154; x += 3) {
     const d = geographyWaterDistance(state.seed, areaX * 160 + x, areaY * 160 + z);
-    if (d < .3 || d > 1.8 || count >= 240 || isWithinTownPrecinct(x * 16, z * 16, areaKey)
+    if (d < .35 || d > 1.8 || count >= 240 || isWithinTownPrecinct(x * 16, z * 16, areaKey)
+      || isStillwaterCausewayArea(areaKey,x,z,2)
       || isRoadPosition(areaKey, x, z, 1) || state.currentArea.landClearingTiles?.includes(`${x},${z}`)) continue;
-    matrix.makeTranslation(x, .18, z); tufts.setMatrixAt(count++, matrix);
+    const noise = geographyHash(state.currentArea.seed,x,z);
+    const width = (.72+noise*.65)*(theme==='forest'?1.38:1);
+    plant.rotation.y=noise*Math.PI*2;
+    plant.position.set(x,-.065,z);
+    plant.scale.set(width,shore.height*(1.18-noise*.46),width);
+    plant.updateMatrix();
+    tufts.setMatrixAt(count++,plant.matrix);
   }
   for (const p of wildernessBluffs(state.seed, state.currentArea)) {
     if (p.formation || p.landmark) continue;

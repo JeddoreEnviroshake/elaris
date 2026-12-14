@@ -39,8 +39,8 @@ test('Elaris streets and service entrances stay readable in both camera views', 
   });
   // All service approaches, the square and the north gate share the paving;
   // the west bridge and roads beyond the gates keep their own surfaces.
-  for (const cell of ['64,81', '76,81', '82,84', '94,81', '79,85', '90,85', '73,92', '104,72']) expect(streets).toContain(cell);
-  for (const cell of ['59,85', '50,85', '115,85', '104,66', '76,76']) expect(streets).not.toContain(cell);
+  for (const cell of ['65,76', '76,81', '82,85', '88,75', '81,91', '68,87', '71,97', '104,66', '98,80', '114,78']) expect(streets).toContain(cell);
+  for (const cell of ['59,85', '50,85', '122,85', '104,61', '76,76']) expect(streets).not.toContain(cell);
   await page.evaluate(() => {
     const debug = globalThis as unknown as Debug;
     const scene = debug.__game.scene.getScene('world');
@@ -50,6 +50,17 @@ test('Elaris streets and service entrances stay readable in both camera views', 
   });
   await page.waitForTimeout(800);
   await page.screenshot({ path: testInfo.outputPath('elaris-stone-streets-overhead.png') });
+  for (const [name,x,y] of [['market',92,88],['cottages',86,102]] as const) {
+    await page.evaluate(({x,y}) => {
+      const debug = globalThis as unknown as Debug;
+      const scene = debug.__game.scene.getScene('world');
+      scene.state.player.x = x * 16; scene.state.player.y = y * 16;
+      scene.snapRenderPoseToState();
+      debug.__renderer3d.setCameraOrientation({ yawDegrees: 165, pitchDegrees: 42 });
+    }, {x,y});
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: testInfo.outputPath('district-'+name+'.png') });
+  }
   // Compare the added art's render cost with the same loaded scene hidden.
   const artCost = await page.evaluate(async () => {
     const renderer = (globalThis as unknown as Debug).__renderer3d;

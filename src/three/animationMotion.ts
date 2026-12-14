@@ -9,11 +9,24 @@ export interface AnimationFrame {
   readonly progress?: number;
   readonly turn?: number;
   readonly mounted?: boolean;
+  /** Signed fraction of launch speed. Zero means grounded, omitted disables jump animation. */
+  readonly jumpSpeed?: number;
+  /** Local yaw toward a nearby player, attenuated at the edge of vision. */
+  readonly glance?: number;
 }
 
 export const unit = (x:number):number => Math.max(0,Math.min(1,x));
 export const ease = (x:number):number => {const t=unit(x);return t*t*(3-2*t);};
 export const cycle = (x:number):number => ((x%1)+1)%1;
+
+/** Local forward is -Z. Ignore a player directly behind or on the same spot. */
+export function creatureGlance(dx:number,dz:number,yaw:number):number {
+  const distance2=dx*dx+dz*dz;
+  if(distance2>=36||distance2<.04)return 0;
+  const angle=Math.atan2(-dx,-dz)-yaw;
+  const local=Math.atan2(Math.sin(angle),Math.cos(angle));
+  return THREE.MathUtils.clamp(local,-.57,.57)*ease((6-Math.sqrt(distance2))/3)*ease((2.1-Math.abs(local))/.7);
+}
 export function playerStride(speed:number):number {
   if(speed<=3.2)return .74;
   const sprint=unit((speed-6)/3);return 2*(.25+sprint*.025)/(.28-sprint*.05);

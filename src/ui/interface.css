@@ -115,6 +115,7 @@
 .elaris-xp-points-ready{border-color:#e2c280!important;background:#41482b!important;box-shadow:inset 3px 0 #e2c280!important}
 .elaris-quest-banner{animation:elaris-quest-arrive .22s ease-out 1!important;will-change:auto!important}
 .elaris-quest-ready{border-color:#e2c280!important;box-shadow:inset 3px 0 #e2c280!important}
+.elaris-attention-badge:not([hidden]){position:absolute;top:4px;right:4px;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border-radius:9px;background:linear-gradient(#ffe88a,#e0b232);color:#2a1f06;font:800 11px/1 system-ui,sans-serif;box-shadow:0 0 0 2px #10291f,0 0 8px #e2c28099;pointer-events:none}
 .elaris-placement-readout{bottom:calc(env(safe-area-inset-bottom) + 24px)!important;max-width:calc(100vw - 310px);width:360px;gap:6px!important}
 .elaris-placement-readout>[data-placing-title]{border-color:#bba57488!important;background:#1b3527f5!important;color:#ead4a5!important;font:600 13px var(--elaris-font-display)!important;pointer-events:none}
 .elaris-placement-readout>div:last-child{font-size:10px!important;max-width:100%;pointer-events:none}

@@ -1,4 +1,5 @@
-import { buildVerticalIndex, floorAt, isStairs, stairFacingFromPlayer, stairPlacementLevel, STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
+import { addDistrictArt } from './elarisDistrictArt';
+import { buildVerticalIndex, floorAt, isStairs, JUMP_VELOCITY, stairFacingFromPlayer, stairPlacementLevel, STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
 import { areaFrame } from './areaFrame';
 import { worldPlatforms } from '../simulation/silverfall';
 import { SILVERFALL, isSilverfallReserved } from '../content/silverfall';
@@ -50,11 +51,12 @@ const ENTITY_STREAM_OUT_TILES = 72;
 const ROOM_STREAM_TILES = 40;
 /** Main-thread time a frame may spend streaming entities and rooms in. */
 const STREAM_BUDGET_MS = 3;
-import { playerArrows, playerArrowDropSlope } from '../simulation/playerArrows';
+import { playerArrows, playerArrowDropSlope, type PlayerArrow } from '../simulation/playerArrows';
 import { LOOK_TAP_MAX_MS, LOOK_TAP_MAX_TRAVEL_PX, type WorldPointerIntent, type WorldProjector } from '../presentation/tapLock';
-import {MotionTracker,turnTowards,playerStride} from './animationMotion';
+import {MotionTracker,turnTowards,playerStride,creatureGlance} from './animationMotion';
 import {creatureStride} from './creatureAnimation';
-import { isRoadTile } from '../content/roads';
+import { tiledWaterSteps } from './silverfallLandscapeGeometry';
+import { isRoadPosition } from '../content/roads';
 import { townBuildingsInArea, type TownBuildingDefinition } from '../content/townBuildings';
 import { civicStagesDone, districtOpensWhen, hasElarisFallen, isCharterVoteOpen, isCivicRebuilt, isDistrictOpen, isElarisCoreRebuilt, isElarisProtectionRebuilt, isTownBuildingStanding, townBuildingStatusLabel } from '../simulation/elarisFall';
 import { PROTECTION_CHAPTERS } from '../content/elarisProtections';
@@ -67,7 +69,7 @@ import { ELARIS_PUBLIC_WORKBENCH_SIZE, ELARIS_PUBLIC_WORKBENCH_TILE } from '../s
 import { ELARIS_WATER_TEMPLE } from '../content/elarisWaters';
 import { buildLakeShrine } from './lakeShrine';
 import { templeShore } from './templeShore';
-import { creatureDefinition } from '../content/creatures';
+import { CREATURE_DEFINITIONS, creatureDefinition } from '../content/creatures';
 import { regionalIdentityForArea } from '../content/regions';
 import { buildableById } from '../content/buildingParts';
 import { TILE_SIZE, WORLD_PX, WORLD_TILES } from '../config/platform';
@@ -80,6 +82,7 @@ import { DOOR_HEIGHT, WALL_BLOCK_HEIGHT, wallBuildRayTarget } from '../simulatio
 import { ceilingBuildRayTarget } from '../simulation/ceilingSupport';
 import { coordinateHash } from '../simulation/biomes';
 import type {
+  AreaThemeId,
   BuildingState,
   GameState,
   RaiderState,
@@ -93,6 +96,7 @@ import { worldRenderPixelRatio } from './renderResolution';
 import { graphicsSettings, usePerformanceGraphics } from './graphicsSettings';
 import { TownEntrance, disposePaintedGround, entranceRoadMaterial, meadowMaterial } from './townEntrance';
 import { buildAreaContinuationSteps } from './areaContinuation';
+import { TerrainVisibility } from './terrainVisibility';
 import { ContinuationScenery } from './areaContinuationScenery';
 import { addElarisEntranceArt, isElarisStoneStreetTile } from './elarisTownArt';
 import { QuaterniusArt, VegetationStream, buildStyledSettlement, settlementDoor, styledWaterMaterial, updateStyledWater } from './quaterniusArt';
@@ -128,7 +132,7 @@ import {
   elarisCameraOffset,
   type ElarisCameraOrientation,
 } from './cameraControls';
-import { terrainAt, type TerrainKind } from '../simulation/landscape';
+import { terrainAt } from '../simulation/landscape';
 import {
   ELARIS_SANCTUARY_TILE,
   survivalSchedule,
@@ -183,9 +187,10 @@ import { PoisonMist } from './poisonMist';
 import { addGroundedTreeWind, updateTreeWind } from './groundedTreeWind';
 import { FirstPersonHands, firstPersonHandsFrame } from './firstPersonHands';
 import { DurationWindow, type DurationStats } from '../platform/durationWindow';
-import { softenStreet, woodlandSurfaceTextureSteps } from './woodlandSurface';
+import { dampBanks, softenStreet, woodlandSurfaceTextureSteps } from './woodlandSurface';
 import { syncElarisShade } from './elarisShade';
 import { updateUnderstory } from './woodlandUnderstory';
+import { surfaceMotion } from './surfaceMotion';
 import { photoSkyLighting, woodlandLighting } from './woodlandLighting';
 import { createGroveTree } from './groveTree';
 import { buildSettlementCraft } from './settlementCraft';
@@ -206,6 +211,8 @@ import { AGX_EXPOSURE_SCALE, DAYLIGHT_AMBIENT_SCALE, DAYLIGHT_SUN_SCALE, install
 
 /** Where the sun sits relative to the view focus; its direction never changes. */
 const SUN_OFFSET = new THREE.Vector3(-24, 34, -18);
+const MOON_DIRECTION = new THREE.Vector3(26, 30, 20).normalize();
+const REFERENCE_AZIMUTH = Math.atan2(SUN_OFFSET.z, SUN_OFFSET.x);
 const CLEAR_HORIZON = new THREE.Color(0xbed6ed);
 const SKY_BOUNCE = new THREE.Color(0xe8f4dc);
 const COOL_SHADE = new THREE.Color(0x99bde8);
@@ -479,6 +486,8 @@ class WorldSlot {
   vegetation: VegetationStream | null = null;
   continuationScenery: ContinuationScenery | null = null;
   reliefGround: THREE.Mesh | null = null;
+  readonly terrainVisibility = new TerrainVisibility();
+  waystone: THREE.Object3D | null = null;
   woodlandSurface: THREE.DataTexture | null = null;
   entitySignature = '';
   modelCount = 0;
@@ -581,11 +590,21 @@ export class Elaris3DRenderer {
   private readonly shadowCadence: ShadowCadence;
   private readonly graphicsDevice: string;
   private performanceMode = false;
+  /** See warmStreamedArt: added to the scene only while preparing. */
+  private readonly streamWarmup = Object.assign(new THREE.Group(), { name: 'stream.warmup', visible: false });
+  private readonly warmTreeThemes = new Set<AreaThemeId>();
+  /** Bound while compiling shadow programs before the sun's map exists. */
+  private shadowWarmTarget: THREE.WebGLRenderTarget | null = null;
+  /** Sculpted once, copied per node (see sculptedCopy). */
+  private readonly sculptTemplates = new Map<string, THREE.Mesh>();
   private readonly finish: SceneFinish;
   private readonly contactShadows = new ContactShadows();
   private readonly terrainRelief = new TerrainRelief();
   private environmentTarget: THREE.WebGLRenderTarget | null = null;
   private environmentScale = 1;
+  private environmentRotation = 0;
+  private readonly sunDirection = new THREE.Vector3();
+  private readonly lightOffset = new THREE.Vector3();
   private readonly regionalTrees=new RegionalTrees();
   private disposed = false;
   private readonly resourceGrounding = new ResourceGrounding();
@@ -664,6 +683,7 @@ export class Elaris3DRenderer {
   private readonly combatEffects = new CombatEffects();
   private lastCombatActionId=Number.NEGATIVE_INFINITY;
   private lastTameThrowId=Number.NEGATIVE_INFINITY;
+  private lastProjectileHits: ThreePresentationState['projectileHits'];
   /** Battle-companion assists, detected from `nextBattleAbilityTick` diffs; presentation only. */
   private readonly companionAssistSeen = new Map<string, number>();
   private companionAssist: { creatureId: string; startedAt: number; x: number; y: number; struck: boolean } | null = null;
@@ -977,10 +997,102 @@ export class Elaris3DRenderer {
         for (const texture of Object.values(material)) if (texture instanceof THREE.Texture) textures.add(texture);
     });
     for (const texture of textures) this.renderer.initTexture(texture);
-    if (this.performanceMode) {
-      await this.finish.performanceScene.prepare(this.renderer, this.scene, this.camera);
-      await this.finish.performanceScene.prepare(this.renderer, this.firstPersonHands.scene, this.firstPersonHands.camera);
-    } else await this.finish.compileAsync(this.scene, this.camera);
+    // Relief is a material patch (its own program key). Dress first, exactly
+    // as every frame does, or this compiles programs nothing ever draws and
+    // each relief program blocks its first on-screen frame instead (100+ ms
+    // on a phone, every time a new kind of thing comes into view).
+    // Creatures and trees stream in while walking. Sculpt and compile their
+    // templates now, behind the cover: later ones are cheap copies whose
+    // programs already exist.
+    const warm = this.warmStreamedArt();
+    this.scene.add(warm);
+    this.dressWorldRelief();
+    try {
+      if (this.performanceMode) {
+        await this.finish.performanceScene.prepare(this.renderer, this.scene, this.camera);
+        await this.finish.performanceScene.prepare(this.renderer, this.firstPersonHands.scene, this.firstPersonHands.camera);
+      } else await Promise.all([this.finish.compileAsync(this.scene, this.camera), this.compileShadowPrograms()]);
+    } finally { this.scene.remove(warm); }
+  }
+
+  /**
+   * compile() never builds shadow-pass programs, so each custom depth
+   * material (relief, soft joints, wind) compiled the first time its kind of
+   * object cast a shadow: a mid-walk stall on a phone. Compile one stand-in
+   * per distinct depth program, set up as WebGLShadowMap.getDepthMaterial
+   * would and with the shadow map bound, so the key matches the real pass.
+   */
+  private compileShadowPrograms(): Promise<unknown> {
+    if (!this.renderer.shadowMap.enabled) return Promise.resolve();
+    const sides = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
+    const proxies = new THREE.Group(), seen = new Set<string>();
+    this.scene.traverse((child) => {
+      if (!(child instanceof THREE.Mesh) || !child.castShadow || !child.customDepthMaterial) return;
+      const depth = child.customDepthMaterial, surface = child.material as THREE.Material;
+      depth.side = surface.shadowSide ?? sides[surface.side];
+      const instanced = child instanceof THREE.InstancedMesh;
+      const key = `${depth.type}:${depth.customProgramCacheKey()}:${depth.side}:${instanced}:${child.geometry.morphAttributes.position ? 1 : 0}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      proxies.add(instanced ? new THREE.InstancedMesh(child.geometry, depth, 1) : new THREE.Mesh(child.geometry, depth));
+    });
+    if (!proxies.children.length) return Promise.resolve();
+    const sun = this.scene.children.find((child): child is THREE.DirectionalLight => child instanceof THREE.DirectionalLight && child.castShadow);
+    const previous = this.renderer.getRenderTarget();
+    // The shadow pass draws into the sun's map; any non-canvas target gives the same program key.
+    this.shadowWarmTarget ??= new THREE.WebGLRenderTarget(1, 1);
+    this.renderer.setRenderTarget((sun?.shadow.map as THREE.WebGLRenderTarget | null) ?? this.shadowWarmTarget);
+    // The shadow pass draws without a scene, so its programs see no fog
+    // (the fog and fogExp2 key fields). compileAsync reads it synchronously.
+    const fog = this.scene.fog;
+    this.scene.fog = null;
+    try { return this.renderer.compileAsync(proxies, this.camera, this.scene); }
+    finally { this.scene.fog = fog; this.renderer.setRenderTarget(previous); }
+  }
+
+  /** One hidden rig per species (once per session) and one tree per size
+   * bucket of each area theme met, kept so their programs stay referenced.
+   * Never drawn: compile reads hidden meshes too. */
+  private warmStreamedArt(): THREE.Group {
+    if (!this.streamWarmup.getObjectByName('warm.creatures')) {
+      const creatures = new THREE.Group(); creatures.name = 'warm.creatures';
+      for (const { speciesId } of CREATURE_DEFINITIONS) creatures.add(createCreatureRig(speciesId).root);
+      this.streamWarmup.add(creatures);
+    }
+    const theme = this.state.currentArea.theme;
+    if (!this.warmTreeThemes.has(theme)) {
+      this.warmTreeThemes.add(theme);
+      // create() buckets variation by thirds; one tree per bucket sculpts all three.
+      for (const variation of [.1, .5, .9]) {
+        const tree = this.regionalTrees.create(theme, variation);
+        addGroundedTreeWind(tree);
+        tree.name = `warm.tree.${theme}`;
+        this.streamWarmup.add(tree);
+      }
+    }
+    return this.streamWarmup;
+  }
+
+  /**
+   * A small sculpted decoration that every resource node of a kind carries
+   * (berries, ore veins): built once, then each node gets a copy sharing its
+   * geometry and owning its material, as creature rigs and regional trees do.
+   */
+  private sculptedCopy(root: THREE.Group, key: string, build: (parent: THREE.Group) => THREE.Mesh): void {
+    let template = this.sculptTemplates.get(key);
+    if (!template) { template = build(new THREE.Group()); template.removeFromParent(); this.sculptTemplates.set(key, template); }
+    const mesh = template.clone();
+    mesh.material = (template.material as THREE.Material).clone();
+    mesh.userData.sharedModelGeometry = true;
+    root.add(mesh);
+  }
+
+  /** Apply relief to world content, while the sky and foreground hands stay
+   * in camera space. Each frame this also picks up newly streamed content. */
+  private dressWorldRelief(): void {
+    for (const root of this.scene.children) {
+      if (root !== this.woodlandSky.mesh && root !== this.poisonMist.mesh) this.terrainRelief.dress(root);
+    }
   }
 
   dispose(): void {
@@ -1013,6 +1125,7 @@ export class Elaris3DRenderer {
     this.firstPersonHands.dispose();
     this.finish.dispose();
     this.environmentTarget?.dispose();
+    this.shadowWarmTarget?.dispose();
     disposePaintedGround();
     disposeRouteSurfaces();
     this.models.dispose();
@@ -1033,7 +1146,7 @@ export class Elaris3DRenderer {
       this.environmentTarget?.dispose();
       this.environmentTarget = sky.target;
       this.scene.environment = sky.target.texture;
-      this.scene.environmentRotation.set(0, sky.rotationY, 0);
+      this.environmentRotation = sky.rotationY;
       this.environmentScale = sky.intensityScale;
     }, error => console.warn('Photo sky unavailable; keeping the generated sky.', error));
     this.scene.background = new THREE.Color(0x9fcbb5);
@@ -1296,6 +1409,7 @@ export class Elaris3DRenderer {
     this.worldRevision += 1;
     this.areaRevealStartedAt = performance.now();
     this.clearAreaTransients();
+    surfaceMotion.reset();
     this.cancelEntitySync();
     this.retireSpare();
     this.retireSlot(this.world);
@@ -1726,6 +1840,7 @@ export class Elaris3DRenderer {
     this.cameraTarget.x += shiftX; this.cameraTarget.z += shiftZ;
     if (this.travelAnchor) { this.travelAnchor.x += shiftX; this.travelAnchor.z += shiftZ; }
     this.motionTracker.shiftOrigin(shiftX, shiftZ);
+    surfaceMotion.shiftOrigin(shiftX, shiftZ);
     for (const particle of this.particles) { particle.mesh.position.x += shiftX; particle.mesh.position.z += shiftZ; }
     // The live area may differ from the preview (a crop grew, a creature
     // moved), and the player has walked on since it was built: changed and
@@ -1800,7 +1915,10 @@ export class Elaris3DRenderer {
     this.reliefGround = ground;
     this.worldRoot.add(ground);
     yield;
-    this.worldRoot.add(yield* buildAreaContinuationSteps(this.state, this.woodlandSurface, this.terrainRelief));
+    const continuation = yield* buildAreaContinuationSteps(this.state, this.woodlandSurface, this.terrainRelief);
+    this.world.terrainVisibility.register(ground);
+    this.world.terrainVisibility.register(continuation);
+    this.worldRoot.add(continuation);
     // Elaris is already at its frame budget, so its neighbours draw as silhouettes.
     // `?noNeighbourScenery` (dev only) switches this off for perf A/B runs.
     if (!(import.meta.env.DEV && new URLSearchParams(location.search).has('noNeighbourScenery'))) {
@@ -1873,6 +1991,8 @@ export class Elaris3DRenderer {
       // The permanent sanctuary and travel network survive the fall.
       this.buildSanctuaryBeacon();
       yield;
+      addDistrictArt(this.worldRoot, state);
+      yield;
     } else if (settlementBuildings.length > 0) {
       yield* buildSettlement(this, settlementBuildings);
     }
@@ -1922,9 +2042,8 @@ export class Elaris3DRenderer {
   private *buildLandscapeTerrainSteps(): Generator<void, void> {
     const waterPalette=REGIONAL_ART[this.state.currentArea.theme].water;
     const depthMask=new Uint8Array(WORLD_TILES*WORLD_TILES);
-    const tiles: Record<Exclude<TerrainKind, 'ground'>, Array<{ x: number; z: number }>> = {
-      'shallow-water': [],
-      'deep-water': [],
+    let hasWater = false;
+    const tiles: Record<'bridge' | 'rock-wall', Array<{ x: number; z: number }>> = {
       bridge: [],
       'rock-wall': [],
     };
@@ -1934,12 +2053,15 @@ export class Elaris3DRenderer {
         const kind = terrainAt(this.state.seed, this.state.currentArea, tileX, tileZ);
         // The authored ziggurat already renders these solid tiles; do not add ridge rocks over it.
         if(kind==='rock-wall'&&this.state.currentArea.key==='3,3'&&earthExteriorSolidTile(tileX,tileZ))continue;
-        depthMask[tileZ*WORLD_TILES+tileX]=kind==='deep-water'?255:kind==='shallow-water'?128:kind==='bridge'?190:0;
         if (kind === 'bridge' && isStillwaterDeckTile(this.state.currentArea.key, tileX, tileZ)) continue;
         // Silverfall has a continuous bank-clipped lake, not overlapping tile boxes.
         if ((kind === 'shallow-water' || kind === 'deep-water') && isSilverfallReserved(this.state.currentArea.key, tileX, tileZ)) continue;
         if ((kind === 'shallow-water' || kind === 'deep-water') && isWildernessArea(this.state.currentArea)) continue;
-        if (kind !== 'ground') tiles[kind].push({ x: tileX + 0.5, z: tileZ + 0.5 });
+        if (kind === 'deep-water' || kind === 'shallow-water' || kind === 'bridge') {
+          depthMask[tileZ*WORLD_TILES+tileX] = kind === 'deep-water' ? 255 : kind === 'bridge' ? 190 : 128;
+        }
+        if (kind === 'deep-water' || kind === 'shallow-water') hasWater = true;
+        else if (kind !== 'ground') tiles[kind].push({ x: tileX + 0.5, z: tileZ + 0.5 });
       }
     }
 
@@ -1955,7 +2077,13 @@ export class Elaris3DRenderer {
       mesh.name = name;
       const matrix = new THREE.Matrix4();
       entries.forEach((entry, index) => {
-        matrix.makeTranslation(entry.x, y, entry.z);
+        if (name === 'landscape.rock-wall') {
+          const phase = coordinateHash(this.state.seed, Math.floor(entry.x), Math.floor(entry.z));
+          matrix.makeRotationY(phase*6.28);
+          const height = 1.04 + .18*phase;
+          matrix.elements[5] = height;
+          matrix.setPosition(entry.x, y + (height-1)*.5, entry.z);
+        } else matrix.makeTranslation(entry.x, y, entry.z);
         mesh.setMatrixAt(index, matrix);
       });
       mesh.instanceMatrix.needsUpdate = true;
@@ -1964,22 +2092,21 @@ export class Elaris3DRenderer {
       this.worldRoot.add(mesh);
     };
 
-    addInstances(
-      'landscape.deep-water', tiles['deep-water'], new THREE.BoxGeometry(1.02, 0.045, 1.02),
-      // Unlit water retains its depth palette beneath the daylight rig.
-      styledWaterMaterial(waterPalette.deep, 1, depthMask,waterPalette), -0.035,
-    );
-    addInstances(
-      'landscape.shallow-water', tiles['shallow-water'], new THREE.BoxGeometry(1.02, 0.05, 1.02),
-      styledWaterMaterial(waterPalette.shallow, .98, depthMask,waterPalette), -0.025,
-    );
+    if (hasWater) {
+      if (this.woodlandSurface) dampBanks(this.woodlandSurface, depthMask);
+      const water = new THREE.Mesh(yield* tiledWaterSteps(depthMask, WORLD_TILES),
+        styledWaterMaterial(waterPalette.shallow, .99, depthMask, waterPalette, this.world.origin, true));
+      water.name = 'landscape.water';
+      water.position.y = -.006;
+      this.worldRoot.add(water);
+    }
     addInstances(
       'landscape.bridge', tiles.bridge, new THREE.BoxGeometry(1.02, 0.16, 1.02),
       new THREE.MeshStandardMaterial({ color: 0x8c623d, roughness: 0.9 }), 0.035,
     );
     addInstances(
-      'landscape.rock-wall', tiles['rock-wall'], new THREE.BoxGeometry(1.04, 0.95, 1.04),
-      new THREE.MeshStandardMaterial({ color: this.state.currentArea.theme === 'mountain' ? 0x737e78 : 0x59635e, roughness: 1 }), 0.39,
+      'landscape.rock-wall', tiles['rock-wall'], new THREE.CylinderGeometry(.49, .72, 1, 7, 1, false),
+      new THREE.MeshStandardMaterial({ color: this.state.currentArea.theme === 'mountain' ? 0x737e78 : 0x59635e, roughness: 1, flatShading: true }), 0.39,
     );
     const bridges = tiles.bridge.filter(({x,z}) => !(this.entrance && x >= 51 && x <= 66 && z >= 72 && z <= 101));
     void this.worldArt?.batch(this.worldRoot, 'entrance.deck', bridges.map(({x,z}) => ({x,y:.117,z})), .0101);
@@ -2051,7 +2178,7 @@ export class Elaris3DRenderer {
     const tiles: Array<{ x: number; y: number }> = [];
     const paving: Array<{ x: number; y: number; z: number }> = [];
     for (let y = 0; y < WORLD_TILES; y++) for (let x = 0; x < WORLD_TILES; x++) {
-      if (!isRoadTile(this.state.currentArea.key, x, y) || terrainAt(this.state.seed, this.state.currentArea, x, y) !== 'ground') continue;
+      if (!isRoadPosition(this.state.currentArea.key, x+.5, y+.5, .95) || terrainAt(this.state.seed, this.state.currentArea, x, y) !== 'ground') continue;
       if (isStillwaterDeckTile(this.state.currentArea.key, x, y) && !this.state.currentArea.landClearingTiles?.includes(`${x},${y}`)) continue;
       if (isElarisStoneStreetTile(this.state.currentArea.key, x, y)) paving.push({ x: x + .5, y: .002, z: y + .5 });
       else tiles.push({ x, y });
@@ -2063,9 +2190,9 @@ export class Elaris3DRenderer {
       if (batch && surface) softenStreet(batch, surface, origin);
     });
     if (!tiles.length) return;
-    const mask=new Uint8Array(WORLD_TILES*WORLD_TILES);
-    for(const {x,y} of tiles)mask[y*WORLD_TILES+x]=255;
-    const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.005, 1.005).rotateX(-Math.PI / 2),
+    const mask = surface ? undefined : new Uint8Array(WORLD_TILES*WORLD_TILES);
+    if (mask) for (const {x,y} of tiles) mask[y*WORLD_TILES+x]=255;
+    const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
       entranceRoadMaterial(mask, surface ?? undefined, undefined, undefined, this.state.currentArea), tiles.length);
     mesh.name = 'landscape.road'; mesh.receiveShadow = true;
     const matrix = new THREE.Matrix4();
@@ -2281,7 +2408,8 @@ export class Elaris3DRenderer {
     root.position.set(site.tileX + site.tilesWide / 2, 0.04, site.tileY + site.tilesHigh / 2);
     let text: string;
     if (isCivicRebuilt(this.state, waystone.id)) {
-      root.add(createWaystoneMonument());
+      this.world.waystone = createWaystoneMonument();
+      root.add(this.world.waystone);
       text = `${district.name} Waystone - Fast travel`;
       this.addLandmarkBeacon(root, 0x9bf5bd, 9.5);
     } else {
@@ -2334,7 +2462,8 @@ export class Elaris3DRenderer {
     const root = new THREE.Group();
     root.name = 'landmark.elaris-waylight';
     root.position.set(ELARIS_SANCTUARY_TILE.x + 0.5, 0.04, ELARIS_SANCTUARY_TILE.y + 0.5);
-    root.add(createWaystoneMonument());
+    this.world.waystone = createWaystoneMonument();
+    root.add(this.world.waystone);
     const label = this.createWorldLabel('Waystone - Fast travel');
     label.position.set(0, 4.4, 0);
     root.add(label);
@@ -3116,21 +3245,25 @@ export class Elaris3DRenderer {
   }
 
   private addOreCrystals(root: THREE.Group): void {
+    this.sculptedCopy(root, 'ore', parent => {
     const sculpt=new Sculpt('compact');
     for (const [x, z, height] of [[-0.28, 0.12, 0.55], [0.08, -0.12, 0.7], [0.3, 0.17, 0.45]] as const) {
       sculpt.add(new THREE.ConeGeometry(.14,height,5),(_p,uv)=>uv.x<.35?0xe2ba78:0xaa7444,[x,.54,z]);
     }
-    sculpt.finish(root,'ore.amber-veins',.4,0x4a1b0c);
+    return sculpt.finish(parent,'ore.amber-veins',.4,0x4a1b0c);
+    });
   }
 
   private addBerries(root: THREE.Group): void {
+    this.sculptedCopy(root, 'berries', parent => {
     const sculpt=new Sculpt('compact');
     for (const [x, y, z] of [[-0.24, 0.55, 0.3], [0.2, 0.7, 0.15], [0.32, 0.48, -0.22], [-0.18, 0.72, -0.25]] as const) {
       sculpt.add(new THREE.SphereGeometry(.085,8,6),0xa94d55,[x,y,z]);
       sculpt.add(new THREE.SphereGeometry(.021,6,4),0xd89c83,[x-.025,y+.04,z+.057]);
       sculpt.leaf([x,y+.06,z],[x+.065,y+.14,z+.02],.035,0x687e48,.015);
     }
-    sculpt.finish(root,'berries.fruit-and-calyxes',.55);
+    return sculpt.finish(parent,'berries.fruit-and-calyxes',.55);
+    });
   }
 
   /**
@@ -3788,7 +3921,7 @@ export class Elaris3DRenderer {
         let previous = from;
         visual.points.slice(1).forEach((point, index) => {
           const to = at(point, 0.9);
-          this.combatEffects.emit({ kind: 'bolt', at: time + index * 70, duration: 150, from: previous, to, color });
+          this.combatEffects.emit({ kind: 'chain', at: time + index * 70, duration: 150, from: previous, to, color });
           this.combatEffects.emit({ kind: 'impact', at: time + index * 70 + 120, duration: 320, from: previous, to, color });
           previous = to;
         });
@@ -3801,7 +3934,7 @@ export class Elaris3DRenderer {
       } else if (visual.kind === 'meteor-land') {
         const ground = at(visual.points[0]!, 0.4);
         const sky = { x: ground.x - 1.5, y: 9, z: ground.z - 1.5 };
-        this.combatEffects.emit({ kind: 'bolt', at: time - 120, duration: 140, from: sky, to: ground, color });
+        this.combatEffects.emit({ kind: 'meteor', at: time, duration: 220, from: sky, to: ground, color });
         this.combatEffects.emit({ kind: 'impact', at: time, duration: 480, from: ground, to: ground, color, critical: true });
         this.combatEffects.emit({ kind: 'nova', at: time, duration: 600, from: ground, to: ground, color, radius });
       } else {
@@ -4062,7 +4195,7 @@ export class Elaris3DRenderer {
    * Draw simulated player arrows at their actual positions. Turret arcs remain
    * presentation for the instantaneous shots used by live and absent-base raids.
    */
-  private updateArrows(deltaSeconds: number, reducedMotion: boolean): void {
+  private updateArrows(deltaSeconds: number, reducedMotion: boolean): readonly PlayerArrow[] {
     for (const shot of this.arrowTracker.sample(this.state)) this.launchArrow(shot, reducedMotion);
     const active = playerArrows(this.state);
     const ids = new Set(active.map((arrow) => arrow.id));
@@ -4073,24 +4206,15 @@ export class Elaris3DRenderer {
       this.playerArrowMeshes.delete(id);
     }
     for (const arrow of active) {
+      if (arrow.kind) continue; // Spell flights share the combat batches.
       let mesh = this.playerArrowMeshes.get(arrow.id);
       if (!mesh) {
-        mesh = arrow.kind ? new THREE.Group() : createArrowMesh();
-        if (arrow.kind === 'fireball') mesh.add(new THREE.Mesh(new THREE.SphereGeometry(.18, 12, 8),
-          new THREE.MeshBasicMaterial({ color: spellTint(this.state, 'fireball', FIREBALL_COLOR), toneMapped: false })));
-        if (arrow.kind === 'lightning') {
-          const points = [new THREE.Vector3(0,0,-.65), new THREE.Vector3(.12,0,-.25),
-            new THREE.Vector3(-.1,0,-.1), new THREE.Vector3(.1,0,.2), new THREE.Vector3(0,0,.55)];
-          const curve = new THREE.CurvePath<THREE.Vector3>();
-          for (let index = 1; index < points.length; index++) curve.add(new THREE.LineCurve3(points[index-1]!, points[index]!));
-          mesh.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, .035, 5, false),
-            new THREE.MeshBasicMaterial({color: spellTint(this.state, 'lightning', BOLT_COLOR), toneMapped: false})));
-        }
+        mesh = createArrowMesh();
         this.playerArrowMeshes.set(arrow.id, mesh);
         this.arrowRoot.add(mesh);
       }
       mesh.position.set(arrow.x / TILE_SIZE, arrow.height, arrow.y / TILE_SIZE);
-      const dropSlope = arrow.kind ? 0 : playerArrowDropSlope(arrow.distance, arrow.range);
+      const dropSlope = playerArrowDropSlope(arrow.distance, arrow.range);
       mesh.lookAt(mesh.position.x + arrow.dx, mesh.position.y + arrow.slope + dropSlope, mesh.position.z + arrow.dy);
     }
 
@@ -4114,6 +4238,7 @@ export class Elaris3DRenderer {
       this.arrows.splice(index, 1);
       this.spawnArrowImpact(arrow.to, arrow.killed);
     }
+    return active;
   }
 
   private launchArrow(shot: ArrowShot, reducedMotion: boolean): void {
@@ -4145,8 +4270,20 @@ export class Elaris3DRenderer {
     this.combatEffects.emit({kind:'impact',at:performance.now(),duration:360,from:at,to:at,color:COMBAT_PALETTE.gold,critical:killed});
   }
 
-  private updateCombatEffects(presentation:ThreePresentationState|null,time:number,reduced:boolean):void {
+  private updateCombatEffects(presentation:ThreePresentationState|null,time:number,reduced:boolean,flights:readonly PlayerArrow[]):void {
     this.emitSpellVisuals(time);
+    const contacts = presentation?.projectileHits;
+    if (contacts && contacts !== this.lastProjectileHits && contacts.area === this.state.currentArea.key) {
+      this.lastProjectileHits = contacts;
+      for (const hit of contacts.hits) {
+        if (!hit.projectileKind || hit.damage <= 0) continue;
+        const fire = hit.projectileKind === 'fireball';
+        const color = spellTint(this.state, hit.projectileKind, fire ? FIREBALL_COLOR : BOLT_COLOR);
+        const to = { x: hit.x / TILE_SIZE, y: .8, z: hit.y / TILE_SIZE };
+        this.combatEffects.emit({ kind:'impact', at:time, duration:fire ? 380 : 245,
+          from:this.playerRoot.position, to, color, critical:hit.killed || !!hit.countered });
+      }
+    }
     // A snare throw: the snare lobs over in a high arc, then either wraps the
     // creature in rising gold rings or bursts into grey shards.
     const tameThrow=presentation?.tameThrow;
@@ -4173,7 +4310,9 @@ export class Elaris3DRenderer {
         this.combatEffects.emit({kind:'impact',at:start+280,duration:340,from,to,color});
       }
     }
-    this.combatEffects.update(time,reduced);
+    this.combatEffects.update(time,reduced,this.activeCamera(),flights,
+      flights.length ? spellTint(this.state,'fireball',FIREBALL_COLOR) : FIREBALL_COLOR,
+      flights.length ? spellTint(this.state,'lightning',BOLT_COLOR) : BOLT_COLOR);
   }
 
   private updateParticles(deltaSeconds: number): void {
@@ -4242,8 +4381,11 @@ export class Elaris3DRenderer {
       rig.root.userData.animationHp=wild.hp;rig.root.userData.animationAttackTick=wild.nextAttackTick;
       const hurtProgress=(time-Number(rig.root.userData.hurtAt??Number.NEGATIVE_INFINITY))/380;
       const attackProgress=(time-Number(rig.root.userData.attackAt??Number.NEGATIVE_INFINITY))/550;
-      rig.animate(time+phase*370,hurtProgress<1?'hit':attackProgress<1?'attack':(frame.speed??0)>2?'run':(frame.speed??0)>.04?'walk':targeted?'alert':'idle',
-        reducedMotion,hurtProgress<1?{...frame,progress:hurtProgress}:attackProgress<1?{...frame,progress:attackProgress}:frame);
+      const attentive=targeted||wild.aggroUntilTick>this.state.tick;
+      const glance=!reducedMotion&&(frame.speed??0)<=2 ? creatureGlance(
+        this.state.player.x/TILE_SIZE-rig.root.position.x,this.state.player.y/TILE_SIZE-rig.root.position.z,rig.root.rotation.y) : 0;
+      rig.animate(time+phase*370,hurtProgress<1?'hit':attackProgress<1?'attack':(frame.speed??0)>2?'run':(frame.speed??0)>.04?'walk':attentive?'alert':'idle',
+        reducedMotion,hurtProgress<1?{...frame,progress:hurtProgress}:attackProgress<1?{...frame,progress:attackProgress}:glance?{...frame,glance}:frame);
       if (!reducedMotion) this.maybeSpawnCreatureTrace(id, rig, time);
     }
     if (reducedMotion || time - this.lastFurnaceEffectAt < 480) return;
@@ -4331,7 +4473,8 @@ export class Elaris3DRenderer {
     const activeTarget = presentation?.placement ? null : presentation?.target ?? null;
     // Height comes from the simulation (jumps, stairs, roofs and Levitation's hover).
     const elevation = presentation?.playerElevation ?? (this.state.player.elevation ?? 0) / 1000;
-    const airborne = !isLevitating(this.state) && (this.state.player.verticalVelocity ?? 0) !== 0;
+    const levitating = isLevitating(this.state);
+    const airborne = !levitating && (this.state.player.verticalVelocity ?? 0) !== 0;
     this.playerRoot.position.set(player.x, PLAYER_Y + elevation, player.z);
     this.updateTravelAngle(player.x, player.z, time);
     const action=presentation?.playerAction;
@@ -4360,7 +4503,7 @@ export class Elaris3DRenderer {
     this.mountRig?.animate(time,(mountFrame?.speed??0)>2?'run':(mountFrame?.speed??0)>.06?'walk':'idle',reducedMotion,mountFrame??undefined);
     if(riding&&seat&&this.mountRig)this.actorRoot.position.y=seat.y-RIDER_HIP_HEIGHT+this.mountRig.root.position.y+(this.mountRig.joints.body?.position.y??.5)-.5;
     this.magicShield.visible = magicShieldActive(this.state);
-    this.levitationGlow.visible = isLevitating(this.state);
+    this.levitationGlow.visible = levitating;
     if (this.levitationGlow.visible) {
       (this.levitationGlow.material as THREE.MeshBasicMaterial).color.setHex(spellTint(this.state, 'levitation', LEVITATION_COLOR));
       this.levitationGlow.position.y = 0.04 + this.actorRoot.position.y;
@@ -4408,16 +4551,9 @@ export class Elaris3DRenderer {
         ? (playerFrame.speed??0)>3.2?'run':'walk' : 'idle',
       reducedMotion,
       hurt?{...riderFrame,progress:(time-this.playerHurtAt)/380}:action?{...riderFrame,progress:action.progress}
-        :gathering?{...riderFrame,progress:presentation?.gatherProgress??0}:riderFrame,
+        :gathering?{...riderFrame,progress:presentation?.gatherProgress??0}
+        :riding||boating||levitating?riderFrame:{...playerFrame,jumpSpeed:(this.state.player.verticalVelocity??0)/JUMP_VELOCITY},
     );
-    // Airborne tuck, same pose as the movement courtyard; a rider stays seated.
-    if (airborne && !riding && !hurt && !action) {
-      const joints = this.playerRig.joints;
-      if (joints.leftLeg) joints.leftLeg.rotation.x = -.35;
-      if (joints.rightLeg) joints.rightLeg.rotation.x = .4;
-      if (joints.leftArm) joints.leftArm.rotation.z = -.3;
-      if (joints.rightArm) joints.rightArm.rotation.z = .3;
-    }
 
     const firstPerson = firstPersonView.active;
     if (firstPerson !== this.firstPersonFrame) this.setFirstPersonFrame(firstPerson);
@@ -4555,19 +4691,26 @@ export class Elaris3DRenderer {
       }
     }
     this.syncSpellImpacts(reducedMotion);
-    this.updateArrows(deltaSeconds, reducedMotion);
-    this.updateCombatEffects(presentation,time,reducedMotion);
+    const flights = this.updateArrows(deltaSeconds, reducedMotion);
+    this.updateCombatEffects(presentation,time,reducedMotion,flights);
     this.entrance?.update(time, reducedMotion);
-    const waystone = this.worldRoot.getObjectByName('waystone.monument');
+    const waystone = this.world.waystone;
     if (waystone) animateWaystoneMonument(waystone, time, reducedMotion);
     this.vegetation?.update(player.x, player.z, this.performanceMode ? 0 : firstPerson ? 2 : 1);
     this.contactShadows.update(this.state, this.workerRoot.children, pose, this.creatureRigs.values());
     updateTreeWind(time, reducedMotion);
-    updateUnderstory(time, reducedMotion, player.x, player.z, !airborne && !boating && elevation < .35);
+    updateUnderstory(time, reducedMotion);
+    surfaceMotion.update(time, reducedMotion, player.x, player.z,
+      !airborne && !boating && !levitating && elevation < .35,
+      airborne && (this.state.player.verticalVelocity ?? 0) < -20, boating,
+      this.fishingLine.bobberPosition, fishingSession?.stage);
     // Nothing stands between an eye-level camera and the player.
     // Third person fades buildings and trees between the camera and the player.
     if (!firstPerson) this.updateOccluders(player, deltaSeconds, insideRoom?.shell ?? null);
     else if (thirdPerson) this.updateOccluders(player, deltaSeconds, insideRoom?.shell ?? null, this.firstPersonCamera.position);
+    // Sample exposure before shading so entering shelter clears the overlay,
+    // sky and water together, including instant reduced-motion transitions.
+    this.updateDangerOverlay(time, deltaSeconds, reducedMotion);
     this.updateAtmosphere(time, reducedMotion);
     if (firstPerson && !thirdPerson) this.firstPersonHands.lightFrom(this.hemisphere, this.sun, this.firstPersonCamera);
     if (firstPerson && this.scene.fog instanceof THREE.Fog) {
@@ -4580,7 +4723,6 @@ export class Elaris3DRenderer {
       this.scene.fog.near = Math.min(this.scene.fog.near, naturalVista ? 28 : FIRST_PERSON_FOG_NEAR);
       this.scene.fog.far = Math.min(this.scene.fog.far, naturalVista ? 76 : FIRST_PERSON_FOG_FAR);
     }
-    this.updateDangerOverlay(time, deltaSeconds, reducedMotion);
     // Wisps only for the poison front, outdoors, and not on performance graphics
     // (the close haze above still carries the look there for free).
     const mistStrength = this.dangerThreat === 'fog' && !this.performanceMode && !insideRoom && !this.state.templeInstance
@@ -4589,13 +4731,15 @@ export class Elaris3DRenderer {
     this.updatePurifierProtection(time, presentation);
     this.updateParticles(deltaSeconds);
     this.finish.focus.x = player.x; this.finish.focus.z = player.z;
-    // Apply relief to world content, while the sky and foreground hands stay
-    // in camera space. Newly streamed vegetation is picked up here as well.
-    for (const root of this.scene.children) {
-      if (root !== this.woodlandSky.mesh && root !== this.poisonMist.mesh) this.terrainRelief.dress(root);
-    }
+    this.dressWorldRelief();
     this.shadowCadence.tick(time);
+    const camera = this.activeCamera();
+    camera.updateMatrixWorld();
+    this.world.terrainVisibility.update(camera, this.world.origin);
+    this.shownNeighbour?.terrainVisibility.update(camera, this.shownNeighbour.origin);
     this.finish.render();
+    // Pointer raycasts between renders must see the full gameplay surface.
+    this.reliefGround?.geometry.setDrawRange(0, Infinity);
   }
 
   /**
@@ -4834,7 +4978,9 @@ export class Elaris3DRenderer {
 
   private updateAtmosphere(time: number, reducedMotion: boolean): void {
     const timer = survivalSchedule(this.state);
-    const cue = atmosphereCue(timer, this.state.gameBalance.raid.safePhaseSeconds, this.dangerFogStrength, this.poisonVisualStrength());
+    const lightingTimer = timer.phase === 'safe' && this.dangerFogStrength > 0
+      ? { ...timer, threat: this.dangerThreat } : timer;
+    const cue = atmosphereCue(lightingTimer, this.state.gameBalance.raid.safePhaseSeconds, this.dangerFogStrength, this.poisonVisualStrength());
     this.world.stillwater?.update(this.state, timer.phase, cue.safeProgress, time / 1000, reducedMotion);
     const pulse = reducedMotion ? 0 : Math.sin(time * 0.00018) * 0.055;
     const palette = this.regionPalette();
@@ -4844,17 +4990,29 @@ export class Elaris3DRenderer {
     const sky = new THREE.Color(palette.sky).lerp(new THREE.Color(cue.skyTint), tintWeight);
     const clearDay = (1 - cue.night) * (1 - cue.twilight);
     sky.lerp(CLEAR_HORIZON, .32 * clearDay);
-    updateStyledWater(time, reducedMotion, sky);
     const inCave = !!dungeonForInstance(this.state.currentArea.key);
-    this.woodlandSky.mesh.visible = !this.state.templeInstance && !inCave;
+    const outdoors = !this.state.templeInstance && !inCave;
+    this.woodlandSky.mesh.visible = outdoors;
+    const horizontal = Math.cos(cue.sunElevation);
+    this.sunDirection.set(-Math.sin(cue.sunYaw)*horizontal, Math.sin(cue.sunElevation), -Math.cos(cue.sunYaw)*horizontal);
+    // Move the existing key light and reflected environment together. The
+    // chamber rigs keep their fixed direction and never receive sun glitter.
+    if (outdoors) {
+      this.lightOffset.copy(cue.night >= .5 ? MOON_DIRECTION : this.sunDirection).multiplyScalar(SUN_OFFSET.length());
+    } else this.lightOffset.copy(SUN_OFFSET);
+    this.scene.environmentRotation.y = this.environmentRotation + REFERENCE_AZIMUTH
+      - Math.atan2(this.lightOffset.z, this.lightOffset.x);
+    updateStyledWater(time, reducedMotion, sky, outdoors ? this.sunDirection : undefined,
+      cue.twilight, this.dangerFogStrength);
     this.scene.background = sky;
     this.woodlandSky.update(
       this.firstPersonCamera,
       sky,
-      Math.max(cue.night, this.dangerFogStrength * .8),
+      cue.night,
       this.dangerThreat,
       this.dangerThreat === 'fog' ? this.poisonVisualStrength() : this.dangerFogStrength,
       reducedMotion ? 0 : time / 1000,
+      this.sunDirection, cue.twilight,
     );
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(sky);
@@ -4863,17 +5021,19 @@ export class Elaris3DRenderer {
       this.scene.fog.far = cue.fogFar*fogScale;
     }
     this.renderer.toneMappingExposure = cue.exposure * AGX_EXPOSURE_SCALE;
-    this.scene.environmentIntensity = (.30 - cue.night * .24) * this.environmentScale;
+    const skyIntensity = .30 - cue.night * .24 - cue.twilight * .09;
+    const handover = outdoors ? THREE.MathUtils.smoothstep(Math.abs(cue.night - .5), .04, .35) : 1;
+    this.scene.environmentIntensity = skyIntensity * handover * this.environmentScale;
     this.sun.color.setHex(cue.sunColor);
     this.fill.color.setHex(cue.fillColor);
-    this.sun.intensity = (cue.sunIntensity + pulse) * DAYLIGHT_SUN_SCALE;
+    this.sun.intensity = cue.sunIntensity * (1 + pulse * .35) * DAYLIGHT_SUN_SCALE;
     this.hemisphere.intensity = cue.hemisphereIntensity * DAYLIGHT_AMBIENT_SCALE;
-    this.hemisphere.color.copy(sky).lerp(SKY_BOUNCE, .28).lerp(COOL_SHADE, clearDay * .38);
+    this.hemisphere.color.copy(sky).lerp(SKY_BOUNCE, .28).lerp(COOL_SHADE, clearDay * .38 + cue.twilight * .52);
     this.sun.color.lerp(WARM_SUN, clearDay * .45);
     this.hemisphere.groundColor.set(palette.ground).multiplyScalar(0.48 + cue.night * 0.16);
     this.fill.intensity = cue.fillIntensity - pulse * 0.35;
     this.playerLight.intensity = 0.28 + cue.twilight * 0.48 + cue.night * 1.08;
-    snapSunToTexels(this.sun, this.cameraTarget, SUN_OFFSET);
+    snapSunToTexels(this.sun, this.cameraTarget, this.lightOffset);
     if (this.state.templeInstance || inCave) {
       const airTemple = this.state.templeInstance?.templeId === 'air';
       const chamberSky = new THREE.Color(inCave ? 0x101b23 : airTemple ? 0x283449 : 0x263a30);

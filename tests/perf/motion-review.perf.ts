@@ -15,7 +15,7 @@ test('review stride, alert, cast and impact timing', async ({page}, info) => {
     return (await import(/* @vite-ignore */ path)).recordMotion();
   });
   expect(errors).toEqual([]);
-  for(const [name,url] of [['motion.webm',video.clip],['impact.png',video.still]] as const) {
+  for(const [name,url] of [['motion.webm',video.clip],['impact.png',video.still],['jump.png',video.jump],['landing.png',video.landing]] as const) {
     const data=Buffer.from(url.split(',')[1]!,'base64');
     expect(data.length).toBeGreaterThan(10000);
     writeFileSync(folder+'/'+name,data);

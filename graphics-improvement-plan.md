@@ -442,3 +442,243 @@ p95 at 16.7 to 16.8 ms. Gameplay matched Phase 7 at this refresh rate.
 Both viewports used the RTX 5080 Laptop GPU. Physical phones remain
 untested. See tmp/phase8final.log and tmp/wood-phase8final for captures.
 The local build tmp/phase8-dist (index-qB-2eBtT.js) has not been deployed.
+
+## Phase 9 review, December 13, 2026
+
+Three ridge layers share the original 1,200-triangle dome. Twin peaks mark
+north, a table marks east and a needle marks west. These are compass cues
+painted into the sky. Clouds disappear behind the ridges and the foothills
+fade into tree-line fog. Ground patches vary the reach of the eight-tile
+border blend. Plant colour and proportions follow world position within
+the existing batches. No changes to gameplay, restoration or saves.
+
+All 1,981 unit tests, production build, two woodland runs, desktop border
+tour and danger sky check passed. Use --configLoader native for Vite and
+Vitest in this workspace. The 12 gameplay samples kept a 16.7 ms median
+and 16.7-16.8 ms p95 on the RTX 5080 Laptop GPU. Draw counts varied by
+scene and run. See tmp/p9base.log, tmp/p9review.log and tmp/wood-p9review.
+Physical phone review is pending. Local build index-JoGI-y8D.js is undeployed.
+
+## Phase 10 review, December 13, 2026
+
+Elaris service buildings now have painted gable panels, fitted shutters,
+recessed window transoms and service colours on the entrance signs. Shop
+plaques sit above the doors, clear of the market and tavern awnings.
+Ruined signs retain their damaged finish. The existing restoration stages
+still control the visible shell and when signs and street props appear.
+
+All 1,982 unit tests and the production build passed. The architecture-art
+browser tour covered six first-person approaches on desktop and a portrait
+phone viewport in performance mode. Median frame time was 16.7 ms across
+all 12 samples on the RTX 5080 Laptop GPU. The five matching desktop
+approaches used fewer triangles than Phase 9. The baseline labelled tavern
+was the armoury at (95.5,84.5). The actual tavern was added to the tour
+after that run. See tmp/p10base.log, tmp/p10release.log and tmp/p10release.
+Physical phone review is pending. Local build index-BQzej5V0.js is undeployed.
+
+## Phase 11 review, December 13, 2026
+
+The survival clock moves the sun from northeast to northwest. The sky,
+key light, environment rotation and lake reflections share its direction.
+Warm cloud edges and cooler ridges mark twilight. Night dims the water
+and removes the sun trail. The existing shadow map switches direction
+while the key light is dark. Caves and temples keep fixed lighting.
+Exposure now updates before the atmosphere so shelter clears the poison
+sky and tint on the same frame. No extra lights or render passes.
+
+The lighting-art browser tour covers dawn, noon, dusk, town and a Quality
+lake view. All ten samples held a 16.7 ms median on the RTX 5080 Laptop GPU.
+The portrait Quality sample had a 33.4 ms p95, versus 33.3 ms before.
+Other final samples had a 16.7–16.8 ms p95. See tmp/p11base.log,
+tmp/p11final.log and tmp/p11final. All 1,983 unit tests passed.
+Physical phone review is pending. Local build index-CZeq1frH.js is undeployed.
+
+## Phase 12 review, December 13, 2026
+
+First-person strikes and hit bursts face the camera. Fireball and Bolt
+trails follow live projectiles and bursts require a confirmed damaging hit.
+Chain lightning branches between targets, meteor contact fades out and
+nova shows a scalloped wave. Reduced motion keeps a stationary nova radius
+and drops projectile trails. Combat rules and saves are unchanged.
+
+The combat-art tour ran on an RTX 5080 Laptop GPU at desktop and Pixel 7
+viewport sizes. Across ten samples the median was 16.7 ms and p95 was
+16.7–16.8 ms. With 24 simultaneous effects the two batches used 176 of
+192 glyphs and 488 of 512 shards. Reduced-motion nova used one glyph
+and no shards. See tmp/p12art.log and tmp/p12art for captures.
+
+All 1,986 unit tests, six combat and area-spell browser checks and both
+performance tours passed. Physical phone review is pending. Local build
+index-Deg39oYp.js is undeployed.
+
+## Phase 13 review, December 13, 2026
+
+The renderer clips whole off-screen terrain rows and rejects off-screen
+tile batches in the active and adjacent areas. Both keep their original
+border geometry. Pointer picking still uses the full active surface.
+Performance mode waits one tile before restoring tree and trim detail
+on approach. Material handling allocates fewer temporary objects and
+waystone animation uses a reference owned by the area.
+
+The terrain-visibility tour rendered the same frame with clipping off
+and on in Performance mode. All six pixel comparisons matched.
+
+| View | Desktop triangles before / after | Pixel 7 viewport before / after |
+| --- | ---: | ---: |
+| Town | 553,633 / 443,009 | 382,191 / 331,023 |
+| Lake | 344,065 / 273,203 | 263,547 / 167,867 |
+| North border | 311,005 / 176,125 | 304,419 / 147,619 |
+
+The six views saved 2–9 draws per frame. Desktop and phone viewport
+combat tours held a 16.7 ms median with 24 effects. The lighting tour
+still showed a 33.4 ms p95 in portrait Quality at the lake, compared
+with 33.3 ms before. Both viewports used the RTX 5080 Laptop GPU.
+Physical phone frame times and memory use remain unverified.
+
+Reviewed crossing, woodland and town captures. All 1,989 unit tests
+and the production build passed. See tmp/p13base.log, tmp/p13final.log,
+tmp/p13check.log and tmp/p13verify.log. Local build index-nadQiaiH.js
+is undeployed.
+
+## Phase 14 review, December 13, 2026
+
+The Warden's jumping pose follows signed vertical speed. Knees tuck at
+the apex, legs extend on descent and landing compression scales with
+fall speed. Actions, mounts and levitation retain their own poses.
+Wild creatures glance toward the player within six tiles in front of
+them. Heavy species turn more slowly. Aggressive creatures stay alert
+while stationary. These changes affect animation only. Reduced motion
+suppresses the added gestures. Camera movement and game rules are unchanged.
+
+The live third-person jump test passed with Space and the phone swipe
+control. The desktop motion preview covers jumping, landing and combat
+in tmp/wood-p14/motion.webm. Reviewed the apex, landing and impact frames.
+Both woodland movement samples held a 16.7 ms median and 16.7–16.8 ms p95
+on the RTX 5080 Laptop GPU. The phone viewport uses the same GPU.
+Physical phone review remains pending. See tmp/p14art.log and tmp/p14live.log.
+The production build index-D1TI7-fy.js is undeployed.
+
+## Phase 15 review, December 14, 2026
+
+Ground cover bends along a short trail and recovers after the player
+passes. Landing briefly widens the contact area. Styled water draws a
+speed-dependent wake behind the rowboat and ripples at the rendered
+bobber, with a stronger pulse on a bite. These effects reuse the existing
+grass and water shaders. Reduced motion clears all contacts. No new
+geometry, draw calls, simulation state or camera movement.
+
+All 1,994 unit tests and the production build passed. Reviewed rowing
+and resting captures in both viewports. The desktop fishing test passed
+through catch and reload. Woodland movement held a 16.7 ms median and
+16.7–16.8 ms p95 on the RTX 5080 Laptop GPU. Physical phone performance
+remains unverified. See tmp/p15row.log, tmp/p15fish.log and tmp/p15art.log.
+Local build index-CQepf2Bw.js is undeployed.
+
+## Phase 16 review, December 14, 2026
+
+Meadows roll in broad waves, forests have long ridges, thickets have
+clustered knolls and marshes have low hummocks. The relief returns to
+the shared height near area edges. Existing route, settlement, water
+and property masks still apply. Collision and saves are unchanged.
+Regional ground pigments, wet soil bands and varied shoreline blades
+use the existing materials and reed batch. Grass roots now receive
+the terrain height before the tips bend in the wind.
+
+The matched desktop shoreline samples kept their draw counts and added
+at most 117 triangles. All eight Performance samples across desktop and
+phone viewports held a 16.7 ms median and 16.7–16.8 ms p95 on the RTX
+5080 Laptop GPU. See tmp/p16ref.log, tmp/p16art.log and tmp/p16review.
+Physical phone performance remains unverified. The full suite passed
+1,996 tests, then all 13 woodland tests passed with the new grass
+regression test included. Local build index-CMtIDXJk.js is undeployed.
+
+## Phase 17 review, December 14, 2026
+
+Quest and blueprint cards share a responsive layout that leaves the aiming
+reticle clear. Pickup messages appear after rewards so the Collect button
+stays in place. Enter works on focused reward buttons. Health turns amber
+at half and red with an exclamation mark at one quarter. The hotbar uses
+larger controls where space permits.
+
+All 1,997 unit tests passed. Chromium passed 13 desktop browser checks,
+four additional phone-emulation checks and two interface tours. Reward
+coverage includes 568x320, 844x390, 390x844 and 1280x720. The nine interface
+samples measured 16.7 ms median and 16.7–16.8 ms p95 on the RTX 5080 Laptop
+GPU. Physical phone performance remains unverified. See tmp/p17art.log,
+tmp/p17final.log and tmp/p17touch.log. Local build index-OqrjWJ75.js
+is undeployed.
+
+## Phase 18 review, December 14, 2026
+
+The first-person glove styles now have stitched leather patches, articulated
+metal plates or crossed wraps with a faceted clasp. The details share the
+existing hand meshes. Both poses have a closed knuckle line. Equipment
+changes replace the geometry without changing the camera or game state.
+
+The isolated open-hand and grip review kept four draws on desktop and
+phone emulation. The default pair stayed at 10,440 triangles. Salvager
+gloves used 10,256, both sets of gauntlets 10,288 and spellwoven wraps
+10,216. See tests/perf/glove-art.perf.ts and tmp/p18final.log. These
+counts measure geometry only. Physical phone performance remains unverified.
+All 1,998 unit tests and the production build passed. The local build
+index-CF0HqtrF.js is undeployed.
+
+## Phase 19 review, December 14, 2026
+
+Third-person cloaks have distinct hems, embroidery and fasteners. The
+Traveller uses the starter bedroll when present, the Warden has paired
+shoulder pieces and the Starwoven stars sit clear of the pack. All three
+use the existing cloth animation and replace the default leaf brooch.
+
+The desktop character stage showed 11 visible meshes per equipped Warden,
+down from 12 with the starter coat. Standing and running counts were
+10,300 triangles for Traveller, 10,540 for Warden and 10,308 for Starwoven.
+See tmp/p19base.log, tmp/p19final.log and tests/perf/cloak-art.perf.ts.
+These are isolated character counts. Physical phone performance remains
+unverified. Both art tests, 2,000 unit tests and the local production build
+passed. Build index-DmulWFmF.js is undeployed.
+
+## Phase 20 review, December 14, 2026
+
+The Choirsilk Hood now covers the head with sea-blue cloth and silver
+binding. It previously shared the Arcanist's Circlet model. The circlet
+has a faceted violet stone, the Beastkeeper's Hood has paired leaves and
+the Hollow Helmet has a continuous brow and rear guard.
+
+Front, side and rear desktop captures kept three visible meshes per head.
+Triangle counts including face and eyes fell from 3,096 to 2,780 for Hollow,
+2,816 to 2,788 for Beastkeeper, 2,512 to 2,424 for Arcanist and 2,512 to
+2,500 for Choirsilk. See tmp/p20ref.log and tmp/p20final.log. These are
+isolated model counts. Physical phone performance remains unverified.
+All 2,001 unit tests, three desktop art checks and the production build
+passed. Local build index-CqbYqXty.js is undeployed.
+
+## Phase 21 review, December 14, 2026
+
+The Hollow Breastplate has overlapping plates, the Trailfinder's Jacket
+has offset pockets and the Arcanist's Robes have a split skirt. All three
+use the original animated sleeves. Changing other gear preserves sleeve
+colours without uploading them again.
+
+The desktop comparison with matching cloaks reduced visible meshes from
+13 to 11 per character. Triangle counts fell from 10,016 to 9,308 for the
+breastplate, 9,352 to 9,132 for the jacket and 9,280 to 8,972 for the robes.
+See tmp/p21ref.log and tmp/p21final.log. Physical phone performance remains
+unverified. All 2,003 unit tests, four desktop rendering checks and the
+production build passed. Local build index-2aQT8-xs.js is undeployed.
+
+## Phase 22 review, December 14, 2026
+
+Hollow and Deepstone Greaves have overlapping plates and distinct knee
+guards. Ranger's Trousers have side pockets and leather patches. Runic
+Leggings have crossed embroidery and turquoise stones. Iron Sabatons,
+Scout's Boots and Mistwalker's Shoes have plated, laced and leaf-trimmed
+uppers respectively. Each leg uses one mesh with the original knee and
+ankle animation. Changing unrelated slots keeps the leg buffers intact.
+
+Desktop and phone-viewport checks passed at rest and running. The four
+tested leg and boot pairs dropped from 10 visible meshes to 2 and from
+4,204 triangles to 1,400–1,776. See tests/perf/leg-art.perf.ts and
+tmp/p22ref.log and tmp/p22final.log. These isolated counts do not measure
+physical phone performance. All 2,007 unit tests and the production build
+passed. Local build index-v7KQYzKU.js is undeployed.

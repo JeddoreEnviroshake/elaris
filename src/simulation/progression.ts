@@ -188,7 +188,7 @@ export function claimQuestReward(state: GameState, questId: QuestId): boolean {
 
 export function formatQuestReward(reward: NonNullable<QuestDefinition['reward']>): string {
   const base = reward.kind === 'coins'
-    ? `${reward.amount} coins`
+    ? `${reward.amount} ${reward.amount === 1 ? 'coin' : 'coins'}`
     : `${reward.amount} ${reward.resource}`;
   const xp = questRewardXp(reward);
   return xp > 0 ? `${base} + ${xp} XP` : base;

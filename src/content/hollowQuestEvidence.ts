@@ -39,7 +39,7 @@ export const hollowEvidenceQuests: readonly QuestDefinition[] = [
       && PROTECTION_CHAPTERS.every(chapter => isCivicRebuilt(state, chapter.civicId)),
     complete: state => isCivicRebuilt(state, 'cinderpost-waystone'),
     objective: state => isCivicRebuilt(state, 'cinderpost-waystone')
-      ? 'The Cinderpost Waystone answers Elaris, then a second pulse comes back from beyond the charted roads. Tavi’s commissions can take you back into the regions while Lyra listens for it again.'
-      : 'Raise the Cinderpost Waystone through Rebuild Elaris. Lyra wants to hear what answers from the far end of the keystone’s grounding line.',
+      ? 'The Cinderpost Waystone answers Elaris, and then a second pulse comes back from somewhere past the charted roads. Lyra is listening for it. Meanwhile, Tavi’s commissions will keep you busy out in the regions.'
+      : 'Raise the Cinderpost Waystone (region -3, 0) through Rebuild Elaris. Lyra wants to know what’s at the far end of the keystone’s grounding line.',
   },
 ];

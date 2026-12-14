@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import type { TownBuildingId } from '../content/townBuildings';
+import { SETTLEMENT_ROOFS } from './visualDirection';
+import { DOOR_HEIGHT } from '../simulation/wallStacking';
 import type { Sculpt, Point } from './characterSculpt';
 
 export interface FramePanel {
@@ -8,7 +11,7 @@ export interface FramePanel {
 /** Joinery goes into an existing craft surface. The doorway and window openings
  * stay clear and only intact shells receive the finish. */
 export function dressFrame(batch: Sculpt, panels: readonly FramePanel[], width: number, depth: number,
-  origin = { x: 0, z: 0, rotation: 0 }, enchanted = false): void {
+  origin = { x: 0, z: 0, rotation: 0 }, service: TownBuildingId = 'weaponsmith'): void {
   const roof = panels.find(p => p.key === 'entrance.roof');
   if (!roof?.y) return;
   const height = roof.y;
@@ -19,6 +22,8 @@ export function dressFrame(batch: Sculpt, panels: readonly FramePanel[], width: 
     batch.add(geometry, color, [dx*c-dz*s,y,dx*s+dz*c],
       [1,1,1], [0,yaw-origin.rotation,roll]);
   };
+  const enchanted = service === 'magic-shop';
+  const accent = SETTLEMENT_ROOFS[service];
   const oak = enchanted ? 0x614247 : 0x71452a;
   const trim = enchanted ? 0xb58a54 : 0x9c6436;
   const brass = enchanted ? 0x8de0ce : 0xd8a959;
@@ -32,18 +37,39 @@ export function dressFrame(batch: Sculpt, panels: readonly FramePanel[], width: 
       -half,0,0, half,0,0, 0,peak,0,
     ],3));
     const dz = face-origin.z;
-    batch.add(infill,enchanted ? 0x5a455e : 0x9c7049,
+    batch.add(infill,enchanted ? 0x76608d : service === 'church' ? 0xb6c4bd : 0xd2ae7a,
       [-origin.x*c-dz*s,height,dz*c-origin.x*s],[1,1,1],[0,-origin.rotation,0]);
     beam(0,height+.07,face,[width+.31,.16,.25],trim);
     beam(0,height+peak*.5,face+side*.045,[.14,peak,.13],oak);
     for (const slope of [-1,1]) {
       beam(slope*half*.5,height+peak*.5,face+side*.05,
         [Math.hypot(half,peak),.14,.13],oak,0,-slope*Math.atan2(peak,half));
-      beam(slope*half*.24,height+peak*.22,face+side*.05,
-        [Math.hypot(half*.48,peak*.44),.095,.11],oak,0,-slope*Math.atan2(peak*.44,half*.48));
+      // Painted fan panels share the rake of the roof. Their seams are
+      // battens in the same batch, with a different rhythm for each trade.
+      const bays = service === 'market' ? 4 : service === 'armoury' ? 2 : 3;
+      const foot = height + .13;
+      for (let i = 0; i < bays; i++) {
+        const t = i / bays, next = (i + 1) / bays;
+        const x = slope*half*t, y = height + peak*(1-t);
+        if (i % 2 === 0) {
+          const pane = new THREE.BufferGeometry();
+          pane.setAttribute('position', new THREE.Float32BufferAttribute([
+            0,.13,0, x,peak*(1-t),0, slope*half*next,peak*(1-next),0,
+          ],3));
+          const offset = dz + side*.016;
+          batch.add(pane, accent, [-origin.x*c-offset*s,height,offset*c-origin.x*s],
+            [1,1,1],[0,-origin.rotation,0]);
+        }
+        if (i === 0) continue;
+        beam(x/2,(foot+y)/2,face+side*.045,[Math.hypot(x,y-foot),.08,.09],oak,0,Math.atan2(y-foot,x));
+        beam(x*.88,foot+(y-foot)*.88,face+side*.096,[.11,.11,0],brass,0,Math.PI/4);
+      }
     }
-    beam(0,height+peak*.48,face+side*.13,[.36,.36,.07],oak,0,Math.PI/4);
-    beam(0,height+peak*.48,face+side*.17,[.21,.21,0],brass,0,Math.PI/4);
+    const hasRosette = (service === 'church' || enchanted || service === 'tavern') && side*origin.z > 0;
+    if (!hasRosette) {
+      beam(0,height+peak*.48,face+side*.13,[.36,.36,.07],oak,0,Math.PI/4);
+      beam(0,height+peak*.48,face+side*.17,[.21,.21,0],brass,0,Math.PI/4);
+    }
     beam(0,height-.1,side*depth/2,[width+.34,.19,.31],oak);
     beam(side*width/2,height-.1,0,[.31,.19,depth+.28],oak);
     for (const end of [-1,1]) {
@@ -57,6 +83,17 @@ export function dressFrame(batch: Sculpt, panels: readonly FramePanel[], width: 
     }
   }
   for (const panel of panels) {
+    if (panel.key === 'entrance.wall-door' && service !== 'weaponsmith') {
+      // In the entrance frame +Z is always streetward, even on the market.
+      for (const side of [-1,1]) {
+        batch.add(new THREE.BoxGeometry(.14, DOOR_HEIGHT, .18), oak, [side*.88,DOOR_HEIGHT/2,.105]);
+        for (const y of [.22, DOOR_HEIGHT-.16]) {
+          batch.add(new THREE.BoxGeometry(.18,.19,.21), trim, [side*.88,y,.105]);
+          batch.add(new THREE.PlaneGeometry(.085,.085), brass, [side*.88,y,.214],[1,1,1],[0,0,Math.PI/4]);
+        }
+      }
+      batch.add(new THREE.BoxGeometry(2.06,.15,.23),oak,[0,DOOR_HEIGHT+.08,.105]);
+    }
     if (panel.key !== 'entrance.wall-window' || panel.y !== 0) continue;
     const yaw = panel.rotation ?? 0;
     const span = Math.min(1.38, (panel.width ?? 1.4) * .94);
@@ -65,12 +102,22 @@ export function dressFrame(batch: Sculpt, panels: readonly FramePanel[], width: 
     beam(x,height*.29+.06,z,[span+.04,.04,.32],trim,yaw);
     beam(x,height*.79,z,[span,.105,.18],oak,yaw);
     beam(x,height*.81,z,[span+.14,.075,.37],trim,yaw);
+    // A recessed transom keeps the lower opening clear for views into rooms.
+    beam(x,height*.655,z,[span*.88,.047,.059],oak,yaw);
+    beam(x,height*.72,z,[.045,height*.12,.057],oak,yaw);
     for (const side of [-1,1]) {
       const offset = side*(span*.5-.07);
       const px = x+Math.cos(yaw)*offset, pz = z-Math.sin(yaw)*offset;
       beam(px,height*.54,pz,[.085,height*.47,.11],oak,yaw);
-      // Flush brass inlay on the outward face of the jamb.
-      beam(px+Math.sin(yaw)*.058,height*.75,pz+Math.cos(yaw)*.058,[.085,.095,0],brass,yaw);
+      // Narrow folded leaves stop flush with the edge of their own bay.
+      const leaf = span*.155;
+      const along = side*(span-leaf)/2;
+      const shutter = (y: number, out: number, h: number, color: number) =>
+        beam(x+Math.cos(yaw)*along+Math.sin(yaw)*out,y,z-Math.sin(yaw)*along+Math.cos(yaw)*out,
+          [leaf,h,0],color,yaw);
+      shutter(height*.545,.075,height*.415,accent);
+      for (const band of [.39,.70]) shutter(height*band,.083,.054,trim);
+      beam(px+Math.sin(yaw)*.087,height*.70,pz+Math.cos(yaw)*.087,[.052,.052,0],brass,yaw,Math.PI/4);
     }
   }
 }

@@ -179,6 +179,99 @@ describe('equipment save compatibility and appearance', () => {
     expect(equipmentBonuses(loaded)).toEqual(equipmentBonuses(state));
     const base = state.player.maxHp - 15; unequipEquipment(loaded, 'chest'); expect(loaded.player.maxHp).toBe(base);
   });
+  it('covers the head with Choirsilk even though it shares the circlet’s arcane style', () => {
+    const rig = createPlayerRig();
+    const head = rig.joints.head;
+    const starter = head.getObjectByName('warden.default-hood')!;
+    const wear = (id: string) => {
+      rig.setEquipment({ head: id });
+      expect(starter.visible).toBe(false);
+      const mesh = head.getObjectByName('equipment.head.' + id + '.surface') as THREE.Mesh;
+      mesh.geometry.computeBoundingBox();
+      return mesh.geometry.boundingBox!;
+    };
+    const circlet = wear('arcanist-circlet');
+    expect(circlet.min.y).toBeGreaterThan(0);
+    const hood = wear('choirsilk-hood');
+    expect(hood.min.y).toBeLessThan(-.18);
+    expect(hood.max.y).toBeGreaterThan(.32);
+    expect(hood.min.z).toBeLessThan(-.28);
+    expect(head.getObjectByName('equipment.head.arcanist-circlet')).toBeUndefined();
+    rig.setEquipment({});
+    expect(starter.visible).toBe(true);
+    expect(head.getObjectByName('equipment.head.choirsilk-hood')).toBeUndefined();
+  });
+
+  it.each(['full', 'compact'] as const)('restores the %s cloak after changing cuts and chest pieces', detail => {
+    const rig = createPlayerRig({}, detail);
+    const cloak = rig.root.getObjectByName('player.cloak') as THREE.Mesh;
+    const brooch = rig.root.getObjectByName('warden.leaf-brooch')!;
+    const position = cloak.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const snapshot = () => ['position', 'normal', 'color'].map(key => cloak.geometry.getAttribute(key).array.slice());
+    const original = snapshot();
+    const cuts = new Set<string>();
+    for (const id of ['starwoven-cloak', 'traveller-cloak', 'wardens-mantle']) {
+      rig.setEquipment({ cloak: id });
+      expect(brooch.visible).toBe(false);
+      expect(cloak.geometry.getAttribute('position')).toBe(position);
+      cuts.add(position.array.join(','));
+      const version = position.version;
+      rig.setEquipment({ cloak: id, chest: 'arcanist-robes' });
+      expect(position.version).toBe(version);
+    }
+    expect(cuts.size).toBe(3);
+    rig.setEquipment({});
+    expect(brooch.visible).toBe(true);
+    expect(snapshot()).toEqual(original);
+  });
+
+  it.each(['full', 'compact'] as const)('reuses and restores the %s animated sleeves', detail => {
+    const rig = createPlayerRig({}, detail);
+    const sleeves = [rig.joints.leftArm, rig.joints.rightArm].map(arm => {
+      const mesh = arm.children.find(child => child instanceof THREE.Mesh) as THREE.Mesh;
+      const colors = mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+      return { colors, original: colors.array.slice() };
+    });
+    for (const chest of ['trailfinder-jacket', 'raider-breastplate', 'arcanist-robes']) {
+      rig.setEquipment({ chest });
+      const versions = sleeves.map(({ colors }) => colors.version);
+      rig.setEquipment({ chest, cloak: 'traveller-cloak' });
+      sleeves.forEach(({ colors, original }, i) => {
+        expect(colors.version).toBe(versions[i]);
+        expect(colors.array).not.toEqual(original);
+      });
+    }
+    rig.setEquipment({});
+    for (const { colors, original } of sleeves) expect(colors.array).toEqual(original);
+  });
+
+  it('keeps the animated legs through every boot pairing and restores the starter mesh', () => {
+    const rig = createPlayerRig();
+    const limbs = [rig.joints.leftLeg, rig.joints.rightLeg].map(group => {
+      const mesh = group.children.find(child => child instanceof THREE.Mesh) as THREE.Mesh;
+      return { mesh, material: mesh.material, name: mesh.name, initial: mesh.geometry };
+    });
+    for (const legs of [undefined, ...EQUIPMENT.filter(item => item.slot === 'legs').map(item => item.id)]) {
+      for (const boots of EQUIPMENT.filter(item => item.slot === 'boots').map(item => item.id)) {
+        const outfit = { ...(legs ? { legs } : {}), boots };
+        rig.setEquipment(outfit);
+        const surfaces = limbs.map(({ mesh }) => mesh.geometry);
+        rig.setEquipment({ ...outfit, chest: 'arcanist-robes' });
+        limbs.forEach(({ mesh, material }, i) => {
+          expect(mesh.material).toBe(material);
+          expect(mesh.geometry).toBe(surfaces[i]);
+          expect(mesh.geometry.boundingSphere!.radius).toBeGreaterThan(.5);
+        });
+      }
+    }
+    rig.setEquipment({});
+    for (const { mesh, initial, name } of limbs) {
+      expect(mesh.name).toBe(name);
+      for (const key of ['position', 'color']) {
+        expect(mesh.geometry.getAttribute(key).array).toEqual(initial.getAttribute(key).array);
+      }
+    }
+  });
   it('renders every piece on animated joints and restores the base outfit without rebuilding the rig', () => {
     const rig = createPlayerRig(); const root = rig.root; const cloak = root.getObjectByName('player.cloak') as THREE.Mesh;
     const initial = Array.from(cloak.geometry.getAttribute('color').array);

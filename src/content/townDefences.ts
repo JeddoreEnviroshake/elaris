@@ -11,20 +11,22 @@ export interface TownPerimeterSegment {
   readonly kind: 'fence' | 'gate';
 }
 
+export const ELARIS_EAST_FENCE_X = 118;
+
 /** The authored perimeter requested for Elaris, in tile-grid coordinates. */
 export const TOWN_PERIMETER_POINTS: readonly TownPerimeterPoint[] = [
-  { x: 61, y: 70 },
-  { x: 110, y: 70 },
-  { x: 110, y: 92 },
-  { x: 87, y: 92 },
-  { x: 87, y: 103 },
-  { x: 63, y: 103 },
+  { x: 61, y: 64 },
+  { x: ELARIS_EAST_FENCE_X, y: 64 },
+  { x: ELARIS_EAST_FENCE_X, y: 96 },
+  { x: 94, y: 96 },
+  { x: 94, y: 107 },
+  { x: 63, y: 107 },
 ] as const;
 
 /** Elaris has one permanent purifier, beside the eastern waystone plaza. */
 export const TOWN_AIR_PURIFIERS: readonly TownPerimeterPoint[] = [];
-export const ELARIS_WAYSTONE_TILE = { x: 104, y: 85 } as const;
-export const PERMANENT_AIR_PURIFIER: TownPerimeterPoint = { x: 102, y: 85 } as const;
+export const ELARIS_WAYSTONE_TILE = { x: 114, y: 77 } as const;
+export const PERMANENT_AIR_PURIFIER: TownPerimeterPoint = { x: ELARIS_WAYSTONE_TILE.x - 2, y: ELARIS_WAYSTONE_TILE.y } as const;
 
 /** The monument's walkable plaza, including its southern approach. */
 export function isElarisWaystonePlaza(tileX: number, tileY: number): boolean {
@@ -56,10 +58,10 @@ export function isWithinPermanentPurifierWorldPosition(worldX: number, worldY: n
 export const ELARIS_WEST_ENTRANCE = { x: 62, top: 83, bottom: 87 } as const;
 const WEST_GATE_TOP = { x: ELARIS_WEST_ENTRANCE.x, y: ELARIS_WEST_ENTRANCE.top } as const;
 const WEST_GATE_BOTTOM = { x: ELARIS_WEST_ENTRANCE.x, y: ELARIS_WEST_ENTRANCE.bottom } as const;
-const NORTH_GATE_LEFT = { x: 103.5, y: 70 } as const;
-const NORTH_GATE_RIGHT = { x: 105.5, y: 70 } as const;
-const EAST_GATE_TOP = { x: 110, y: 84 } as const;
-const EAST_GATE_BOTTOM = { x: 110, y: 86 } as const;
+const NORTH_GATE_LEFT = { x: 103.5, y: 64 } as const;
+const NORTH_GATE_RIGHT = { x: 105.5, y: 64 } as const;
+const EAST_GATE_TOP = { x: ELARIS_EAST_FENCE_X, y: 84 } as const;
+const EAST_GATE_BOTTOM = { x: ELARIS_EAST_FENCE_X, y: 86 } as const;
 
 /**
  * The closing western run passes through the requested gate coordinates. This

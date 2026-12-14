@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { Sculpt, type Point } from './characterSculpt';
+import { Sculpt, surface, type Point } from './characterSculpt';
+import type { EquipmentDefinition } from '../content/equipment';
 import type { ToolKind, ToolDefinition } from '../config/balance';
 
 export type FirstPersonTool = ToolKind | 'hands';
@@ -11,8 +12,66 @@ export interface FirstPersonArm {
   readonly grip: THREE.Mesh;
 }
 
+interface ArmPalette {
+  cloth?: number;
+  leather?: number;
+  skin?: number;
+  edge?: number;
+  style?: EquipmentDefinition['style'];
+}
+
+// Curved strips follow the back of the glove from the wrist to the knuckles.
+// Each cross-section has a turned edge and a raised centre, merged into the hand.
+function gloveBack(sculpt: Sculpt, style: EquipmentDefinition['style'], side: number, color: number): void {
+  const tint = (value: number) => new THREE.Color(color).multiplyScalar(value).getHex();
+  const shade = tint(.42), highlight = tint(1.32);
+  const depth = (x: number, y: number) => .040 - .23 * y - 5.7 * x * x;
+  function band(y: number, width: number, height: number, slope: number, peak: number,
+    lift: number, trim: number, face: number): void {
+    const vertices: number[] = [], uv: number[] = [], indices: number[] = [];
+    for (const [row, v] of [0, .14, .84, 1].entries()) {
+      for (let i = 0; i <= 6; i++) {
+        const u = i / 3 - 1, x = u * width;
+        const h = y + v * height + slope * u + peak * (1 - Math.abs(u));
+        const bevel = row === 0 || row === 3 || Math.abs(u) === 1;
+        vertices.push(x, h, depth(x, h) + lift + (bevel ? 0 : .003));
+        uv.push(u, v);
+        if (row && i) {
+          const k = row * 7 + i;
+          indices.push(k - 8, k - 7, k, k - 8, k, k - 1);
+        }
+      }
+    }
+    sculpt.add(surface(vertices, uv, indices), (_, t) =>
+      t.y === 0 ? shade : t.y === 1 ? trim : Math.abs(t.x) === 1 ? shade : face);
+  }
+  if (style === 'armour') {
+    for (let i = 0; i < 3; i++) {
+      band(-.060 + .026 * i, .036 + i * .003, .026, 0, .012, .002 + i * .001,
+        0xffd88b, i === 2 ? highlight : color);
+    }
+    for (const x of [-.031, .031]) {
+      sculpt.add(new THREE.OctahedronGeometry(1), 0xeac077, [x, .010, .041], [.005, .005, .004]);
+    }
+  } else if (style === 'arcane') {
+    for (const sign of [-1, 1]) {
+      band(-.032, .042, .024, side * sign * .029, 0, sign > 0 ? .005 : .001, 0xffe7be, highlight);
+    }
+    sculpt.add(new THREE.OctahedronGeometry(1), 0xffdb8b, [0, -.019, .054], [.019, .027, .009]);
+    sculpt.add(new THREE.OctahedronGeometry(1), 0x71f3df, [0, -.019, .059], [.013, .020, .010]);
+  } else {
+    band(-.048, .034, .062, 0, .009, .001, 0xf1c580, tint(.54));
+    for (const x of [-.024, .024]) {
+      for (const y of [-.031, -.014, .003]) {
+        sculpt.add(new THREE.BoxGeometry(.003, .009, .002), 0xffd597,
+          [x, y, depth(x, y) + .005], [1, 1, 1], [.22, 0, side * .35]);
+      }
+    }
+  }
+}
+
 /** Close-up, vertex-painted leather gloves; each pose stays a single draw call. */
-export function createFirstPersonArm(side: -1 | 1, palette: { cloth?: number; leather?: number; skin?: number; edge?: number } = {}): FirstPersonArm {
+export function createFirstPersonArm(side: -1 | 1, palette: ArmPalette = {}): FirstPersonArm {
   const root = new THREE.Group();
   root.name = side < 0 ? 'first-person.left-hand' : 'first-person.right-hand';
   const cloth = palette.cloth ?? 0x355f59, leather = palette.leather ?? 0x73503b, edge = palette.edge ?? 0x996f4a;
@@ -26,7 +85,8 @@ export function createFirstPersonArm(side: -1 | 1, palette: { cloth?: number; le
   // fingertip does not taper across the entire final phalanx.
   const finger = (sculpt: Sculpt, points: readonly Point[], radii: readonly number[]): void => {
     const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
-    const segments = 24, sides = 10;
+    // Spend two longitudinal rings per covered finger on the glove detailing.
+    const segments = palette.style ? 22 : 24, sides = 10;
     const geometry = new THREE.TubeGeometry(curve, segments, 1, sides, false);
     const positions = geometry.getAttribute('position') as THREE.BufferAttribute;
     const vertex = new THREE.Vector3();
@@ -43,7 +103,13 @@ export function createFirstPersonArm(side: -1 | 1, palette: { cloth?: number; le
     geometry.computeVertexNormals();
     // A narrow shadow where the finger emerges from the glove.
     const shade = new THREE.Color(skin).multiplyScalar(.61).getHex();
-    sculpt.add(geometry, (_point, uv) => uv.x < .22 ? shade : skin);
+    const joint = new THREE.Color(skin).multiplyScalar(.36).getHex();
+    sculpt.add(geometry, (_point, uv) => {
+      const ring = Math.round(uv.x * segments);
+      if (palette.style === 'armour' && (ring === 9 || ring === 15)) return joint;
+      if (palette.style === 'arcane' && ring === 9) return edge;
+      return uv.x < .22 ? shade : skin;
+    });
   };
   const sleeve = new Sculpt();
   sleeve.loft([[-.49, .103, .095, .19], [-.40, .100, .092, .15],
@@ -75,12 +141,15 @@ export function createFirstPersonArm(side: -1 | 1, palette: { cloth?: number; le
     // Continuous tapered wrist, heel and broad knuckle line, with no dark palm disc.
     sculpt.loft([[-.095, .050, .043, .016], [-.06, .052, .037, .013],
       [-.025, .060, .033, .009], [.012, .060, .030, .005],
-      [.037, .050, .025, .001], [.046, .037, .018, -.002]], leather, [0, 0, 0], 'y', 20);
+      [.037, .050, .025, .001], [.046, .037, .018, -.002],
+      // Close the knuckle line seen from above on portrait screens.
+      [.050, 0, 0, -.004]], leather, [0, 0, 0], 'y', 20);
     oval(sculpt, [-side * .037, -.021, -.006], [.027, .043, .029], leather);
+    if (palette.style) gloveBack(sculpt, palette.style, side, leather);
     // Edge piping follows the back of the glove without obscuring its volume.
     for (const sign of [-1, 1]) {
       sculpt.tube([[sign * .035, -.060, .042], [sign * .046, -.021, .037],
-        [sign * .039, .022, .030]], [.002, .002, .0015], edge, 10, 5);
+        [sign * .039, .022, .030]], [.002, .002, .0015], edge, 8, 5);
     }
     for (let i = 0; i < 4; i++) {
       if (open) {

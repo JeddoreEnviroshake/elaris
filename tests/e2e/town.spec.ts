@@ -30,7 +30,7 @@ test('walks into the Market, sells a resource at the counter, and walks back out
   const conversation = page.getByRole('dialog', { name: 'Conversation with Tavi' });
   await expect(conversation).toBeVisible();
   await page.keyboard.press('Enter');
-  await conversation.getByRole('button', { name: /Let us get to work|Show me your services/ }).click();
+  await conversation.getByRole('button', { name: /Show me what you have|Show me your services/ }).click();
   await expect(service).toBeVisible();
 
   await expect(service.getByText('Tavi', { exact: true })).toBeVisible();

@@ -1,5 +1,6 @@
 import { isElarisWaystonePlaza } from '../content/townDefences';
 import { areaFrame } from './areaFrame';
+import { surfaceMotion } from './surfaceMotion';
 import * as THREE from 'three';
 import { isRoadPosition } from '../content/roads';
 import type { TownBuildingDefinition } from '../content/townBuildings';
@@ -228,7 +229,9 @@ export function settlementModules(building: TownBuildingDefinition): ArtModel[] 
   const panel = (key: ModelAssetKey, along: number, span: number, boundary: number, horizontal: boolean, direction: number): void => {
     const rotation = horizontal ? direction > 0 ? 0 : Math.PI : direction > 0 ? Math.PI / 2 : -Math.PI / 2;
     pieces.push({key, x: horizontal ? along : boundary, y: 0, z: horizontal ? boundary : along, height, width: span, rotation});
-    if (key === 'entrance.wall-window') pieces.push({key:'entrance.shutters', x: horizontal ? along : boundary + direction * .11,
+    // Elaris uses fitted shutters in the joinery batch. The imported pair
+    // extends across adjacent windows and even the door on narrow panels.
+    if (key === 'entrance.wall-window' && building.areaKey !== '0,0') pieces.push({key:'entrance.shutters', x: horizontal ? along : boundary + direction * .11,
       y: height * .32, z: horizontal ? boundary + direction * .11 : along, height: height * .46, rotation});
   };
   const run = (start: number, end: number, boundary: number, horizontal: boolean, direction: number): void => {
@@ -302,7 +305,10 @@ export async function buildStyledSettlement(art: QuaterniusArt, root: THREE.Grou
   }
   if(building.id==='tavern'||building.id==='farm') {
     const front=building.door.tileY===building.footprint.tileY?-1:1;
-    for(const x of [-1.9,1.2])add('detail.support',x,0,front*(depth/2+.1),2.15+rise,front<0?Math.PI:0);
+    // The Elaris tavern has its own curved brackets fitted to the canopy.
+    if (building.id === 'farm' || building.areaKey !== '0,0') {
+      for(const x of [-1.9,1.2])add('detail.support',x,0,front*(depth/2+.1),2.15+rise,front<0?Math.PI:0);
+    }
     if(building.id==='farm') {
       add('detail.wood-roof',-.35,2.15+rise,front*(depth/2+.65),.55,front<0?Math.PI:0,4,1.65);
       linings.push(addRoofUnderside(root, 3.98, 1.63, 2.13+rise, -.35, front * (depth / 2 + .65)));
@@ -448,19 +454,33 @@ export class VegetationStream {
 
 const waterTime = {value: 0};
 const waterSky = { value: new THREE.Color(0xadcde3) };
-export function updateStyledWater(time: number, reducedMotion: boolean, horizon: THREE.Color): void {
+const waterSun = { value: new THREE.Vector4() };
+const waterLight = { value: new THREE.Color() };
+export function updateStyledWater(time: number, reducedMotion: boolean, horizon: THREE.Color,
+  sun?: THREE.Vector3, twilight = 0, night = 0): void {
   waterTime.value = reducedMotion ? 0 : time / 1000;
   waterSky.value.copy(horizon);
+  if (sun) {
+    waterSun.value.set(sun.x, sun.y, sun.z, (1 - night) * (.24 + twilight * .86));
+    waterLight.value.setRGB(1 - .24*twilight, 1 - .48*twilight, 1 - .36*twilight).multiplyScalar(1 - .68*night);
+  } else {
+    waterSun.value.set(0,1,0,0);
+    waterLight.value.setRGB(1,1,1);
+  }
 }
 
 export function styledWaterMaterial(color: number, opacity: number, depthMask?: Uint8Array,
-  palette:RegionalArtPalette['water']=REGIONAL_ART.elaris.water, slotOrigin: THREE.Vector2 = areaFrame.origin): THREE.MeshBasicMaterial {
+  palette:RegionalArtPalette['water']=REGIONAL_ART.elaris.water, slotOrigin: THREE.Vector2 = areaFrame.origin, contoured = false): THREE.MeshBasicMaterial {
   const material = new THREE.MeshBasicMaterial({color, transparent:true, opacity});
   const mask=depthMask?new THREE.DataTexture(depthMask,160,160,THREE.RedFormat):null;
   if(mask){mask.minFilter=mask.magFilter=THREE.LinearFilter;mask.needsUpdate=true;material.userData.ownedTextures=[mask];}
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uStyledWaterTime = waterTime;
+    shader.uniforms.uHullWake = surfaceMotion.wake;
+    shader.uniforms.uBobberRings = surfaceMotion.rings;
     shader.uniforms.uWaterSky = waterSky;
+    shader.uniforms.uWaterSun = waterSun;
+    shader.uniforms.uWaterLight = waterLight;
     shader.uniforms.uSlotOrigin = { value: slotOrigin };
     shader.vertexShader = `uniform vec2 uSlotOrigin; varying vec2 vWaterWorld; varying vec3 vWaterRay;\n${shader.vertexShader}`.replace('#include <begin_vertex>',
       `#include <begin_vertex>
@@ -471,6 +491,8 @@ export function styledWaterMaterial(color: number, opacity: number, depthMask?: 
        vWaterRay = (modelMatrix * waterPosition).xyz - cameraPosition;
        vWaterWorld = (modelMatrix * waterPosition).xz - uSlotOrigin;`);
     shader.fragmentShader = `varying vec2 vWaterWorld; varying vec3 vWaterRay;
+      uniform vec4 uWaterSun; uniform vec3 uWaterLight;
+      uniform vec4 uHullWake; uniform vec4 uBobberRings;
       uniform vec3 uWaterSky; uniform float uStyledWaterTime;\n${shader.fragmentShader}`
       .replace('#include <color_fragment>', `#include <color_fragment>
         // Crossed swells break up the long parallel rows of highlights.
@@ -484,9 +506,39 @@ export function styledWaterMaterial(color: number, opacity: number, depthMask?: 
         float detail = smoothstep(.073,.26,angle);
         float grazing = clamp(1.-angle+ripple*.075*detail,0.,1.);
         float reflection = .30*grazing*grazing*grazing*grazing;
-        diffuseColor.rgb *= .94 + ripple*.14*detail;
+        diffuseColor.rgb *= uWaterLight*(.94 + ripple*.14*detail);
         diffuseColor.rgb = mix(diffuseColor.rgb,uWaterSky,reflection);
-        diffuseColor.rgb += uWaterSky*vec3(.55,.48,.39)*smoothstep(.72,.98,ripple)*detail;`);
+        // Break the reflected disc into a trail on the same moving crests.
+        vec3 reflected = vec3(ray.x, -ray.y, ray.z);
+        float facing = dot(reflected,uWaterSun.xyz);
+        float trail = smoothstep(.943,.998,facing)*smoothstep(.035,.13,angle);
+        float glint = smoothstep(.971,1.,facing+.055*ripple*detail);
+        diffuseColor.rgb += vec3(1.,.56,.21)*uWaterSun.w*trail*(.11+glint*glint);
+        diffuseColor.rgb += uWaterSky*vec3(.55,.48,.39)*smoothstep(.72,.98,ripple)*detail;
+        // Use the rendered surface position, independent of regional UV offsets.
+        vec2 contactXZ = vWaterRay.xz + cameraPosition.xz;
+        float wakeSpeed2 = dot(uHullWake.zw,uHullWake.zw);
+        if(wakeSpeed2>.01){
+          vec2 rel = contactXZ-uHullWake.xy;
+          vec2 heading = uHullWake.zw*inversesqrt(wakeSpeed2);
+          float aft = -dot(rel,heading);
+          float lateral = abs(dot(rel,vec2(-heading.y,heading.x)));
+          float power = smoothstep(.01,5.,wakeSpeed2);
+          float lengthFade = smoothstep(-.68,.12,aft)*(1.-smoothstep(.7,1.1+3.6*power,aft));
+          float edge = lateral-(.42+.34*aft+.055*ripple);
+          float foamLine = 1.-smoothstep(.02,.15+.03*max(aft,0.),abs(edge));
+          float churn = (1.-smoothstep(.04,.46,abs(edge+.23)))*(.32+.15*crossWave);
+          diffuseColor.rgb += (uWaterSky+.35)*power*lengthFade*(.52*foamLine+churn)*detail;
+        }
+        if(uBobberRings.z>0.){
+          float radius = length(contactXZ-uBobberRings.xy);
+          float strength = uBobberRings.z;
+          float pulse = fract(uBobberRings.w*(.72+strength*.64));
+          float ring = abs(radius-(.08+pulse*(.42+.58*strength)));
+          float width = max(.028,fwidth(radius)*1.25);
+          float highlight = (1.-smoothstep(.0,width,ring))*(1.-pulse*pulse);
+          diffuseColor.rgb += (uWaterSky+.42)*strength*highlight;
+        }`);
     if(mask){
       shader.uniforms.uWaterDepth={value:mask};
       shader.uniforms.uShallowColor={value:new THREE.Color(palette.shallow)};
@@ -496,11 +548,17 @@ export function styledWaterMaterial(color: number, opacity: number, depthMask?: 
         .replace('#include <color_fragment>',`#include <color_fragment>
           float depth=texture2D(uWaterDepth,vWaterWorld/160.).r;
           diffuseColor.rgb=mix(uShallowColor,uDeepColor,smoothstep(.31,.91,depth));
-          float shore=(1.-smoothstep(.32,.51,depth))*smoothstep(.08,.25,depth);
+          ${contoured ? 'float shore=1.-smoothstep(.025,.23,vInset); diffuseColor.a*=smoothstep(0.,.105,vInset);'
+            : 'float shore=(1.-smoothstep(.32,.51,depth))*smoothstep(.08,.25,depth);'}
           float foam=.59+.41*sin(vWaterWorld.x*4.3+vWaterWorld.y*3.7+depth*18.-uStyledWaterTime*.87);
           diffuseColor.rgb=mix(diffuseColor.rgb,uFoamColor,shore*foam*.73);`);
     }
+    if (contoured) {
+      shader.vertexShader = 'attribute float shoreInset; varying float vInset;\n' + shader.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInset=shoreInset;');
+      shader.fragmentShader = 'varying float vInset;\n' + shader.fragmentShader;
+    }
   };
-  material.customProgramCacheKey=()=>`quaternius-water-v3:${!!mask}`;
+  material.customProgramCacheKey=()=>`quaternius-water-v6:${contoured}:${!!mask}`;
   return material;
 }

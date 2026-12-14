@@ -30,7 +30,7 @@ export function lyraTempleChapterOpen(lyraStep: number, playerLevel: number): bo
   return lyraStep > 0 || playerLevel >= LYRA_TEMPLE_MIN_LEVEL;
 }
 
-export const LYRA_ELARIS: RestorationTarget = { areaKey: '0,0', tileX: 84, tileY: 79, label: 'Lyra at the Elaris magic shop' };
+export const LYRA_ELARIS: RestorationTarget = { areaKey: '0,0', tileX: 98, tileY: 79, label: 'Lyra at the Elaris magic shop' };
 export const LYRA_SYLVAREN: RestorationTarget = { areaKey: '2,0', tileX: 78, tileY: 81, label: 'Lyra at the Sylvaren Arcanum' };
 export const LYRA_SHOP_REBUILD = 'shop-rebuild';
 export const LYRA_SHOP_RETURN = 'shop-return';
@@ -38,11 +38,11 @@ export const LYRA_SHOP_RETURN = 'shop-return';
 export const LYRA_TEMPLE_STEPS: readonly LyraTempleStep[] = [
   {
     id: 'faded', title: 'The Faded Weave', target: 'lyra',
-    objective: 'Ask Lyra about the faded magic. Before the fall she keeps the Elaris magic shop; after it she studies with Selene at the Sylvaren Arcanum, region 2, 0.',
+    objective: 'Ask Lyra about the faded spells. She’s at the Elaris magic shop, or with Selene at the Sylvaren Arcanum (region 2, 0) after the fall.',
     conversation: {
-      text: 'Lyra turns a dull rune-stone in her hands. “Elarium is the source of every spell. The four temples taught us how to draw different kinds of magic from the same stone. Fireball, Levitation and Shield have faded from our runes, but the old temple hearts still hold their power. Earth is first.”',
+      text: 'Lyra turns a dull rune-stone in her hands. “Every spell runs on Elarium, and each of the four old temples taught a different way to draw on it. Fireball, Levitation and Shield have faded out of our runes, but each temple’s heart still holds its spell. Start with the Earth Temple.”',
       action: 'Ask Lyra about the old temples',
-      result: 'Lyra marks four temples on your map: Earth (region 3, 3), Fire (-3, -3), Water (-3, 3) and Air (3, -3). “Earth lets in anyone who can hold their breath in fog. Bring masks. More than you think. Then more.”',
+      result: 'Lyra marks four temples on your map: Earth (region 3, 3), Fire (-3, -3), Water (-3, 3) and Air (3, -3). “The Earth Temple is full of poison fog. Bring more cloth masks than you think you need.”',
     },
   },
   {
@@ -59,9 +59,9 @@ export const LYRA_TEMPLE_STEPS: readonly LyraTempleStep[] = [
     id: 'earth-report', title: 'A Strand Restored', target: 'lyra',
     objective: 'Show Lyra the Fireball.',
     conversation: {
-      text: 'Lyra steps back as flame curls over your palm. “The Molten Heart left some of its charge in you. The Hollow can sense it in the open, even when you’re between spells. They take in magic until their hunger quiets. Then it starts again.”',
+      text: 'Lyra steps back as flame curls over your palm. “The Molten Heart left some of its charge in you. The Hollow feed on magic, so now they can sense you out in the open, even between spells. They eat until they’re full, then come back hungry.”',
       action: 'Show Lyra your Fireball',
-      result: 'Lyra marks the Cold-Iron Seal at the Fire Temple (region -3, -3). “One Fireball of 30 or more. Every point of MP becomes damage. Fill up and stand close. Fire does not fly far.”',
+      result: 'Lyra marks the Fire Temple (region -3, -3) on your map. “Its gate has a Cold-Iron Seal. Break it with one Fireball of 30 MP or more; Fireball does as much damage as the MP you spend. Fill up first and stand close, because it doesn’t fly far.”',
     },
   },
   {
@@ -78,9 +78,9 @@ export const LYRA_TEMPLE_STEPS: readonly LyraTempleStep[] = [
     id: 'fire-report', title: 'Lighter Than Air', target: 'lyra',
     objective: 'Show Lyra that you can levitate.',
     conversation: {
-      text: 'Lyra watches your feet lift. “The Forge used rings of stone to contain all that Elarium heat. I copied the pattern. It might let us draw enough power to keep a Ward standing without sending another flare across Elaris. Levitation costs 5 MP every second you hold it.”',
+      text: 'Lyra watches your feet lift. “The Forge used stone rings to hold all that Elarium heat in. I copied the pattern. It could let us power a new Ward without it flaring across Elaris again. Careful: Levitation costs 5 MP every second you hold it.”',
       action: 'Show Lyra your Levitation',
-      result: 'Lyra marks the Water Temple (region -3, 3). “Its door is on an island eight tiles beyond the causeway. Fill your MP on the shore and do not stop halfway.”',
+      result: 'Lyra marks the Water Temple (region -3, 3). “Its door is on an island eight tiles past the end of the causeway. Fill your MP on the shore and don’t stop halfway.”',
     },
   },
   {
@@ -97,9 +97,9 @@ export const LYRA_TEMPLE_STEPS: readonly LyraTempleStep[] = [
     id: 'water-report', title: 'The Bell’s Gift', target: 'lyra',
     objective: 'Show Lyra your Shield.',
     conversation: {
-      text: 'Lyra raps a knuckle on the shimmer around you, and it rings like the bell. “The Choir kept its water out with this. Ten MP, five seconds, and nothing touches you. The Air Temple’s storm never stops. This is the only way through it.”',
+      text: 'Lyra raps a knuckle on the shimmer around you, and it rings like the bell. “The Choir kept its water out with this. Ten MP buys five seconds where nothing can touch you. The storm around the Air Temple never stops, and this is the only way through it.”',
       action: 'Show Lyra your Shield',
-      result: 'Lyra marks the Air Temple (region 3, -3). “The storm rings fall on the plateau without a pause. Raise your Shield at the edge of the field and walk straight to the door before it fades.”',
+      result: 'Lyra marks the Air Temple (region 3, -3). “Lightning hits that plateau nonstop. Raise your Shield at the edge of the storm and walk straight to the door before it runs out.”',
     },
   },
   {
@@ -116,9 +116,9 @@ export const LYRA_TEMPLE_STEPS: readonly LyraTempleStep[] = [
     id: 'air-report', title: 'The Crown’s Gift', target: 'lyra',
     objective: 'Show Lyra your Gale.',
     conversation: {
-      text: 'You dash across the room and the gust of it flips every page on Lyra’s desk. She laughs and does not pick them up. “Gale. Five tiles in a heartbeat, through a wall of wind as if it were a curtain. The old temples kept rooms behind walls like that, rooms for spells their makers had not given you yet.”',
+      text: 'You dash across the room and the gust of it flips every page on Lyra’s desk. She laughs and leaves them. “Gale. Five tiles in a heartbeat, straight through a wall of wind. The temples hid rooms behind walls like that, with spells you haven’t found yet.”',
       action: 'Show Lyra your Gale',
-      result: 'Lyra gathers the four sigils into a cloth wrap. “There’s a vault under the Choking Deep, a slag hall in the Forge, and a wind-sealed loft in the Choir. Go back whenever you’re ready. These four are coming home with me.”',
+      result: 'Lyra wraps the four temple sigils in cloth. “There’s a vault under the Earth Temple, a slag hall in the Fire Temple, and a wind-sealed loft in the Water Temple. Go back for them whenever you’re ready. These sigils are going home to my shop.”',
     },
   },
   {
@@ -130,7 +130,7 @@ export const LYRA_TEMPLE_STEPS: readonly LyraTempleStep[] = [
     id: LYRA_SHOP_RETURN, title: 'A Light in the Magic Shop', target: 'lyra',
     objective: 'Welcome Lyra home at the rebuilt Elaris Magic Shop.',
     conversation: {
-      text: 'Four sigils hang over the counter. Lyra touches each one in turn. “I used to think all I could do here was mind Selene’s shelves. I think I know what to put on my own now.”',
+      text: 'Four sigils hang over the counter. Lyra touches each one in turn. “I used to think all I could do here was mind Selene’s shelves. Now I know what to stock myself.”',
       action: 'Open the shop with Lyra',
       result: 'Lyra turns the sign to Open. You can now buy Greater Mana Potions, Arcane Dust, and Glass Lenses at the Elaris Magic Shop.',
     },

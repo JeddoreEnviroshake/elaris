@@ -7,7 +7,7 @@ import type { InventoryPanel } from '../../src/ui/inventoryPanel';
 describe('resident rebuilding journal', () => {
   it('selects the nearby chapter and refuses a stale repair click after its step changes', () => {
     const state = createInitialState(415); state.player.level = 8; state.restoration.fallenAtTick = 0;
-    state.restoration.residents.tavi.step = 4; state.player.x = 79.5 * 16; state.player.y = 85.5 * 16;
+    state.restoration.residents.tavi.step = 4; state.player.x = 81.5 * 16; state.player.y = 91.5 * 16;
     state.inventory.fiber = 30; state.inventory.cornerstone = 1;
     let panel: HTMLElement | null = null;
     const guide = new RestorationGuide(state, action => performRestorationAction(state, action));

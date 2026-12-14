@@ -37,7 +37,7 @@ test('Bram\'s board takes a Deliver commission and pays it on report', async ({ 
   const action = page.locator('[data-action-button]');
   await expect(action).toHaveText('Talk to Bram'); await action.click();
   const dialogue = page.getByRole('dialog', { name: 'Conversation with Bram' });
-  await dialogue.getByRole('button', { name: /Let us get to work|Show me your services/ }).click();
+  await dialogue.getByRole('button', { name: /Show me what you have|Show me your services/ }).click();
   const overlay = page.locator('[data-ui-panel="npc-service-overlay"]');
   await expect(overlay).toBeVisible();
   await expect(overlay.locator('[data-offer-id="commission-standing"]')).toContainText('standing 0 (tier 0)');

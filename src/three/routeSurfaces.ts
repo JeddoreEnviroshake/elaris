@@ -79,7 +79,7 @@ export function finishRouteSurface(material: THREE.MeshStandardMaterial, options
       }
       float routeSegment(vec2 p,vec2 a,vec2 b){ vec2 d=b-a; return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.)); }
       float routeExtent(vec2 p){
-        float road=min(routeSegment(p,vec2(80.,0.),vec2(80.,30.)),routeSegment(p,vec2(80.,30.),vec2(104.5,66.)));
+        float road=min(routeSegment(p,vec2(80.,0.),vec2(80.,30.)),routeSegment(p,vec2(80.,30.),vec2(104.5,60.)));
         float elaris=(1.-smoothstep(10.,24.,road))*(1.-smoothstep(58.,70.,p.y));
         float heights=smoothstep(20.,30.,p.x)*(1.-smoothstep(145.,155.,p.x))*smoothstep(-132.,-122.,p.y)*(1.-smoothstep(-13.,-3.,p.y));
         return max(elaris,heights);

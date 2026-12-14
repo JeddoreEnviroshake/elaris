@@ -1,3 +1,4 @@
+import type { EquipmentDefinition } from '../content/equipment';
 import * as THREE from 'three';
 import type { PlayerRigPalette } from './characterRigs';
 import type { NpcId, NpcDefinition } from '../content/npcs';
@@ -56,7 +57,7 @@ export function residentHair(id: NpcId, hair: Sculpt, accent: number): void {
 
 /** Each triangle owns its colours, allowing a sharp woven border on the same
  * flexible cloth. Apply on creation and equipment changes only. */
-export function dyeCloak(mesh: THREE.Mesh, dye: number, border: number, arcane=false): void {
+export function dyeCloak(mesh: THREE.Mesh, dye: number, border: number, style?: EquipmentDefinition['style']): void {
   const uv = mesh.geometry.getAttribute('uv'), color = mesh.geometry.getAttribute('color');
   const cloth = new THREE.Color(dye), trim = new THREE.Color(border);
   const weave = cloth.clone().lerp(trim,.32);
@@ -64,9 +65,17 @@ export function dyeCloak(mesh: THREE.Mesh, dye: number, border: number, arcane=f
     const x = Math.abs((uv.getX(i)+uv.getX(i+1)+uv.getX(i+2))/3-.5);
     const y = (uv.getY(i)+uv.getY(i+1)+uv.getY(i+2))/3;
     const edge = x>.46 || y>.96;
-    const motif = arcane
-      ? (x < .07 && y > .63 && y < .86) || (x < .14 && y>.71 && y<.79)
-      : x < .32 && Math.abs(y+x*8/7-12/14)<.055;
+    // Work in cloth coordinates so the embroidery follows both soft hinges.
+    const chevron = y + x*8/7;
+    let motif = x < .32 && Math.abs(chevron-12/14)<.055;
+    if (style === 'arcane') {
+      const dx = Math.abs(x - .25), dy = Math.abs(y - 10/14);
+      motif = dx < 1/16 && dy < 1/14;
+    } else if (style === 'armour') {
+      motif = x < .32 && (Math.abs(chevron - 12/14) < .055 || Math.abs(chevron - 9/14) < .055);
+    } else if (style === 'scout') {
+      motif = x > .12 && x < .38 && (Math.abs(chevron - 1) < .055 || Math.abs(chevron - 11/14) < .055);
+    }
     const pigment = edge || motif ? trim : x>.38 || y>.86 ? weave : cloth;
     for (let j=i;j<i+3;j++) {
       const t = uv.getY(j), fold = Math.cos((uv.getX(j)-.5)*Math.PI*6);

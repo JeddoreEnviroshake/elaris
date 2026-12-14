@@ -5,8 +5,47 @@ import { createInitialState } from '../../src/simulation/state';
 import { describeArea } from '../../src/simulation/areas';
 import { terrainAt } from '../../src/simulation/landscape';
 import { townPrecinctForArea } from '../../src/content/townBuildings';
+import { biomeHeight } from '../../src/three/biomeTerrain';
+import { isRoadPosition } from '../../src/content/roads';
 
 describe('regional hills', () => {
+  it('gives each lowland a distinct interior while retaining shared border heights',()=>{
+    const samples = new Set<string>();
+    for(const theme of ['forest','meadow','thicket','marsh'] as const){
+      const row = [];
+      for(let x=0;x<=160;x++){
+        const h=biomeHeight(theme,1.25,x,80,.45);
+        if(x<=4||x>=156) expect(h).toBe(1.25);
+        if(x>=30&&x<=130&&theme==='marsh') expect(h).toBeLessThan(.55);
+        if(x>0) expect(Math.abs(h-row[x-1]!)).toBeLessThan(.25);
+        row.push(h);
+      }
+      samples.add(row.join(','));
+    }
+    expect(samples.size).toBe(4);
+    expect(biomeHeight('mountain',2.8,60,50,.25)).toBe(2.8);
+    expect(biomeHeight('elaris',.8,60,50,.25)).toBe(.8);
+  });
+
+  it('keeps saved clearings, roads and water level across the four lowland themes',()=>{
+    const state=createInitialState(731), relief=new TerrainRelief();
+    for(const [ax,az] of [[1,0],[2,0],[2,-2],[-2,-2]] as const){
+      const area=describeArea(state.seed,ax,az);
+      state.currentArea={...area,landClearingTiles:['41,52']};
+      const before=JSON.stringify(state);
+      relief.rebuild(state);
+      expect(relief.heightAt(41.5,52.5)).toBe(0);
+      let peak=0;
+      for(let z=1;z<160;z+=3)for(let x=1;x<160;x+=3){
+        const h=relief.heightAt(x,z);
+        if(isRoadPosition(area.key,x,z)||terrainAt(state.seed,state.currentArea,x,z)!=='ground') expect(h).toBe(0);
+        peak=Math.max(peak,h);
+      }
+      expect(peak).toBeGreaterThan(.1);
+      expect(JSON.stringify(state)).toBe(before);
+    }
+    relief.dispose();
+  });
   it('adds broad rolling country while keeping water and settlements level and slopes walkable', () => {
     const state = createInitialState(42);
     state.currentArea = describeArea(42, -3, 0);

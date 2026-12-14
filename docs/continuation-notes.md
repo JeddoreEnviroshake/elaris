@@ -1,5 +1,185 @@
 # Elaris development checkpoint
 
+## Dialogue and quest text rewrite — December 13, 2026 (deployed)
+
+Live on Firebase Hosting. Hosting only, whole working tree, no commit. Save
+schema and content versions unchanged. Live entry `index-DvLpnIdr.js` matches
+`dist` (SHA-256
+`EAA89F48292E1A9C77BA0FE9DEBDA81342E7B8B48BC98FDAE827CE8FC2888EC6`) and the
+live service worker precaches it. Physical phone read-through pending; choose
+**Save & update**.
+
+Every NPC greeting, resident questline, reunion quest, Lyra temple line,
+main-story objective and dungeon clue was rewritten to be direct: what to do,
+where (place, region, X, Y) and why, plus one plainly stated lore beat. Rules
+and a lore reference are in `docs/dialogue-style.md`; follow it for new text.
+Dialogue now shows the step's objective after a `→`. Text only: no IDs,
+actions, costs or save data changed. Unit tests (2,006) and the typecheck
+pass; pinned strings in unit and e2e specs were updated. Ghost lines in
+`npcConsequences.ts` were left eerie on purpose.
+
+## Desktop 50 ms frame traced; shadow programs precompiled — December 14, 2026 (deployed)
+
+Deployed to Hosting on 2026-12-14 as `index-Dkg-Mk2E.js` (SHA `AB21F8BC…10F0`);
+the live entry matches dist and sw.js precaches it. The deploy shipped the
+whole working tree.
+
+The 50 ms desktop frame at 18 s did not reproduce in 7 more walks (2 of them
+traced); nothing in the game lined up with it. Every run's only slow frames
+are the first 0.1 s, as the CPU slowdown switches on. A frame ~0.5 s after a
+traced walk is `stopTracing` itself.
+
+What did repeat every run: one shader compiled mid-walk (~11.8 s), the
+**shadow** program of a stag's soft-joint tail (MeshDepthMaterial,
+`elaris-soft-joints-v1:z:terrain-relief-v3`). `compile()` never builds
+shadow-pass programs, so every custom depth material (relief, soft joints,
+wind) compiled the first time its kind of thing cast a shadow.
+`prepare()` now also runs `compileShadowPrograms()`: one stand-in per distinct
+depth program, set up as `WebGLShadowMap.getDepthMaterial` does (flipped
+side), drawn into the sun's shadow map, **with scene fog cleared** (the shadow
+pass draws without a scene, so its key has fog and fogExp2 off). Probe:
+mid-walk programs 1 → 0 on desktop and phone viewports.
+
+The probe now marks rAF gaps over 40 ms for traces and reports each new
+program's full key (`full`), and its users include shadow materials.
+Note: on 2026-12-14 desktop walks showed ~30–55 frames at 33 ms with or
+without this change (A/B'd). The machine or other in-progress work in the
+tree was slower than the day before, so it is not from this change.
+Typecheck and all 2,006 unit tests pass.
+
+## Tree and bush streaming step fixed — December 13, 2026 (deployed)
+
+Live on Firebase Hosting. Hosting only, whole working tree (including the
+dialogue rewrite above), no commit. Live entry `index-BPv37k7Z.js` matches
+`dist` (SHA-256
+`4531CB6F0C827611B6FC3F9AF2FC0702E3DC01070DA6D0B2A01579656EEA6108`) and the
+live service worker precaches it. Physical phone check pending; choose
+**Save & update**.
+
+The last slow stream step (13–15 ms at 3× CPU) was `buildResourceNode`:
+the first tree of each theme/size bucket sculpting its `RegionalTrees`
+template mid-walk, plus berries (and ore veins) sculpted fresh for every
+node (~1.6 ms each).
+
+- `prepare()`'s warm-up is now `warmStreamedArt()`: every creature species
+  once per session, plus one regional tree per size bucket for each area
+  theme met, compiled behind the cover with wind and relief.
+- Berries and ore veins go through `sculptedCopy()`: sculpted once, then each
+  node gets a copy sharing the geometry (`sharedModelGeometry`) with its own
+  material.
+
+Measured (walking-saves probe, `THROTTLE=3`, `STREAM_DEBUG=1` now also
+breaks each step into named parts): slowest stream step 15 ms → 2.3 ms, none
+over 4 ms. Phone viewport: one 50 ms frame, in the first 0.15 s as the CPU
+slowdown switches on. Desktop: that plus one 50 ms frame at 18 s, not yet
+traced. Typecheck and all 2,006 unit tests pass.
+
+## Creature streaming hitches fixed — December 13, 2026 (deployed)
+
+Live on Firebase Hosting. Hosting only, whole working tree, no commit. Save
+schema 144 / content 114, unchanged. Live entry `index-llYXWW_S.js` matches
+`dist` (SHA-256
+`355B6050D5BC9A9E66B7DFB46EE428EADE7D262805ECE9603CF188326F28CCA4`) and the
+live service worker precaches it. Physical phone check pending; choose
+**Save & update**.
+
+Each wild creature that streamed in was sculpted from scratch: 10–17 ms per
+rig at 3× CPU slowdown (`tests/perf/creature-build-cost.perf.ts`), in one
+stream step against a 3 ms budget. Steps building a creature took 17–23 ms.
+
+- **One sculpt per species** (`creatureModels.ts`): later rigs copy the
+  template and share its geometry (`userData.sharedModelGeometry`, so
+  disposing one creature never frees another's buffers). Materials stay one
+  per rig, because SoftJoints keeps each creature's bend in its material's
+  uniforms. A copy costs ~0.3 ms.
+- **SoftJoints pads each geometry's bounding sphere once** (a WeakSet).
+  Recomputing it for every copy would have wiped terrain relief's padding
+  and culled creatures on hills at screen edges.
+- **Warm-up behind the cover:** `prepare()` builds one hidden rig of every
+  species (`warmCreatureRigs`, once per session) into the scene while it
+  compiles, so the first creature of a kind costs neither its sculpt nor a
+  shader compile mid-walk.
+
+Measured (walking-saves probe, `THROTTLE=3`, `STREAM_DEBUG=1` for step times):
+creature stream steps 17–23 ms → 3–4 ms. Phone-viewport walks had no frame
+over 34 ms. Desktop's only slow frames fall in the first 0.1 s, as the CPU
+slowdown switches on. A unit test in `threeCharacterRigs.test.ts` pins the
+rules: shared geometry, own materials, joints and pose. Typecheck and all
+unit tests pass. The ~15 ms tree step left here is fixed in the section
+above (it was tree and berry sculpting, not the end-of-sync passes).
+
+## Walking stutter: shader compiles fixed — December 13, 2026 (deployed)
+
+Live on Firebase Hosting. Hosting only, whole working tree, no commit. Save
+schema 144 / content 114, unchanged. Live entry `index-BLzhfLBx.js` matches
+`dist` (SHA-256
+`9DE8B8184322E9EFE420758672FA50714EF37484C9E42271FD06236CD998AA7E`) and the
+live service worker precaches it. All 2,005 unit tests, the typecheck and the
+production build passed. Physical phone check pending; choose **Save &
+update**.
+
+**Cause:** after a teleport or load, `Elaris3DRenderer.prepare()` precompiled
+the scene *before* `terrainRelief.dress` patched its materials. Relief adds
+its own program key (`:terrain-relief-v3`), so the precompile built programs
+nothing draws. Each relief program then compiled on the first frame its
+object came into view, blocking that frame 115–140 ms at 3× CPU slowdown
+(`getProgramInfoLog`). Water, banks, bluffs, ground, trees and rocks each did
+this the first time the player turned or walked toward them. Walking border
+crossings were already fine: build-ahead dresses before compiling.
+
+**Fix:** `prepare()` calls the new `dressWorldRelief()` (the same per-frame
+dress, now one method) before compiling.
+
+**Measured** with `tests/perf/walking-saves.perf.ts` (`THROTTLE=3`, first
+person, WASD along the Verdant Reach road for 30 s): 4–6 frames of 130–200 ms
+per walk before, none over 50 ms after (worst 50 ms, 3 frames over 33 ms),
+on both phone-viewport and desktop. One program still compiles mid-walk (a
+stag's soft-joint tail axis) but did not hitch. Physical phone check pending.
+
+**Autosaves ruled out on the way:** a save blocks ~1 ms snapshotting, ~1 ms
+validating and ~3 ms per database copy, and no frame over 33 ms ever fell
+inside a save. The save path is unchanged.
+
+Tools: probe knobs `THROTTLE`, `VIEW`, `VISITS`, `WALK_MS`, `STREAM_DEBUG=1`, `TRACE=1`
+(writes `tmp/perf/walking-trace-<project>.json`); break a trace's long
+frames down with `node tests/perf/walking-trace-analyze.mjs <trace> [minMs]`.
+The probe also lists every shader program first compiled during the walk
+and which key field differs from the nearest compiled one.
+
+## Graphics Phases 15–21 — December 13, 2026 (deployed)
+
+Surface motion (grass trails, boat wake, bobber ripples), biome terrain
+relief, the reward/HUD card layout, and the glove, cloak, headwear and body
+armour detail passes are live on Firebase Hosting; see the Phase 15–21
+reviews in `graphics-improvement-plan.md`. Hosting only, whole working tree,
+no commit. Save schema 144 / content 114, unchanged. Live entry
+`index-CLqYRDBr.js` matches `dist` (SHA-256
+`A5F0B1FE2D4979649DB6E542E856B24102D0C73770902914CB5563C0B49ADBDB`) and the
+live service worker precaches it. All 2,005 unit tests and the production
+build passed. Physical phone review pending; choose **Save & update**.
+
+## Graphics Phases 13–14 — December 13, 2026 (deployed)
+
+Off-screen terrain clipping (Phase 13) and the Warden's jump poses plus
+creature glances (Phase 14) are live on Firebase Hosting; see their reviews in
+`graphics-improvement-plan.md`. Hosting only, whole working tree, no commit.
+Save schema 144 / content 114, unchanged. Live entry `index-DJntwV4T.js`
+matches `dist` (SHA-256
+`3634F8FAC9E16F087F1B4F00D28658782B055DC774678BE9F02D46F4DFB9C71A`) and the
+live service worker precaches it. All 1,991 unit tests and the production
+build passed. Physical phone review pending; choose **Save & update**.
+
+## Graphics Phases 9–12 — December 13, 2026 (deployed)
+
+Sky ridges and compass peaks, Elaris building detail, the moving sun and
+first-person combat effects (see the Phase 9–12 reviews in
+`graphics-improvement-plan.md`) are live on Firebase Hosting. Hosting only,
+whole working tree, no commit. Save schema 144 / content 114, unchanged. Live
+entry `index-CkbS8BEM.js` matches `dist` (SHA-256
+`9009D7ED4CF951E9E2758438DC8CAEA8CE1EA356C2E5830BB7C4679E6ECEE5C2`) and the
+live service worker precaches it. All 1,986 unit tests and the production
+build passed. Physical phone review pending; choose **Save & update**.
+
 ## First person is the standard view — December 13, 2026 (deployed)
 
 First person is now the one standard view for every player and admin. The

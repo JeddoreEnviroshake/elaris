@@ -176,8 +176,8 @@ const mainQuests: QuestDefinition[] = [
     locationLabel: 'Verdant Reach',
     reward: coins(8),
     objective: (state) => state.questProgress.areaKeysVisited.includes('1,0')
-      ? 'A wagon turned up with its grain untouched and its Elarium crate torn open. Ask Orin about the blackened crops at Verdant Reach.'
-      : 'Follow the eastern road to Verdant Reach. Tavi is missing a shipment of grain and Elarium from Orin’s farm.',
+      ? 'Tavi’s wagon was found with the grain untouched and the Elarium crate dug open from below. Ask Orin at Verdant Reach about his blackened crops.'
+      : 'Take the east road to Verdant Reach (region 1, 0). A wagon of grain and Elarium from Orin’s farm never reached Tavi.',
     complete: (state) => state.questProgress.areaKeysVisited.includes('1,0'),
   },
   {
@@ -189,8 +189,8 @@ const mainQuests: QuestDefinition[] = [
     locationLabel: 'Sylvaren',
     reward: coins(10),
     objective: (state) => state.questProgress.areaKeysVisited.includes('2,0')
-      ? 'Selene traces the scorch marks to a pulse of Elarium magic. The old ward stones answer to Elaris’s Ward.'
-      : 'Seek Selene at the Sylvaren Arcanum. Orin found blight in a ring around a cracked ward stone.',
+      ? 'Selene says the ward stones relay Elaris’s Ward. The pulse that burned Orin’s crops came from the Ward itself.'
+      : 'Find Selene at the Sylvaren Arcanum (region 2, 0). Orin’s crops died in a ring around a cracked ward stone, and she knows what those stones do.',
     complete: (state) => state.questProgress.areaKeysVisited.includes('2,0'),
   },
   {
@@ -203,12 +203,12 @@ const mainQuests: QuestDefinition[] = [
     reward: coins(13),
     objective: (state) => {
       if (!state.completedQuestIds.includes('news-for-elaris') && !returnedFromEasternJourney(state)) {
-        return 'Return to Elaris after reaching Verdant Reach and Sylvaren. Bring Selene’s warning about the Ward.';
+        return 'Go back to Elaris and warn Lyra: the Ward is sending out pulses strong enough to burn crops two regions away.';
       }
       if (hasElarisFallen(state)) {
-        return 'The Ward flared just before the north gate fell. Claw marks lead into Elaris and drag ruts lead back out.';
+        return 'You were too late. The Ward flared, the north gate fell, and something dragged the keystone out of town. Find the residents who fled.';
       }
-      return 'The Elarium in Elaris’s Ward is sending out pulses. A tremor follows every flash.';
+      return 'Lyra confirms it: the Ward’s Elarium keystone is failing. Every flash is followed by a tremor.';
     },
     complete: returnedFromEasternJourney,
   },

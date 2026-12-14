@@ -22,13 +22,13 @@ export interface SpellTeacher {
 export const SPELL_TEACHERS: readonly SpellTeacher[] = [
   {
     npcId: 'kael-arena-master', spell: 'flame-nova',
-    line: 'Kael claps once and the air around his fists catches. “You brought me home. Take this: when they crowd you, burn the crowd.”',
+    line: 'Kael claps once and the air around his fists catches. “You brought me home, so here’s a spell. When they surround you, this burns everything around you.”',
     // Kael's chapter, The Courage to Return, is the rebuild that brings him home.
     ready: state => residentChapterReturned(state, 'kael'),
   },
   {
     npcId: 'vaela-lector', spell: 'chain-lightning',
-    line: 'Vaela turns a page on her floating lectern and a spark leaps from it to you, then to the lamp, then back. “Lightning hates to be alone. Let it find company.”',
+    line: 'Vaela turns a page on her floating lectern and a spark leaps from it to you, then to the lamp, then back. “This lightning jumps from one target to the next. Use it on groups.”',
     // Vaela only arrives once her Sylvaren lyceum stands, so meeting her is the questline's end.
     ready: () => true,
   },

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WORLD_TILES } from '../config/platform';
 import { canTravelToWorldArea } from '../content/world';
-import { isRoadTile } from '../content/roads';
+import { isRoadPosition } from '../content/roads';
 import { describeArea } from '../simulation/areas';
 import { terrainAtWithBuildings, type TerrainKind } from '../simulation/landscape';
 import type { AreaThemeId, GameState } from '../simulation/state';
@@ -49,11 +49,13 @@ function skirtMaterial(theme: AreaThemeId, surface: THREE.Texture, origin: THREE
     compile.call(material, shader, renderer);
     shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>', `
       vec2 outsideArea=max(max(-vMeadow,vMeadow-vec2(${WORLD_TILES.toFixed(1)})),vec2(0.));
-      diffuseColor.a*=.5*(1.-smoothstep(0.,${BORDER_SKIRT_TILES.toFixed(1)},length(outsideArea)));
+      // Vary blend width with world-space turf while keeping half weight at the seam.
+      float reach=${BORDER_SKIRT_TILES.toFixed(1)}*mix(.48,1.,smoothstep(.16,.84,broad*.8+fine*.2));
+      diffuseColor.a*=1.-smoothstep(-reach,reach,length(outsideArea));
       if(diffuseColor.a<=.001)discard;
       #include <alphatest_fragment>`);
   };
-  material.customProgramCacheKey = () => `border-skirt-v1:${theme}:${key}`;
+  material.customProgramCacheKey = () => `border-skirt-v2:${theme}:${key}`;
   return material;
 }
 
@@ -137,14 +139,14 @@ export function* buildAreaContinuationSteps(state: GameState, currentSurface: TH
       if (x === minX && (y - minY) % 40 === 39) yield;
       const kind = terrainAtWithBuildings(state.seed, area, buildings, x, y);
       if (kind !== 'ground') tiles[kind].push({ x, y });
-      else if (isRoadTile(area.key, x, y)) tiles.road.push({ x, y });
+      else if (isRoadPosition(area.key, x+.5, y+.5, .95)) tiles.road.push({ x, y });
     }
     const water = REGIONAL_ART[area.theme].water;
     const add = (kind: keyof typeof tiles, height: number, elevation: number, material: THREE.Material) => {
       const entries = tiles[kind];
       if (!entries.length) { material.dispose(); return; }
       const geometry = height ? new THREE.BoxGeometry(1.02, height, 1.02)
-        : new THREE.PlaneGeometry(1.005, 1.005).rotateX(-Math.PI / 2);
+        : new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
       const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
       mesh.name = `continuation.${kind}`;
       mesh.receiveShadow = true;

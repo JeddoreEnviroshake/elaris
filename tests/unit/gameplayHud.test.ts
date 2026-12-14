@@ -440,7 +440,8 @@ describe('top-right status stack', () => {
       .find((attribute) => attribute.name.startsWith('data-'))?.name)).toEqual([
       // The blueprint claim strip rides under the XP bar that announced the
       // level, ahead of the vitals that come and go.
-      'data-testid', 'data-player-xp', 'data-creature-tame', 'data-player-health', 'data-player-stamina', 'data-player-mana', 'data-resource-total-flash',
+      'data-testid', 'data-player-xp', 'data-creature-tame', 'data-player-health', 'data-player-stamina', 'data-player-mana',
+      'data-hud-rewards', 'data-resource-total-flash',
     ]);
     expect(stack.style.flexDirection).toBe('column');
     expect(stack.querySelector<HTMLElement>('[data-player-health]')!.style.minHeight).toBe('');
@@ -479,6 +480,7 @@ describe('player health bar', () => {
     const fill = bar.querySelector<HTMLElement>('[data-player-health-fill]')!;
 
     expect(bar.textContent).toBe('HP80/160');
+    expect(bar.dataset.healthLevel).toBe('low');
     expect(bar.getAttribute('role')).toBe('progressbar');
     expect(bar.getAttribute('aria-valuenow')).toBe('80');
     expect(bar.getAttribute('aria-valuemax')).toBe('160');
@@ -487,9 +489,13 @@ describe('player health bar', () => {
     state.player.hp = 32;
     hud.refresh(null);
     expect(bar.textContent).toBe('HP32/160');
+    expect(bar.dataset.healthLevel).toBe('critical');
     expect(bar.getAttribute('aria-label')).toBe('Health 32 of 160');
     expect(fill.style.width).toBe('20%');
     expect(fill.style.background).toBe('rgb(239, 100, 100)');
+    state.player.hp = 145;
+    hud.refresh(null);
+    expect(bar.dataset.healthLevel).toBe('normal');
 
     hud.destroy();
   });

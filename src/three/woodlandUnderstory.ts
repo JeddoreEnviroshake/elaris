@@ -7,12 +7,11 @@ import { isInsideBufferedFootprint, type EnvironmentFootprint } from './environm
 import { artNoise } from './visualNoise';
 import { effectiveBuildingDimensions } from '../simulation/buildingGeometry';
 import { REGIONAL_ART } from './regionalPalette';
+import { surfaceMotion } from './surfaceMotion';
 
 const breezeTime = { value: 0 };
-const brush = { value: new THREE.Vector3() };
-export function updateUnderstory(time: number, reducedMotion: boolean, x: number, z: number, grounded: boolean): void {
+export function updateUnderstory(time: number, reducedMotion: boolean): void {
   breezeTime.value = reducedMotion ? 0 : time / 1000;
-  brush.value.set(x,z,grounded && !reducedMotion ? 1 : 0);
 }
 
 export function understoryPlacements(state: GameState, footprints: readonly EnvironmentFootprint[]): THREE.Vector3[] {
@@ -92,31 +91,40 @@ export function buildGroundCover(parent:THREE.Group,state:GameState,placements:r
     emissive: 0x547547, emissiveIntensity: .08 });
   material.onBeforeCompile = shader => {
     shader.uniforms.uUnderstoryTime = breezeTime;
-    shader.uniforms.uBrush = brush;
+    shader.uniforms.uBrush = surfaceMotion.grass;
+    shader.uniforms.uGrassTrail = surfaceMotion.trail;
     // Both faces represent the same sunlit tuft. Three normally reverses
     // back faces, which would turn the painted sky normals toward the soil.
     if (grove) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
       THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
-    // Bend after instance rotation so neighbouring tufts lean together.
-    const project = THREE.ShaderChunk.project_vertex.replace('mvPosition = modelViewMatrix',
-      `float gust=sin(uUnderstoryTime*1.12-dot(instanceMatrix[3].xz,vec2(.64,.38)));
+    // Keep the projection hook intact for TerrainRelief, then bend the tips
+    // in world space. The roots follow the exact same surface as the ground.
+    const project = `#include <project_vertex>
+       float gust=sin(uUnderstoryTime*1.12-dot(instanceMatrix[3].xz,vec2(.64,.38)));
        vec2 away=(modelMatrix*instanceMatrix[3]).xz-uBrush.xy;
-       float press=max(0.,1.-dot(away,away)*1.65)*uBrush.z;
-       mvPosition.xz+=(vec2(.35,.20)*gust+away*press*1.8)*position.y*position.y;
-       mvPosition.y-=press*position.y*.36;
-       mvPosition = modelViewMatrix`);
-    shader.vertexShader = `uniform float uUnderstoryTime; uniform vec3 uBrush;\n${shader.vertexShader}`.replace('#include <project_vertex>', project);
+       float along=clamp(dot(away,uGrassTrail.xy)*uGrassTrail.z,0.,1.);
+       away-=uGrassTrail.xy*along;
+       float press=max(0.,1.-dot(away,away)*mix(1.65,.62,uBrush.w))*uBrush.z*(1.-.58*along);
+       vec2 bend=(vec2(.35,.20)*gust+away*press*1.8)*position.y*position.y;
+       mvPosition+=viewMatrix*vec4(bend.x,-press*position.y*.36,bend.y,0.);
+       gl_Position=projectionMatrix*mvPosition;`;
+    shader.vertexShader = `uniform float uUnderstoryTime; uniform vec4 uBrush; uniform vec3 uGrassTrail;\n${shader.vertexShader}`.replace('#include <project_vertex>', project);
   };
-  material.customProgramCacheKey = () => grove ? 'grove-understory-v2' : 'woodland-understory-v1';
+  material.customProgramCacheKey = () => grove ? 'grove-understory-v4' : 'woodland-understory-v3';
   const mesh = new THREE.InstancedMesh(geometry, material, placements.length), transform = new THREE.Object3D();
   mesh.name = name; mesh.receiveShadow = true;
+  const tint = new THREE.Color();
   placements.forEach((position, i) => {
-    const variation = artNoise(state.seed, i, 73);
+    // Tie each plant to its world position, independent of streaming order.
+    const x = position.x + state.currentArea.x * 160, z = position.z + state.currentArea.y * 160;
+    const variation = artNoise(state.seed, Math.floor(x * 16), Math.floor(z * 16));
+    const growth = .5 + .3 * Math.sin(x*.54 + z*.32) + .2 * Math.sin(z*1.31 - x*.73);
     transform.position.copy(position); transform.rotation.y = variation * Math.PI * 2;
-    if (grove) transform.scale.set(.82 + variation * .43, .36 + variation * .93, .88 + variation * .41);
-    else transform.scale.setScalar(.7 + variation * .8);
+    const width = (grove ? .82 : .70) + variation * (grove ? .43 : .8);
+    const height = (grove ? .36 : .56) + .56 * growth + .38 * variation;
+    transform.scale.set(width, height, width * (.75 + growth * .5));
     transform.updateMatrix(); mesh.setMatrixAt(i, transform.matrix);
-    mesh.setColorAt(i, new THREE.Color().setHSL((grove ? .14 : .19) + variation * .07, .25, .72 + variation * .12));
+    mesh.setColorAt(i, tint.setHSL(.105 + growth * .14 + variation * .035, .34, .79 + variation * .08 - growth * .14));
   });
   mesh.computeBoundingSphere(); parent.add(mesh);
 }

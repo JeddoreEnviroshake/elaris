@@ -1,7 +1,52 @@
+import { sculptLeg } from './playerLegwear';
+import type { EquipmentDefinition } from '../content/equipment';
 import * as THREE from 'three';
 import { dyeCloak, residentHair } from './characterFinish';
 import type { PlayerRigPalette } from './characterRigs';
 import { Sculpt, joint, sculptEyes, surface, type Point, type SculptDetail } from './characterSculpt';
+
+/** Grow the face binding from the shell's open boundary, including the shared crown. */
+function starterHood(detail: SculptDetail): THREE.BufferGeometry {
+  const rows = detail === 'compact' ? 6 : 10, cols = detail === 'compact' ? 8 : 16;
+  const vertices: number[] = [0,.358,-.035], uv: number[] = [0,0], indices: number[] = [];
+  const boundary = [0];
+  for (let row = 1; row <= rows; row++) {
+    const theta = .78 * Math.PI * row / rows;
+    const start = vertices.length / 3;
+    for (let col = 0; col <= cols; col++) {
+      const phi = Math.PI * col / cols;
+      vertices.push(.285*Math.sin(theta)*Math.cos(phi), .028+.33*Math.cos(theta),
+        -.035-.28*Math.sin(theta)*Math.sin(phi));
+      uv.push(0,0);
+      if (!col) continue;
+      const k = start + col, above = k - cols - 1;
+      if (row === 1) indices.push(0,k-1,k);
+      else indices.push(above-1,k-1,above, above,k-1,k);
+    }
+    boundary.unshift(start+cols);
+    boundary.push(start);
+  }
+  // Cross-section from the outer cloth over the rounded lip to the inner lining.
+  const lip = [[.004,-.030],[.017,-.016],[.019,.009],[0,.028],[-.022,.015],[-.025,-.018]] as const;
+  const profile = detail === 'compact' ? lip.slice(0,5) : lip;
+  for (const [i, index] of boundary.entries()) {
+    const theta = .78 * Math.PI * (i-rows) / rows;
+    const x = Math.sin(theta), y = Math.cos(theta);
+    const front = .074 - .038 * Math.max(0, -y);
+    let last = index;
+    for (const [step, [radius, z]] of profile.entries()) {
+      const k = vertices.length / 3;
+      vertices.push((.277+radius)*x, .028+(.32+radius)*y, front+z);
+      uv.push(step,0);
+      if (i) {
+        const previous = step ? last-profile.length : boundary[i-1]!;
+        indices.push(previous,k-profile.length,last, last,k-profile.length,k);
+      }
+      last = k;
+    }
+  }
+  return surface(vertices,uv,indices);
+}
 
 /** Original woodland warden, built around the established tool and riding pivots. */
 export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full') {
@@ -72,16 +117,14 @@ export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full
   if (resident) residentHair(resident,hood,brass);
   else {
     // A deep open hood, with a swept tip and an embroidered face opening.
-    hood.add(new THREE.SphereGeometry(1,detail==='compact'?8:16,detail==='compact'?6:10,Math.PI,Math.PI,0,Math.PI*.78),cloakColor,
-      [0,.028,-.035],[.285,.33,.28]);
+    hood.add(starterHood(detail), (_, uv) => uv.x >= 1 && uv.x <= 4 ? 0xb8bd88 : cloakColor);
     hood.tube([[0,.16,-.21],[-.065,.235,-.31],[-.147,.192,-.38]], [.13,.08,.001],cloakColor,9,10);
-    hood.tube([[-.245,-.12,.035],[-.27,.09,.06],[-.19,.27,.075],[0,.35,.065],[.19,.27,.075],[.27,.09,.06],[.245,-.12,.035]],
-      [.028,.028,.031,.031,.031,.028,.028],0xb8bd88,24,6);
     for (const side of [-1,1]) {
       hood.tube([[side*.257,.1,-.116],[side*.20,-.025,-.23],[side*.12,-.087,-.27],[0,-.145,-.269]],
         [.011,.010,.009,.008],brass,10,4);
     }
-    hood.tube([[0,.32,.038],[0,.34,-.10],[-.055,.30,-.28],[-.147,.192,-.38]], [.009,.009,.009,.005],brass,10,5);
+    hood.tube([[0,.32,.038],[0,.336,-.10],[-.025,.27,-.20],[-.065,.286,-.30],[-.147,.192,-.38]],
+      [.009,.009,.009,.009,.005],brass,10,5);
   }
   hood.finish(head,'warden.default-hood');
   face.finish(head,'warden.hood-and-face');
@@ -104,6 +147,7 @@ export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full
   belt.finish(root,'warden.belt-and-satchel');
 
   const cloak=new Sculpt(detail).add(cloakGeometry(detail),cloakColor).finish(root,'player.cloak',.94);
+  cloak.userData.detail = detail;
   dyeCloak(cloak,cloakColor,brass);
   cloak.visible = !resident || ['lyra-apprentice','selene-arcanist','elowen-caretaker','vaela-lector','ondine-contemplative'].includes(resident);
   cloak.position.set(0,.94,-.16);cloak.rotation.x=.12;
@@ -131,29 +175,41 @@ function arm(root: THREE.Group,name:string,x:number,cloth:number,leather:number,
 }
 
 function leg(root:THREE.Group,name:string,x:number,boot:number,leather:number,detail:SculptDetail):THREE.Group {
-  const group=joint(root,name,[x,.68,0]),s=new Sculpt(detail);
-  s.loft([[-.54,0,0],[-.53,.068,.073],[-.32,.08,.09],[-.13,.11,.115],[.04,.12,.12],[.065,0,0]],0x4e5645);
-  s.loft([[-.61,0,0],[-.60,.085,.09,.015],[-.43,.09,.088],[-.30,.103,.095],[-.285,0,0]],leather);
-  s.ellipsoid([0,-.605,.075],[.095,.066,.174],boot);
-  s.ellipsoid([0,-.645,.076],[.1,.025,.18],0x252d27);
-  s.tube([[-.08,-.33,.06],[0,-.33,.097],[.08,-.33,.06]], [.014,.014,.014],0x987451,6,5);
-  for(const y of [-.44,-.48])s.tube([[-.04,y,.085],[.04,y-.02,.09]], [.006,.006],0xb4a37a,3,4);
+  const group=joint(root,name,[x,.68,0]);
+  const palette={boot,leather,detail,side:Math.sign(x)};
+  group.userData.legPalette=palette;
+  const s=sculptLeg(palette);
   s.finish(group,`${name}.boot-and-trousers`);return group;
 }
 
 /** Folded cloth widens toward a scalloped hem; every vertex stays behind the legs. */
-function cloakGeometry(detail:SculptDetail): THREE.BufferGeometry {
+export function cloakGeometry(detail:SculptDetail, style?: EquipmentDefinition['style']): THREE.BufferGeometry {
   const vertices:number[]=[],uv:number[]=[],indices:number[]=[],rows=detail==='compact'?6:14,columns=detail==='compact'?8:16;
   for(let r=0;r<=rows;r++)for(let c=0;c<=columns;c++) {
     const t = r===rows-1 ? .96 : r/rows;
     const u = c===1 ? -.92 : c===columns-1 ? .92 : c/columns*2-1;
-    const width=.16+t*.31;
-    vertices.push(u*width,.43-t*.91+(t>.8?Math.cos(u*Math.PI*3)*.018:0),
-      -.025-t*.135+Math.cos(u*Math.PI*3)*.043*t);
+    // Shape each silver star with the existing eight triangles around its
+    // centre. Keep UVs on the original grid for painting and outfit changes.
+    let clothU = u, clothT = t;
+    const star = style === 'arcane' && detail === 'full';
+    const dx = Math.abs(c - columns/2) - 4, dy = r - 10;
+    if (star && Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+      const radius = dx && dy ? .53 : 1.42;
+      clothU += Math.sign(u) * dx * (radius - 1) * 2 / columns;
+      clothT += dy * (radius - 1) / rows;
+    }
+    const width=.16+clothT*.31;
+    const hem = style === 'scout' ? .12 * u * u
+      : style === 'armour' ? .11 * Math.abs(u)
+      : style === 'arcane' ? .10 * Math.sin(u * Math.PI * 1.5) ** 2 : 0;
+    vertices.push(clothU*width,.43-clothT*.91+hem*clothT**4+(clothT>.8?Math.cos(clothU*Math.PI*3)*.018:0),
+      -.025-clothT*.135+Math.cos(clothU*Math.PI*3)*.043*clothT);
     uv.push((u+1)*.5,t);
     if (r<rows && c<columns) {
       const k=r*(columns+1)+c, b=k+columns+1;
-      if (c<columns/2) indices.push(k,k+1,b+1,k,b+1,b);
+      const starColumn = c - (c < columns/2 ? 4 : 12);
+      const onStar = star && (starColumn === -1 || starColumn === 0) && (dy === -1 || dy === 0);
+      if (onStar ? starColumn === dy : c<columns/2) indices.push(k,k+1,b+1,k,b+1,b);
       else indices.push(k,k+1,b,k+1,b+1,b);
     }
   }

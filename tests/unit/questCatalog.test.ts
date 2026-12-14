@@ -38,17 +38,17 @@ describe('expanded quest catalog', () => {
     state.questProgress.areaKeysVisited.push('1,0');
     expect(questViews(state).find((quest) => quest.id === journey[0])?.complete).toBe(true);
     expect(questViews(state).find((quest) => quest.id === journey[0])?.objective)
-      .toContain('grain untouched and its Elarium crate torn open');
+      .toContain('grain untouched and the Elarium crate dug open');
     state.questProgress.areaKeysVisited.push('2,0');
     state.currentArea = { ...state.currentArea, key: '2,0', x: 2, name: 'Sylvaren', theme: 'forest' };
     expect(questViews(state).find((quest) => quest.id === journey[1])?.complete).toBe(true);
     expect(questViews(state).find((quest) => quest.id === journey[1])?.objective)
-      .toContain('a pulse of Elarium magic');
+      .toContain('came from the Ward itself');
     expect(questViews(state).find((quest) => quest.id === journey[2])?.complete).toBe(false);
     state.currentArea = { ...state.currentArea, key: '0,0', x: 0, name: 'Elaris', theme: 'elaris' };
     expect(questViews(state).find((quest) => quest.id === journey[2])?.complete).toBe(true);
     expect(questViews(state).find((quest) => quest.id === journey[2])?.objective)
-      .toContain('A tremor follows every flash');
+      .toContain('followed by a tremor');
 
     state.completedQuestIds.push('news-for-elaris');
     state.restoration.fallenAtTick = 1;

@@ -1,3 +1,4 @@
+import { elarisLotAt } from './elarisLots';
 import { TILE_SIZE } from '../config/platform';
 import type { NpcId, NpcService } from './npcs';
 import type { InteriorId } from './interiors';
@@ -160,8 +161,8 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
     sites: [
       {
         areaKey: '0,0', requiresElarisStanding: true,
-        footprint: { tileX: 76, tileY: 86, tilesWide: 9, tilesHigh: 6 },
-        door: { tileX: 79, tileY: 86 }, doorWidth: 2,
+        footprint: { tileX: 78, tileY: 92, tilesWide: 9, tilesHigh: 6 },
+        door: { tileX: 81, tileY: 92 }, doorWidth: 2,
       },
       {
         areaKey: '2,-2', displayName: 'Kestrel Crossing Market',
@@ -191,8 +192,8 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
     sites: [
       {
         areaKey: '0,0', requiresElarisStanding: true,
-        footprint: { tileX: 62, tileY: 74, tilesWide: 7, tilesHigh: 6 },
-        door: { tileX: 64, tileY: 79 }, doorWidth: 2,
+        footprint: { tileX: 63, tileY: 69, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 65, tileY: 74 }, doorWidth: 2,
       },
       {
         areaKey: '-1,3', displayName: 'Stillwater Chapel',
@@ -222,8 +223,8 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
     sites: [
       {
         areaKey: '0,0', requiresElarisStanding: true,
-        footprint: { tileX: 92, tileY: 74, tilesWide: 7, tilesHigh: 6 },
-        door: { tileX: 94, tileY: 79 }, doorWidth: 2,
+        footprint: { tileX: 86, tileY: 68, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 88, tileY: 73 }, doorWidth: 2,
       },
       {
         areaKey: '0,-3', displayName: 'Ironwatch Armoury',
@@ -272,8 +273,8 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
       {
         areaKey: '0,0', requiresElarisStanding: true, displayName: 'Elaris Magic Shop',
         npcId: 'lyra-apprentice', interiorId: 'elaris-magic-shop',
-        footprint: { tileX: 82, tileY: 74, tilesWide: 7, tilesHigh: 6 },
-        door: { tileX: 84, tileY: 79 }, doorWidth: 2,
+        footprint: { tileX: 96, tileY: 74, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 98, tileY: 79 }, doorWidth: 2,
       },
       {
         areaKey: '2,0',
@@ -303,8 +304,8 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
     sites: [
       {
         areaKey: '0,0', requiresElarisStanding: true,
-        footprint: { tileX: 88, tileY: 86, tilesWide: 7, tilesHigh: 6 },
-        door: { tileX: 90, tileY: 86 }, doorWidth: 2,
+        footprint: { tileX: 66, tileY: 88, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 68, tileY: 88 }, doorWidth: 2,
       },
       {
         areaKey: '1,2', displayName: 'Fallowmere Tavern',
@@ -334,8 +335,8 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
     sites: [
       {
         areaKey: '0,0', requiresElarisStanding: true,
-        footprint: { tileX: 67, tileY: 94, tilesWide: 13, tilesHigh: 8 },
-        door: { tileX: 72, tileY: 94 }, doorWidth: 2,
+        footprint: { tileX: 66, tileY: 98, tilesWide: 13, tilesHigh: 8 },
+        door: { tileX: 71, tileY: 98 }, doorWidth: 2,
       },
       {
         areaKey: '-2,-2', displayName: 'Hollowmarch Arena',
@@ -427,7 +428,8 @@ export function townBuildingDoorTiles(building: TownBuildingDefinition): TilePoi
 }
 
 export function isTownFootprintTile(tileX: number, tileY: number, areaKey = '0,0'): boolean {
-  return townBuildingAtTile(tileX, tileY, areaKey) !== null;
+  return townBuildingAtTile(tileX, tileY, areaKey) !== null
+    || (areaKey === '0,0' && !!elarisLotAt(tileX + .5, tileY + .5));
 }
 
 export function isTownFootprintWorldPosition(x: number, y: number, areaKey = '0,0'): boolean {

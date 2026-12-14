@@ -117,7 +117,7 @@ describe('the civic rebuild of Elaris (single player)', () => {
     expect(state.elementalTemples.lyraStep).toBe(rebuild);
     expect(questViews(state).find(quest => quest.id === 'lyra-temple-shop-rebuild')).toMatchObject({ mapAreaKey: '0,0', complete: false });
     expect(dialogue.start(state, 'selene-arcanist').text).toContain('Magic Shop worksite');
-    expect(lyraMissionTarget(state, rebuild)).toMatchObject({ areaKey: '0,0', tileX: 84, tileY: 79 });
+    expect(lyraMissionTarget(state, rebuild)).toMatchObject({ areaKey: '0,0', tileX: 98, tileY: 79 });
     const stock = () => npcServiceModel(state, 'magic-shop', 'lyra-apprentice').offers;
     expect(stock().map(offer => offer.id)).not.toContain('potion-greater-mana-potion');
 

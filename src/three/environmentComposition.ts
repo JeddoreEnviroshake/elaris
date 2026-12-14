@@ -55,7 +55,7 @@ export function composeHeroEnvironment(
   footprints: readonly EnvironmentFootprint[],
 ): HeroEnvironmentComposition {
   const groundDetails: EnvironmentPlacement[] = [];
-  for (let index = 0; index < 110; index += 1) {
+  for (let index = 0; index < 125; index += 1) {
     const point = {
       x: 48 + hash(seed ^ 0x4c45_4146, index, 5) * 68,
       z: 58 + hash(seed ^ 0x4d4f_5353, index, 6) * 58,

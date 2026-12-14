@@ -1,3 +1,7 @@
+import { sculptLeg, type LegPalette } from './playerLegwear';
+import { sculptOutfit } from './playerOutfit';
+import { sculptHeadwear } from './playerHeadwear';
+import { cloakGeometry } from './playerModel';
 import * as THREE from 'three';
 import { EQUIPMENT_SLOTS, equipmentDefinition, type EquipmentSlot } from '../content/equipment';
 import type { PlayerRig } from './characterRigs';
@@ -12,8 +16,16 @@ export function equipmentAppearance(rig: Pick<PlayerRig, 'root' | 'joints'>): (a
   const roots: THREE.Group[] = [];
   const cloak = rig.root.getObjectByName('player.cloak') as THREE.Mesh;
   const cloakColors = cloak.geometry.getAttribute('color').array.slice();
+  const brooch = rig.root.getObjectByName('warden.leaf-brooch');
+  let wornCloak: string | undefined;
   const hood = rig.root.getObjectByName('warden.default-hood');
   const coat = rig.root.getObjectByName('warden.tailored-coat');
+  let wornLegs: string | undefined, wornBoots: string | undefined;
+  const limbs = [rig.joints.leftLeg, rig.joints.rightLeg].map(group => {
+    const mesh = group.children.find(child => child instanceof THREE.Mesh) as THREE.Mesh;
+    return { mesh, name: mesh.name, palette: group.userData.legPalette as LegPalette };
+  });
+  let wornChest: string | undefined;
   const sleeves = [rig.joints.leftArm, rig.joints.rightArm].map(arm => {
     const mesh = arm.children.find(child => child instanceof THREE.Mesh) as THREE.Mesh;
     return { mesh, colors: mesh.geometry.getAttribute('color').array.slice() };
@@ -38,27 +50,67 @@ export function equipmentAppearance(rig: Pick<PlayerRig, 'root' | 'joints'>): (a
     roots.length = 0;
     if (hood) hood.visible = !appearance.head;
     if (coat) coat.visible = !appearance.chest;
-    for (const sleeve of sleeves) {
-      const colors = sleeve.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
-      for (let i = 0; i < colors.array.length; i++) colors.array[i] = sleeve.colors[i]!;
-      if (appearance.chest) {
-        const tint = new THREE.Color(equipmentDefinition(appearance.chest).color);
-        const positions = sleeve.mesh.geometry.getAttribute('position'), normals = sleeve.mesh.geometry.getAttribute('normal');
-        for (let i = 0; i < colors.count; i++) if (positions.getY(i) > -.38) {
-          const light = .94 + normals.getY(i) * .055;
-          colors.setXYZ(i, tint.r * light, tint.g * light, tint.b * light);
+    // Reuse the animated arm surface so the cuffs follow the elbow flex.
+    if (wornChest !== appearance.chest) {
+      wornChest = appearance.chest;
+      const chest = wornChest ? equipmentDefinition(wornChest) : undefined;
+      const tint = chest && new THREE.Color(chest.color);
+      const edge = new THREE.Color(chest?.style === 'arcane' ? 0xd7bfee : 0xe0ad68);
+      for (const sleeve of sleeves) {
+        const colors = sleeve.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+        colors.array.set(sleeve.colors);
+        if (tint) {
+          const positions = sleeve.mesh.geometry.getAttribute('position'), normals = sleeve.mesh.geometry.getAttribute('normal');
+          for (let i = 0; i < colors.count; i++) {
+            const y = positions.getY(i);
+            if (y <= -.38) continue;
+            const pigment = y < -.11 && y > -.16 ? edge : tint;
+            const light = (y < -.16 ? .58 : .94) + normals.getY(i) * .12;
+            colors.setXYZ(i, pigment.r * light, pigment.g * light, pigment.b * light);
+          }
         }
+        colors.needsUpdate = true;
       }
-      colors.needsUpdate = true;
     }
-    const colors = cloak.geometry.getAttribute('color') as THREE.BufferAttribute;
-    for (let i = 0; i < colors.array.length; i++) colors.array[i] = cloakColors[i]!;
-    if (appearance.cloak) {
-      const definition = equipmentDefinition(appearance.cloak);
-      const trim = definition.style === 'arcane' ? 0xdad6eb : definition.style === 'armour' ? 0xc8a56d : 0xc6c88c;
-      dyeCloak(cloak,definition.color,trim,definition.style==='arcane');
+    if (wornLegs !== appearance.legs || wornBoots !== appearance.boots) {
+      wornLegs = appearance.legs;
+      wornBoots = appearance.boots;
+      const legs = wornLegs ? equipmentDefinition(wornLegs) : undefined;
+      const boots = wornBoots ? equipmentDefinition(wornBoots) : undefined;
+      for (const { mesh, palette, name } of limbs) {
+        // Preserve the animator and shadow materials. Match the original flex padding.
+        const geometry = sculptLeg(palette, legs, boots).finishGeometry();
+        geometry.boundingSphere!.radius += .18;
+        mesh.geometry.dispose();
+        mesh.geometry = geometry;
+        const item = legs ?? boots;
+        mesh.name = item ? 'equipment.' + item.slot + '.' + item.id + '.' + name : name;
+      }
     }
-    colors.needsUpdate = true;
+    if (wornCloak !== appearance.cloak) {
+      wornCloak = appearance.cloak;
+      if (brooch) brooch.visible = !wornCloak;
+      const definition = wornCloak ? equipmentDefinition(wornCloak) : undefined;
+      // Keep the original GPU buffers, soft joints and padded bounds.
+      const indexed = cloakGeometry(cloak.userData.detail, definition?.style);
+      const cut = indexed.toNonIndexed();
+      for (const key of ['position', 'normal']) {
+        const target = cloak.geometry.getAttribute(key);
+        target.array.set(cut.getAttribute(key).array);
+        target.needsUpdate = true;
+      }
+      cut.dispose();
+      indexed.dispose();
+      cloak.geometry.boundingBox = null;
+      if (definition) {
+        const trim = definition.style === 'arcane' ? 0xdad6eb : definition.style === 'armour' ? 0xf4c26a : 0xe2dca1;
+        dyeCloak(cloak,definition.color,trim,definition.style);
+      } else {
+        const colors = cloak.geometry.getAttribute('color');
+        colors.array.set(cloakColors);
+        colors.needsUpdate = true;
+      }
+    }
     for (const slot of EQUIPMENT_SLOTS) {
       const id = appearance[slot]; if (!id) continue;
       const definition = equipmentDefinition(id), color = definition.color;
@@ -66,41 +118,9 @@ export function equipmentAppearance(rig: Pick<PlayerRig, 'root' | 'joints'>): (a
       const trim = metal ? 0xc1ab77 : arcane ? 0xdcd1ed : 0xd3c39a;
       const name = `equipment.${slot}.${id}`;
       if (slot === 'head') {
-        const s = new Sculpt('full');
-        if (metal) {
-          s.add(new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI * .47), color, [0,.08,0], [.30,.31,.29]);
-          for (const side of [-1, 1]) s.ellipsoid([side*.255,-.04,-.04],[.04,.15,.17],color);
-          s.tube([[-.25,.095,.13],[0,.13,.264],[.25,.095,.13]],[.035,.039,.035],trim,12,6);
-        } else if (arcane) {
-          s.tube([[-.22,.11,.05],[-.14,.11,.20],[0,.08,.235],[.14,.11,.20],[.22,.11,.05],[.15,.12,-.18],[-.15,.12,-.18],[-.22,.11,.05]], [.018,.018,.026,.018,.018,.018,.018,.018],trim,24,6);
-          s.ellipsoid([0,.09,.26],[.045,.06,.025],color);
-        } else {
-          s.add(new THREE.SphereGeometry(1,16,10,Math.PI,Math.PI,0,Math.PI*.8),color,[0,.025,-.035],[.30,.34,.29]);
-          s.tube([[-.26,-.12,.035],[-.28,.09,.065],[-.19,.28,.08],[0,.37,.065],[.19,.28,.08],[.28,.09,.065],[.26,-.12,.035]], [.032,.032,.032,.032,.032,.032,.032],trim,24,6);
-          s.leaf([.20,.23,0],[.40,.43,-.12],.07,0xcbb575,.025);
-        }
-        add(rig.joints.head,s,name,metal);
+        add(rig.joints.head, sculptHeadwear(definition), name, metal);
       } else if (slot === 'chest') {
-        const s = new Sculpt('full');
-        s.loft([[-.37,0,0],[-.36,.32,.23],[-.17,.29,.22],[.10,.29,.225],[.35,.32,.22],[.43,.20,.17],[.45,0,0]],color);
-        if (arcane) {
-          s.loft([[-.61,0,0],[-.60,.35,.25],[-.35,.31,.235],[-.15,.28,.225],[-.14,0,0]],color);
-          for (const side of [-1,1]) s.tube([[side*.17,.38,.20],[side*.08,.05,.24],[side*.12,-.35,.24],[side*.20,-.57,.24]],[.015,.013,.015,.02],trim,12,6);
-          s.ellipsoid([0,.15,.25],[.04,.065,.018],trim);
-        } else if (metal) {
-          for (const y of [-.22,-.08,.06,.20]) s.tube([[-.25,y,.15],[0,y-.03,.245],[.25,y,.15]],[.018,.02,.018],trim,12,5);
-          for (const side of [-1,1]) s.ellipsoid([side*.30,.34,.02],[.14,.11,.23],color);
-        } else {
-          for (const side of [-1,1]) s.ellipsoid([side*.20,-.13,.20],[.08,.10,.035],trim);
-          s.tube([[0,.34,.235],[0,-.30,.245]],[.012,.012],0x493929,8,5);
-        }
-        add(rig.joints.torso,s,name,metal);
-        for (const [side,arm] of [[-1,rig.joints.leftArm],[1,rig.joints.rightArm]] as const) {
-          const sleeve = new Sculpt('full');
-          sleeve.loft([[-.29,0,0],[-.28,.10,.11],[-.10,.125,.13],[.04,.14,.14],[.07,0,0]],color);
-          sleeve.tube([[-.10,-.25,.06],[0,-.25,.12],[.10,-.25,.06]],[.012,.012,.012],trim,9,5);
-          add(arm,sleeve,`${name}.sleeve.${side}`,metal);
-        }
+        add(rig.joints.torso, sculptOutfit(definition), name, metal);
       } else if (slot === 'gloves') {
         for (const [side, joint] of [[-1,rig.joints.leftElbow],[1,rig.joints.rightElbow]] as const) {
           const s = new Sculpt('full');
@@ -110,34 +130,23 @@ export function equipmentAppearance(rig: Pick<PlayerRig, 'root' | 'joints'>): (a
           for (const y of [-.11,-.18]) s.tube([[-.085,y,.04],[0,y,.10],[.085,y,.04]],[.01,.01,.01],trim,8,5);
           add(joint,s,`${name}.${side}`,metal);
         }
-      } else if (slot === 'legs') {
-        for (const [side, thigh, knee] of [[-1,rig.joints.leftLeg,rig.joints.leftKnee],[1,rig.joints.rightLeg,rig.joints.rightKnee]] as const) {
-          const s = new Sculpt('full');
-          s.loft([[-.28,0,0],[-.27,.10,.12],[-.12,.13,.14],[.04,.135,.14],[.06,0,0]],color);
-          s.tube([[side*.08,.02,.115],[side*.08,-.23,.10]],[.012,.012],trim,8,5);
-          add(thigh,s,`${name}.thigh.${side}`,metal);
-          const shin = new Sculpt('full');
-          shin.ellipsoid([0,-.015,.06],[.115,.09,.09],metal?trim:color);
-          shin.loft([[-.20,0,0],[-.19,.082,.10],[-.05,.105,.115],[.01,.10,.10],[.02,0,0]],color);
-          add(knee,shin,`${name}.shin.${side}`,metal);
-        }
-      } else if (slot === 'boots') {
-        for (const [side,knee,ankle] of [[-1,rig.joints.leftKnee,rig.joints.leftAnkle],[1,rig.joints.rightKnee,rig.joints.rightAnkle]] as const) {
-          const shaft = new Sculpt('full');
-          shaft.loft([[-.26,0,0],[-.25,.091,.10],[-.10,.11,.11],[-.015,.115,.10],[0,0,0]],color);
-          shaft.tube([[-.09,-.03,.07],[0,-.03,.12],[.09,-.03,.07]],[.016,.016,.016],trim,9,6);
-          add(knee,shaft,`${name}.shaft.${side}`,metal);
-          const foot = new Sculpt('full');
-          foot.ellipsoid([0,-.044,.085],[.11,.078,.185],color);
-          foot.ellipsoid([0,-.085,.09],[.115,.025,.19],0x35342f);
-          foot.tube([[-.07,-.01,.13],[.07,-.01,.13]],[.016,.016],trim,7,5);
-          add(ankle,foot,`${name}.foot.${side}`,metal);
-        }
-      } else {
+      } else if (slot === 'cloak') {
         const s = new Sculpt('full');
-        s.ellipsoid([-.19,.43,.19],[.06,.055,.025],trim);
-        if (metal) s.ellipsoid([.29,.29,-.08],[.15,.11,.20],color);
-        else if (!arcane) s.ellipsoid([0,.30,-.37],[.27,.09,.085],color);
+        s.ellipsoid([-.19,.43,.19],[.06,.055,.025],metal ? 0x889498 : trim);
+        if (metal) {
+          for (const side of [-1,1]) {
+            s.add(new THREE.SphereGeometry(1,8,6),color,[side*.29,.35,-.08],[.15,.088,.20]);
+            s.tube([[side*.42,.36,-.11],[side*.34,.33,-.26],[side*.19,.33,-.22]],
+              [.014,.014,.01],trim,5,4);
+          }
+        } else if (arcane) {
+          s.add(new THREE.OctahedronGeometry(.04),0x71f3df,[-.19,.43,.216],[.72,1.1,.55]);
+        } else if (appearance.chest) {
+          // The starter coat already includes the travel roll and straps.
+          s.add(new THREE.CylinderGeometry(.078,.078,.45,10),0xc3ae77,[0,.29,-.30],[1,1,1],[0,0,Math.PI/2]);
+          for (const x of [-.14,.14]) s.tube([[x,.32,-.22],[x,.37,-.32],[x,.29,-.38],[x,.20,-.30]],
+            [.016,.016,.016,.016],0x493124,8,5);
+        }
         add(rig.joints.torso,s,name);
       }
     }

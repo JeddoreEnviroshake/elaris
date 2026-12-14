@@ -51,20 +51,10 @@ export class BlueprintCelebration {
     parent: HTMLElement,
     private readonly state: GameState,
     private readonly onOpenBlueprints: () => void,
-    /**
-     * Where the top of the card should sit, in viewport pixels. The status
-     * readouts and the quest banner share this corner and were there first, so
-     * the HUD measures what is already up and this drops below it.
-     */
-    private readonly topPx: () => number,
   ) {
     this.seen = new Set(state.unlockedItemIds);
 
     this.strip = div({
-      position: 'absolute',
-      left: '0',
-      right: '0',
-      top: 'calc(env(safe-area-inset-top) + 108px)',
       display: 'none',
       justifyContent: 'center',
       pointerEvents: 'none',
@@ -96,7 +86,8 @@ export class BlueprintCelebration {
     });
     // Assertive like the quest banner: this is a payoff, not commentary, and it
     // is gone before a polite queue would have got to it.
-    this.card.setAttribute('role', 'alert');
+    this.strip.setAttribute('aria-live', 'assertive');
+    this.strip.setAttribute('aria-atomic', 'true');
 
     this.icon = div({ display: 'grid', placeItems: 'center', flex: '0 0 auto', lineHeight: '1' });
     const text = div({ flex: '1', minWidth: '0' });
@@ -118,6 +109,10 @@ export class BlueprintCelebration {
       background: '#2a1f06', color: '#ffd23f', font: '800 10px system-ui, sans-serif',
     });
 
+    this.eyebrow.dataset.rewardKind = '';
+    this.title.dataset.rewardTitle = '';
+    this.cta.dataset.rewardAction = '';
+    this.detail.dataset.rewardDetail = '';
     this.card.append(this.icon, text, this.queueBadge);
     this.card.addEventListener('click', () => {
       this.dismiss();
@@ -173,12 +168,6 @@ export class BlueprintCelebration {
       `Blueprint unlocked: ${name}. ${this.detail.textContent}. Tap to open Blueprints.`,
     );
     this.refreshBadge();
-
-    // Measured on each arrival rather than fixed: what is above this — a
-    // survival timer, an XP bar, a claim strip, vitals that fade in and out, a
-    // quest reward waiting to be tapped — changes minute to minute, and none of
-    // it is worth covering with a notification that leaves on its own.
-    this.strip.style.top = `${Math.round(this.topPx())}px`;
 
     // Restart the arrival animation for each blueprint.
     this.card.classList.remove('elaris-quest-banner');

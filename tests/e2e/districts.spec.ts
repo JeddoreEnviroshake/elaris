@@ -68,7 +68,7 @@ test('Cinderpost takes its first stage, then Dorran serves from the finished For
   await expect(action).toHaveText('Talk to Dorran');
   await action.click();
   const dialogue = page.getByRole('dialog', { name: 'Conversation with Dorran' });
-  await dialogue.getByRole('button', { name: /Show me your services|Let us get to work/ }).click();
+  await dialogue.getByRole('button', { name: /Show me your services|Show me what you have/ }).click();
   const overlay = page.locator('[data-ui-panel="npc-service-overlay"]');
   await expect(overlay).toBeVisible();
   await expect(overlay.locator('[data-offer-id="forgeworks-stock-iron-axe"]')).toBeVisible();
@@ -125,7 +125,7 @@ test('Stillwater takes its first stage, then Ondine teaches Health Regen in the 
   await expect(action).toHaveText('Talk to Ondine');
   await action.click();
   const dialogue = page.getByRole('dialog', { name: 'Conversation with Ondine' });
-  await dialogue.getByRole('button', { name: /Show me your services|Let us get to work/ }).click();
+  await dialogue.getByRole('button', { name: /Show me your services|Show me what you have/ }).click();
   const overlay = page.locator('[data-ui-panel="npc-service-overlay"]');
   await expect(overlay).toBeVisible();
   await expect(overlay.locator('[data-offer-id="skill-staminaRegen"]')).toBeVisible();

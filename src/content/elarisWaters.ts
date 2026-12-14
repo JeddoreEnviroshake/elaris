@@ -67,7 +67,7 @@ function waterTempleLakeAt(point: TownPerimeterPoint): Exclude<ElarisAuthoredWat
 }
 
 function isGateCauseway(point: TownPerimeterPoint): boolean {
-  const northCauseway = point.x >= 103.5 && point.x <= 105.5 && point.y >= 65.5 && point.y <= 70;
+  const northCauseway = point.x >= 103.5 && point.x <= 105.5 && point.y >= 59.5 && point.y <= 64;
   // The west crossing is a full rectangle owned by terrainAt (see
   // isElarisWestCrossingTile), because it also spans the procedural river.
   return northCauseway;

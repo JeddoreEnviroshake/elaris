@@ -84,7 +84,7 @@ describe('settlement building registry', () => {
   it('introduces magic in Elaris without moving Selene out of Sylvaren', () => {
     const branch = townBuildingsInArea('0,0').find((building) => building.id === 'magic-shop')!;
     const arcanum = townBuildingsInArea('2,0').find((building) => building.id === 'magic-shop')!;
-    expect(branch.footprint).toEqual({ tileX: 82, tileY: 74, tilesWide: 7, tilesHigh: 6 });
+    expect(branch.footprint).toEqual({ tileX: 96, tileY: 74, tilesWide: 7, tilesHigh: 6 });
     expect(branch.npcId).toBe('lyra-apprentice');
     expect(branch.interiorId).toBe('elaris-magic-shop');
     expect(arcanum.npcId).toBe('selene-arcanist');

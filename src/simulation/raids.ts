@@ -344,10 +344,12 @@ export function spawnRaidersForCurrentArea(state: GameState): boolean {
   // Reserve a final fighting window; never produce a warning that outlives dawn.
   const spreadTicks = Math.max(0, remaining - RAID_EMERGENCE_WARNING_TICKS - 8 * TICKS_PER_SECOND);
   const queue = state.raidEmergences ??= [];
+  // Deep inside expanded Elaris the normal search ring can end in the moat.
+  const insideWalls = elarisProtectionHolds(state, 'walls') && isWithinTownSafeZoneWorldPosition(anchor.x, anchor.y);
   wave.forEach((kindId, index) => {
     let spawn: { x: number; y: number } | undefined;
     for (let attempt = 0; attempt < 240; attempt += 1) {
-      const radius = rng.nextInt(9, 23);
+      const radius = insideWalls && attempt >= 60 ? rng.nextInt(23, 34) : rng.nextInt(9, 23);
       const angle = rng.nextFloat() * Math.PI * 2;
       const candidate = {
         x: Math.floor(clampToWorld(anchor.x + Math.cos(angle) * radius * TILE_SIZE) / TILE_SIZE) * TILE_SIZE + TILE_SIZE / 2,

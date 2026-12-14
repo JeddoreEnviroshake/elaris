@@ -98,6 +98,22 @@ describe('Performance scene rendering', () => {
     effects.clear(); trees.dispose();
   });
 
+  it('keeps tree and trim detail stable while stepping back and forth on the threshold', () => {
+    const scene = new THREE.Scene(), effects = new PerformanceScene(), trees = new RegionalTrees();
+    const tree = trees.create('forest', .4), trim = new THREE.Group();
+    trim.userData.performanceDetail = true;
+    trim.position.x = 4;
+    scene.add(tree, trim);
+    const near = tree.getObjectByName('tree.detail.near')!;
+    for (const [distance, detailed] of [[23.9, true], [24.1, false], [23.9, false], [23, true], [24, true]] as const) {
+      effects.render(renderer(() => {
+        expect(near.visible).toBe(detailed);
+        expect(trim.visible).toBe(detailed);
+      }), scene, new THREE.PerspectiveCamera(), { x: -distance, z: 0 });
+    }
+    effects.clear(); trees.dispose();
+  });
+
   it('releases simplified materials when the original entity is disposed', () => {
     const effects = new PerformanceScene(), scene = new THREE.Scene(), source = new THREE.MeshStandardMaterial();
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), source); scene.add(mesh);

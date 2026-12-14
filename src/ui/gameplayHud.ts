@@ -1083,13 +1083,16 @@ export class GameplayHud {
     this.root.append(this.gatherFeedback);
     parent.appendChild(this.root);
     this.progressionGuide = new ProgressionGuide(this.root, this.state, (questId) => this.claimQuestReward(questId));
-    this.questCelebration = new QuestCelebration(this.root, this.state, (questId) => this.claimQuestReward(questId));
-    this.blueprintCelebration = new BlueprintCelebration(
-      this.root,
-      this.state,
-      () => this.openBlueprintsMenu(),
-      () => this.blueprintBannerTop(),
-    );
+    const rewards = div({});
+    rewards.dataset.hudRewards = '';
+    // Keep the game's keyboard shortcuts from cancelling native button activation.
+    rewards.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+    });
+    // A temporary pickup message mustn't move the Collect button under a finger.
+    this.statusStack.insertBefore(rewards, this.resourceFlash);
+    this.questCelebration = new QuestCelebration(rewards, this.state, (questId) => this.claimQuestReward(questId));
+    this.blueprintCelebration = new BlueprintCelebration(rewards, this.state, () => this.openBlueprintsMenu());
     this.refresh(null);
   }
 
@@ -1337,6 +1340,10 @@ export class GameplayHud {
     const ratio = Math.max(0, Math.min(1, current / Math.max(1, max)));
     fill.style.width = `${ratio * 100}%`;
     fill.style.background = color(ratio);
+    if (key === 'hp') {
+      const level = ratio <= .25 ? 'critical' : ratio <= .5 ? 'low' : 'normal';
+      if (bar.dataset.healthLevel !== level) bar.dataset.healthLevel = level;
+    }
     value.textContent = `${current}/${max}`;
     bar.setAttribute('aria-valuemin', '0');
     bar.setAttribute('aria-valuemax', String(max));
@@ -1499,6 +1506,7 @@ export class GameplayHud {
     this.refreshConsumableRecipes();
     this.refreshTools();
     this.progressionGuide.refresh();
+    this.refreshMenuBadges();
     if (this.showQuestCelebrations) this.questCelebration.sync();
     this.blueprintCelebration.sync();
     this.refreshTargets(targetNode, targetDrop, targetCreature, lockedTarget, tameTarget);
@@ -2229,23 +2237,6 @@ export class GameplayHud {
   }
 
   /**
-   * Where a blueprint unlock banner may start, in root-relative pixels: clear
-   * of the status readouts and of any quest reward still waiting to be tapped.
-   * The banner is 320px wide on a phone, so it cannot dodge the stack sideways.
-   */
-  private blueprintBannerTop(): number {
-    const rootTop = this.root.getBoundingClientRect().top;
-    const stackBottom = this.statusStack.style.display === 'none'
-      ? 0
-      : this.statusStack.getBoundingClientRect().bottom;
-    const below = Math.max(stackBottom, this.questCelebration.cardBottom) - rootTop;
-    // The 108px floor is where the quest banner sits; jsdom and a first frame
-    // that has not laid out yet both measure zero, and neither should pin the
-    // banner to the top of the screen.
-    return Math.max(108, below + 10);
-  }
-
-  /**
    * The flashing "Claim Blueprint" strip. It says only that, whatever is
    * waiting: naming the blueprint here would spoil the reveal the Blueprints
    * tab is holding back, and the count belongs to the banner on that tab.
@@ -2266,6 +2257,18 @@ export class GameplayHud {
     const label = `Claim Blueprint · ${pending} earned blueprint${pending === 1 ? '' : 's'} waiting · opens Blueprints`;
     this.blueprintClaim.setAttribute('aria-label', label);
     this.blueprintClaim.title = label;
+  }
+
+  /**
+   * Gold count pips on menu tabs for anything waiting on the player. Every
+   * count is a value the HUD already holds this frame, so this adds no work
+   * beyond a comparison; the menu writes the DOM only when a count changes.
+   */
+  private refreshMenuBadges(): void {
+    if (!this.menu) return;
+    this.menu.setTabBadge('quests', this.progressionGuide.rewardsWaiting);
+    this.menu.setTabBadge('character', this.state.player.attributePoints);
+    this.menu.setTabBadge('blueprints', hasPendingBlueprintGrants(this.state) ? this.state.pendingBlueprintGrantIds.length : 0);
   }
 
   /**

@@ -23,7 +23,7 @@ describe('quest completion celebration', () => {
 
     expect(strip().style.display).toBe('flex');
     expect(banner().textContent).toContain('First Materials');
-    expect(banner().textContent).toContain('1 coins');
+    expect(banner().textContent).toContain('1 coin');
     expect(banner().classList.contains('elaris-quest-banner')).toBe(true);
     expect(state.coins).toBe(0);
 

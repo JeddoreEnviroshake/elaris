@@ -28,6 +28,7 @@ export class CreatureAnimator {
   private readonly eyes:THREE.Object3D|undefined;
   private readonly tailFlex:SoftJoints|null;
   private started=0;private previous='';
+  private glance=0;
 
   constructor(private readonly species:SpeciesId,private readonly root:THREE.Group,private readonly joints:Record<string,THREE.Group>) {
     const old=[...root.children];this.whole.name='creature.motion';root.add(this.whole);
@@ -146,6 +147,16 @@ export class CreatureAnimator {
       for(const leaf of this.leaves)leaf.root.rotation.z*=.5-.35*listen;
     }
     if(['attack','hit','dodge','defeat','capture','assist'].includes(motion))this.action(motion,reduced?1:frame?.progress??cycle((time-this.started)/900),reduced);
+    // Heavy necks turn more slowly. Let the gaze relax when the player passes
+    // out of view, but yield immediately to authored action silhouettes.
+    if(!reduced&&head&&(motion==='idle'||motion==='alert'||motion==='walk')){
+      const heavy=this.species==='bulwark-boar'||this.species==='craghopper'||this.species==='glade-stag';
+      const target=(frame?.glance??0)*(heavy?.58:1)*(walking?.55:1);
+      this.glance+=(target-this.glance)*(1-Math.exp(-(frame?.deltaSeconds??1/60)*(heavy?5:9)));
+      head.rotation.y+=this.glance;
+      if(this.species==='snarlfox'||this.species==='quillfinch')head.rotation.z-=this.glance*.21;
+      for(const leaf of this.leaves)leaf.root.rotation.x+=this.glance*.32;
+    }else this.glance=0;
     this.pose.blend(frame,reduced);
     for(const leg of this.legs)leg.flex.angles.set(leg.knee.rotation.x,leg.ankle.rotation.x);
     if(this.eyes){const b=cycle((t+phaseSeed)/5.1);this.eyes.scale.y=reduced?1:1-.92*envelope(b,.01,.023,.046);}

@@ -198,25 +198,41 @@ function drawEmblem(c: CanvasRenderingContext2D, id: TownBuildingId): void {
   c.restore();
 }
 
+const SIGN_PAINT: Record<TownBuildingId, string> = {
+  weaponsmith: '#5c3023', church: '#243e54', tavern: '#622d35', market: '#244837',
+  armoury: '#293c49', 'magic-shop': '#402d55', farm: '#50412a', arena: '#51332a',
+};
+
 function signTexture(building: TownBuildingDefinition, ruined: boolean): THREE.CanvasTexture {
   const canvas = document.createElement('canvas'); canvas.width = 768; canvas.height = 304;
   const c = canvas.getContext('2d')!;
-  c.fillStyle = '#303b32'; c.fillRect(0, 0, 768, 304);
+  c.fillStyle = ruined ? '#393832' : SIGN_PAINT[building.id]; c.fillRect(0, 0, 768, 304);
   // Quiet timber grain, with a contrasting painted rim and lettering.
-  c.strokeStyle = '#384237'; c.lineWidth = 3;
+  c.strokeStyle = 'rgba(247,220,166,.07)'; c.lineWidth = 3;
   for (let y = 15; y < 304; y += 17) {
     c.beginPath(); c.moveTo(12, y); c.bezierCurveTo(245, y - 8, 493, y + 7, 756, y); c.stroke();
   }
   c.strokeStyle = '#c7a55d'; c.lineWidth = 6; c.strokeRect(12, 12, 744, 280);
   c.lineWidth = 2; c.strokeRect(23, 23, 722, 258);
+  c.beginPath(); c.arc(125,152,91,0,Math.PI*2);
+  c.fillStyle = 'rgba(12,10,8,.27)'; c.fill();
+  c.lineWidth = 4; c.stroke();
+  c.beginPath(); c.moveTo(232,49); c.lineTo(232,255); c.stroke();
   drawEmblem(c, building.id);
   c.fillStyle = '#f7edcf'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  const name = building.displayName;
-  let size = 63;
+  // The settlement already appears on the second line.
+  const name = building.areaKey === '0,0' && !ruined ? building.displayName.replace(/^Elaris /, '') : building.displayName;
+  let size = 88;
   do { c.font = `bold ${size--}px Georgia, serif`; } while (c.measureText(name).width > 465 && size > 24);
-  c.fillText(name, 490, ruined ? 130 : 150);
-  c.fillStyle = '#d1b777'; c.font = '24px Georgia, serif';
-  c.fillText(ruined ? 'RUINED' : (authoredWorldAreaByKey(building.areaKey)?.settlementName ?? 'Elaris').toUpperCase(), 490, 218);
+  c.fillText(name, 490, 129);
+  c.fillStyle = '#ebca86'; c.font = 'bold 37px Georgia, serif';
+  c.fillText(ruined ? 'RUINED' : (authoredWorldAreaByKey(building.areaKey)?.settlementName ?? 'Elaris').toUpperCase(), 490, 222, 456);
+  if (ruined) {
+    c.strokeStyle = '#191b19'; c.lineWidth = 9;
+    for (const x of [72, 654]) {
+      c.beginPath(); c.moveTo(x,0); c.lineTo(x+24,37); c.lineTo(x+14,57); c.lineTo(x+29,85); c.stroke();
+    }
+  }
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4;
   return texture;
 }
@@ -229,15 +245,26 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
   parent.add(root);
   const sign = new THREE.Group(); sign.name = `building-sign.${building.id}`;
   sign.userData.buildingName = building.displayName;
-  // Mount the tavern plaque high on the wall, above the awning and beside
-  // the porch braces. Only the arena needs a freestanding signpost.
+  // Only the arena needs a freestanding signpost.
   const postMounted = building.id === 'arena';
-  const maraForge = building.id === 'weaponsmith' && building.areaKey === '0,0' && !ruined;
+  const elaris = building.areaKey === '0,0' && !ruined;
+  const maraForge = elaris && building.id === 'weaponsmith';
   sign.position.set(frame.signSide * (building.id === 'arena' ? 2.25 : building.id === 'tavern' ? .7 : 1.7),
     building.id === 'tavern' ? 2.79 : 1.96, .17);
-  if (maraForge) {
-    sign.position.set(0, 2.60, .23);
+  // Keep the shop name directly over the doorway on narrow approaches.
+  if (maraForge || (!ruined && building.id === 'market') ||
+      (elaris && (building.id === 'magic-shop' || building.id === 'armoury'))) {
+    sign.position.set(0, maraForge ? 2.60 : 2.48, .26);
     sign.scale.setScalar(.83);
+  }
+  if (elaris && building.id === 'church') {
+    sign.position.set(0, 2.62, .42);
+    sign.scale.setScalar(.72);
+  }
+  if (elaris && building.id === 'tavern') {
+    // Fasten to the projecting fascia, clear of the rafters and canopy.
+    sign.position.set(-frame.x * Math.cos(frame.rotation), 2.71, .42);
+    sign.scale.setScalar(.76);
   }
   if (ruined) sign.rotation.z = .08;
   root.add(sign);

@@ -44,6 +44,9 @@ export function buildSettlementCraft(parent:THREE.Group,building:TownBuildingDef
   if(ruined){root.userData.ruined=true;return [];}
   const shell=townBuildingShell(building),width=shell.right-shell.left,depth=shell.bottom-shell.top;
   const frame=elarisEntranceFrame(building),front=new THREE.Group();
+  // A door may be off-centre. Centre gable ornaments on the shell instead.
+  const fitted = panels && building.areaKey === '0,0';
+  const centre = fitted ? -frame.x * Math.cos(frame.rotation) + frame.z * Math.sin(frame.rotation) : 0;
   front.userData.performanceBatch = true;
   front.position.set(frame.x,0,frame.z);front.rotation.y=frame.rotation;root.add(front);
   const masonry=new Sculpt('compact'),timber=new Sculpt('compact'),detail=new Sculpt('compact');
@@ -58,8 +61,9 @@ export function buildSettlementCraft(parent:THREE.Group,building:TownBuildingDef
       }
       masonry.tube([[-1.02,.05,.10],[-1.02,1.75,.10],[-.78,2.25,.10],[0,2.55,.10],[.78,2.25,.10],[1.02,1.75,.10],[1.02,.05,.10]],
         [.09,.09,.09,.11,.09,.09,.09],0xb7b79d,18,6);
-      detail.add(new THREE.CircleGeometry(.46,24),0x456d6c,[0,3.24,.44]);
-      rosette(detail,0,3.24,.47,.47,0x9dbca3);
+      const roseY = fitted ? 3.51 : 3.24;
+      detail.add(new THREE.CircleGeometry(.46,24),0x456d6c,[centre,roseY,.44]);
+      rosette(detail,centre,roseY,.47,.47,0x9dbca3);
       for(const side of [-1,1]) {
         box(roofStone,[side*.69,5.37,.20],[.16,1.4,.18],STONE);
         roofStone.tube([[side*.69,5.85,.20],[side*.52,6.19,.20],[0,6.32,.20]], [.07,.07,.07],STONE,8,5);
@@ -75,9 +79,8 @@ export function buildSettlementCraft(parent:THREE.Group,building:TownBuildingDef
         timber.tube([[side*2.62,1.55,-.09],[side*2.62,2.05,.18],[side*2.62,2.32,.78]], [.085,.085,.06],WOOD,7,5);
         box(timber,[side*2.62,2.33,.42],[.11,.1,1.05],DARK);
       }
-      // Crossed timber and a brass sun on the front gable.
-      for(const side of [-1,1])box(timber,[side*.62,3.17,.46],[.10,1.50,.09],WOOD,[0,0,side*-.73]);
-      rosette(detail,0,3.37,.51,.22,0xb8a570);
+      if (!fitted) for(const side of [-1,1])box(timber,[side*.62,3.17,.46],[.10,1.50,.09],WOOD,[0,0,side*-.73]);
+      rosette(detail,centre,fitted ? 3.64 : 3.37,.51,.22,0xb8a570);
       for(let row=0;row<4;row++)box(roofStone,[width*.27,4.6+row*.25,-depth*.2],[.92,.23,.90],row%2?0x72796c:0x979781);
       box(roofStone,[width*.27,5.52,-depth*.2],[1.12,.15,1.10],STONE);
       hasWood=hasDetail=hasRoofStone=true;break;
@@ -138,7 +141,7 @@ export function buildSettlementCraft(parent:THREE.Group,building:TownBuildingDef
           roofDetail.add(new THREE.OctahedronGeometry(.10),0x9fcac4,[Math.cos(angle)*radius,y-.16,Math.sin(angle)*radius],[.6,1.5,.6]);
         }
       }
-      rosette(detail,0,2.91,.46,.33,0x9abbb5);
+      rosette(detail,centre,fitted ? 3.64 : 2.91,.46,.33,0x9abbb5);
       hasWood=hasDetail=hasRoofDetail=true;break;
     }
     case 'arena': {
@@ -155,7 +158,7 @@ export function buildSettlementCraft(parent:THREE.Group,building:TownBuildingDef
     default: return [];
   }
   if (panels && building.areaKey === '0,0' && building.id !== 'arena') {
-    dressFrame(hasWood ? timber : masonry, panels, width, depth, frame, building.id === 'magic-shop');
+    dressFrame(hasWood ? timber : masonry, panels, width, depth, frame, building.id);
   }
   const materials:THREE.Material[]=[];
   for(const [sculpt,active,parent,name,roughness] of [

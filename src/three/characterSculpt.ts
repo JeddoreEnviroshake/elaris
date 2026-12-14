@@ -106,11 +106,16 @@ export class Sculpt {
     return this.add(geometry,pigment,start);
   }
 
-  finish(parent: THREE.Group, name: string, roughness=.88, emissive?: number): THREE.Mesh {
+  finishGeometry(): THREE.BufferGeometry {
     if(!this.parts.length)throw new Error(`Empty character surface: ${name}`);
     const geometry=mergeGeometries(this.parts,false)!;
     for(const part of this.parts)part.dispose();this.parts.length=0;
     geometry.computeBoundingSphere();
+    return geometry;
+  }
+
+  finish(parent: THREE.Group, name: string, roughness=.88, emissive?: number): THREE.Mesh {
+    const geometry=this.finishGeometry();
     const material=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,
       roughness,side:THREE.DoubleSide,emissive:emissive??0,emissiveIntensity:emissive===undefined?0:.35});
     const mesh=new THREE.Mesh(geometry,material);mesh.name=name;mesh.castShadow=true;mesh.receiveShadow=true;

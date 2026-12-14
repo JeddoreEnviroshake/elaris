@@ -48,6 +48,7 @@ export type MenuTabId = 'settings' | 'codex' | 'bag' | 'craft' | 'build' | 'blue
 interface MenuTab {
   label:string;
   button: HTMLButtonElement;
+  badge: HTMLSpanElement;
   content: HTMLElement;
   onActivate: (() => void) | undefined;
 }
@@ -70,6 +71,20 @@ const RESOURCE_ART:Partial<Record<ResourceId,UiIconName>>={wood:'wood',stone:'st
 
 const MENU_REOPEN_GUARD_MS=450;
 
+/** A gold count pip; hidden from AT, which hears the count via aria-description instead. */
+function attentionBadge(): HTMLSpanElement {
+  const badge = document.createElement('span');
+  badge.className = 'elaris-attention-badge';
+  badge.setAttribute('aria-hidden', 'true');
+  badge.hidden = true;
+  return badge;
+}
+
+function paintBadge(badge: HTMLSpanElement, count: number): void {
+  badge.hidden = count <= 0;
+  badge.textContent = count > 9 ? '9+' : String(count);
+}
+
 /**
  * Shared gameplay menu: a Menu toggle plus a centered, tabbed panel whose Bag
  * tab contains the slot grid mirroring the
@@ -88,6 +103,9 @@ export class InventoryPanel {
   private readonly tabs: HTMLDivElement;
   private readonly bagContent: HTMLDivElement;
   private readonly tabViews = new Map<MenuTabId, MenuTab>();
+  /** Things waiting on the player per tab; the Menu button shows their sum. */
+  private readonly badgeCounts = new Map<MenuTabId, number>();
+  private readonly menuBadge: HTMLSpanElement;
   private readonly backdrop:HTMLDivElement;
   private readonly subtitle:HTMLDivElement;
   private readonly headerActions: HTMLDivElement;
@@ -115,6 +133,9 @@ export class InventoryPanel {
     this.menuButton = railButton('bag', 'Menu', () => this.toggle());
     this.menuButton.style.bottom = RAIL_BOTTOMS.menu;
     this.menuButton.dataset.gameplayMenuButton = '';
+    this.menuBadge = attentionBadge();
+    this.menuBadge.dataset.menuBadge = '';
+    this.menuButton.append(this.menuBadge);
 
     this.panel = div({
       position: 'absolute',
@@ -282,7 +303,9 @@ export class InventoryPanel {
     const copy=div({});copy.className='elaris-menu-nav-copy';
     const name=document.createElement('span');name.textContent=label;
     const detail=document.createElement('small');detail.textContent=TAB_ART[id].description;detail.setAttribute('aria-hidden','true');
-    copy.append(name,detail);button.replaceChildren(createUiIcon(TAB_ART[id].icon,22),copy);
+    copy.append(name,detail);
+    const badge=attentionBadge();badge.dataset.tabBadge=id;
+    button.replaceChildren(createUiIcon(TAB_ART[id].icon,22),copy,badge);
     Object.assign(button.style, {
       flex: '0 0 auto', minWidth: '64px', minHeight: '42px', padding: '6px 8px', fontSize: '12px',
       background: 'rgba(30,48,37,0.94)',
@@ -311,11 +334,39 @@ export class InventoryPanel {
     content.style.display = 'none';
     if (content.parentElement !== this.panel) this.panel.appendChild(content);
     this.tabs.appendChild(button);
-    this.tabViews.set(id, { label,button, content, onActivate });
+    this.tabViews.set(id, { label,button,badge, content, onActivate });
+    this.paintTabBadge(id);
     for (const tabId of TAB_ORDER) {
       const tab = this.tabViews.get(tabId);
       if (tab) this.tabs.appendChild(tab.button);
     }
+  }
+
+  /**
+   * Mark how many things on a tab are waiting for the player (rewards to
+   * collect, points to spend). Called every HUD frame, so it only touches the
+   * DOM when a count actually changes.
+   */
+  setTabBadge(id: MenuTabId, count: number): void {
+    const next = Math.max(0, Math.floor(count));
+    if ((this.badgeCounts.get(id) ?? 0) === next) return;
+    if (next === 0) this.badgeCounts.delete(id);
+    else this.badgeCounts.set(id, next);
+    this.paintTabBadge(id);
+    let total = 0;
+    for (const value of this.badgeCounts.values()) total += value;
+    paintBadge(this.menuBadge, total);
+    if (total > 0) this.menuButton.setAttribute('aria-description', `${total} waiting`);
+    else this.menuButton.removeAttribute('aria-description');
+  }
+
+  private paintTabBadge(id: MenuTabId): void {
+    const tab = this.tabViews.get(id);
+    if (!tab) return;
+    const count = this.badgeCounts.get(id) ?? 0;
+    paintBadge(tab.badge, count);
+    if (count > 0) tab.button.setAttribute('aria-description', `${count} waiting`);
+    else tab.button.removeAttribute('aria-description');
   }
 
   /** Open the popup directly to a tab; calling it for the active open tab toggles it closed. */

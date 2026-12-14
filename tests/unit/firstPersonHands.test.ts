@@ -23,6 +23,30 @@ function equip(definitionId: ToolDefinitionId) {
 const pose = (root: THREE.Object3D): number[] => [...root.position.toArray(), ...root.quaternion.toArray()];
 
 describe('first-person hands and equipped tools', () => {
+  it('changes both glove poses only on equipment changes and restores the original hands', () => {
+    const model = rig();
+    const poses = [model.left.open, model.left.grip, model.right.open, model.right.grip];
+    const counts = () => poses.map(mesh => mesh.geometry.getAttribute('position').count);
+    const original = counts();
+    const styles = new Set<number>();
+    for (const glovesId of ['salvager-gloves', 'iron-gauntlets', 'spellwoven-wraps']) {
+      const disposed = new Set<THREE.BufferGeometry>();
+      for (const mesh of poses) mesh.geometry.addEventListener('dispose', e => disposed.add(e.target));
+      model.update(frame({ glovesId }));
+      expect(disposed.size).toBe(4);
+      const sizes = counts();
+      expect(sizes.every((count, i) => count <= original[i]!)).toBe(true);
+      expect(sizes.slice(0, 2)).toEqual(sizes.slice(2));
+      styles.add(sizes[0]!);
+      const geometries = poses.map(mesh => mesh.geometry);
+      model.update(frame({ glovesId, motion: 'magic', progress: .4 }));
+      poses.forEach((mesh, index) => expect(mesh.geometry).toBe(geometries[index]));
+    }
+    expect(styles.size).toBe(3);
+    model.update(frame({ tool: 'hands' }));
+    expect(counts()).toEqual(original);
+  });
+
   it('shows the actual equipped tool, preserves a depleted node kind, and never invents a gathering tool', () => {
     const state = equip('iron-sword');
     const before = JSON.stringify(state);

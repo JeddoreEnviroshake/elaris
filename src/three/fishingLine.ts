@@ -18,6 +18,7 @@ const BOBBER_Y = 0.05;
 export class FishingLineVisual {
   readonly root = new THREE.Group();
   private readonly bobber = new THREE.Group();
+  get bobberPosition(): THREE.Vector3 { return this.bobber.position; }
   private readonly line: THREE.Line;
   private readonly positions: Float32Array;
   private readonly tip = new THREE.Vector3();

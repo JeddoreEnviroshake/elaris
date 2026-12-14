@@ -4,7 +4,7 @@ import { townPrecinctForArea } from '../content/townBuildings';
 import { isRegionalLandmarkTileClear } from '../content/regions';
 import { elarisAuthoredWaterAt, elarisUnderlyingWaterAt, isElarisWaterTempleReservedTile } from '../content/elarisWaters';
 import { isRoadTile } from '../content/roads';
-import { ELARIS_WEST_ENTRANCE, isElarisWaystonePlaza } from '../content/townDefences';
+import { ELARIS_WEST_ENTRANCE, ELARIS_EAST_FENCE_X } from '../content/townDefences';
 import { coordinateHash } from './biomes';
 import { templeTerrainAt } from './templeTerrain';
 import { earthExteriorSolidTile } from '../content/earthTempleExterior';
@@ -134,7 +134,7 @@ function naturalTerrainAt(worldSeed: number, area: LandscapeContext, tileX: numb
   const silverfall = silverfallTerrainAt(areaKey, tileX, tileY);
   if (silverfall) return silverfall;
   if (isRegionalLandmarkTileClear(areaKey, tileX, tileY)) return 'ground';
-  if (areaKey === '0,0' && isElarisWaystonePlaza(tileX, tileY)) return 'ground';
+  if (areaKey === '0,0' && tileX >= 106 && tileX < ELARIS_EAST_FENCE_X && tileY >= 64 && tileY < 96) return 'ground';
 
   const elarisWater = areaKey === '0,0' ? elarisUnderlyingWaterAt(tileX, tileY) : null;
 

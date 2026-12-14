@@ -349,9 +349,38 @@ function moth():Model {
 const BUILDERS:Record<SpeciesId,()=>Model>={tuftle,craghopper,'glade-stag':stag,snarlfox:fox,masonmole:mole,
   slingtail,'bulwark-boar':boar,quillfinch:finch,mistmoth:moth};
 
+/**
+ * Sculpting a species costs 10–17 ms on a phone-speed CPU, and creatures
+ * stream in while the player walks. Each species is sculpted once; every rig
+ * after that is a copy sharing its geometry (marked `sharedModelGeometry`, so
+ * releasing one creature never frees another's buffers). Materials stay one per
+ * rig: SoftJoints keeps each creature's bend in its material's uniforms.
+ */
+const templates=new Map<SpeciesId,Model>();
+
+function instance(speciesId:SpeciesId):Model {
+  let template=templates.get(speciesId);
+  if(!template){
+    template=BUILDERS[speciesId]();
+    template.root.userData.modelHeight=new THREE.Box3().setFromObject(template.root).max.y;
+    templates.set(speciesId,template);
+  }
+  const root=template.root.clone(true);
+  const copies=new Map<THREE.Object3D,THREE.Object3D>();
+  const originals:THREE.Object3D[]=[];template.root.traverse(object=>originals.push(object));
+  let index=0;root.traverse(object=>{copies.set(originals[index++]!,object);});
+  root.traverse(object=>{
+    if(!(object instanceof THREE.Mesh))return;
+    object.userData.sharedModelGeometry=true;
+    object.material=Array.isArray(object.material)?object.material.map(material=>material.clone()):object.material.clone();
+  });
+  const joints:Record<string,THREE.Group>={};
+  for(const [name,part] of Object.entries(template.joints))joints[name]=copies.get(part) as THREE.Group;
+  return {root,joints};
+}
+
 export function createSculptedCreature(speciesId:SpeciesId):CreatureRig {
-  const {root,joints}=BUILDERS[speciesId]();
-  root.userData.modelHeight=new THREE.Box3().setFromObject(root).max.y;
+  const {root,joints}=instance(speciesId);
   const animator=new CreatureAnimator(speciesId,root,joints);
   return {root,speciesId,joints,animate(time,motion,reducedMotion,frame){
     animator.animate(time,motion,reducedMotion,frame);

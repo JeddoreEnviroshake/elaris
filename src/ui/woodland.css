@@ -104,6 +104,13 @@
 .elaris-quest-row>span:first-child {font-size:19px;line-height:1.25}
 .elaris-quest-row strong {font:400 17px var(--elaris-font-display);color:#ead7ac}
 .elaris-quest-row[data-complete=true]:not(.elaris-quest-ready) {opacity:.7}
+.elaris-quest-fold {margin-top:16px;border-top:1px solid #9cb08b33;padding-top:6px}
+.elaris-quest-fold>summary {cursor:pointer;min-height:40px;display:flex;align-items:center;gap:8px;padding:0 4px;color:#b8e6c5;font:700 13px system-ui,sans-serif;letter-spacing:.02em;list-style:none;touch-action:manipulation}
+.elaris-quest-fold>summary::-webkit-details-marker {display:none}
+.elaris-quest-fold>summary::before {content:'▸';transition:transform .15s}
+.elaris-quest-fold[open]>summary::before {transform:rotate(90deg)}
+.elaris-quest-fold .elaris-quest-row {padding:10px 14px!important}
+.elaris-quest-fold .elaris-quest-row strong {font-size:15px}
 [data-attribute-row] {padding:15px!important;background:#1b352980!important;border-color:#a5b08c33!important;border-radius:10px!important}
 [data-attribute-increase],[data-attribute-decrease],[data-attribute-info] {min-height:44px!important;min-width:44px!important}
 [data-creature-roster] {display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:9px}

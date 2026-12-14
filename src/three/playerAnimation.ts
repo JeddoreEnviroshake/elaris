@@ -19,6 +19,9 @@ export class WardenAnimator {
   private readonly pose:PoseRig;
   private readonly eyes:THREE.Object3D|undefined;
   private started=0;private previous='';
+  private fallSpeed=0;
+  private landedAt=-Infinity;
+  private impact=0;
 
   constructor(private readonly w:Warden) {
     const {root,torso,head,leftArm,rightArm,leftLeg,rightLeg,cloak}=w;
@@ -43,7 +46,14 @@ export class WardenAnimator {
   animate(time:number,motion:PlayerMotion,reduced:boolean,tool:GatherToolKind,frame?:AnimationFrame):void {
     this.w.root.userData.animationMotion=motion;
     const {torso,head,leftArm,rightArm,leftLeg,rightLeg,cloak}=this.w;
-    const key=`${motion}:${motion==='gather'?tool:''}`;
+    const jumping=!reduced&&!frame?.mounted&&frame?.jumpSpeed!==undefined
+      &&(motion==='walk'||motion==='run'||motion==='idle');
+    const vertical=jumping?frame.jumpSpeed!:0;
+    if(!jumping||vertical!==0)this.landedAt=-Infinity;
+    else if(this.fallSpeed>.16){this.landedAt=time;this.impact=Math.min(1,this.fallSpeed);}
+    this.fallSpeed=Math.max(0,-vertical);
+    const landing=this.impact*envelope(time-this.landedAt,0,105,300);
+    const key=vertical!==0?'air':`${motion}:${motion==='gather'?tool:''}`;
     if(key!==this.previous){this.started=time;this.previous=key;}
     this.pose.reset(key,frame);
     const t=time/1000,still=reduced?0:1,phase=frame?.phase??cycle(t/ .82);
@@ -53,14 +63,31 @@ export class WardenAnimator {
     const breathe=Math.sin(t*2.2)*still;
     torso.position.y+=breathe*.007;head.rotation.y=Math.sin(t*.63)*.035*still;
     this.leftElbow.rotation.x=-.07*still;this.rightElbow.rotation.x=-.07*still;
-    if(moving&&!reduced) {
-      const p=phase*TAU,bob=(run?-.09:-.045)+Math.cos(p*2)*(run?.018:.007);
+    if(vertical!==0){
+      // The simulation owns height. Draw the lead knee up at the apex and
+      // extend both feet before contact, independent of horizontal speed.
+      const rise=ease(vertical),fall=ease(-vertical),tuck=1-rise-fall;
+      torso.rotation.x=-.13*rise+.07*fall;
+      head.rotation.x=.07*rise+.10*fall;
+      leftLeg.rotation.x=-.51*rise-.92*tuck-.22*fall;
+      rightLeg.rotation.x=.21*rise+.14*tuck-.05*fall;
+      this.leftKnee.rotation.x=.52*rise+1.05*tuck+.27*fall;
+      this.rightKnee.rotation.x=.64*rise+.89*tuck+.20*fall;
+      this.leftAnkle.rotation.x=-.22*tuck;
+      this.rightAnkle.rotation.x=-.24*(1-fall);
+      leftArm.rotation.set(.35*rise+.12*tuck,0,-.25-.38*fall);
+      rightArm.rotation.set(-.58*rise-.29*tuck,0,.25+.38*fall);
+      this.leftElbow.rotation.x=-.28;
+      this.rightElbow.rotation.x=-.54;
+      cloak.rotation.x+=.18*fall;
+    } else if(moving&&!reduced) {
+      const p=phase*TAU,bob=(run?-.09:-.045)+Math.cos(p*2)*(run?.018:.007)-landing*.06;
       this.hips.position.y+=bob;
       this.hips.rotation.z=Math.sin(p)*(run?.045:.025);
       // The boot reaches forward at phase zero. Oppose it with the
       // shoulder, then let the elbows and cloth follow a little later.
       const swing=Math.cos(p-.21);
-      torso.rotation.y=swing*(run?.13:.085);torso.rotation.x=run?-.13-sprint*.06:-.025;
+      torso.rotation.y=swing*(run?.13:.085);torso.rotation.x=(run?-.13-sprint*.06:-.025)-landing*.12;
       torso.rotation.z=-this.hips.rotation.z*.65;
       head.rotation.x=-torso.rotation.x*.65;
       head.rotation.y=-torso.rotation.y*.5;head.rotation.z=-this.hips.rotation.z*.5;
@@ -117,6 +144,11 @@ export class WardenAnimator {
       const p=reduced?1:frame?.progress??cycle((time-this.started)/900);
       this.action(motion,p,reduced);
     } else if(!reduced) {
+      if(landing>0){
+        this.hips.position.y-=landing*.105;
+        torso.rotation.x=-landing*.18;
+        leftArm.rotation.z=-landing*.27;rightArm.rotation.z=landing*.27;
+      }
       // A slow weight shift, breathing and a brief, occasional look around.
       const look=envelope(cycle((t+3.1)/9),.48,.64,.86);
       head.rotation.y+=look*.19;head.rotation.x=-look*.035;
@@ -124,7 +156,7 @@ export class WardenAnimator {
       this.hips.rotation.z=Math.sin(t*.8)*.009;
     }
     if(!reduced){
-      if(!moving&&!frame?.mounted&&motion!=='idle'&&motion!=='ride'&&motion!=='defeat'&&motion!=='ready'){
+      if(vertical===0&&!moving&&!frame?.mounted&&(motion!=='idle'||landing>0)&&motion!=='ride'&&motion!=='defeat'&&motion!=='ready'){
         for(const [leg,knee,ankle] of [[leftLeg,this.leftKnee,this.leftAnkle],[rightLeg,this.rightKnee,this.rightAnkle]] as const){
           const z=-Math.sin(leg.rotation.x)*.56;
           const solve=solveLeg(.12-this.hips.position.y,z,.30,.26);

@@ -99,7 +99,11 @@ export class FirstPersonHands {
       this.clothingSignature = clothing;
       const gloves = frame.glovesId ? equipmentDefinition(frame.glovesId) : null;
       const chest = frame.chestId ? equipmentDefinition(frame.chestId) : null;
-      const palette = { ...(chest ? { cloth: chest.color } : {}), ...(gloves ? { leather: gloves.color, skin: gloves.color, edge: gloves.style === 'armour' ? 0xc1ab77 : 0xdcd1bd } : {}) };
+      const palette = {
+        ...(chest ? { cloth: chest.color } : {}),
+        ...(gloves ? { style: gloves.style, leather: gloves.color, skin: gloves.color,
+          edge: gloves.style === 'armour' ? 0xc1ab77 : 0xdcd1bd } : {}),
+      };
       for (const [side, arm] of [[-1, this.left], [1, this.right]] as const) {
         const replacement = createFirstPersonArm(side, palette);
         for (const name of ['first-person.sleeve-and-bracer', 'first-person.open-palm', 'first-person.tool-grip']) {

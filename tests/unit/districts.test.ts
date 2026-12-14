@@ -1,3 +1,4 @@
+import { ELARIS_WAYSTONE_TILE } from '../../src/content/townDefences';
 import { describe, expect, it } from 'vitest';
 import { TICKS_PER_SECOND } from '../../src/config/balance';
 import { CONTENT_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
@@ -128,7 +129,8 @@ describe('districts (single player)', () => {
 
   it('links a raised district waystone into the network for travel both ways', () => {
     const state = fallen(); completeCore(state);
-    state.player.x = (104 + .5) * 16; state.player.y = (85 + .5) * 16; // the Elaris waystone
+    state.player.x = (ELARIS_WAYSTONE_TILE.x + .5) * 16;
+    state.player.y = (ELARIS_WAYSTONE_TILE.y + .5) * 16;
     expect(waystoneDestinations(state).map(destination => destination.areaKey)).not.toContain('-3,0');
     completeCivic(state, 'cinderpost-waystone');
     expect(waystoneDestinations(state).map(destination => destination.name)).toContain('Cinderpost');
@@ -270,7 +272,8 @@ describe('districts (single player)', () => {
   it('links every district waystone into the network once raised', () => {
     const state = fallen(); completeCore(state);
     for (const building of CIVIC_BUILDINGS) if (building.district && building.waystone) completeCivic(state, building.id);
-    state.player.x = (104 + .5) * 16; state.player.y = (85 + .5) * 16; // the Elaris waystone
+    state.player.x = (ELARIS_WAYSTONE_TILE.x + .5) * 16;
+    state.player.y = (ELARIS_WAYSTONE_TILE.y + .5) * 16;
     const destinations = waystoneDestinations(state).map(destination => destination.areaKey);
     for (const district of DISTRICTS) expect(destinations, district.name).toContain(district.areaKey);
   });

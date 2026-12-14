@@ -1,4 +1,5 @@
 import type { GatherAssistancePresentation } from '../presentation/followerCreatures';
+import type { PlayerArrowHit } from '../simulation/playerArrows';
 import type { BoundaryEdge, BuildingDefinitionId, EnvironmentKind, ResourceNodeKind } from '../simulation/state';
 
 /** Read-only placement state shared with alternate world renderers. */
@@ -35,6 +36,7 @@ export interface InteractionTargetPresentation {
 }
 
 export interface ThreePresentationState {
+  readonly projectileHits?: { readonly area: string; readonly at: number; readonly hits: readonly PlayerArrowHit[] };
   /** Interpolated world pose in source pixels, shared with the 2D renderer. */
   readonly playerPosition?: { readonly x: number; readonly y: number };
   readonly journalOpen?:boolean;

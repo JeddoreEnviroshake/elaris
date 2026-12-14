@@ -68,6 +68,46 @@ test('an overworld strike emits one trail and burst, then releases its instances
 });
 
 
+test('first-person spell flights end in a confirmed hit and release both batches', async ({page}) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await seedFight(page);
+  for (const kind of ['lightning','fireball'] as const) {
+    const result = await page.evaluate(async kind => {
+      const path = '/src/simulation/playerArrows.ts', viewPath = '/src/three/firstPersonView.ts';
+      const spells = await import(path);
+      const {firstPersonView:view} = await import(viewPath);
+      view.setRequested('first-person');
+      view.setThirdPerson(false);
+      const d = globalThis as unknown as Debug;
+      const state = d.__game.scene.getScene('world').state;
+      const fx = d.__renderer3d.combatEffects;
+      const frame = () => new Promise(requestAnimationFrame);
+      await frame();
+      view.look.yawDegrees = 0;
+      view.look.pitchDegrees = -10;
+      state.unlockedMagic = ['lightning','fireball'];
+      state.player.mana = state.player.maxMana = 30;
+      state.actionCooldownUntilTick = 0;
+      const enemy = state.wildCreatures[0]!;
+      const x = state.player.x, y = state.player.y - 48;
+      Object.assign(enemy,{x,y,homeX:x,homeY:y,hp:500});
+      const cast = kind === 'fireball' ? spells.fireFireball : spells.fireLightningBolt;
+      const fired = cast(state,{x:0,y:-1},0,{kind:'creature',id:enemy.id});
+      let flight = false, impact = false;
+      const start = performance.now();
+      while (performance.now()-start<1200) {
+        await frame();
+        if (spells.playerArrows(state).length && fx.instanceCount>0) flight = true;
+        if (enemy.hp<500 && fx.activeCount>0) impact = true;
+      }
+      return { fired:fired.ok, flight, impact, left:fx.instanceCount };
+    },kind);
+    expect(result).toEqual({ fired:true, flight:true, impact:true, left:0 });
+  }
+  expect(errors).toEqual([]);
+});
+
 test('bow trigger auto-targets a locked creature with a physical arrow, and the selected hotbar slot toggles bare hands', async ({ page }) => {
   test.setTimeout(90_000);
   await seedFight(page);
@@ -89,7 +129,8 @@ test('bow trigger auto-targets a locked creature with a physical arrow, and the 
   await slot.click();
   await expect(slot).toHaveAttribute('aria-pressed', 'true');
   const action = page.locator('[data-action-button]');
-  await expect(action).toHaveText('Shoot');
+  await expect(action).toHaveText('Shoot Craghopper');
+  await expect(action).toHaveAttribute('data-combat-target', 'creature:effects-enemy');
   const shot = await page.evaluate(() => {
     const scene = (globalThis as unknown as Debug).__game.scene.getScene('world');
     (scene as unknown as { performInteractAction(): void }).performInteractAction();

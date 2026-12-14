@@ -58,7 +58,7 @@ test('Lyra opens the rebuilt Magic Shop and sells elemental stock', async ({ pag
   state.inventory.cornerstone = 1;
   state.inventory.wood = 50;
   state.coins = 500;
-  state.player.x = 84.5 * 16;
+  state.player.x = 98.5 * 16;
   state.player.y = 80.5 * 16;
   state.wildCreatures = [];
   state.raiders = [];
@@ -135,7 +135,7 @@ test('the forge reopens from the street and both stations answer touch movement'
   await expect(action).toHaveText('Talk to Mara');
   await page.screenshot({ path: testInfo.outputPath('forge-interior.png') });
   await action.tap();
-  await expect(page.getByRole('dialog', { name: 'Conversation with Mara' })).toContainText('one familiar sound');
+  await expect(page.getByRole('dialog', { name: 'Conversation with Mara' })).toContainText('First time it’s rung since the fall');
   await page.keyboard.press('Escape');
   await step('down');
   await step('down');
@@ -201,7 +201,7 @@ test('Mara’s quests restore her forge, survive reloads, and bring her home', a
   home.player.x = 75.5 * 16; home.player.y = 77.5 * 16;
   await loadState(page, home);
   await expect(action).toHaveText('Talk to Mara'); await action.click();
-  await expect(dialogue).toContainText('one familiar sound');
+  await expect(dialogue).toContainText('First time it’s rung since the fall');
   await dialogue.getByRole('button', { name: /Let me see your tools/ }).click();
   await expect(page.locator('[data-ui-panel="npc-service-overlay"]')).toBeVisible();
   expect(errors).toEqual([]);
@@ -261,7 +261,7 @@ test('Tavi’s whole road-home chapter uses dialogue, journal worksites, and sav
       await guide.getByRole('button', { name: step.action, exact: true }).click();
       await expect.poll(async () => (await readSavedState(page) as unknown as GameState).restoration.residents.tavi.step).toBe(index + 1);
       if (step.id === 'return') {
-        await expect(guide).toContainText('A market is a promise');
+        await expect(guide).toContainText('Open for business');
         await page.screenshot({ path: testInfo.outputPath('tavi-home-journal.png') });
       }
       await page.keyboard.press('Escape');
@@ -269,9 +269,9 @@ test('Tavi’s whole road-home chapter uses dialogue, journal worksites, and sav
   }
   const saved = await readSavedState(page) as unknown as GameState;
   expect(saved.inventory.fiber).toBe(0); expect(saved.inventory.cornerstone).toBe(3); expect(saved.restoration.maraStage).toBe('returned');
-  saved.player.x = 80.5 * 16; saved.player.y = 89 * 16; await loadState(page, saved);
+  saved.player.x = 82.5 * 16; saved.player.y = 95 * 16; await loadState(page, saved);
   await expect(action).toHaveText('Talk to Tavi'); await action.click();
-  const dialogue = page.getByRole('dialog', { name: 'Conversation with Tavi' }); await expect(dialogue).toContainText('A market is a promise');
+  const dialogue = page.getByRole('dialog', { name: 'Conversation with Tavi' }); await expect(dialogue).toContainText('Open for business');
   await dialogue.getByRole('button', { name: 'Show me your services' }).click();
   await expect(page.locator('[data-ui-panel="npc-service-overlay"]')).toBeVisible();
   expect(errors).toEqual([]);
@@ -300,7 +300,7 @@ for (const chapter of RESIDENT_CHAPTERS.filter(chapter => chapter.id !== 'tavi')
     const saved = await readSavedState(page) as unknown as GameState;
     expect(saved.restoration.maraStage).toBe('unmet');
     // Each service's authored hotspot is used after reloading inside its restored room.
-    const points = { elowen: [66.9, 76.7], garrick: [96.3, 77.2], bram: [92.6, 89.2], kael: [76.5, 97.3] };
+    const points = { elowen: [67.9, 71.7], garrick: [90.3, 71.2], bram: [70.6, 91.2], kael: [75.5, 101.3] };
     const point = points[chapter.id as keyof typeof points]!;
     saved.player.x = point[0]! * 16; saved.player.y = point[1]! * 16; await loadState(page, saved);
     await expect(action).toHaveText(`Talk to ${chapter.name}`); await action.click();

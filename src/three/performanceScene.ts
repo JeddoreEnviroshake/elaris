@@ -15,6 +15,7 @@ export class PerformanceScene {
   private readonly compiling = new Map<THREE.Material, number>();
   private readonly retired = new Set<THREE.Material>();
   private readonly position = new THREE.Vector3();
+  private distant = new WeakSet<THREE.Object3D>();
 
   /** compileAsync submits compilation synchronously, then waits for readiness.
    * Restore immediately so simulation never observes proxy materials while the
@@ -60,7 +61,8 @@ export class PerformanceScene {
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, focus: { x: number; z: number }): void {
     if (!this.enabled) { renderer.render(scene, camera); return; }
     const hidden: THREE.Object3D[] = [], shown: THREE.Object3D[] = [];
-    const replacements: { mesh: THREE.Mesh; material: THREE.Material | THREE.Material[] }[] = [];
+    // Parallel stacks avoid allocating a record for every visible mesh.
+    const changed: THREE.Mesh[] = [], originals: THREE.Mesh['material'][] = [];
     const attached: THREE.Mesh[] = [];
     const environment = scene.environment;
     const automaticMatrices = scene.matrixWorldAutoUpdate;
@@ -70,16 +72,24 @@ export class PerformanceScene {
     const hide = (object: THREE.Object3D): void => { if (object.visible) { hidden.push(object); object.visible = false; } };
     try {
       scene.traverseVisible(object => {
-        let distanceSquared = 0;
         if (object.userData.performanceDetail || object.userData.performanceTree) {
           this.position.setFromMatrixPosition(object.matrixWorld);
-          distanceSquared = (this.position.x - focus.x) ** 2 + (this.position.z - focus.z) ** 2;
-        }
-        if (object.userData.performanceDetail && distanceSquared > 28 ** 2) { hide(object); return; }
-        if (object.userData.performanceTree && distanceSquared > 24 ** 2) {
-          for (const child of object.children) {
-            if (child.name === 'tree.detail.near') hide(child);
-            if (child.name === 'tree.detail.far' && !child.visible) { child.visible = true; shown.push(child); }
+          const distanceSquared = (this.position.x - focus.x) ** 2 + (this.position.z - focus.z) ** 2;
+          // Keep the existing outward budget. On return, move one tile inside
+          // the boundary before upgrading so short steps cannot flicker.
+          const wasDistant = this.distant.has(object);
+          const limit = (object.userData.performanceTree ? 24 : 28) - (wasDistant ? 1 : 0);
+          const distant = distanceSquared > limit * limit;
+          if (distant !== wasDistant) {
+            if (distant) this.distant.add(object);
+            else this.distant.delete(object);
+          }
+          if (distant && object.userData.performanceDetail) { hide(object); return; }
+          if (distant && object.userData.performanceTree) {
+            for (const child of object.children) {
+              if (child.name === 'tree.detail.near') hide(child);
+              if (child.name === 'tree.detail.far' && !child.visible) { child.visible = true; shown.push(child); }
+            }
           }
         }
         if ((object instanceof THREE.PointLight && !object.userData.performanceEssential)
@@ -96,12 +106,15 @@ export class PerformanceScene {
         }
         if (!(object instanceof THREE.Mesh)) return;
         const original = object.material;
-        replacements.push({ mesh: object, material: original });
-        object.material = Array.isArray(original) ? original.map(material => this.simple(material)) : this.simple(original);
+        const simple = Array.isArray(original) ? original.map(material => this.simple(material)) : this.simple(original);
+        if (simple === original) return;
+        changed.push(object);
+        originals.push(original);
+        object.material = simple;
       });
       renderer.render(scene, camera);
     } finally {
-      for (const { mesh, material } of replacements) mesh.material = material;
+      for (let i = 0; i < changed.length; i++) changed[i]!.material = originals[i]!;
       for (const object of hidden) object.visible = true;
       for (const object of shown) object.visible = false;
       for (const mesh of attached) mesh.removeFromParent();
@@ -200,6 +213,7 @@ export class PerformanceScene {
   }
 
   clear(): void {
+    this.distant = new WeakSet();
     for (const [source, { simple, release }] of this.materials) { source.removeEventListener('dispose', release); this.retire(simple); }
     this.materials.clear();
     for (const batch of this.scenery.values()) for (const group of batch.groups) group.mesh.geometry.dispose();

@@ -1,3 +1,4 @@
+import { districtBlocks } from './elarisLots';
 import { TILE_SIZE } from '../config/platform';
 import {
   isInsideTownShell,
@@ -89,6 +90,7 @@ export function isPlayerInsideTownBuilding(state: GameState): boolean {
 export function isTownPositionBlocked(state: GameState, x: number, y: number): boolean {
   const buildings = townBuildingsInArea(state.currentArea.key);
   if (buildings.length === 0) return false;
+  if (state.currentArea.key === '0,0' && districtBlocks(state, x / TILE_SIZE, y / TILE_SIZE)) return true;
   for (const building of buildings) {
     if (!footprintContains(building, x, y)) continue;
     // A district building is an outline until the ledger completes it: nothing to bump into.

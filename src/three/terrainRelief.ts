@@ -7,7 +7,8 @@ import { areaSites } from '../simulation/sites';
 import { townPrecinctForArea } from '../content/townBuildings';
 import { TEMPLE_CORNERS } from './templeExteriors';
 import { isSilverfallReserved } from '../content/silverfall';
-import { geographyHeight, geographyInfluence } from '../content/worldGeography';
+import { geographyHash, geographyHeight, geographyInfluence, isWildernessArea } from '../content/worldGeography';
+import { biomeHeight } from './biomeTerrain';
 import { wildernessReserved } from '../content/wildernessLandforms';
 import { isRoadPosition } from '../content/roads';
 import { dungeonForInstance, isDungeonApproach } from '../content/dungeons';
@@ -15,7 +16,7 @@ import type { AreaDescriptor, AreaThemeId, GameState } from '../simulation/state
 
 const BORDER = 80;
 const SIZE = WORLD_TILES + BORDER * 2 + 1;
-const HEIGHT_RANGE = 4;
+export const HEIGHT_RANGE = 4;
 const smooth = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 const profiles: Record<AreaThemeId, { height: number; rx: number; rz: number }> = {
   elaris: { height: .85, rx: 23, rz: 20 },
@@ -72,7 +73,7 @@ export class TerrainRelief {
     if (dungeonForInstance(state.currentArea.key)) return data;
     // Interiors have authored floors; temple exteriors retain their approaches.
     const areas = new Map<string, { area: AreaDescriptor; precinct: ReturnType<typeof townPrecinctForArea>;
-      sites: ReturnType<typeof areaSites>; variation: number; sin: number; cos: number }>();
+      sites: ReturnType<typeof areaSites>; variation: number; sin: number; cos: number; phase: number | null }>();
     const distances = new Float32Array(SIZE * SIZE).fill(1000);
     const heights = new Float32Array(SIZE * SIZE);
     for (let row = 0; row < SIZE; row++) {
@@ -87,6 +88,7 @@ export class TerrainRelief {
         const variation = ((Math.imul(ax + 7, 73856093) ^ Math.imul(az + 7, 19349663) ^ state.seed) >>> 0) / 4294967296;
         const area = key === state.currentArea.key ? state.currentArea : state.visitedAreas[key] ?? describeArea(state.seed, ax, az);
         context = { area,
+          phase: isWildernessArea(area) ? geographyHash(state.seed ^ 0x6b12,ax,az) : null,
           precinct: townPrecinctForArea(key), sites: areaSites(state.seed, area, state.gameBalance.outlands.sitesPerArea), variation,
           sin: Math.sin(variation * Math.PI), cos: Math.cos(variation * Math.PI) };
         areas.set(key, context);
@@ -121,20 +123,25 @@ export class TerrainRelief {
       heights[index] = heights[index]! * smooth(Math.min(lx, lz, WORLD_TILES - lx, WORLD_TILES - lz) / 10);
       const gx = ax * WORLD_TILES + lx, gz = az * WORLD_TILES + lz, influence = geographyInfluence(gx, gz);
       heights[index] = heights[index]! * (1 - influence) + geographyHeight(state.seed, gx, gz) * influence;
+      if (context.phase!==null) heights[index]=biomeHeight(area.theme,heights[index]!,lx,lz,context.phase);
       }
     }
     yield;
     // Distance to water, bridges, level precincts and temple reservations.
-    // A twelve-tile transition keeps banks level without abrupt cut-off slopes.
+    // Include diagonals so the twelve-tile falloff rounds reserved corners.
     for (let row = 0; row < SIZE; row++) for (let col = 0; col < SIZE; col++) {
       const i = row * SIZE + col;
       if (col) distances[i] = Math.min(distances[i]!, distances[i - 1]! + 1);
       if (row) distances[i] = Math.min(distances[i]!, distances[i - SIZE]! + 1);
+      if (row && col) distances[i] = Math.min(distances[i]!, distances[i-SIZE-1]! + Math.SQRT2);
+      if (row && col < SIZE-1) distances[i] = Math.min(distances[i]!, distances[i-SIZE+1]! + Math.SQRT2);
     }
     for (let row = SIZE - 1; row >= 0; row--) for (let col = SIZE - 1; col >= 0; col--) {
       const i = row * SIZE + col;
       if (col < SIZE - 1) distances[i] = Math.min(distances[i]!, distances[i + 1]! + 1);
       if (row < SIZE - 1) distances[i] = Math.min(distances[i]!, distances[i + SIZE]! + 1);
+      if (row < SIZE-1 && col) distances[i] = Math.min(distances[i]!, distances[i+SIZE-1]! + Math.SQRT2);
+      if (row < SIZE-1 && col < SIZE-1) distances[i] = Math.min(distances[i]!, distances[i+SIZE+1]! + Math.SQRT2);
       data[i] = Math.round(255 * heights[i]! * smooth((distances[i]! - 2) / 12) / HEIGHT_RANGE);
     }
     return data;
@@ -204,6 +211,7 @@ export class TerrainRelief {
         // Ground geometry already holds the heights, so its material must
         // never be bent too. Sharing it with a dressed mesh doubles every hill.
         const ground = (child as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        if (ground && !Array.isArray(ground) && this.fixed.has(ground)) return;
         for (const material of Array.isArray(ground) ? ground : [ground]) {
           if (!material || this.fixed.has(material)) continue;
           this.fixed.add(material);
@@ -212,8 +220,9 @@ export class TerrainRelief {
         return;
       }
       if (!(child instanceof THREE.Mesh || child instanceof THREE.Sprite || child instanceof THREE.Points || child instanceof THREE.Line)) return;
-      const materials = Array.isArray(child.material) ? child.material : [child.material];
-      materials.forEach(material => this.patch(material));
+      if (Array.isArray(child.material)) {
+        for (const material of child.material) this.patch(material);
+      } else this.patch(child.material);
       if (!(child instanceof THREE.Mesh) || this.meshes.has(child)) return;
       this.meshes.add(child);
       if (child.castShadow) {
@@ -274,6 +283,8 @@ ${shader.fragmentShader}`
           gl_Position=projectionMatrix*mvPosition;`)
           .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#if defined(USE_ENVMAP) || defined(DISTANCE) || defined(USE_SHADOWMAP) || defined(USE_TRANSMISSION) || NUM_SPOT_LIGHT_COORDS > 0\nworldPosition.y+=reliefHeight;\n#endif');
       } else {
+        // Combat quads carry their own per-instance world coordinates.
+        shader.vertexShader = shader.vertexShader.replaceAll('/* combat-relief */', 'center.y+=reliefAt(center.xz);');
         // Sprites billboard in view space, so raise their anchor only.
         shader.vertexShader = shader.vertexShader.replace('gl_Position = projectionMatrix * mvPosition;',
           'mvPosition += viewMatrix * vec4(0.,reliefAt(modelMatrix[3].xz),0.,0.);\ngl_Position = projectionMatrix * mvPosition;');

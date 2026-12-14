@@ -76,7 +76,7 @@ describe('the Hollow investigation', () => {
     completeCivic(state, 'cinderpost-waystone');
     reconcileQuestProgress(state);
     expect(questViews(state).find(quest => quest.id === waystoneId)).toMatchObject({
-      complete: true, objective: expect.stringContaining('beyond the charted roads'),
+      complete: true, objective: expect.stringContaining('past the charted roads'),
     });
   });
 });

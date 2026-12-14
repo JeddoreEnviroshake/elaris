@@ -432,6 +432,7 @@ export class WorldScene extends Phaser.Scene {
   private playerActionVisual:{kind:StrikeStyle;startedAt:number;x:number;y:number;arrowTracked:boolean}|null=null;
   /** The last snare throw, replayed by the renderer as an arc and a wrap or burst. */
   private tameThrowVisual:{id:number;outcome:'tamed'|'missed';x:number;y:number}|null=null;
+  private projectileHits: ThreePresentationState['projectileHits'];
   /** Last non-zero movement direction; the aim for a hotbar snare with no lock. */
   private lastAim: { x: number; y: number } = { x: 0, y: 1 };
   /** Whether lastAim comes from real movement yet; before that the sim facing stands in. */
@@ -478,6 +479,7 @@ export class WorldScene extends Phaser.Scene {
       playerAction:this.playerActionVisual&&this.time.now-this.playerActionVisual.startedAt<600
         ?{id:this.playerActionVisual.startedAt,arrowTracked:this.playerActionVisual.arrowTracked,kind:this.playerActionVisual.kind,progress:Math.max(0,(this.time.now-this.playerActionVisual.startedAt)/600),x:this.playerActionVisual.x,y:this.playerActionVisual.y}:null,
       tameThrow: this.tameThrowVisual && this.time.now - this.tameThrowVisual.id < 1200 ? this.tameThrowVisual : null,
+      ...(this.projectileHits && this.time.now - this.projectileHits.at < 350 ? { projectileHits: this.projectileHits } : {}),
       gatherAssistance: this.gatherAssistance && this.time.now - this.gatherAssistance.startedAt < 900
         ? { ...this.gatherAssistance, progress: Math.max(0, (this.time.now - this.gatherAssistance.startedAt) / 900) } : null,
       prefersReducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -984,6 +986,7 @@ export class WorldScene extends Phaser.Scene {
     const poseBefore = this.queuedStepPose();
     const alpha = this.loop.advance(deltaMs);
     const arrowHits = takePlayerArrowHits(this.state);
+    if (arrowHits.length) this.projectileHits = { area: this.state.currentArea.key, at: this.time.now, hits: arrowHits };
     this.soundEffects.impacts(arrowHits);
     for (const hit of arrowHits) {
       // Elemental temples report their own outcome (sigil lit, seal holds, seam cracked…).

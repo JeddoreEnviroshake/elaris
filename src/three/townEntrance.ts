@@ -92,23 +92,35 @@ export function meadowMaterial(color: number, surface?: THREE.Texture,theme:Area
         return mix(mix(meadowHash(i),meadowHash(i+vec2(1.,0.)),f.x),
           mix(meadowHash(i+vec2(0.,1.)),meadowHash(i+vec2(1.,1.)),f.x),f.y);
       }\n${shader.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
-      float broad = meadowNoise(vMeadowGlobal * .13);
+      // Turn broad patches across the grain of the repeating turf map.
+      vec2 grain = vec2(.105*vMeadowGlobal.x+.057*vMeadowGlobal.y,
+                         .153*vMeadowGlobal.y-.074*vMeadowGlobal.x);
+      float broad = meadowNoise(grain);
       float fine = meadowNoise(vMeadowGlobal * 3.);
       diffuseColor.rgb *= mix(vec3(.43,.68,.69), vec3(1.19,1.14,.83), broad);
       diffuseColor.rgb *= .95 + fine * .1;
       ${regional?`diffuseColor.rgb=mix(${pigment(profile.ground[0])},${pigment(profile.ground[1])},broad*.94+fine*.06);
         diffuseColor.rgb*=.85+fine*.26;`:''}
+      float fleck = smoothstep(.76,.94,fine)*(.25+.75*broad);
+      diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(profile.soil)},fleck*.42);
       ${theme==='mountain'?`float ledge=abs(sin(vMeadowGlobal.y*.63+meadowNoise(vMeadowGlobal*.18)*3.));
         float crack=1.-smoothstep(.015,.065,ledge);
         diffuseColor.rgb*=1.-crack*.19;
         float mineral=smoothstep(.72,.88,meadowNoise(vMeadowGlobal*.51));
         diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(0x958066)},mineral*.22);`:''}
-      ${theme==='forest'||theme==='thicket'?`float litter=smoothstep(.68,.9,meadowNoise(vMeadowGlobal*1.8));
-        diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(profile.soil)},litter*.20);`:''}
+      ${theme==='meadow'?`float straw=smoothstep(.54,.88,broad+.12*fine);
+        diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(0xcdb568)},straw*.38);`:''}
+      ${theme==='forest'||theme==='thicket'?`float litter=smoothstep(.6,.88,meadowNoise(vMeadowGlobal*1.8));
+        diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(theme==='forest'?0x80583c:0xb46841)},litter*.40);`:''}
+      ${theme==='forest'?`float moss=smoothstep(.56,.82,broad-.07*fine);
+        diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(0x749645)},moss*.38);`:''}
+      ${theme==='thicket'?`float bracken=smoothstep(.59,.78,broad+fine*.10);
+        diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(0xa36c40)},bracken*.38);`:''}
       ${theme==='marsh'?`float peat=1.-smoothstep(.19,.40,broad);
-        diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(profile.soil)},peat*.58);`:''}
+        diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(0x303e35)},peat*.72);
+        diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(0x629883)},smoothstep(.55,.84,broad)*.45);`:''}
       ${surface ? `vec3 groundSurface=texture2D(uWoodlandSurface,vMeadow/160.).rgb;
-      float verge=smoothstep(.25,.54,groundSurface.r+(.5-fine)*.25);
+      float verge=smoothstep(.20,.59,groundSurface.r+(.5-fine)*.18);
       vec3 earth=${regional?`${pigment(profile.soil)}*(.64+broad*.34)`:'mix(vec3(.11,.095,.06),vec3(.22,.185,.115),broad)'}*(.8+fine*.3);
       diffuseColor.rgb=mix(diffuseColor.rgb,earth,verge*.78);
       float bank=groundSurface.b;
@@ -122,7 +134,7 @@ export function meadowMaterial(color: number, surface?: THREE.Texture,theme:Area
       THREE.ShaderChunk.map_fragment.replaceAll('vMapUv','vMeadowGlobal * .115').replace('diffuseColor *= sampledDiffuseColor;',
         'float turfLight=dot(sampledDiffuseColor.rgb,vec3(.2126,.7152,.0722)); sampledDiffuseColor.rgb=mix(vec3(turfLight),sampledDiffuseColor.rgb,.49); sampledDiffuseColor.rgb=mix(vec3(.16,.225,.145),sampledDiffuseColor.rgb,.46); diffuseColor *= sampledDiffuseColor;'));
   };
-  material.customProgramCacheKey = () => `woodland-ground-v5:${theme}:${!!surface}`;
+  material.customProgramCacheKey = () => `woodland-ground-v7:${theme}:${!!surface}`;
   if (surface) material.userData.ownedTextures = [surface];
   return finishRouteSurface(material, { kind: 'ground', cell, origin, bounded: true });
 }
@@ -145,6 +157,7 @@ export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture,
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 1, color: 0xbab6a0 });
   const roadMask=mask ? new THREE.DataTexture(mask,160,160,THREE.RedFormat) : null;
+  material.transparent = !!surface || !!roadMask;
   if(roadMask){roadMask.minFilter=roadMask.magFilter=THREE.LinearFilter;roadMask.needsUpdate=true;
     material.transparent=true;material.userData.ownedTextures=[roadMask];}
   material.onBeforeCompile = (shader) => {
@@ -164,15 +177,16 @@ export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture,
       material.transparent = true;
       shader.fragmentShader = `uniform sampler2D uWoodlandSurface;\n${shader.fragmentShader}`.replace('#include <alphatest_fragment>',
         `vec2 roadSurface=texture2D(uWoodlandSurface,vRoadWorld/160.).rg;
-         // Fade inside the last road tile. The painted aggregate breaks up its rim.
-         diffuseColor.a *= smoothstep(.51,.73,roadSurface.r+(diffuseColor.r-.15)*.52);
+         // The mesh extends beyond the verge so the mask controls the entire outline.
+         diffuseColor.a *= smoothstep(.44,.68,roadSurface.r+clamp((diffuseColor.r-.15)*.36,-.035,.045));
+         if(diffuseColor.a<.01) discard;
          diffuseColor.rgb *= 1.-.53*roadSurface.g;
          #include <alphatest_fragment>`);
     } else if(roadMask){shader.uniforms.uRoadMask={value:roadMask};
       shader.fragmentShader=`uniform sampler2D uRoadMask;\n${shader.fragmentShader}`.replace('#include <alphatest_fragment>',
         'diffuseColor.a *= smoothstep(.24,.82,texture2D(uRoadMask,vRoadWorld/160.).r);\n#include <alphatest_fragment>');}
   };
-  material.customProgramCacheKey = () => `painted-road-v2-${!!roadMask}:${!!surface}`;
+  material.customProgramCacheKey = () => `painted-road-v3-${!!roadMask}:${!!surface}`;
   return finishRouteSurface(material, { kind: 'gravel', cell, origin, bounded: true });
 }
 
@@ -261,7 +275,6 @@ export class TownEntrance {
     const reeds: ModelPlacement[] = [];
     const deck: ModelPlacement[] = [];
     const rails: ModelPlacement[] = [];
-    const foam: ModelPlacement[] = [];
     const approachStones: ModelPlacement[] = [];
     const isWater = (x: number, z: number) => ['shallow-water', 'deep-water'].includes(terrainAt(this.state.seed, this.state.currentArea, x, z));
     const isBridge = (x: number, z: number) => terrainAt(this.state.seed, this.state.currentArea, x, z) === 'bridge';
@@ -279,10 +292,6 @@ export class TownEntrance {
       }
       if (isWater(x, z)) {
         if (h > .72 && this.rippleBases.length < 64) this.rippleBases.push({ x: x + .5, y: .007, z: z + .5, rotation: h });
-        for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1]] as const) {
-          if (terrainAt(this.state.seed, this.state.currentArea, x + dx, z + dz) !== 'ground') continue;
-          foam.push({ x: x + .5 + dx * .47, y: .009, z: z + .5 + dz * .47, rotation: dx ? Math.PI / 2 : 0, scale: .8 + h * .2 });
-        }
       }
       if (kind !== 'ground' || isRoadPosition('0,0', x + .5, z + .5, .6)) continue;
       if (![[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dz]) => isWater(x + dx!, z + dz!))) continue;
@@ -295,16 +304,6 @@ export class TownEntrance {
     void this.batch('entrance.deck', deck, .0101);
     void this.batch('entrance.railing', rails, .4);
     void this.batch('entrance.path-stone',approachStones,.06);
-    if (foam.length) {
-      const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(.9, .065),
-        new THREE.MeshBasicMaterial({ color: 0xc9ddba, transparent: true, opacity: .32, depthWrite: false }), foam.length);
-      mesh.name = 'entrance.shoreline';
-      foam.forEach((p,i) => {
-        this.transform.position.set(p.x,p.y,p.z); this.transform.rotation.set(-Math.PI / 2,0,p.rotation ?? 0);
-        this.transform.scale.setScalar(p.scale ?? 1); this.transform.updateMatrix(); mesh.setMatrixAt(i,this.transform.matrix);
-      });
-      mesh.instanceMatrix.needsUpdate = true; this.root.add(mesh);
-    }
     this.ripples.count = this.rippleBases.length;
   }
 

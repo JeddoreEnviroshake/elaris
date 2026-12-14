@@ -33,7 +33,7 @@ describe('data-driven quests', () => {
     reconcileQuestProgress(state);
 
     expect(pendingQuestRewards(state).map((quest) => quest.id)).toEqual(['gather-fiber', 'build-nook']);
-    expect(pendingQuestRewards(state)[0]).toMatchObject({ title: 'First Materials', reward: '1 coins + 1 XP', complete: true, rewardClaimed: false });
+    expect(pendingQuestRewards(state)[0]).toMatchObject({ title: 'First Materials', reward: '1 coin + 1 XP', complete: true, rewardClaimed: false });
 
     expect(claimQuestReward(state, 'gather-fiber')).toBe(true);
     expect(state.coins).toBe(1);

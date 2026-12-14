@@ -23,6 +23,23 @@ describe('3D wow presentation', () => {
     expect(day.twilight).toBeLessThan(0.1);
     expect(dusk.twilight).toBeGreaterThan(0.9);
     expect(day.sunIntensity).toBeGreaterThan(dusk.sunIntensity);
+    expect(dawn.sunYaw).toBeLessThan(0);
+    expect(dusk.sunYaw).toBeGreaterThan(0);
+    expect(day.sunElevation).toBeGreaterThan(Math.max(dawn.sunElevation, dusk.sunElevation));
+  });
+
+  it('moves between countdown labels and swaps the shadow direction with the key light off', () => {
+    const timer = { phase: 'safe', threat: 'raid', secondsRemaining: 300, label: '5:00' } as const;
+    const first = atmosphereCue({ ...timer, safeRemainingTicks: 18000 }, 600, 0);
+    const next = atmosphereCue({ ...timer, safeRemainingTicks: 17999 }, 600, 0);
+    expect(first.sunYaw).toBeCloseTo(0);
+    expect(next.sunYaw - first.sunYaw).toBeCloseTo(2.1/36000, 8);
+    for (const phase of ['safe', 'danger'] as const) {
+      const crossing = atmosphereCue({ ...timer, phase }, 600, .5);
+      expect(crossing.sunIntensity).toBe(0);
+      expect(crossing.hemisphereIntensity).toBeGreaterThan(0);
+      expect(crossing.night).toBe(.5);
+    }
   });
 
   it('uses a close, darker atmosphere only as danger visually arrives', () => {

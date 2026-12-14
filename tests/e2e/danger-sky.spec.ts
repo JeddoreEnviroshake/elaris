@@ -4,14 +4,14 @@ import type { GameState } from '../../src/simulation/state';
 import { openApp, waitForDebugHandles } from './app';
 
 type Debug = {
-  __game: { scene: { getScene(key: string): { state: GameState; snapRenderPoseToState(): void } } };
+  __game: { scene: { getScene(key: string): { state: GameState; gridMovement: { lastSafe: unknown }; snapRenderPoseToState(): void } } };
   __renderer3d: {
     dangerOverlay: HTMLDivElement;
     woodlandSky: { mesh: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> };
   };
 };
 
-test('danger skies keep their event inside shelter and clear exposure tint in both views', async ({ page }, testInfo) => {
+test('danger skies respect shelter and clear exposure tint in both views', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -21,8 +21,13 @@ test('danger skies keep their event inside shelter and clear exposure tint in bo
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openApp(page);
   await waitForDebugHandles(page);
-  for (const firstPerson of [false, true]) {
-    if (firstPerson) await page.getByRole('button', { name: 'First person', exact: true }).click();
+  for (const thirdPerson of [false, true]) {
+    await page.evaluate(async third => {
+      const path = '/src/three/firstPersonView.ts';
+      const { firstPersonView } = await import(path);
+      firstPersonView.setRequested('first-person');
+      firstPersonView.setThirdPerson(third);
+    }, thirdPerson);
     for (const [slot, threat] of ['fog', 'raid', 'storm'].entries()) {
       await page.evaluate(async ({ slot }) => {
         const scene = (globalThis as unknown as Debug).__game.scene.getScene('world');
@@ -38,7 +43,9 @@ test('danger skies keep their event inside shelter and clear exposure tint in bo
         }
         state.tick = tick + state.gameBalance.raid.safePhaseSeconds * 60 + 120;
         state.player.hp = state.player.maxHp = 100_000;
-        state.player.x = 30 * 16 + 8; state.player.y = 30 * 16 + 8;
+        // Stand on the south bank, clear of the water temple lake.
+        state.player.x = 24 * 16 + 8; state.player.y = 43 * 16 + 8;
+        scene.gridMovement.lastSafe = null;
         scene.snapRenderPoseToState();
       }, { slot });
       await expect.poll(() => page.evaluate(() => Number((globalThis as unknown as Debug).__renderer3d.dangerOverlay.style.opacity))).toBeGreaterThan(.9);
@@ -46,10 +53,11 @@ test('danger skies keep their event inside shelter and clear exposure tint in bo
         const sky = (globalThis as unknown as Debug).__renderer3d.woodlandSky.mesh;
         return sky.material.uniforms.eventMix!.value.getComponent(slot);
       }, { slot })).toBe(1);
-      await page.screenshot({ path: testInfo.outputPath(`${firstPerson ? 'first-person' : 'overhead'}-${threat}-exposed.png`) });
+      await page.screenshot({ path: testInfo.outputPath(`${thirdPerson ? 'third-person' : 'first-person'}-${threat}-exposed.png`) });
       await page.evaluate(() => {
         const scene = (globalThis as unknown as Debug).__game.scene.getScene('world');
-        scene.state.player.x = 80 * 16 + 8; scene.state.player.y = 82 * 16 + 8;
+        scene.state.player.x = 80 * 16 + 8; scene.state.player.y = 80 * 16 + 8;
+        scene.gridMovement.lastSafe = null;
         scene.snapRenderPoseToState();
       });
       await expect.poll(() => page.evaluate(() => Number((globalThis as unknown as Debug).__renderer3d.dangerOverlay.style.opacity))).toBe(0);
@@ -57,7 +65,8 @@ test('danger skies keep their event inside shelter and clear exposure tint in bo
         const sky = (globalThis as unknown as Debug).__renderer3d.woodlandSky.mesh;
         return { visible: sky.visible, event: sky.material.uniforms.eventMix!.value.getComponent(slot), time: sky.material.uniforms.time!.value };
       }, { slot });
-      expect(sky).toEqual({ visible: firstPerson, event: 1, time: 0 });
+      // Purified air clears local poison mist. Raid and storm skies persist.
+      expect(sky).toEqual({ visible: true, event: threat === 'fog' ? 0 : 1, time: 0 });
     }
   }
   expect(errors).toEqual([]);

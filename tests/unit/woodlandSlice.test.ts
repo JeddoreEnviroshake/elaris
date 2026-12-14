@@ -4,8 +4,9 @@ import { batchArchitecture } from '../../src/three/architectureBatch';
 import { woodlandSurfaceData } from '../../src/three/woodlandSurface';
 import { templeShore, templeShorePatches } from '../../src/three/templeShore';
 import { WoodlandSky } from '../../src/three/woodlandSky';
+import { TerrainRelief } from '../../src/three/terrainRelief';
 import { ELARIS_WATER_TEMPLE as lake, elarisAuthoredWaterAt } from '../../src/content/elarisWaters';
-import { understoryPlacements } from '../../src/three/woodlandUnderstory';
+import { buildGroundCover, understoryPlacements } from '../../src/three/woodlandUnderstory';
 import { createInitialState } from '../../src/simulation/state';
 import { townBuildingsInArea } from '../../src/content/townBuildings';
 import { isRoadPosition } from '../../src/content/roads';
@@ -16,6 +17,20 @@ import { ContactShadows } from '../../src/three/sceneFinish';
 import type { ModelLibrary } from '../../src/three/modelLibrary';
 
 describe('woodland slice presentation', () => {
+  it('projects grass onto the relief before applying wind and player contact', () => {
+    const group = new THREE.Group(), relief = new TerrainRelief();
+    buildGroundCover(group, createInitialState(42), [new THREE.Vector3(5,-.075,9)], 'test');
+    relief.dress(group);
+    const mesh = group.children[0] as THREE.InstancedMesh;
+    const material = mesh.material as THREE.Material;
+    const shader = {...THREE.ShaderLib.standard,uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
+    material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+    const surface = shader.vertexShader.indexOf('reliefAt(reliefPosition.xz)');
+    expect(surface).toBeGreaterThan(0);
+    expect(shader.vertexShader.indexOf('vec2 bend=')).toBeGreaterThan(surface);
+    releaseArt(group);
+    relief.dispose();
+  });
   it('keeps shoreline clusters in the shallows and clear of the shrine approach', () => {
     const patches = templeShorePatches();
     expect(patches).toEqual(templeShorePatches());
@@ -31,17 +46,41 @@ describe('woodland slice presentation', () => {
     (shore.material as THREE.Material).dispose();
   });
 
-  it('wraps both ridges without a seam within the previous dome triangle budget', () => {
+  it('wraps three ranges and keeps compass landmarks within the dome triangle budget', () => {
     const sky = new WoodlandSky();
     const geometry = sky.mesh.geometry;
     expect(geometry.index!.count / 3).toBeLessThanOrEqual(1216);
     const ridge = geometry.getAttribute('ridgeHeight');
     const last = geometry.parameters.widthSegments;
+    expect(ridge.itemSize).toBe(3);
+    const crest = (turn: number) => ridge.getX(Math.round(last * turn));
+    expect(crest(0)).toBeGreaterThan(.23); // West needle
+    expect(crest(.50)).toBeGreaterThan(.17); // East table
+    expect(Math.min(crest(.725), crest(.77))).toBeGreaterThan(crest(.75) + .035);
     for (let i = 0; i < ridge.count; i += last + 1) {
       expect(ridge.getX(i)).toBe(ridge.getX(i+last));
       expect(ridge.getY(i)).toBe(ridge.getY(i+last));
+      expect(ridge.getZ(i)).toBe(ridge.getZ(i+last));
     }
     sky.dispose();
+  });
+
+  it('keeps a tuft identical when a neighbouring placement drops out of the batch', () => {
+    const state = createInitialState(42);
+    const plant = new THREE.Vector3(22.4, -.075, 45);
+    const sample = (points: THREE.Vector3[]) => {
+      const group = new THREE.Group();
+      buildGroundCover(group, state, points, 'test');
+      const mesh = group.children[0] as THREE.InstancedMesh;
+      const matrix = new THREE.Matrix4(), color = new THREE.Color();
+      mesh.getMatrixAt(points.length - 1, matrix);
+      mesh.getColorAt(points.length - 1, color);
+      mesh.dispose();
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+      return { matrix, color };
+    };
+    expect(sample([plant])).toEqual(sample([new THREE.Vector3(), plant]));
   });
 
   it('freezes water motion while reflecting the changing horizon across both water paths', () => {
@@ -58,10 +97,18 @@ describe('woodland slice presentation', () => {
         expect(u.uStyledWaterTime!.value).toBe(2.5);
         expect(u.uWaterSky!.value).toEqual(day);
       }
-      updateStyledWater(4000, true, night);
+      const sun = new THREE.Vector3(-.8,.6,0);
+      updateStyledWater(3000, true, day, sun, 1, 0);
+      for (const u of uniforms) {
+        expect(u.uWaterSun!.value.x).toBe(-.8);
+        expect(u.uWaterSun!.value.w).toBeGreaterThan(1);
+        expect(u.uStyledWaterTime!.value).toBe(0);
+      }
+      updateStyledWater(4000, true, night, sun, 0, 1);
       for (const u of uniforms) {
         expect(u.uStyledWaterTime!.value).toBe(0);
         expect(u.uWaterSky!.value).toEqual(night);
+        expect(u.uWaterSun!.value.w).toBe(0);
       }
     } finally {
       updateStyledWater(0, true, day);

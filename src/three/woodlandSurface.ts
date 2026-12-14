@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { artNoise } from './visualNoise';
 import { areaFrame } from './areaFrame';
-import { roadsForArea } from '../content/roads';
+import { ELARIS_SQUARE, roadsForArea } from '../content/roads';
 import { WORLD_TILES } from '../config/platform';
 import { townBuildingsInArea } from '../content/townBuildings';
 import { ELARIS_WATER_TEMPLE as lake } from '../content/elarisWaters';
@@ -44,8 +44,11 @@ export function* woodlandSurfaceDataSteps(areaKey: string, resolution = WORLD_TI
       foundation = Math.max(foundation, falloff * falloff);
     }
     // Perturb only the verge. Keep road centres and area borders stable.
-    if (Math.abs(distance) < .9 && x > 1 && z > 1 && x < WORLD_TILES - 1 && z < WORLD_TILES - 1) {
-      distance += (artNoise(0x56455247, Math.floor(x * 2), Math.floor(z * 2)) - .5) * .54;
+    if (Math.abs(distance) < 1.5) {
+      const fade = THREE.MathUtils.smoothstep(Math.min(x,z,WORLD_TILES-x,WORLD_TILES-z), .5, 3);
+      const bend = .18*Math.sin(x*1.35+z*.74) + .12*Math.sin(z*1.87-x*.92);
+      distance += fade * (bend + (artNoise(0x56455247, Math.floor(x * 2), Math.floor(z * 2)) - .5) * .24)
+        * (1-THREE.MathUtils.smoothstep(Math.abs(distance), .35, 1.5));
     }
     // Faint wagon ruts fade before the western border and the stone gate.
     if (areaKey === '0,0' && x > 4 && x < 57 && Math.abs(z - 85) < 1.4) {
@@ -104,12 +107,51 @@ export function softenStreet(root: THREE.Object3D, surface: THREE.Texture, slotO
             vec2 mask=texture2D(uWoodlandSurface,vStreetWorld/160.).rg;
             float street=mask.r;
             float wear=sin(vStreetWorld.x*17.+sin(vStreetWorld.y*13.))*sin(vStreetWorld.y*21.);
-            diffuseColor.a *= smoothstep(.43,.57,street+wear*.045);
+            // Inlaid brass and slate compass. Keep the joints of the paving visible.
+            vec2 plaza=vStreetWorld-vec2(${ELARIS_SQUARE.x.toFixed(1)},${ELARIS_SQUARE.y.toFixed(1)});
+            float radius=length(plaza);
+            if(radius<5.8){
+              vec2 q=abs(plaza);
+              vec2 d=vec2(q.x+q.y,abs(q.x-q.y))*.707107;
+              float ray=min(max(q.x,q.y)+min(q.x,q.y)*5.,(d.x+d.y*5.)*1.48);
+              float rim=min(abs(radius-5.45),abs(radius-4.92));
+              float brass=1.-smoothstep(.07,.12,min(rim,abs(radius-1.04)));
+              float star=1.-smoothstep(4.35,4.48,ray);
+              vec3 slate=vec3(.42,.61,.71);
+              vec3 gold=vec3(1.95,1.31,.54);
+              diffuseColor.rgb*=mix(mix(vec3(1.),slate,1.-smoothstep(.25,.31,abs(radius-5.19))),
+                gold,max(brass,star));
+            }
+            diffuseColor.a *= smoothstep(.49,.68,street+wear*.035);
             diffuseColor.rgb *= mix(vec3(.38,.49,.31),vec3(1.04,1.01,.97),smoothstep(.48,.72,street));
             diffuseColor.rgb *= (.91+.09*sin(vStreetWorld.x*.8+vStreetWorld.y*.4))*(1.-.53*mask.g);`)
           .replace('#include <alphatest_fragment>', 'if(diffuseColor.a<.015)discard;\n#include <alphatest_fragment>');
       };
-      material.customProgramCacheKey = () => 'woodland-street-v2'; material.needsUpdate = true;
+      material.customProgramCacheKey = () => 'woodland-street-v4'; material.needsUpdate = true;
     }
   });
+}
+
+
+/** Stamp only shoreline cells into the existing blue channel before upload. */
+export function dampBanks(surface: THREE.DataTexture, water: Uint8Array): void {
+  const {data, width} = surface.image;
+  if (!data) return;
+  const scale = width / WORLD_TILES;
+  for (let i=0; i<water.length; i++) {
+    if (!water[i]) continue;
+    const x=i%WORLD_TILES, z=Math.floor(i/WORLD_TILES);
+    if (x && x<WORLD_TILES-1 && water[i-1] && water[i+1] && water[i-WORLD_TILES] && water[i+WORLD_TILES]) continue;
+    const cx=(x+.5)*scale, cz=(z+.5)*scale;
+    const reach=(1.55 + .48*artNoise(823,x,z))*scale;
+    for (let row=Math.max(0,Math.floor(cz-reach)); row<Math.min(width,cz+reach); row++) {
+      for (let col=Math.max(0,Math.floor(cx-reach)); col<Math.min(width,cx+reach); col++) {
+        const d2=(row+.5-cz)**2+(col+.5-cx)**2;
+        const wet=1-THREE.MathUtils.smoothstep(d2,.16*scale*scale,reach*reach);
+        const blue=4*(row*width+col)+2;
+        data[blue]=Math.max(data[blue]!,Math.round(wet*220));
+      }
+    }
+  }
+  surface.needsUpdate = true;
 }

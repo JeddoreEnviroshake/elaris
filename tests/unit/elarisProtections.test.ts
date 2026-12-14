@@ -153,12 +153,12 @@ describe('Elaris protections after the fall', () => {
 
   it('rebuilt walls stop the player at the fence again and keep raiders outside', () => {
     const state = reunited();
-    const fence = TOWN_PERIMETER_SEGMENTS.find(segment => segment.kind === 'fence' && segment.start.y === 70 && segment.end.y === 70)!;
+    const fence = TOWN_PERIMETER_SEGMENTS.find(segment => segment.kind === 'fence' && segment.start.y === 64 && segment.end.y === 64)!;
     const x = ((fence.start.x + fence.end.x) / 2) * 16;
-    const crossed = () => resolveTownMovement(state, x, 70.5 * 16, x, 69.5 * 16).y;
-    expect(crossed()).toBe(69.5 * 16);
+    const crossed = () => resolveTownMovement(state, x, 64.5 * 16, x, 63.5 * 16).y;
+    expect(crossed()).toBe(63.5 * 16);
     completeCivic(state, 'elaris-walls');
-    expect(crossed()).toBe(70.5 * 16);
+    expect(crossed()).toBe(64.5 * 16);
     inTheSquare(state);
     const raider = { x: 40 * 16, y: 84 * 16 } as RaiderState;
     expect(raidPursuitPoint(state, raider)).not.toEqual({ x: state.player.x, y: state.player.y });

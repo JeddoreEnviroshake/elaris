@@ -1,3 +1,4 @@
+import { ELARIS_WAYSTONE_TILE } from '../content/townDefences';
 import { CIVIC_BUILDINGS, CORE_CIVIC_BUILDINGS, DISTRICTS } from '../content/civicBuild';
 import { isCivicRebuilt, isDistrictOpen } from '../simulation/elarisFall';
 import { drawAtlasSettlement, drawMapRelief, drawPlayerArrow } from './mapArt';
@@ -637,7 +638,7 @@ export class WorldMapPanel {
       buttons.append(button);
     }
     const help = document.createElement('div');
-    help.textContent = 'Stand near a waystone, then choose a destination here to travel instantly. Discover a regional landmark and complete its contract in three different cycles to reach Mastered and awaken its route. Travel pauses during danger phases. Find the Elaris waystone in the eastern square at X 104, Y 85. It is also a permanent respawn point, beside its air filter.';
+    help.textContent = `Stand near a waystone, then choose a destination here to travel instantly. Discover a regional landmark and complete its contract in three different cycles to reach Mastered and awaken its route. Travel pauses during danger phases. Find the Elaris waystone by the east fence, north of the gate at X ${ELARIS_WAYSTONE_TILE.x}, Y ${ELARIS_WAYSTONE_TILE.y}. It is also a permanent respawn point, beside its air filter.`;
     help.style.marginTop = '6px';
     const destinations = waystoneDestinations(this.state);
     if (origin.active && destinations.length === 0) {

@@ -76,12 +76,12 @@ describe('NPC dialogue model', () => {
 
     const tavi = controller.start(state, 'tavi-trader');
     expect(tavi.choices.map((choice) => choice.id)).toEqual(expect.arrayContaining(['resident-progress', 'ask-about-journey']));
-    expect(controller.choose('ask-about-journey')).toMatchObject({ kind: 'view', view: { text: expect.stringContaining('Grain sacks still tied') } });
+    expect(controller.choose('ask-about-journey')).toMatchObject({ kind: 'view', view: { text: expect.stringContaining('The grain was untouched') } });
     controller.close();
 
     const selene = controller.start(state, 'selene-arcanist');
     expect(selene.choices.map((choice) => choice.id)).toEqual(expect.arrayContaining(['lyra-temple-progress', 'ask-about-journey']));
-    expect(controller.choose('ask-about-journey')).toMatchObject({ kind: 'view', view: { text: expect.stringContaining('Every spell begins with Elarium') } });
+    expect(controller.choose('ask-about-journey')).toMatchObject({ kind: 'view', view: { text: expect.stringContaining('Every spell runs on Elarium') } });
     expect(controller.choose('service')).toEqual({ kind: 'open-service', npcId: 'selene-arcanist', service: 'magic-shop' });
   });
 });

@@ -5,20 +5,34 @@ import { artNoise } from './visualNoise';
 
 const CLEAR_ZENITH = new THREE.Color(0x21649f);
 const SUNLIT_CLOUD = new THREE.Color(0xfff2d7);
+const TWILIGHT_ZENITH = new THREE.Color(0x474876);
+const PEACH_CLOUD = new THREE.Color(0xffad79);
 const THREAT_SLOT: Readonly<Record<DangerThreat, number>> = { fog: 0, raid: 1, storm: 2 };
 
-/** Spend the original dome budget on longitude. Both ridges wrap at the seam. */
+/** Compass silhouettes, painted into the sky rather than traversable terrain.
+ * SphereGeometry runs west, south, east, north, then back to west. */
 function paintedDome() {
-  const segments = 120;
-  const geometry = new THREE.SphereGeometry(95, segments, 6);
-  const heights = new Float32Array(geometry.attributes.position!.count * 2);
-  for (let i = 0; i < heights.length / 2; i++) {
-    const col = (i % (segments + 1)) % segments;
+  const segments = 200;
+  const geometry = new THREE.SphereGeometry(95, segments, 4);
+  const heights = new Float32Array(geometry.attributes.position!.count * 3);
+  for (let col = 0; col < segments; col++) {
     const a = col * Math.PI * 2 / segments;
-    heights[i*2] = .087 + .042*Math.sin(5*a) + .026*Math.cos(11*a) + .047*artNoise(991,col,0);
-    heights[i*2+1] = .061 + .019*Math.cos(8*a) + .023*artNoise(537,col,0);
+    const peak = (centre: number, width: number) => {
+      const delta = Math.abs(col - centre);
+      return Math.max(0, 1 - Math.min(delta, segments - delta) / width);
+    };
+    const twins = Math.max(.237 * peak(145, 12), .211 * peak(154, 11));
+    const table = Math.min(.173, .277 * peak(100, 13));
+    const needle = Math.max(.239 * peak(0, 5), .155 * peak(5, 9));
+    const spine = .109 + .031*Math.sin(5*a) + .022*Math.cos(13*a);
+    heights[col*3] = Math.max(spine, twins, table, needle) + .025*artNoise(991,col,0);
+    heights[col*3+1] = .103 + .029*Math.cos(7*a) + .016*Math.sin(17*a) + .018*artNoise(537,col,0);
+    heights[col*3+2] = .074 + .016*Math.sin(9*a) + .013*artNoise(815,col,0);
   }
-  geometry.setAttribute('ridgeHeight', new THREE.BufferAttribute(heights,2));
+  const stride = (segments + 1) * 3;
+  heights.copyWithin(stride - 3, 0, 3);
+  for (let row = stride; row < heights.length; row += stride) heights.copyWithin(row, 0, stride);
+  geometry.setAttribute('ridgeHeight', new THREE.BufferAttribute(heights,3));
   return geometry;
 }
 
@@ -41,6 +55,8 @@ export class WoodlandSky {
       zenith: { value: new THREE.Color() },
       cloud: { value: new THREE.Color() },
       daylight: { value: 1 },
+      sunDirection: { value: new THREE.Vector3() },
+      twilight: { value: 0 },
       time: { value: 0 },
       // x poison, y raid night, z arcane storm; each 0..1.
       eventMix: { value: new THREE.Vector3() },
@@ -48,15 +64,16 @@ export class WoodlandSky {
       raidAccent: { value: new THREE.Color(DANGER_PRESENTATION.raid.skyAccent) },
       stormAccent: { value: new THREE.Color(DANGER_PRESENTATION.storm.skyAccent) },
     },
-    vertexShader: `varying vec3 vDirection; attribute vec2 ridgeHeight; varying vec2 vRidge;
+    vertexShader: `varying vec3 vDirection; attribute vec3 ridgeHeight; varying vec3 vRidge;
       void main() {
         vRidge = ridgeHeight;
         vDirection = position;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
-    fragmentShader: `varying vec3 vDirection; varying vec2 vRidge;
+    fragmentShader: `varying vec3 vDirection; varying vec3 vRidge;
       uniform vec3 horizon; uniform vec3 zenith; uniform vec3 cloud; uniform float daylight;
       uniform float time; uniform vec3 eventMix;
+      uniform vec3 sunDirection; uniform float twilight;
       uniform vec3 fogAccent; uniform vec3 raidAccent; uniform vec3 stormAccent;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5453); }
@@ -82,13 +99,19 @@ export class WoodlandSky {
         vec2 cloudUV=p*.73-wind;
         float body=noise(cloudUV);
         float n=body*.59+noise(cloudUV*2.1)*.27+noise(cloudUV*4.3-wind*.35)*.14;
-        float clouds=smoothstep(.47,.61,n)*smoothstep(.04,.20,d.y);
-        vec3 cloudShade=mix(horizon*.76,cloud*1.33,smoothstep(.49,.79,n));
-        color=mix(color,cloudShade,clouds*.91*daylight*calm);
-        vec3 sunDirection=normalize(vec3(-24.,34.,-18.));
+        float clouds=smoothstep(.47,.61,n)*smoothstep(.12,.29,d.y);
         float sunFace=max(dot(d,sunDirection),0.);
-        float glow=pow(sunFace,24.)+smoothstep(.9989,.9996,sunFace)*3.;
-        color+=vec3(.54,.36,.16)*glow*daylight*calm*(1.-clouds*.74);
+        float amber=twilight*calm*sunFace*sunFace;
+        float bankLight=amber*(1.-smoothstep(.20,.68,up));
+        color+=vec3(.95,.31,.055)*bankLight;
+        vec3 cloudBase=mix(horizon*.76,zenith*.82,twilight*.72);
+        vec3 cloudShade=mix(cloudBase,cloud*1.33,smoothstep(.49,.79,n));
+        // Catch low sunlight along the thin, sunward edges of cloud banks.
+        cloudShade+=vec3(1.7,.67,.18)*amber*(1.-smoothstep(.54,.67,n));
+        color=mix(color,cloudShade,clouds*.91*daylight*calm);
+        float disc=smoothstep(.9989,.99935,sunFace);
+        vec3 glow=vec3(.64,.39,.17)*pow(sunFace,24.)+vec3(5.,3.6,1.65)*disc;
+        color+=glow*daylight*calm*(1.-clouds*.78);
 
         // Poison: heavy murk banks that roll low over the horizon, lit sickly
         // from beneath, with a thinner green haze reaching up overhead.
@@ -146,10 +169,16 @@ export class WoodlandSky {
         #ifdef TONE_MAPPING
           gl_FragColor.rgb=mix(gl_FragColor.rgb,horizon,calm*(1.-smoothstep(.0,.19,up)));
         #endif
-        // Low contrast silhouettes dissolve where the terrain meets distance fog.
-        vec2 ridge = smoothstep(vec2(-.002),vec2(.002),vRidge-d.y);
-        float mist = smoothstep(.022,.112,d.y)*daylight*calm;
-        gl_FragColor.rgb *= 1.-mist*(ridge.x*vec3(.26,.16,.085)+ridge.y*vec3(.20,.14,.10));
+        // Opaque crests hide bright cloud fragments. Each range fades into its
+        // own mist band before the foothills meet the terrain's fog colour.
+        vec3 ridge = smoothstep(vec3(-.002),vec3(.002),vRidge-d.y);
+        // Leave the distant tree line in solid fog, including its canopy.
+        vec3 density = ridge*smoothstep(vec3(.065,.055,.045),vec3(.19,.145,.115),vec3(up));
+        vec3 farRock=mix(horizon*vec3(.70,.81,.92),zenith*.58+horizon*.23,twilight);
+        vec3 ranges = mix(horizon, farRock+vec3(.23,.066,.021)*bankLight,density.x);
+        ranges = mix(ranges, horizon*vec3(.52,.69,.81),density.y);
+        ranges = mix(ranges, horizon*vec3(.42,.60,.65),density.z);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb,ranges,daylight*calm*max(ridge.x,max(ridge.y,ridge.z)));
         #include <colorspace_fragment>
       }`,
   });
@@ -177,17 +206,22 @@ export class WoodlandSky {
     threat: DangerThreat | null,
     eventStrength: number,
     seconds: number,
+    sunDirection: THREE.Vector3,
+    twilight: number,
   ): void {
     const uniforms = this.material.uniforms;
     this.mesh.position.copy(camera.position);
     uniforms.horizon!.value.copy(horizon);
     const zenith = uniforms.zenith!.value as THREE.Color;
     zenith.copy(horizon).lerp(CLEAR_ZENITH, .88 * (1 - night)).multiplyScalar(1 - night * .48);
+    zenith.lerp(TWILIGHT_ZENITH, twilight);
+    uniforms.sunDirection!.value.copy(sunDirection);
+    uniforms.twilight!.value = twilight;
     const strength = threat ? THREE.MathUtils.clamp(eventStrength, 0, 1) : 0;
     if (threat && strength > 0) {
       zenith.lerp(this.eventZenith.setHex(DANGER_PRESENTATION[threat].skyZenith), strength);
     }
-    uniforms.cloud!.value.copy(horizon).lerp(SUNLIT_CLOUD, .85 * (1 - night));
+    uniforms.cloud!.value.copy(horizon).lerp(SUNLIT_CLOUD, .85 * (1 - night)).lerp(PEACH_CLOUD, twilight);
     uniforms.daylight!.value = 1 - night;
     uniforms.time!.value = seconds;
     const mix = uniforms.eventMix!.value as THREE.Vector3;

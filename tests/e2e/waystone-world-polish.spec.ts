@@ -11,11 +11,11 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone waystone' : 'd
   test('explains travel, opens the network, and survives the fall with one filter', async ({ page }) => {
     test.setTimeout(120_000);
     const errors: string[] = [];
-    page.on('pageerror', error => errors.push(error.message));
+    page.on('pageerror', error => errors.push(error.stack ?? error.message));
     await openApp(page, '', 60_000); await waitForDebugHandles(page);
     await page.evaluate(() => {
       const d = globalThis as any, scene = d.__game.scene.getScene('world');
-      scene.state.player.x = 104.5 * 16; scene.state.player.y = 88 * 16;
+      scene.state.player.x = 114.5 * 16; scene.state.player.y = 80 * 16;
       scene.state.wildCreatures = []; scene.snapRenderPoseToState();
       d.__renderer3d.setCameraOrientation({ yawDegrees: 0, pitchDegrees: 52 });
     });
@@ -28,6 +28,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone waystone' : 'd
       const r = (globalThis as any).__renderer3d;
       return r.worldRoot.children.filter((c: any) => c.name.startsWith('town.air-purifier.')).length;
     })).toBe(1);
+    await expect.poll(() => page.evaluate(() => (globalThis as any).__renderer3d.camera.position.x)).toBeGreaterThan(110);
     await page.screenshot({ path: resolve(directory, 'monument.png') });
     await prompt.getByRole('button', { name: 'Choose destination' }).click();
     const network = page.getByLabel('Waystone network', { exact: true });
@@ -46,12 +47,18 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone waystone' : 'd
     await prompt.getByRole('button', { name: 'Choose destination' }).click();
     await network.getByRole('button', { name: 'Use waystone to travel to Verdant Reach' }).click();
     await expect.poll(() => page.evaluate(() => (globalThis as any).__game.scene.getScene('world').state.currentArea.key)).toBe('1,0');
-    await page.evaluate(async () => {
-      const d = globalThis as any, scene = d.__game.scene.getScene('world');
-      const path = '/src/simulation/areas.ts', { enterWorldArea } = await import(path);
-      scene.state.player.level = 8; enterWorldArea(scene.state, 0, 0);
-      scene.state.player.x = 104.5 * 16; scene.state.player.y = 88 * 16; scene.snapRenderPoseToState();
+    await page.waitForFunction(() => !(globalThis as any).__game.scene.getScene('world').transitioningArea);
+    await page.evaluate(() => { (globalThis as any).__game.scene.getScene('world').state.player.level = 8; });
+    await prompt.getByRole('button', { name: 'Choose destination' }).click();
+    await network.getByRole('button', { name: 'Use waystone to travel to Elaris' }).click();
+    await page.waitForFunction(() => {
+      const scene = (globalThis as any).__game.scene.getScene('world');
+      return scene.state.currentArea.key === '0,0' && !scene.transitioningArea;
     });
+    expect(await page.evaluate(() => {
+      const player = (globalThis as any).__game.scene.getScene('world').state.player;
+      return [Math.floor(player.x / 16), Math.floor(player.y / 16)];
+    })).toEqual([114, 77]);
     await expect.poll(() => page.evaluate(() => {
       const r = (globalThis as any).__renderer3d;
       return r.areaKey === '0,0' && !!r.worldRoot.getObjectByName('waystone.monument')

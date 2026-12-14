@@ -33,19 +33,22 @@ export async function recordMotion() {
     effects.emit({kind,at,duration,from,to,color:0x66ead2});
   const render=(ms:number,dt:number)=>{
     const distance=Math.min(ms/1000,1.4)*1.5;
+    const arc=Math.max(0,Math.min(1,(ms-500)/600));
+    const jumpSpeed=arc>0&&arc<1?1-2*arc||.001:0;
+    hero.root.position.y=3.3*arc*(1-arc);
     hero.root.position.x=-3.3+distance;
     fox.root.position.x=1.4;
     tuftle.root.position.set(2.98,0,-.66);
     const cast=ms>=2400&&ms<3500;
     hero.animate(ms,ms<1400?'walk':cast?'cast':'ready',false,
-      {phase:(distance/.74)%1,speed:ms<1400?1.5:0,deltaSeconds:dt,...(cast?{progress:(ms-2400)/1100}:{})});
+      {phase:(distance/.74)%1,speed:ms<1400?1.5:0,deltaSeconds:dt,jumpSpeed,...(cast?{progress:(ms-2400)/1100}:{})});
     const hit=ms>=3150&&ms<3600, attack=ms>=4350&&ms<5100;
     fox.animate(ms,hit?'hit':attack?'attack':ms<1450?'idle':'alert',false,
-      {deltaSeconds:dt,...(hit?{progress:(ms-3150)/450}:attack?{progress:(ms-4350)/750}:{})});
+      {deltaSeconds:dt,glance:ms<1450?-.46:0,...(hit?{progress:(ms-3150)/450}:attack?{progress:(ms-4350)/750}:{})});
     tuftle.animate(ms,ms<1800?'idle':ms<3650?'alert':ms<4600?'assist':'idle',false,
       {deltaSeconds:dt,...(ms>=3650&&ms<4600?{progress:(ms-3650)/950}:{})});
     [hero,fox,tuftle].forEach((rig,i)=>shadows[i]!.position.set(rig.root.position.x,-.033,rig.root.position.z));
-    effects.update(ms,false);
+    effects.update(ms,false,camera);
     renderer.render(scene,camera);
   };
   render(0,0);
@@ -55,10 +58,12 @@ export async function recordMotion() {
   const done=new Promise<void>(resolve=>recorder.onstop=()=>resolve());
   recorder.start();
   const start=performance.now();
-  let last=start, still='';
+  let last=start, still='', jump='', landing='';
   while(last-start<5900){
     const now=await new Promise<number>(resolve=>requestAnimationFrame(resolve));
     render(now-start,(now-last)/1000);
+    if (!jump && now-start>800) jump=canvas.toDataURL();
+    if (!landing && now-start>1210) landing=canvas.toDataURL();
     if (!still && now-start>3260) still=canvas.toDataURL();
     last=now;
   }
@@ -68,5 +73,5 @@ export async function recordMotion() {
   const reader=new FileReader();
   const ready=new Promise<string>(resolve=>reader.onload=()=>resolve(reader.result as string));
   reader.readAsDataURL(new Blob(chunks,{type:'video/webm'}));
-  return {still,clip:await ready};
+  return {still,jump,landing,clip:await ready};
 }

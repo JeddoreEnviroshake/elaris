@@ -25,13 +25,13 @@ export const MARA_REBUILD_STONE = 8;
 
 export const MARA_CHAPTER_STEPS = [
   { id: 'mara-find', title: 'A Smith Far from Home', stage: 'unmet', destination: MARA_REFUGE,
-    objective: 'Travel west to Cinderpost Forge in region -3, 0. Speak to Mara and offer to help her return.' },
+    objective: 'Talk to Mara at Cinderpost Forge (region -3, 0), X 79, Y 73, about getting her forge back.' },
   { id: 'mara-tools', title: 'Tools in the Ashes', stage: 'tools', destination: MARA_OLD_FORGE,
-    objective: 'Return to the old forge in the Ruins of Elaris, X 76, Y 80. Use Rebuild Elaris to recover Mara’s tool roll from the doorway rubble and see what’s folded inside.' },
+    objective: 'Dig Mara’s tool roll out of her old forge doorway in the Ruins of Elaris, X 76, Y 80, through Rebuild Elaris.' },
   { id: 'mara-fittings', title: 'The Sound of a Hammer', stage: 'fittings', destination: MARA_REFUGE,
-    objective: 'Show Mara the scorched Elarium from her tool roll and bring 3 iron ore to Cinderpost Forge. She supplies the furnace and fuel for the replacement fittings.' },
+    objective: 'Bring the tool roll and 3 iron ore to Mara at Cinderpost Forge, X 79, Y 73. She’ll forge the new fittings.' },
   { id: 'mara-rebuild', title: 'Raise the Forge', stage: 'rebuild', destination: MARA_OLD_FORGE,
-    objective: 'Lay a piece of the new forge at X 76, Y 80. Each stage needs its material and an Elarium. Open Rebuild Elaris.' },
+    objective: 'Build the new forge at X 76, Y 80 through Rebuild Elaris. Each stage takes its materials and one Elarium.' },
   { id: 'mara-return', title: 'A Fire for Elaris', stage: 'hearth', destination: MARA_OLD_FORGE,
-    objective: 'When the forge is fully rebuilt, open Rebuild Elaris at its doorway and install the fittings. Mara reopens her smithing services there.' },
+    objective: 'Once the forge is finished, install the fittings at its doorway through Rebuild Elaris. Mara moves home and reopens.' },
 ] as const;
