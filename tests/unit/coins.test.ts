@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { coinScore, creditCoins, spendCoins } from '../../src/simulation/coins';
+import { creditCoins, spendCoins } from '../../src/simulation/coins';
 import { createInitialState } from '../../src/simulation/state';
 
-describe('coin score transactions', () => {
-  it('uses the current spendable balance as the overall score', () => {
+describe('coin transactions', () => {
+  it('credits and spends the balance', () => {
     const state = createInitialState(1);
     expect(creditCoins(state, 50, 'Quest reward')).toMatchObject({ ok: true });
-    expect(coinScore(state)).toBe(50);
+    expect(state.coins).toBe(50);
     expect(spendCoins(state, 20, 'Upgrade purchased')).toMatchObject({ ok: true });
-    expect(coinScore(state)).toBe(30);
+    expect(state.coins).toBe(30);
   });
 
   it('rejects invalid, unaffordable, and overflowing changes atomically', () => {

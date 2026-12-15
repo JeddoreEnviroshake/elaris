@@ -54,11 +54,13 @@ export interface ThreePresentationState {
   /** Retain the hit's resource even when depletion or a turn changes the target. */
   readonly gatherKind?: ResourceNodeKind | null;
   readonly gatherProgress?: number;
-  readonly playerAction?:{readonly id:number;readonly arrowTracked:boolean;readonly kind:'melee'|'ranged'|'magic';readonly progress:number;readonly x:number;readonly y:number}|null;
+  readonly playerAction?:{readonly id:number;readonly arrowTracked:boolean;readonly kind:'melee'|'ranged'|'magic';readonly progress:number;readonly x:number;readonly y:number;readonly whiff?:boolean;readonly castColor?:number | undefined}|null;
   /** The latest snare throw: the renderer arcs a snare to (x, y), then wraps or bursts. */
   readonly tameThrow?:{readonly id:number;readonly outcome:'tamed'|'missed';readonly x:number;readonly y:number}|null;
   readonly gatherAssistance?: GatherAssistancePresentation | null;
   readonly prefersReducedMotion: boolean;
+  readonly sprinting?: boolean;
+  readonly grounded?: boolean;
   /** Interpolated feet height in blocks (jumps, stairs, wall tops, Levitation). */
   readonly playerElevation?: number;
 }

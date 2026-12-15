@@ -63,6 +63,7 @@ import { unknownBlueprintIds } from '../simulation/blueprintKnowledge';
 import { EXPEDITION_ROUTES, EXPEDITION_SPECIALTY, expeditionRoute } from '../content/expeditions';
 import { ATTRIBUTE_IDS } from '../simulation/characterProgression';
 import { EQUIPMENT_SLOT_LABELS, equipmentDefinition, formatEquipmentBonus, type EquipmentBonuses } from '../content/equipment';
+import { equipmentStats } from '../simulation/equipment';
 import { GARRICK_ARMOUR_PRICE, KAEL_TRIALS, KAEL_TRIAL_DAYS, MARA_TOOL_STOCK, TOWN_POTION_STOCK, TOWN_RESOURCE_STOCK } from '../content/townServices';
 import { POTIONS, TOWN_SUPPLY_DEFINITIONS } from '../content/townSupplies';
 import { civicDay } from '../simulation/civicBuild';
@@ -72,7 +73,9 @@ import {
   buyGreaterPotion, buyGreaterPotionBlockedReason, buyIronTool, buyIronToolBlockedReason, buyPellRumour, districtKeeperBlockedReason,
   districtSkillBlockedReason, fitPackAtQuartermaster, fitPackBlockedReason, fitSaddlebags, pellRumourBlockedReason, reinforceArmour,
   reinforceBlockedReason, reinforceCost, saddlebagBlockedReason,
+  bowDrawBlockedReason, bowDrawCost, cloisterRestBlockedReason, restAtCloister, upgradeBowDraw,
 } from '../simulation/districtServices';
+import { BOW_DRAW_DAMAGE_PER_RANK, BOW_DRAW_MAX_RANK, CLOISTER_REST_PRICE } from '../content/economy';
 import { BEACON_BLESSING_COST, LYRA_ELEMENTAL_MATERIALS, LYRA_ELEMENTAL_POTION, SADDLEBAG_BONUS_PERCENT, SADDLEBAG_MAX_RANK, saddlebagCost } from '../content/townServices';
 import {
   GARRICK_ARMOUR_STOCK, acceptTrial, acceptTrialBlockedReason, buyArmour, buyArmourBlockedReason, buySmithTool,
@@ -125,7 +128,7 @@ export function npcServiceModel(state: GameState, service: NpcService, npcId: Np
   const blocked = npcServiceBlockedReason(state, npcId);
   return {
     service,
-    balance: `Coin purse: ${state.coins} · Overall score: ${state.coins} · Spending coins lowers your score.`,
+    balance: `Coin purse: ${state.coins}`,
     offers: blocked ? [offer('shop-closed', 'Services unavailable', blocked)] : serviceOffers(state, service, npcId).map(offer => ({ ...offer,
       actions: offer.actions.map(action => ({ ...action, execute: () => {
         const reason = npcServiceBlockedReason(state, npcId);
@@ -138,7 +141,7 @@ export function npcServiceModel(state: GameState, service: NpcService, npcId: Np
 /**
  * Each resident's counter (shared-elaris-plan.md, Phase 3, the user's lists of
  * 2026-11-23). Skill points, iron-and-finer tools, upgrades and the pack moved
- * to the residents' districts; Selene at Sylvaren keeps her Magic training.
+ * to the residents' districts. Selene's Magic training retired with the stat.
  */
 function serviceOffers(state: GameState, service: NpcService, npcId: NpcId): readonly NpcServiceOfferModel[] {
   const district = districtOffers(state, npcId);
@@ -173,18 +176,42 @@ function districtOffers(state: GameState, npcId: NpcId): readonly NpcServiceOffe
       return offer(`forgeworks-stock-${id}`, `${definition.displayName} · ${price} coins`, `Owned ${state.tools.filter(tool => tool.definitionId === id).length} · ${definition.damage} power`,
         [action(`buy-iron-${id}`, 'Buy', `Buy ${definition.displayName}`, blocked, blocked ?? `Buy for ${price} coins`, () => buyIronTool(state, id))]);
     }), ...weaponsmithOffers(state)];
+    case 'ondine-contemplative': {
+      const blocked = cloisterRestBlockedReason(state);
+      const { hp, maxHp, stamina, maxStamina, mana, maxMana } = state.player;
+      return [offer('cloister-rest', `Rest · ${CLOISTER_REST_PRICE} coins`,
+        `Restores health, stamina and mana to full · now ${hp}/${maxHp} HP, ${stamina}/${maxStamina} SP, ${mana}/${maxMana} MP`,
+        [action('cloister-rest', 'Rest', 'Rest in the cloister', blocked, blocked ?? `Rest for ${CLOISTER_REST_PRICE} coins`,
+          () => restAtCloister(state))])];
+    }
+    case 'isolde-fencer': {
+      const bows = state.tools.filter(tool => toolDefinition(tool.definitionId).kind === 'bow');
+      if (bows.length === 0) {
+        return [offer('bow-draw-none', 'Bow tuning', `Each Draw rank adds ${BOW_DRAW_DAMAGE_PER_RANK} damage to every arrow · bring a bow`,
+          [action('bow-draw-none', 'Tune', 'Tune a bow', 'Carry a bow to tune', 'Carry a bow to tune', () => ({ ok: false, message: 'Carry a bow to tune' }))])];
+      }
+      return bows.map(bow => {
+        const rank = bow.drawRank ?? 0;
+        const cost = bowDrawCost(rank);
+        const blocked = bowDrawBlockedReason(state, bow.instanceId);
+        return offer(`bow-draw-${bow.instanceId}`,
+          `${toolDefinition(bow.definitionId).displayName} · Draw ${rank}/${BOW_DRAW_MAX_RANK}`,
+          `+${rank * BOW_DRAW_DAMAGE_PER_RANK} arrow damage · each rank adds ${BOW_DRAW_DAMAGE_PER_RANK}`,
+          [action(`bow-draw-${bow.instanceId}`, cost === null ? 'Max' : `Draw +1 · ${cost}`,
+            `Raise ${toolDefinition(bow.definitionId).displayName} Draw`, blocked,
+            blocked ?? `Raise Draw to rank ${rank + 1} for ${cost} coins`, () => upgradeBowDraw(state, bow.instanceId))]);
+      });
+    }
     case 'hesta-drillmaster':
     case 'sefa-quartermaster':
-    case 'ondine-contemplative':
     case 'vaela-lector':
-    case 'corvin-champion':
-    case 'isolde-fencer': {
+    case 'corvin-champion': {
       const skills = (DISTRICT_SKILLS[npcId] ?? []).map(attribute => {
         const blocked = districtSkillBlockedReason(state, npcId, attribute);
         const current = state.player.attributes[attribute];
         return offer(`skill-${attribute}`, `${ATTRIBUTE_LABELS[attribute]} skill point · ${SKILL_POINT_COST} coins`,
           `Current ${current} · ${ATTRIBUTE_DESCRIPTIONS[attribute]}`,
-          [action(`purchase-skill-${attribute}`, `Purchase +1${blocked === null ? ` · score → ${state.coins - SKILL_POINT_COST}` : ''}`,
+          [action(`purchase-skill-${attribute}`, `Purchase +1`,
             `Purchase ${ATTRIBUTE_LABELS[attribute]} skill point`, blocked, blocked ?? `Increase ${ATTRIBUTE_LABELS[attribute]} to ${current + 1}`,
             () => buyDistrictSkillPoint(state, npcId, attribute))]);
       });
@@ -198,7 +225,7 @@ function districtOffers(state: GameState, npcId: NpcId): readonly NpcServiceOffe
       const offers: NpcServiceOfferModel[] = BRANNOC_ARMOUR_STOCK.map(id => {
         const definition = equipmentDefinition(id);
         const blocked = buyFineArmourBlockedReason(state, id);
-        const bonuses = (Object.entries(definition.bonuses) as [keyof EquipmentBonuses, number][]).map(([key, amount]) => formatEquipmentBonus(key, amount)).join(' · ');
+        const bonuses = (Object.entries(equipmentStats(state, id)) as [keyof EquipmentBonuses, number][]).map(([key, amount]) => formatEquipmentBonus(key, amount)).join(' · ');
         return offer(`fine-armour-${id}`, `${definition.name} · ${BRANNOC_ARMOUR_PRICE} coins`, `${EQUIPMENT_SLOT_LABELS[definition.slot]} · ${bonuses}`,
           [action(`buy-fine-armour-${id}`, 'Buy', `Buy ${definition.name}`, blocked, blocked ?? `Buy for ${BRANNOC_ARMOUR_PRICE} coins`, () => buyFineArmour(state, id))]);
       });
@@ -337,7 +364,7 @@ function armourOffers(state: GameState): readonly NpcServiceOfferModel[] {
   return GARRICK_ARMOUR_STOCK.map(id => {
     const definition = equipmentDefinition(id);
     const blocked = buyArmourBlockedReason(state, id);
-    const bonuses = (Object.entries(definition.bonuses) as [keyof EquipmentBonuses, number][])
+    const bonuses = (Object.entries(equipmentStats(state, id)) as [keyof EquipmentBonuses, number][])
       .map(([key, amount]) => formatEquipmentBonus(key, amount)).join(' · ');
     return offer(`armour-${id}`, `${definition.name} · ${GARRICK_ARMOUR_PRICE} coins`, `${EQUIPMENT_SLOT_LABELS[definition.slot]} · ${bonuses}`,
       [action(`buy-armour-${id}`, 'Buy', `Buy ${definition.name}`, blocked, blocked ?? `Buy for ${GARRICK_ARMOUR_PRICE} coins`, () => buyArmour(state, id))]);
@@ -387,10 +414,10 @@ function willowRodOffer(state: GameState): NpcServiceOfferModel {
     `Owned ${owned} · Equip it, face water and Cast. Fish sell here and at Bram's tavern.`,
     [action(
       'purchase-willow-rod',
-      `Purchase${unavailable === null ? ` · score → ${state.coins - WILLOW_ROD_COST}` : ''}`,
+      `Purchase`,
       'Purchase Willow Rod',
       unavailable,
-      unavailable ?? `Score after purchase: ${state.coins - WILLOW_ROD_COST}`,
+      unavailable ?? 'Buy a Willow Rod for fishing',
       () => purchaseWillowRod(state),
     )],
   );
@@ -460,7 +487,7 @@ function safeguardCharmOffer(state: GameState): NpcServiceOfferModel {
     `Carrying ${state.inventory['safeguard-charm']} · Spent automatically on defeat to keep your bag and tools`,
     [action(
       'purchase-safeguard-charm',
-      `Purchase${unavailable === null ? ` · score → ${state.coins - SAFEGUARD_CHARM_COST}` : ''}`,
+      `Purchase`,
       'Purchase Safeguard Charm',
       unavailable,
       unavailable ?? 'One defeat will cost you nothing carried',
@@ -480,7 +507,7 @@ export function reinforcedPackOffer(state: GameState): NpcServiceOfferModel {
     + `${formatWeight(PACK_RANK_CAPACITY_HUNDREDTHS)} permanently`,
     [action(
       'purchase-reinforced-pack',
-      `Fit rank ${state.packRanks + 1}${unavailable === null ? ` · score → ${state.coins - cost}` : ''}`,
+      `Fit rank ${state.packRanks + 1}`,
       `Fit Reinforced Pack rank ${state.packRanks + 1}`,
       unavailable,
       unavailable ?? `Raise the carry limit to ${formatWeight(effectiveBagCapacityHundredths(state) + PACK_RANK_CAPACITY_HUNDREDTHS)}`,
@@ -504,7 +531,7 @@ function arcaneStudyOffer(state: GameState): NpcServiceOfferModel {
       : 'You have learned all available building blueprints.',
     [action(
       'purchase-arcane-study',
-      `Buy blueprint${unavailable === null ? ` · score → ${state.coins - cost}` : ''}`,
+      `Buy blueprint`,
       next ? `Buy ${lesson} building blueprint` : 'Buy building blueprint',
       unavailable,
       unavailable ?? `Permanently learn the ${lesson} building blueprint`,
@@ -679,13 +706,13 @@ export function weaponsmithOffers(state: GameState): readonly NpcServiceOfferMod
           : null;
       const label = cost === null
         ? `${axisLabel(axis)} R${rank} max`
-        : `${axisLabel(axis)} R${rank + 1} · ${cost}c${state.coins >= cost ? ` → score ${state.coins - cost}` : ''}`;
+        : `${axisLabel(axis)} R${rank + 1} · ${cost}c`;
       return action(
         `upgrade-${tool.instanceId}-${axis}`,
         label,
         label,
         unavailable,
-        cost === null ? 'Maximum rank reached' : unavailable ?? `Score after purchase: ${state.coins - cost}`,
+        cost === null ? 'Maximum rank reached' : unavailable ?? `Raise ${axisLabel(axis)} to rank ${rank + 1}`,
         () => upgradeTool(state, tool.instanceId, axis),
       );
     });
@@ -709,7 +736,7 @@ export function skillOffers(state: GameState, attributes: readonly AttributeId[]
       `Current ${current} · ${ATTRIBUTE_DESCRIPTIONS[attribute]}`,
       [action(
         `purchase-skill-${attribute}`,
-        `Purchase +1${state.coins >= SKILL_POINT_COST ? ` · score → ${state.coins - SKILL_POINT_COST}` : ''}`,
+        `Purchase +1`,
         `Purchase ${ATTRIBUTE_LABELS[attribute]} skill point`,
         unavailable,
         unavailable ?? `Increase ${ATTRIBUTE_LABELS[attribute]} to ${current + 1}`,
@@ -720,7 +747,7 @@ export function skillOffers(state: GameState, attributes: readonly AttributeId[]
 }
 
 function magicShopOffers(state: GameState): readonly NpcServiceOfferModel[] {
-  const offers = [...skillOffers(state, ['magic'])];
+  const offers: NpcServiceOfferModel[] = [];
   const unavailable = magicStaffPurchaseBlockedReason(state);
   const owned = state.tools.filter((tool) => tool.definitionId === 'magic-staff').length;
   offers.push(offer(
@@ -729,10 +756,10 @@ function magicShopOffers(state: GameState): readonly NpcServiceOfferModel[] {
     `Owned ${owned} · Iron-tier staff effective against every resource`,
     [action(
       'purchase-magic-staff',
-      `Purchase${unavailable === null ? ` · score → ${state.coins - MAGIC_STAFF_COST}` : ''}`,
+      `Purchase`,
       'Purchase Magic Staff',
       unavailable,
-      unavailable ?? `Score after purchase: ${state.coins - MAGIC_STAFF_COST}`,
+      unavailable ?? 'Buy a Magic Staff',
       () => purchaseMagicStaff(state),
     )],
   ));
@@ -749,10 +776,10 @@ function farmOffers(state: GameState): readonly NpcServiceOfferModel[] {
       unavailable ?? 'Discovered and ready to order',
       [action(
         `order-${definition.speciesId}`,
-        `Place order${state.coins >= cost ? ` · score → ${state.coins - cost}` : ''}`,
+        `Place order`,
         `Order trained ${definition.displayName}`,
         unavailable,
-        unavailable ?? `Score after purchase: ${state.coins - cost}`,
+        unavailable ?? `Order a trained ${definition.displayName}`,
         () => orderTrainedCreature(state, definition.speciesId),
       )],
     );
@@ -776,7 +803,7 @@ function reattuneOffers(state: GameState): NpcServiceOfferModel[] {
       `Clears ${paths}. Choose its paths again at a Workbench. Glyphs stay set.`,
       [action(
         `reattune-${spell}`,
-        `Re-attune${blocked === null ? ` · score → ${state.coins - cost}` : ''}`,
+        `Re-attune`,
         `Re-attune ${label}`,
         blocked,
         blocked ?? `Clear ${label}'s paths for ${cost} coins`,

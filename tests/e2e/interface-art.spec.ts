@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { APP_URL,enterWorld,reloadApp,waitForDebugHandles } from './app';
 import { createInitialState } from '../../src/simulation/state';
 import { createOpeningChapter } from '../../src/content/onboarding';
+import { openMenuTab } from './menu';
 
 if(process.platform==='win32')test.use({launchOptions:{args:['--use-angle=d3d11','--enable-gpu','--ignore-gpu-blocklist']}});
 const stage=process.env.ELARIS_VISUAL_STAGE??'after';
@@ -35,8 +36,8 @@ test(`interface art stays usable and save-safe on ${view.name}`,async({page})=>{
   await page.waitForTimeout(800);expect(await hotbarIcon!.evaluate(el=>el.isConnected)).toBe(true);
   await page.getByRole('button',{name:'Menu',exact:true}).click();
   const menu=page.getByRole('dialog',{name:'Game menu',exact:true});
-  for(const name of ['Bag','Craft','Blueprints','Quests','Creatures','Character']) {
-    const tab=menu.getByRole('tab',{name,exact:true});await tab.click();await expect(tab).toHaveAttribute('aria-selected','true');
+  for(const name of ['Bag','Craft','Blueprints','Quests','Creatures','Stats']) {
+    const tab=await openMenuTab(page,name);await expect(tab).toHaveAttribute('aria-selected','true');
     const content=page.locator(`#${await tab.getAttribute('aria-controls')}`);await expect(content).toBeVisible();
     expect(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
     await page.screenshot({path:resolve(directory,`${name.toLowerCase()}.png`)});

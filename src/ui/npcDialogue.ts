@@ -1,4 +1,6 @@
-import type { DialogueView } from '../presentation/npcDialogue';
+import type { DialogueView as ResidentDialogueView } from '../presentation/npcDialogue';
+/** Any speaker: a resident, or someone without a resident id (Nell, a board). */
+type DialogueView = Omit<ResidentDialogueView, 'npcId'> & { readonly npcId: string };
 import { div, uiButton } from './controls';
 
 export interface NpcDialogueCallbacks {
@@ -58,6 +60,9 @@ export class NpcDialogue {
     window.addEventListener('keydown', this.onKeyDown, true);
   }
 
+  /** A conversation is on screen (desktop mouse capture lets go while it is). */
+  get isOpen(): boolean { return this.view !== null; }
+
   open(view: DialogueView): void {
     this.view = view;
     this.root.style.display = 'grid';
@@ -92,6 +97,8 @@ export class NpcDialogue {
       const face = document.createElement('img');
       face.alt = view.portraitInitials;
       face.src = `${import.meta.env.BASE_URL}assets/residents/${view.npcId}.webp`;
+      // A speaker without a portrait shows their initials instead of a broken image.
+      face.addEventListener('error', () => { this.portrait.textContent = view.portraitInitials; }, { once: true });
       this.portrait.replaceChildren(face);
     }
     this.name.textContent = view.npcName;

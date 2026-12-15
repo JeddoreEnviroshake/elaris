@@ -467,6 +467,26 @@ describe('outer gates', () => {
 });
 
 describe('Earth Temple, grey version, start to finish', () => {
+  it.each([
+    [50, 53, 'axe', 'r-root', 'tree'],
+    [52, 50, 'pick', 'r-crack', 'stone'],
+    [51, 45, 'sickle', 'r-bramble-1b', 'plant'],
+  ] as const)('requires an aimed %s,%s %s swing and reports each impact', (x, y, tool, id, material) => {
+    const state = adventurer();
+    const run = atEarthDoor(state);
+    run.interact();
+    run.at(x, y).equip(tool);
+    const north = { x: 0, y: -1, minDot: Math.cos(35 * Math.PI / 180) };
+    expect(performTempleInteraction(state, { ...north, y: 1 }).barrierHit).toBeUndefined();
+    expect(run.part<{ hitsLeft: number }>(id).hitsLeft).toBe(3);
+    for (let i = 1; i <= 3; i++) {
+      state.tick = Math.max(state.tick, state.actionCooldownUntilTick);
+      expect(performTempleInteraction(state, north).barrierHit).toEqual({ id, material, done: i === 3 });
+      expect(performTempleInteraction(state, north).barrierHit).toBeUndefined();
+      expect(run.part<{ hitsLeft: number }>(id).hitsLeft).toBe(3 - i);
+    }
+  });
+
   it('can be completed solo: three wings, the shaft, the Stone Warden, Fireball, and out through the bramble', () => {
     const state = adventurer();
     const run = atEarthDoor(state);

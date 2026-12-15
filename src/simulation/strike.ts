@@ -107,10 +107,9 @@ export function strikeBlockedReason(state: GameState): string | null {
  *
  * The tool is the base and the attribute is the bonus: a Stone Sword's `18`
  * against a raider is what the weapon is worth, and Strength adds its per-point
- * Global Value on top of that. Which attribute pays out follows what is in hand,
- * because a staff is swung with Magic the way a sword is swung with Strength —
- * Dexterity is the bow's, and it is paid at the arrow (see `playerShotDamage`)
- * rather than here, since a bow used as a club is not a ranged attack.
+ * Global Value on top of that. Magic retired, so a staff swing gets only gear's
+ * magic bonus; anything else in hand gets Melee Damage. Arrows are paid at the
+ * arrow (see `playerShotDamage`).
  *
  * Only creatures and raiders qualify. Resource nodes have their own Strength
  * payout, folded in by gathering as `bonusDamage`, and a structure is neither:

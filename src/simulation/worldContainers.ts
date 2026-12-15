@@ -7,6 +7,7 @@ import { resolveBlueprintFind, stormCacheBlueprint } from './blueprintFinds';
 import { knowsBlueprint, learnBlueprint } from './blueprintKnowledge';
 import { SCROLL_SPELL, isSpellScrollId } from '../content/spells';
 import { unlockMagic } from './magicStatus';
+import { grantWand, wandsTurnUp } from './wands';
 import { openingSideCacheId, openingSupplyCacheId } from '../content/onboarding';
 import { dungeonBossFor, isDungeonTreasure } from '../content/dungeons';
 import { openOpeningSideCache, recoverOpeningSupplies } from './openingSupplyRun';
@@ -151,6 +152,8 @@ export interface ContainerContents {
    * duplicate, it simply runs out.
    */
   readonly blueprintItemId: string | null;
+  /** A storm cache's [0,1) roll for a wand, against `gameBalance.wands.stormCacheBps`; 1 (never) for every other kind. */
+  readonly wandRoll: number;
 }
 
 /**
@@ -189,6 +192,7 @@ export function containerContents(
     blueprintItemId: profile.blueprint
       ? pickContainerBlueprint(container.kind, blueprints, unlockedItemIds, hash(0x424c_5052, 0), hash(0x5449_4552, 0))
       : null,
+    wandRoll: container.kind === 'storm-cache' ? hash(0x5741_4e44, 0) : 1,
   };
 }
 
@@ -280,6 +284,8 @@ export function openNearestContainer(state: GameState, range = INTERACTION_RANGE
       found.push(`+${EXHAUSTED_BLUEPRINT_COINS} coins`);
     }
   }
+
+  if (wandsTurnUp(state) && contents.wandRoll * 10_000 < state.gameBalance.wands.stormCacheBps) found.push(grantWand(state));
 
   const label = containerLabel(container.kind);
   return {

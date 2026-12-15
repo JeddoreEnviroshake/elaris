@@ -3,10 +3,7 @@ import {
   type MasterySpellId, type SpellPathMods, type SpellPathOption,
 } from '../content/spellPaths';
 import type { MagicAbility } from './magicStatus';
-import {
-  ECHO_FITS, ECHO_QUIET_MIN_TILES, ECHO_REACH_RANGE_BPS, ECHO_SIPHON_MANA_PER_DEFEAT, REACH_RANGE_BPS, SIGNATURE_TINTS,
-  SIPHON_MANA_PER_DEFEAT, type GlyphId,
-} from '../content/glyphs';
+import { ECHO_FITS, SIGNATURE_TINTS, createDefaultGlyphBalance, isGlyphId, type GlyphBalance, type GlyphId } from '../content/glyphs';
 import { TILE_SIZE } from '../config/platform';
 import type { EditableAreaSpellBalance, EditableSpellBalance, GameState, SpellMasteryState } from './state';
 
@@ -45,8 +42,9 @@ export function spellRank(state: GameState, spell: MasterySpellId): number {
 }
 
 /** Ranks reached whose path has not been chosen yet. */
-export function pendingPathPicks(state: GameState, spell: MasterySpellId): number {
-  return Math.max(0, spellRank(state, spell) - 1 - spellMastery(state, spell).paths.length);
+/** Paths are retired (spell-modifiers-plan.md): a rank opens a modifier slot instead, so nothing is ever waiting. */
+export function pendingPathPicks(_state: GameState, _spell: MasterySpellId): number {
+  return 0;
 }
 
 /** Any earned spell waiting on a path pick, for the spellbook badge. */
@@ -118,7 +116,7 @@ export function combinedPathMods(state: GameState, spell: MasterySpellId): Combi
   for (const { mods } of chosenPaths(state, spell)) mergeMods(combined, mods);
   // Reach glyph (or Storm's echo of it): the one glyph that is only a number.
   const reach = glyphPower(state, spell, 'reach');
-  if (reach) combined.rangeBps = scale(combined.rangeBps, reach === 'full' ? REACH_RANGE_BPS : ECHO_REACH_RANGE_BPS);
+  if (reach) combined.rangeBps = scale(combined.rangeBps, reach === 'full' ? glyphBalance(state).reach.rangeBps : glyphBalance(state).reach.echoRangeBps);
   return combined;
 }
 
@@ -240,10 +238,11 @@ export function shieldHealOnCast(state: GameState): number {
 
 /** Glyph slots open one per rank-up: 0 at Rank I, 1 at Rank II, 2 at Rank III. */
 export function glyphSlots(state: GameState, spell: MasterySpellId): number {
-  return spellRank(state, spell) - 1;
+  return spellRank(state, spell);
 }
+/** Glyphs act from the spell's modifier slots (spell-modifiers-plan.md); only slots its rank has opened count. */
 export function spellGlyphs(state: GameState, spell: MasterySpellId): readonly GlyphId[] {
-  return spellMastery(state, spell).glyphs ?? [];
+  return (spellMastery(state, spell).modifiers ?? []).slice(0, spellRank(state, spell)).filter((id): id is GlyphId => isGlyphId(id));
 }
 export function hasGlyph(state: GameState, spell: string, glyph: GlyphId): boolean {
   return isMasterySpell(spell) && spellGlyphs(state, spell).includes(glyph);
@@ -253,6 +252,10 @@ export function hasGlyph(state: GameState, spell: string, glyph: GlyphId): boole
  * spell's signature colour carries it (and the echo can act on that spell),
  * null otherwise. A socketed glyph replaces its echo.
  */
+/** Live glyph numbers and costs (Admin → Global Values → Glyphs). */
+export function glyphBalance(state: GameState): GlyphBalance {
+  return state.gameBalance.glyphs ?? createDefaultGlyphBalance();
+}
 export function glyphPower(state: GameState, spell: string, glyph: GlyphId): 'full' | 'echo' | null {
   if (hasGlyph(state, spell, glyph)) return 'full';
   if (!isMasterySpell(spell)) return null;
@@ -263,7 +266,7 @@ export function glyphPower(state: GameState, spell: string, glyph: GlyphId): 'fu
 export function leavesCreatureCalm(state: GameState, spell: string, creature: { x: number; y: number }): boolean {
   const power = glyphPower(state, spell, 'quiet');
   if (power !== 'echo') return power === 'full';
-  const dx = creature.x - state.player.x, dy = creature.y - state.player.y, reach = ECHO_QUIET_MIN_TILES * TILE_SIZE;
+  const dx = creature.x - state.player.x, dy = creature.y - state.player.y, reach = glyphBalance(state).quiet.echoMinTiles * TILE_SIZE;
   return dx * dx + dy * dy > reach * reach;
 }
 /** The spell's colour: its signature tint, or the colour it ships with. */
@@ -280,7 +283,7 @@ export function spellCustomName(state: GameState, spell: string): string | null 
 export function siphonMana(state: GameState, spell: string): void {
   const power = glyphPower(state, spell, 'siphon');
   if (!power || state.pendingRespawn) return;
-  state.player.mana = Math.min(state.player.maxMana, state.player.mana + (power === 'full' ? SIPHON_MANA_PER_DEFEAT : ECHO_SIPHON_MANA_PER_DEFEAT));
+  state.player.mana = Math.min(state.player.maxMana, state.player.mana + (power === 'full' ? glyphBalance(state).siphon.manaPerDefeat : glyphBalance(state).siphon.echoManaPerDefeat));
 }
 
 /** Heal the caster, never past max HP. */

@@ -169,7 +169,7 @@ export function sellToolToSmith(state: GameState, instanceId: string): CommandRe
 
 /* ------------------------------------------------------- Garrick's armour -- */
 
-export const GARRICK_ARMOUR_STOCK: readonly string[] = EQUIPMENT.filter(item => item.quality === 'common' && !item.templeRelic).map(item => item.id);
+export const GARRICK_ARMOUR_STOCK: readonly string[] = EQUIPMENT.filter(item => item.quality === 'common' && !item.templeRelic && !item.crafted).map(item => item.id);
 
 export function buyArmourBlockedReason(state: GameState, id: string): string | null {
   const closed = serviceUnavailable(state, 'armoury'); if (closed) return closed;

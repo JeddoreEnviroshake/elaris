@@ -108,6 +108,22 @@ describe('hotbar hold-and-drag editing', () => {
     hotbar.destroy();
   });
 
+  it('flips between tools and magic from the desktop Tab key, which the toggle wears as its badge', () => {
+    const hotbar = new Hotbar(document.body, createInitialState(7), { onEquipTool: vi.fn(), onEquipBareHands: vi.fn() });
+    const magic = document.querySelector<HTMLElement>('[aria-label="Magic runes"]')!;
+    const toggle = document.querySelector<HTMLElement>('[data-hotbar-page-toggle]')!;
+    expect(toggle.dataset.keyHint).toBe('Tab');
+    hotbar.togglePage();
+    expect(magic.style.display).toBe('flex');
+    expect(hotbar.showingMagic).toBe(true);
+    hotbar.togglePage();
+    expect(magic.style.display).toBe('none');
+    hotbar.setSuppressed(true);
+    hotbar.togglePage();
+    expect(magic.style.display).toBe('none');
+    hotbar.destroy();
+  });
+
   it('drops the held tool off the bar and slides the rest up, without equipping it', () => {
     const state = createInitialState(7);
     addTool(state, 'axe-1', 'stone-axe');

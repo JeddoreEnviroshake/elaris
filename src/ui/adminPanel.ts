@@ -1,6 +1,12 @@
 import { adminMenuEnabled } from '../config/adminAccess';
 import { MAGIC_ABILITIES, magicAbility } from '../simulation/magicStatus';
 import { AREA_SPELLS, AREA_SPELL_IDS } from '../content/spells';
+import { EQUIPMENT, EQUIPMENT_BONUS_KEYS, EQUIPMENT_BONUS_LABELS, EQUIPMENT_CRAFT_RESOURCES, EQUIPMENT_SLOTS, EQUIPMENT_SLOT_LABELS, formatEquipmentBonus, type EquipmentBonuses } from '../content/equipment';
+import { GLYPHS, GLYPH_IDS, echoSummary, glyphSummary } from '../content/glyphs';
+import { MASTERWORKS, MASTERWORK_FIELDS, MASTERWORK_IDS, masterworkSummary } from '../content/masterworks';
+import { MAX_WAND_CHARGES } from '../content/wands';
+import { CORE_MODIFIERS, modifierSummary, type CoreModifierId } from '../content/spellModifiers';
+import { EQUIPMENT_BONUS_LIMIT } from '../simulation/admin';
 import {
   AREA_THEME_IDS,
   BAG_ITEM_IDS, BAG_ITEM_LABELS, BAG_WEIGHT_SCALE, RESOURCE_NODE_KINDS, STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, TICKS_PER_SECOND,
@@ -578,8 +584,8 @@ export class AdminPanel {
       this.numberField('Starting Stamina', defaults.startingStamina, (v) => { defaults.startingStamina = v; }, 1),
       this.numberField('Starting Mana', defaults.startingMana, (v) => { defaults.startingMana = v; }, 1),
       this.numberField('Starting Attribute Points', defaults.startingAttributePoints, (v) => { defaults.startingAttributePoints = v; }, 0),
-      this.scaledField('Base HP Regen (per second)', defaults.hpRegenBaseHundredths, ATTRIBUTE_GAIN_SCALE, (v) => { defaults.hpRegenBaseHundredths = v; }),
-      this.scaledField('Base SP Regen (per second)', defaults.staminaRegenBaseHundredths, ATTRIBUTE_GAIN_SCALE, (v) => { defaults.staminaRegenBaseHundredths = v; }),
+      this.scaledField('Out-of-combat HP Regen (per second)', defaults.hpRegenBaseHundredths, ATTRIBUTE_GAIN_SCALE, (v) => { defaults.hpRegenBaseHundredths = v; }),
+      this.scaledField('Walking SP Regen (per second; 3x standing still)', defaults.staminaRegenBaseHundredths, ATTRIBUTE_GAIN_SCALE, (v) => { defaults.staminaRegenBaseHundredths = v; }),
       this.scaledField('Base MP Regen (per second)', defaults.manaRegenBaseHundredths, ATTRIBUTE_GAIN_SCALE, (v) => { defaults.manaRegenBaseHundredths = v; }),
       this.numberField('Walk Speed (px/s)', defaults.walkSpeed, (v) => { defaults.walkSpeed = v; }, 1),
       this.numberField('Sprint Speed (tenths of walk speed)', defaults.sprintSpeedTenths, (v) => { defaults.sprintSpeedTenths = v; }, 1),
@@ -664,6 +670,11 @@ export class AdminPanel {
     for (const target of STRIKE_TARGETS) spellBody.appendChild(this.damageTargetEditor(target, lightning));
     this.content.appendChild(spell);
     this.renderSpellValues();
+    this.renderModifierValues();
+    this.renderMasterworkValues();
+    this.renderWandValues();
+    this.renderGlyphValues();
+    this.renderEquipmentValues();
 
     this.content.append(this.heading('Bare Hands'));
     const hands = this.details('Bare Hands', `Speed ${this.draft.gameBalance.hands.actionTicks} ticks`);
@@ -791,6 +802,181 @@ export class AdminPanel {
       );
       details.querySelector('[data-body]')!.appendChild(this.gridOf(...fields));
       this.content.appendChild(details);
+    }
+  }
+
+  /**
+   * Spell modifier numbers (spell-modifiers-plan.md) and the MP each adds.
+   * What each modifier does, and which spells it fits, stays in code.
+   */
+  private renderModifierValues(): void {
+    const modifiers = this.draft.gameBalance.modifiers;
+    this.content.append(this.heading('Spell Modifiers'));
+    const help = div({ margin: '6px 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
+    help.textContent = '60 ticks = 1 second. Distances are in tiles. Percentages: 70 means 70% of the hit. '
+      + '"Extra MP" adds that percentage of the spell\'s own cost. Changes apply to the next cast.';
+    this.content.appendChild(help);
+    const ticks = (label: string, get: number, set: (v: number) => void, min = 1) => this.numberField(`${label} (ticks)`, get, set, min);
+    const count = (label: string, get: number, set: (v: number) => void, min = 1) => this.numberField(label, get, set, min);
+    const tiles = (label: string, get: number, set: (v: number) => void) => this.scaledField(`${label} (tiles)`, get, TILE_SIZE, set, 1 / TILE_SIZE);
+    const percent = (label: string, get: number, set: (v: number) => void) => this.scaledField(`${label} (%)`, get, 100, set, 0);
+    const card = (id: CoreModifierId, ...fields: HTMLElement[]) => {
+      const details = this.details(CORE_MODIFIERS[id].label, modifierSummary(modifiers, id));
+      details.dataset.adminModifier = id;
+      const mana = percent('Extra MP', modifiers[id].manaBps, v => { modifiers[id].manaBps = v; });
+      details.querySelector('[data-body]')!.append(this.gridOf(...fields, mana));
+      this.content.appendChild(details);
+    };
+    const { chain, fork, pierce, ricochet, stun, knockback, burst, linger, fire, frost, storm, earth, water, air, rapid, cluster, echo, mine } = modifiers;
+    card('chain', count('Jumps', chain.hops, v => { chain.hops = v; }), tiles('Jump reach', chain.radiusPx, v => { chain.radiusPx = v; }),
+      percent('Each jump keeps', chain.falloffBps, v => { chain.falloffBps = v; }));
+    card('fork', count('Projectiles', fork.count, v => { fork.count = v; }), count('Spread (degrees)', fork.spreadDegrees, v => { fork.spreadDegrees = v; }, 0),
+      percent('Damage each', fork.damageBps, v => { fork.damageBps = v; }));
+    card('pierce', count('Enemies passed through', pierce.through, v => { pierce.through = v; }));
+    card('ricochet', count('Bounces', ricochet.bounces, v => { ricochet.bounces = v; }), tiles('Seeks within', ricochet.seekPx, v => { ricochet.seekPx = v; }));
+    card('stun', ticks('Stun', stun.ticks, v => { stun.ticks = v; }));
+    card('knockback', tiles('Throw distance', knockback.px, v => { knockback.px = v; }));
+    card('burst', tiles('Radius', burst.radiusPx, v => { burst.radiusPx = v; }), percent('Damage', burst.damageBps, v => { burst.damageBps = v; }));
+    card('linger', ticks('Zone lasts', linger.ticks, v => { linger.ticks = v; }), ticks('Strikes every', linger.pulseTicks, v => { linger.pulseTicks = v; }),
+      tiles('Radius', linger.radiusPx, v => { linger.radiusPx = v; }), percent('Damage per strike', linger.damageBps, v => { linger.damageBps = v; }));
+    card('fire', count('Burn damage per pulse', fire.burnDamage, v => { fire.burnDamage = v; }, 0), count('Burn pulses', fire.burnPulses, v => { fire.burnPulses = v; }));
+    card('frost', ticks('Chill', frost.chillTicks, v => { frost.chillTicks = v; }));
+    card('storm', ticks('Shock', storm.shockTicks, v => { storm.shockTicks = v; }), tiles('Arc reach', storm.arcRadiusPx, v => { storm.arcRadiusPx = v; }),
+      percent('Arc damage', storm.arcDamageBps, v => { storm.arcDamageBps = v; }));
+    card('earth', ticks('Stagger', earth.staggerTicks, v => { earth.staggerTicks = v; }));
+    card('water', ticks('Soak', water.soakTicks, v => { water.soakTicks = v; }));
+    card('air', tiles('Gust push', air.gustPx, v => { air.gustPx = v; }));
+    card('rapid', percent('Recovery time', rapid.cooldownBps, v => { rapid.cooldownBps = v; }), percent('Damage', rapid.damageBps, v => { rapid.damageBps = v; }));
+    card('cluster', count('Blasts', cluster.count, v => { cluster.count = v; }), percent('Damage each', cluster.damageBps, v => { cluster.damageBps = v; }),
+      tiles('Blast radius', cluster.radiusPx, v => { cluster.radiusPx = v; }), tiles('Scatter', cluster.spreadPx, v => { cluster.spreadPx = v; }),
+      ticks('Fall time', cluster.delayTicks, v => { cluster.delayTicks = v; }, 0));
+    card('echo', ticks('Delay', echo.delayTicks, v => { echo.delayTicks = v; }), percent('Recovery time', echo.cooldownBps, v => { echo.cooldownBps = v; }));
+    card('mine', tiles('Trigger reach', mine.triggerPx, v => { mine.triggerPx = v; }), ticks('Arming', mine.armTicks, v => { mine.armTicks = v; }, 0),
+      ticks('Waits', mine.lifeTicks, v => { mine.lifeTicks = v; }));
+    // Carry costs both spells' MP; its own Extra MP is a surcharge on top.
+    card('carry');
+  }
+
+  /** What each hidden Masterwork adds on top of its modifiers; 0 switches the bonus off. */
+  private renderMasterworkValues(): void {
+    const works = this.draft.gameBalance.masterworks;
+    this.content.append(this.heading('Masterworks'));
+    const help = div({ margin: '6px 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
+    help.textContent = 'The hidden bonus each combo gets on top of its modifiers. 0 turns it off; the combo can still be found.';
+    const details = this.details('Masterwork bonuses', `${MASTERWORK_IDS.length} combos`);
+    details.dataset.adminMasterworks = '';
+    details.querySelector('[data-body]')!.append(this.gridOf(...MASTERWORK_IDS.map(id => {
+      const { unit, label } = MASTERWORK_FIELDS[id];
+      const title = `${MASTERWORKS[id].label} · ${label}`;
+      const set = (v: number) => { works[id] = v; };
+      const field = unit === 'px' ? this.scaledField(`${title} (tiles)`, works[id], TILE_SIZE, set, 0)
+        : unit === 'bps' ? this.scaledField(`${title} (%)`, works[id], 100, set, 0)
+        : this.numberField(unit === 'ticks' ? `${title} (ticks)` : title, works[id], set, 0);
+      field.title = `${MASTERWORKS[id].modifiers.map(modifier => CORE_MODIFIERS[modifier].label).join(' + ')}: ${masterworkSummary(works, id)}`;
+      return field;
+    })));
+    this.content.append(help, details);
+  }
+
+  /** Charges and how often wands turn up. */
+  private renderWandValues(): void {
+    const wands = this.draft.gameBalance.wands;
+    this.content.append(this.heading('Wands'));
+    const details = this.details('Wands', `${wands.lightningCharges}/${wands.novaCharges}/${wands.meteorCharges} charges`);
+    details.dataset.adminWands = '';
+    details.querySelector('[data-body]')!.append(this.gridOf(
+      this.numberField('Bolt charges', wands.lightningCharges, v => { wands.lightningCharges = v; }, 1, MAX_WAND_CHARGES),
+      this.numberField('Flame Nova charges', wands.novaCharges, v => { wands.novaCharges = v; }, 1, MAX_WAND_CHARGES),
+      this.numberField('Meteor charges', wands.meteorCharges, v => { wands.meteorCharges = v; }, 1, MAX_WAND_CHARGES),
+      this.scaledField('Strongbox chance (%)', wands.strongboxBps, 100, v => { wands.strongboxBps = v; }, 0),
+      this.scaledField('Storm cache chance (%)', wands.stormCacheBps, 100, v => { wands.stormCacheBps = v; }, 0),
+      this.numberField('Raiders per wand (about; 0 = never)', wands.raiderTarget, v => { wands.raiderTarget = v; }, 0),
+      this.numberField('Arcane Dust for a broken wand', wands.dust, v => { wands.dust = v; }, 0),
+    ));
+    this.content.appendChild(details);
+  }
+
+  /**
+   * Glyph numbers (full glyph and its signature-colour echo) and crafting
+   * costs. What each glyph does, and which spells it fits, stays in code.
+   */
+  private renderGlyphValues(): void {
+    const glyphs = this.draft.gameBalance.glyphs;
+    this.content.append(this.heading('Glyphs'));
+    const help = div({ margin: '6px 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
+    help.textContent = '60 ticks = 1 second. "Echo" values are the smaller version a signature colour carries. '
+      + 'Reach is a percentage of the spell\'s normal range (125 = 25% more). Costs are spent at a Workbench; 0 drops that material. '
+      + 'Changes apply to the next cast or craft.';
+    this.content.appendChild(help);
+    const costFields = (id: typeof GLYPH_IDS[number]) => Object.keys(GLYPHS[id].cost).map(resource =>
+      this.numberField(`Cost: ${this.pretty(resource)}`, glyphs[id].cost[resource] ?? 0, v => { glyphs[id].cost[resource] = v; }, 0));
+    const card = (id: typeof GLYPH_IDS[number], ...fields: HTMLElement[]) => {
+      const details = this.details(GLYPHS[id].label, glyphSummary(glyphs, id));
+      details.dataset.adminGlyph = id;
+      const echo = div({ margin: '0 0 8px', fontSize: '12px', opacity: '0.76' }); echo.textContent = echoSummary(glyphs, id);
+      details.querySelector('[data-body]')!.append(echo, this.gridOf(...fields, ...costFields(id)));
+      this.content.appendChild(details);
+    };
+    const { siphon, ward, blood, quiet, reach } = glyphs;
+    card('siphon',
+      this.numberField('MP back per defeat', siphon.manaPerDefeat, v => { siphon.manaPerDefeat = v; }, 0),
+      this.numberField('Echo: MP back per defeat', siphon.echoManaPerDefeat, v => { siphon.echoManaPerDefeat = v; }, 0));
+    card('ward',
+      this.numberField('Shield (ticks)', ward.shieldTicks, v => { ward.shieldTicks = v; }, 1),
+      this.numberField('Rearm (ticks)', ward.rearmTicks, v => { ward.rearmTicks = v; }, 0),
+      this.numberField('Echo: shield (ticks)', ward.echoShieldTicks, v => { ward.echoShieldTicks = v; }, 1),
+      this.numberField('Echo: rearm (ticks)', ward.echoRearmTicks, v => { ward.echoRearmTicks = v; }, 0));
+    card('blood',
+      this.numberField('HP per missing MP', blood.hpPerMp, v => { blood.hpPerMp = v; }, 0),
+      this.numberField('Echo: HP per missing MP', blood.echoHpPerMp, v => { blood.echoHpPerMp = v; }, 0),
+      this.numberField('Echo: most MP covered', blood.echoMaxMp, v => { blood.echoMaxMp = v; }, 0));
+    card('quiet',
+      this.numberField('Echo: calm beyond (tiles)', quiet.echoMinTiles, v => { quiet.echoMinTiles = v; }, 0));
+    card('reach',
+      this.scaledField('Range (% of normal)', reach.rangeBps, 100, v => { reach.rangeBps = v; }, 0.01),
+      this.scaledField('Echo: range (% of normal)', reach.echoRangeBps, 100, v => { reach.echoRangeBps = v; }, 0.01));
+  }
+
+  /**
+   * Every equipment piece's bonuses, grouped by slot, plus crafted pieces'
+   * costs. Bonuses may be negative; 0 removes that bonus from the piece.
+   */
+  private renderEquipmentValues(): void {
+    const equipment = this.draft.gameBalance.equipment;
+    this.content.append(this.heading('Equipment'));
+    const help = div({ margin: '6px 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
+    help.textContent = 'What each piece gives while worn. 0 removes a bonus; a negative number is a penalty. '
+      + 'Speed, sprint saving and taming are percentages; per-second values and carry accept decimals. '
+      + 'Changes apply at once to everything worn, sold and crafted.';
+    this.content.appendChild(help);
+    const percent = new Set<keyof EquipmentBonuses>(['speed', 'sprintSaving', 'taming']);
+    const hundredths = new Set<keyof EquipmentBonuses>(['healthRegen', 'staminaRegen', 'manaRegen', 'carry', 'taming']);
+    for (const slot of EQUIPMENT_SLOTS) {
+      this.content.appendChild(this.subheading(EQUIPMENT_SLOT_LABELS[slot]));
+      for (const definition of EQUIPMENT.filter(item => item.slot === slot)) {
+        const tuning = equipment[definition.id]!;
+        const live = (Object.entries(tuning.bonuses) as [keyof EquipmentBonuses, number][]).filter(([, value]) => value !== 0)
+          .map(([key, value]) => formatEquipmentBonus(key, value)).join(' · ') || 'no bonuses';
+        const source = definition.crafted ? 'crafted' : definition.templeRelic ? 'temple relic' : definition.quality;
+        const details = this.details(`${definition.name} (${source})`, live);
+        details.dataset.adminEquipment = definition.id;
+        const fields = EQUIPMENT_BONUS_KEYS.map(key => {
+          const label = `${EQUIPMENT_BONUS_LABELS[key]}${percent.has(key) ? ' (%)' : ''}`;
+          const set = (v: number) => { tuning.bonuses[key] = v; };
+          return hundredths.has(key)
+            ? this.scaledField(label, tuning.bonuses[key], 100, set, -EQUIPMENT_BONUS_LIMIT / 100)
+            : this.numberField(label, tuning.bonuses[key], set, -EQUIPMENT_BONUS_LIMIT, EQUIPMENT_BONUS_LIMIT);
+        });
+        const body = details.querySelector('[data-body]')!;
+        body.appendChild(this.gridOf(...fields));
+        const cost = tuning.craftCost;
+        if (cost) {
+          body.appendChild(this.subheading('Crafting cost'));
+          body.appendChild(this.gridOf(...EQUIPMENT_CRAFT_RESOURCES.map(resource =>
+            this.numberField(this.pretty(resource), cost[resource], v => { cost[resource] = v; }, 0))));
+        }
+        this.content.appendChild(details);
+      }
     }
   }
 

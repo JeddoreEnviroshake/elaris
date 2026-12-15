@@ -1,4 +1,4 @@
-import { EQUIPMENT_SLOTS, equipmentDefinition, type EquipmentBonuses, type EquipmentSlot } from '../content/equipment';
+import { EQUIPMENT_RECIPES, EQUIPMENT_SLOTS, equipmentDefinition, type EquipmentBonuses, type EquipmentCraftResource, type EquipmentSlot } from '../content/equipment';
 import { INTERACTION_RANGE_PX, INVENTORY_SLOTS } from '../config/balance';
 import { usedInventorySlots, type CommandResult } from './gameplayCommands';
 import type { GameState } from './state';
@@ -10,13 +10,28 @@ export type EquippedEquipment = Partial<Record<EquipmentSlot, string>>;
 export function wornEquipment(state: GameState, slot: EquipmentSlot): EquipmentInstance | null {
   return state.equipment.find(item => item.instanceId === state.equippedEquipment[slot]) ?? null;
 }
+/**
+ * A piece's live bonuses (Admin → Global Values → Equipment), zeros left out.
+ * Falls back to the shipped definition for a piece the balance has no row for.
+ */
+export function equipmentStats(state: GameState, definitionId: string): Partial<EquipmentBonuses> {
+  const tuned = state.gameBalance.equipment?.[definitionId]?.bonuses ?? equipmentDefinition(definitionId).bonuses;
+  return Object.fromEntries(Object.entries(tuned).filter(([, value]) => value !== 0)) as Partial<EquipmentBonuses>;
+}
+/** A crafted piece's live cost, zero lines left out; null when the piece is not craftable. */
+export function equipmentCraftCost(state: GameState, definitionId: string): Partial<Record<EquipmentCraftResource, number>> | null {
+  const recipe = EQUIPMENT_RECIPES.find(candidate => candidate.equipmentId === definitionId);
+  if (!recipe) return null;
+  const tuned = state.gameBalance.equipment?.[definitionId]?.craftCost ?? recipe.cost;
+  return Object.fromEntries(Object.entries(tuned).filter(([, value]) => value > 0));
+}
 export function equipmentBonuses(state: GameState): EquipmentBonuses {
   const total: EquipmentBonuses = { armour: 0, melee: 0, ranged: 0, magic: 0, gathering: 0,
     maxHp: 0, maxStamina: 0, maxMana: 0, healthRegen: 0, staminaRegen: 0, manaRegen: 0, carry: 0, speed: 0, sprintSaving: 0, taming: 0 };
   for (const slot of EQUIPMENT_SLOTS) {
     const item = wornEquipment(state, slot);
     if (!item) continue;
-    for (const [key, value] of Object.entries(equipmentDefinition(item.definitionId).bonuses)) total[key as keyof EquipmentBonuses] += value;
+    for (const [key, value] of Object.entries(equipmentStats(state, item.definitionId))) total[key as keyof EquipmentBonuses] += value;
     total.armour += item.reinforced ?? 0;
   }
   return total;
@@ -41,9 +56,10 @@ export function equipEquipment(state: GameState, instanceId: string): CommandRes
   if (state.equippedEquipment[definition.slot] === instanceId) return { ok: false, message: 'Already wearing this' };
   const before = equipmentBonuses(state);
   const old = wornEquipment(state, definition.slot);
-  const oldBonuses = old ? equipmentDefinition(old.definitionId).bonuses : {};
+  const oldBonuses = old ? equipmentStats(state, old.definitionId) : {};
+  const newBonuses = equipmentStats(state, item.definitionId);
   for (const maximum of ['maxHp', 'maxStamina', 'maxMana'] as const) {
-    if (!Number.isSafeInteger(state.player[maximum] + (definition.bonuses[maximum] ?? 0) - (oldBonuses[maximum] ?? 0))) return { ok: false, message: 'This bonus would exceed the stat limit' };
+    if (!Number.isSafeInteger(state.player[maximum] + (newBonuses[maximum] ?? 0) - (oldBonuses[maximum] ?? 0))) return { ok: false, message: 'This bonus would exceed the stat limit' };
   }
   state.equippedEquipment[definition.slot] = instanceId;
   updateMaxima(state, before);

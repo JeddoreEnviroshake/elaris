@@ -720,10 +720,8 @@ export function attackFacedWall(state: GameState, wallId?: string): CommandResul
   if (wallCostShortfall) return { ok: false, message: wallCostShortfall, targetId: wall.id };
 
   const tool = equippedTool(state);
-  const definition = tool ? gameToolDefinition(state, tool.definitionId) : null;
-  if (tool && tool.durability <= 0) {
-    return { ok: false, message: `Your ${definition!.displayName} is broken`, targetId: wall.id };
-  }
+  const wallRepair = tool ? repairBrokenToolOnUse(state, tool) : null;
+  if (wallRepair) return { ...wallRepair, targetId: wall.id };
 
   // 'structure' is an ordinary strike target now, so a wall reads the same
   // per-target table a tree does instead of the tool's headline damage number.
@@ -1144,9 +1142,8 @@ function gatherNode(state: GameState, node: ResourceNodeState | null): CommandRe
   const tool = equippedTool(state);
   const definition = tool ? gameToolDefinition(state, tool.definitionId) : null;
   const balance = state.gameBalance.objects[node.kind];
-  if (tool && tool.durability <= 0) {
-    return { ok: false, message: `Your ${definition!.displayName} is broken`, targetId: node.id };
-  }
+  const gatherRepair = tool ? repairBrokenToolOnUse(state, tool) : null;
+  if (gatherRepair) return { ...gatherRepair, targetId: node.id };
 
   // Per-target eligibility: a missing damage entry means zero, not one. An
   // ineligible action deals no damage, consumes no durability, and names the
@@ -1409,13 +1406,48 @@ export function repairTool(state: GameState, toolId: string): CommandResult {
   return { ok: true, message: `Repaired ${restored} durability to full` };
 }
 
-/** Equipping is explicit so repairing a broken tool never changes loadout unexpectedly. */
+/**
+ * Reaching for a broken tool fixes it on the spot when the bag covers the
+ * repair: the same half-recipe price `repairTool` charges anywhere, spent
+ * without a trip to the Bag. When the bag is short, the answer lists every
+ * material as carried/required and then exactly what is still to collect, so
+ * the player never has to open a menu to find out what the repair takes.
+ *
+ * Returns null for a tool that is not broken. A repair is the whole action:
+ * the tap that fixes the tool does not also swing it.
+ */
+export function repairBrokenToolOnUse(state: GameState, tool: ToolInstance): CommandResult | null {
+  if (tool.durability > 0) return null;
+  const name = gameToolDefinition(state, tool.definitionId).displayName;
+  const cost = nextRepairCost(state, tool);
+  const lines = Object.entries(cost) as Array<[ResourceId, number]>;
+  const short = lines.filter(([resource, amount]) => state.inventory[resource] < amount);
+  if (short.length > 0) {
+    const have = lines.map(([resource, amount]) => `${state.inventory[resource]}/${amount} ${resource}`).join(' + ');
+    const need = short.map(([resource, amount]) => `${amount - state.inventory[resource]} ${resource}`).join(', ');
+    return { ok: false, message: `${name} is broken. Repair needs ${have}. Collect ${need} more.` };
+  }
+  const repaired = repairTool(state, tool.instanceId);
+  if (!repaired.ok) return repaired;
+  const spent = lines.map(([resource, amount]) => `${amount} ${resource}`).join(' + ');
+  return { ok: true, critical: true, message: `Repaired ${name} with ${spent}` };
+}
+
+/**
+ * Equipping is explicit so repairing a broken tool from the Bag never changes
+ * loadout. Equipping a broken one is the exception that runs the other way: it
+ * repairs the tool first when the bag can pay, and says what is missing when not.
+ */
 export function equipTool(state: GameState, toolId: string): CommandResult {
   const tool = state.tools.find((candidate) => candidate.instanceId === toolId);
   if (!tool) return { ok: false, message: 'Tool not found' };
-  if (tool.durability <= 0) return { ok: false, message: 'Repair this tool before equipping it' };
+  const repair = repairBrokenToolOnUse(state, tool);
+  if (repair && !repair.ok) return repair;
   state.equippedToolId = tool.instanceId;
-  return { ok: true, message: `Equipped ${toolDefinition(tool.definitionId).displayName}` };
+  const name = toolDefinition(tool.definitionId).displayName;
+  return repair
+    ? { ok: true, critical: true, message: `${repair.message} and equipped it` }
+    : { ok: true, message: `Equipped ${name}` };
 }
 
 /** Unequip the active tool so gathering and combat use the bare-hands rules. */
@@ -1575,7 +1607,7 @@ export function usedInventorySlots(state: GameState): number {
   );
 }
 
-function usedInventorySlotsAfterCost(state: GameState, cost: ResourceAmounts): number {
+export function usedInventorySlotsAfterCost(state: GameState, cost: ResourceAmounts): number {
   return spareEquipment(state).length + state.tools.length + state.carriedBlueprints.length + (Object.entries(state.inventory) as Array<[ResourceId, number]>).reduce(
     (slots, [resource, amount]) => slots + resourceStacksForAmount(
       state, resource, amount - (cost[resource] ?? 0),

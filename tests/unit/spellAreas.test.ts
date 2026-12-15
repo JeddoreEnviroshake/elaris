@@ -5,11 +5,14 @@ import { AREA_SPELLS, SPELL_BURN_PULSE_TICKS } from '../../src/content/spells';
 import { migrateToCurrent } from '../../src/persistence/migrations';
 import { castSelectedMagic } from '../../src/simulation/magicAbilities';
 import {
-  equipMagic, equippedMagic, magicDescription, magicForRuneKey, selectedMagic, unequipMagic, unlockMagic,
+  boltBalance, equipMagic, equippedMagic, magicDescription, magicForRuneKey, selectedMagic, unequipMagic, unlockMagic,
 } from '../../src/simulation/magicStatus';
 import { advanceRoamers } from '../../src/simulation/raids';
-import { advanceSpellField, areaSpellDamage, groundSpellPoint, takeSpellHits } from '../../src/simulation/spellAreas';
-import { isSpellBurning, isSpellStunned, pendingSpellImpacts } from '../../src/simulation/spellStatus';
+import { advanceSpellField, areaSpellDamage, groundSpellPoint } from '../../src/simulation/spellAreas';
+import { hasSpellStatus, isSpellBurning, isSpellStunned, pendingSpellImpacts } from '../../src/simulation/spellStatus';
+import { advancePlayerArrows, lightningDamage } from '../../src/simulation/playerArrows';
+import { learnModifier, slotModifier } from '../../src/simulation/spellModifierSlots';
+import { recordSpellUse } from '../../src/simulation/spellMastery';
 import { createInitialState, type GameState, type RaiderState } from '../../src/simulation/state';
 
 const aim = { x: 1, y: 0 };
@@ -27,6 +30,12 @@ function raider(id: string, x: number, y: number, hp = 200, extra: Partial<Raide
 
 function learn(state: GameState, ...spells: Parameters<typeof unlockMagic>[1][]): void {
   for (const spell of spells) unlockMagic(state, spell);
+}
+
+/** Bolt at Rank III, so all three of its modifier slots are open. */
+function recordUses(state: GameState): void {
+  unlockMagic(state, 'lightning');
+  recordSpellUse(state, 'lightning', 1_000);
 }
 
 function run(state: GameState, ticks: number): void {
@@ -93,40 +102,54 @@ describe('spellbook loadout', () => {
   });
 });
 
-describe('Chain Lightning', () => {
-  it('arcs through nearby enemies with falloff, stuns them, and spends MP once', () => {
+describe('Chain Lightning, now Bolt with Chain and Storm', () => {
+  function fly(state: GameState, ticks = 30): void {
+    for (let i = 0; i < ticks; i++) { state.tick += 1; advancePlayerArrows(state); advanceSpellField(state); }
+  }
+
+  it('learning it teaches Bolt, Chain and Storm, and slots them where Bolt has room', () => {
     const state = world();
-    learn(state, 'chain-lightning'); state.selectedMagic = 'chain-lightning';
-    state.raiders.push(raider('a', 600 + TILE_SIZE * 2, 600), raider('b', 600 + TILE_SIZE * 4, 600),
-      raider('c', 600 + TILE_SIZE * 6, 600), raider('far', 600 + TILE_SIZE * 20, 600));
-    const base = areaSpellDamage(state, AREA_SPELLS['chain-lightning']);
+    learn(state, 'chain-lightning');
+    expect(state.unlockedMagic).toEqual(['lightning']);
+    expect(state.learnedModifiers).toEqual(['chain', 'storm']);
+    // Rank I has one slot: Chain takes it, Storm waits in the book.
+    expect(state.spellMastery.lightning?.modifiers).toEqual(['chain']);
+    expect(unlockMagic(state, 'chain-lightning')).toBe(false);
+  });
+
+  it('a Bolt that lands jumps through nearby enemies with falloff, shocks them, and spends MP once', () => {
+    const state = world();
+    recordUses(state);
+    learn(state, 'chain-lightning'); state.selectedMagic = 'lightning';
+    expect(state.spellMastery.lightning?.modifiers).toEqual(['chain', 'storm']);
+    // Drifters stand tall enough for a level Bolt; a Scavenger is knee-high.
+    const drifter = { kindId: 'drifter' as const };
+    state.raiders.push(raider('a', 600 + TILE_SIZE * 2, 600, 200, drifter), raider('b', 600 + TILE_SIZE * 4, 600, 200, drifter),
+      raider('c', 600 + TILE_SIZE * 6, 600, 200, drifter), raider('far', 600 + TILE_SIZE * 20, 600, 200, drifter));
+    const base = lightningDamage(state, 'raider');
     expect(castSelectedMagic(state, aim).ok).toBe(true);
-    expect(state.player.mana).toBe(60 - AREA_SPELLS['chain-lightning'].manaCost);
+    // Chain adds 40% to the cost and Storm 20%.
+    expect(state.player.mana).toBe(60 - Math.ceil(boltBalance(state).manaCost * 1.6));
+    fly(state);
     const hp = Object.fromEntries(state.raiders.map(r => [r.id, r.maxHp - r.hp]));
     expect(hp['a']).toBe(base);
     expect(hp['b']).toBe(Math.max(1, Math.floor(base * 0.75)));
-    expect(hp['c']).toBeGreaterThan(0);
+    expect(hp['c']).toBe(Math.max(1, Math.floor(Math.floor(base * 0.75) * 0.75)));
     expect(hp['far']).toBe(0);
-    expect(isSpellStunned(state, 'raider', 'a')).toBe(true);
-    expect(takeSpellHits(state).map(hit => hit.id)).toEqual(['a', 'b', 'c']);
+    expect(hasSpellStatus(state, 'raider', 'b', 'shock')).toBe(true);
   });
 
-  it('needs an enemy near the aim and costs nothing when it has none', () => {
+  it('a stunning Bolt holds a roamer in place, then lets it go', () => {
     const state = world();
-    learn(state, 'chain-lightning'); state.selectedMagic = 'chain-lightning';
-    state.raiders.push(raider('behind', 600 - TILE_SIZE * 2, 600));
-    expect(castSelectedMagic(state, aim).ok).toBe(false);
-    expect(state.player.mana).toBe(60);
-  });
-
-  it('holds a stunned roamer in place, then lets it go', () => {
-    const state = world();
-    learn(state, 'chain-lightning'); state.selectedMagic = 'chain-lightning';
-    const roamer = raider('roam', 600 + TILE_SIZE * 2, 600, 500, { roaming: true, homeX: 600 + TILE_SIZE * 8, homeY: 600 });
+    learn(state, 'lightning'); state.selectedMagic = 'lightning';
+    learnModifier(state, 'stun'); slotModifier(state, 'lightning', 'stun');
+    const roamer = raider('roam', 600 + TILE_SIZE * 2, 600, 500, { kindId: 'drifter', roaming: true, homeX: 600 + TILE_SIZE * 8, homeY: 600 });
     state.raiders.push(roamer);
     castSelectedMagic(state, aim);
+    for (let i = 0; i < 30 && !isSpellStunned(state, 'raider', 'roam'); i++) { state.tick += 1; advancePlayerArrows(state); }
+    expect(isSpellStunned(state, 'raider', 'roam')).toBe(true);
     const before = { x: roamer.x, y: roamer.y };
-    for (let i = 0; i < AREA_SPELLS['chain-lightning'].stunTicks! - 1; i++) { state.tick += 1; advanceSpellField(state); advanceRoamers(state); }
+    for (let i = 0; i < 20; i++) { state.tick += 1; advanceSpellField(state); advanceRoamers(state); }
     expect({ x: roamer.x, y: roamer.y }).toEqual(before);
     for (let i = 0; i < 30; i++) { state.tick += 1; advanceSpellField(state); advanceRoamers(state); }
     expect(isSpellStunned(state, 'raider', 'roam')).toBe(false);

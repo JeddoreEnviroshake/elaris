@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { gatherStarterTree, openAppInStarterGrove } from './gather';
-import { grantBlueprints } from './menu';
+import { grantBlueprints, openMenuTab } from './menu';
 
 /**
  * Recipe cards used to print a bare cost ("1 wood + 1 stone") and, for the
@@ -19,7 +19,7 @@ test('recipe cards show carried/required and disable when unaffordable', async (
     'arrow', 'taming-snare', 'cloth-mask',
   );
   await page.getByRole('button', { name: 'Menu' }).click();
-  await page.getByRole('tab', { name: 'Craft', exact: true }).click();
+  await openMenuTab(page, 'Craft');
 
   // Starting bag is empty: arrows need wood and stone and can afford neither.
   const arrows = page.getByRole('button', { name: 'Craft Arrows' });
@@ -41,7 +41,7 @@ test('recipe cards show carried/required and disable when unaffordable', async (
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await gatherStarterTree(page);
   await page.getByRole('button', { name: 'Menu' }).click();
-  await page.getByRole('tab', { name: 'Craft', exact: true }).click();
+  await openMenuTab(page, 'Craft');
   await expect(arrows).toContainText('4/1 wood + 0/1 stone');
   await expect(arrows).toBeDisabled();
   await expect(snare).toContainText('4/1 wood + 0/2 fiber');

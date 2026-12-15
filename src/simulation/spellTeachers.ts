@@ -1,7 +1,7 @@
 import type { NpcId } from '../content/npcs';
 import { npcIsDead, npcServiceBlockedReason } from './npcConsequences';
 import { residentChapterReturned } from './restoration';
-import { magicAbility, unlockMagic, type MagicAbility } from './magicStatus';
+import { magicAbility, spellTaught, unlockMagic, type MagicAbility } from './magicStatus';
 import type { GameState } from './state';
 
 /**
@@ -28,7 +28,7 @@ export const SPELL_TEACHERS: readonly SpellTeacher[] = [
   },
   {
     npcId: 'vaela-lector', spell: 'chain-lightning',
-    line: 'Vaela turns a page on her floating lectern and a spark leaps from it to you, then to the lamp, then back. “This lightning jumps from one target to the next. Use it on groups.”',
+    line: 'Vaela turns a page on her floating lectern and a spark leaps from it to you, then to the lamp, then back. “Put these in your Bolt and it jumps from one target to the next. Use it on groups.”',
     // Vaela only arrives once her Sylvaren lyceum stands, so meeting her is the questline's end.
     ready: () => true,
   },
@@ -37,7 +37,7 @@ export const SPELL_TEACHERS: readonly SpellTeacher[] = [
 /** What a teacher would teach right now, or null. Read-only. */
 export function teachableSpell(state: GameState, npcId: NpcId): SpellTeacher | null {
   const teacher = SPELL_TEACHERS.find(entry => entry.npcId === npcId);
-  if (!teacher || state.unlockedMagic.includes(teacher.spell)) return null;
+  if (!teacher || spellTaught(state, teacher.spell)) return null;
   if (npcIsDead(state, npcId) || npcServiceBlockedReason(state, npcId) || !teacher.ready(state)) return null;
   return teacher;
 }
@@ -46,5 +46,6 @@ export function teachableSpell(state: GameState, npcId: NpcId): SpellTeacher | n
 export function teachSpellOnMeeting(state: GameState, npcId: NpcId): { line: string; spell: string } | null {
   const teacher = teachableSpell(state, npcId);
   if (!teacher || !unlockMagic(state, teacher.spell)) return null;
-  return { line: teacher.line, spell: magicAbility(teacher.spell).label };
+  // Chain Lightning is taught as Bolt's Chain and Storm modifiers (spell-modifiers-plan.md).
+  return { line: teacher.line, spell: teacher.spell === 'chain-lightning' ? 'Chain and Storm for Bolt' : magicAbility(teacher.spell).label };
 }

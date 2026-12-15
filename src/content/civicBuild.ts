@@ -56,11 +56,11 @@ export interface DistrictDefinition {
 }
 
 export const DISTRICTS: readonly DistrictDefinition[] = [
-  { id: 'cinderpost', name: 'Cinderpost', areaKey: '-3,0', patron: 'mara-smith', craft: 'Forge district: iron tools, upgrades, Strength and Luck' },
-  { id: 'ironwatch', name: 'Ironwatch', areaKey: '0,-3', patron: 'garrick-armourer', craft: 'Armoury district: finer armour, packs, Health and Carry Weight' },
-  { id: 'stillwater', name: 'Stillwater', areaKey: '-1,3', patron: 'elowen-caretaker', craft: 'Sanctuary district: greater stamina potions, beacon blessings, Health Regen and Stamina Regen' },
-  { id: 'sylvaren', name: 'Sylvaren', areaKey: '2,0', patron: 'lyra-apprentice', craft: 'Arcane district: greater mana potions, Mana and Mana Regen' },
-  { id: 'hollowmarch', name: 'Hollowmarch', areaKey: '-2,-2', patron: 'kael-arena-master', craft: 'Arena district: Stamina, Speed and Dexterity' },
+  { id: 'cinderpost', name: 'Cinderpost', areaKey: '-3,0', patron: 'mara-smith', craft: 'Forge district: iron tools, upgrades and Melee Damage' },
+  { id: 'ironwatch', name: 'Ironwatch', areaKey: '0,-3', patron: 'garrick-armourer', craft: 'Armoury district: finer armour, packs, Health and Weight' },
+  { id: 'stillwater', name: 'Stillwater', areaKey: '-1,3', patron: 'elowen-caretaker', craft: 'Sanctuary district: greater stamina potions, beacon blessings and a full Rest' },
+  { id: 'sylvaren', name: 'Sylvaren', areaKey: '2,0', patron: 'lyra-apprentice', craft: 'Arcane district: greater mana potions and Mana' },
+  { id: 'hollowmarch', name: 'Hollowmarch', areaKey: '-2,-2', patron: 'kael-arena-master', craft: 'Arena district: Stamina, Movement Speed and bow tuning' },
   { id: 'fallowmere', name: 'Fallowmere', areaKey: '1,2', patron: 'bram-innkeeper', craft: 'Guild district: a larger commission board and cheaper rumours' },
   { id: 'kestrel', name: 'Kestrel Crossing', areaKey: '2,-2', patron: 'tavi-trader', craft: 'Merchant district: fishing gear, supplies and a second buyer' },
   { id: 'verdant', name: 'Verdant Reach', areaKey: '1,0', patron: 'orin-stockkeeper', craft: 'Stockyards district: expedition saddlebags and snares' },

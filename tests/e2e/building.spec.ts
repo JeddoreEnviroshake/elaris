@@ -2,13 +2,13 @@ import { tapWorld } from './interact';
 import { expect, test, type Page } from '@playwright/test';
 import { openApp, reloadApp } from './app';
 import { gatherStarterTree, openAppInStarterGrove } from './gather';
-import { buildPalette, openMenuTab, grantBlueprints } from './menu';
+import { buildPalette, openBuildPalette, openMenuTab, grantBlueprints } from './menu';
 import { releaseSaveWriter, expectSavedState, readSavedState } from './save';
 import { blueprintsGrantedAtLevel } from '../../src/content/blueprintGates';
 
 /** Build is a section of the merged Craft tab; the palette itself is scoped. */
 async function openBuildTab(page: Page): Promise<void> {
-  await openMenuTab(page, 'Craft');
+  await openBuildPalette(page);
 }
 
 const palette = buildPalette;
@@ -213,6 +213,25 @@ test('Cancel exits build mode and returns to the main game', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Gather' })).toBeVisible();
 });
 
+test('Q leaves build mode, and mouse users see the shortcut badges', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Keyboard shortcuts are desktop-only.');
+  await loadRichBuilder(page);
+  await (await openBuildPalette(page)).getByRole('button', { name: /Storage Box \(small\)/ }).click();
+  const place = page.getByRole('button', { name: 'Place' });
+  await expect(place).toBeVisible();
+
+  // The badge is CSS with empty alt text: the button keeps its exact name.
+  await page.keyboard.press('Shift');
+  await expect(page.locator('html')).toHaveClass(/elaris-kbm/);
+  const badge = await place.evaluate((element) => getComputedStyle(element, '::after').content);
+  expect(badge).toContain('LMB');
+  await expect(page.getByRole('button', { name: 'Cancel' })).toHaveAttribute('data-key-hint', 'Q');
+
+  await page.keyboard.press('q');
+  await expect(place).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Gather' })).toBeVisible();
+});
+
 test('the touch Place button confirms and placement persists across reload', async ({ page }) => {
   await openAppInStarterGrove(page);
   await gatherStarterTree(page);
@@ -255,7 +274,7 @@ test('keyboard opens the merged Craft tab and tabs stay mutually exclusive', asy
 
   await page.keyboard.press('c');
   await expect(palette(page)).toBeVisible();
-  await page.getByRole('tab', { name: 'Blueprints', exact: true }).click();
+  await openMenuTab(page, 'Blueprints');
   await expect(page.getByLabel('Blueprints')).toBeVisible();
   await expect(palette(page)).toBeHidden();
 });

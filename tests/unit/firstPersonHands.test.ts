@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createInitialState, type ToolDefinitionId } from '../../src/simulation/state';
 import { FirstPersonHands, firstPersonHandsFrame, type FirstPersonHandsFrame } from '../../src/three/firstPersonHands';
 import type { ThreePresentationState } from '../../src/three/presentationState';
+import { HeldFinish } from '../../src/three/firstPersonFinishes';
 
 const rigs: FirstPersonHands[] = [];
 const rig = (): FirstPersonHands => { const model = new FirstPersonHands(); rigs.push(model); return model; };
@@ -23,6 +24,241 @@ function equip(definitionId: ToolDefinitionId) {
 const pose = (root: THREE.Object3D): number[] => [...root.position.toArray(), ...root.quaternion.toArray()];
 
 describe('first-person hands and equipped tools', () => {
+  const still = { deltaSeconds: 1 / 60, speed: 0, phase: 0, yaw: 0, airborne: false, sprinting: false };
+
+  it('matches inventory wear thresholds and restores a repaired finish without losing ranks', () => {
+    const state = equip('iron-axe');
+    const item = state.tools[0]!;
+    Object.assign(item, { maxDurability: 200, powerRank: 4, speedRank: 2, durabilityRank: 1 });
+    const finish = new HeldFinish('axe');
+    for (const [remaining, wear] of [[101, 0], [100, .48], [51, .48], [50, 1], [1, 1], [200, 0]] as const) {
+      item.durability = remaining;
+      const view = firstPersonHandsFrame(state, presentation());
+      finish.update(view.condition, 0);
+      expect(finish.condition.toArray()).toEqual([wear, 1, .5, .25]);
+    }
+  });
+
+  it('resets all finish channels when switching between two items of the same tier', () => {
+    const model = rig();
+    const state = equip('iron-sword');
+    const first = state.tools[0]!;
+    first.durability = 10;
+    first.speedRank = 3;
+    state.tools.push({ ...first, instanceId: 'spare', durability: 100, speedRank: 0 });
+    model.update(firstPersonHandsFrame(state, presentation()));
+    const mesh = model.root.getObjectByName('first-person.sword-surface') as THREE.Mesh;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    const shader = { vertexShader: '', fragmentShader: '', uniforms: {} } as Parameters<typeof material.onBeforeCompile>[0];
+    material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    const condition = shader.uniforms.uCondition!.value as THREE.Vector4;
+    expect(condition.toArray()).toEqual([1, 0, .75, 0]);
+    state.equippedToolId = 'spare';
+    model.update(firstPersonHandsFrame(state, presentation()));
+    expect(condition.toArray()).toEqual([0, 0, 0, 0]);
+    expect(mesh.parent!.visible).toBe(true);
+  });
+
+  it('keeps the staff crystal lit but steady under reduced motion', () => {
+    const model = rig();
+    model.update(frame({ tool: 'staff' }), still);
+    const mesh = model.root.getObjectByName('first-person.staff-surface') as THREE.Mesh;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    const shader = { vertexShader: '', fragmentShader: '', uniforms: {} } as Parameters<typeof material.onBeforeCompile>[0];
+    material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    const crystal = shader.uniforms.uCrystal!.value as THREE.Vector2;
+    const start = crystal.y;
+    model.update(frame({ tool: 'staff' }), still);
+    expect(crystal.y).toBeGreaterThan(start);
+    for (let i = 0; i < 10; i++) {
+      model.update(frame({ tool: 'staff', reducedMotion: true }), still);
+      expect(crystal.y).toBe(.26);
+    }
+  });
+
+  it('matches casting light to the spell and clears it on recovery or reduced motion', () => {
+    const model = rig();
+    const cast = frame({ tool: 'staff', motion: 'magic', progress: .47, castColor: 0xff7518 });
+    const palm = model.left.open.material as THREE.MeshStandardMaterial;
+    const cuff = model.left.sleeve.material as THREE.MeshStandardMaterial;
+    model.update(cast);
+    expect(palm.emissive.getHex()).toBe(cast.castColor);
+    expect(palm.emissiveIntensity).toBeGreaterThan(cuff.emissiveIntensity);
+    expect(cuff.emissiveIntensity).toBeGreaterThan(0);
+    model.update({ ...cast, reducedMotion: true });
+    expect(palm.emissiveIntensity).toBe(0);
+    model.update(cast);
+    model.update(frame());
+    expect(palm.emissiveIntensity).toBe(0);
+    expect(cuff.emissiveIntensity).toBe(0);
+  });
+
+  it('uses the room light on entry and restores the outdoor light on exit', () => {
+    const model = rig();
+    const sun = new THREE.DirectionalLight(0xfffdda, 3);
+    const sky = new THREE.HemisphereLight(0xdceeff, 0x455533, 2);
+    const room = new THREE.PointLight(0xff8a3d, 3.24);
+    room.position.set(2, 3, 1);
+    const camera = new THREE.PerspectiveCamera();
+    camera.rotation.set(.35, 1.2, 0);
+    const key = model.scene.children.find(c => c instanceof THREE.DirectionalLight) as THREE.DirectionalLight;
+    const ambient = model.scene.children.find(c => c instanceof THREE.HemisphereLight) as THREE.HemisphereLight;
+    model.lightFrom(sky, sun, camera, room);
+    expect(key.color.getHex()).toBe(room.color.getHex());
+    expect(ambient.intensity).toBeLessThan(sky.intensity);
+    expect(key.position.clone().applyQuaternion(camera.quaternion).distanceTo(room.position.clone().normalize())).toBeLessThan(1e-6);
+    room.intensity = 0;
+    model.lightFrom(sky, sun, camera, room);
+    expect(key.color.getHex()).toBe(sun.color.getHex());
+    expect(ambient.color.getHex()).toBe(sky.color.getHex());
+    expect(ambient.intensity).toBe(sky.intensity);
+  });
+
+  it('keeps surface finishes on whole triangles in one merged tool mesh', () => {
+    const model = rig();
+    for (const tool of ['axe', 'pick', 'sickle', 'sword', 'rod', 'staff', 'bow'] as const) {
+      model.update(frame({ tool }));
+      const group = model.root.getObjectByName(`first-person.tool-${tool}`)!;
+      const mesh = group.children[0] as THREE.Mesh;
+      const ids = mesh.geometry.getAttribute('toolFinish');
+      expect(mesh.geometry.groups).toHaveLength(0);
+      expect(ids.count).toEqual(mesh.geometry.getAttribute('position').count);
+      expect(new Set(ids.array).size).toBeGreaterThanOrEqual(3);
+      expect(ids.array.every((id, i) => id === ids.array[i - i % 3])).toBe(true);
+    }
+  });
+
+  it('gives each gathering tool its own follow-through and returns to the resting pose', () => {
+    const model = rig();
+    const paths = new Set<string>();
+    for (const tool of ['axe', 'pick', 'sickle', 'sword', 'hands'] as const) {
+      model.update(frame({ tool }));
+      const rest = pose(model.right.root);
+      const path = [];
+      for (const progress of [.2, .47, .62, 1]) {
+        model.update(frame({ tool, motion: 'gather', progress }));
+        path.push(model.right.root.position.toArray().map((v, i) => (v - rest[i]!).toFixed(4)));
+      }
+      paths.add(JSON.stringify(path));
+      expect(pose(model.right.root)).toEqual(rest);
+      expect(pose(model.right.sleeve)).toEqual([0, 0, 0, 0, 0, 0, 1]);
+    }
+    expect(paths.size).toBe(5);
+  });
+
+  it.each(['axe', 'sickle', 'sword', 'hands'] as const)('keeps the free hand relaxed during %s swings', tool => {
+    const model = rig();
+    model.update(frame({ tool }));
+    const { root, sleeve, open, grip } = model.left;
+    const rest = [pose(root), pose(sleeve)];
+    for (const motion of ['melee', 'gather'] as const) {
+      if (motion === 'gather' && tool === 'hands') continue; // Both hands reach.
+      for (const progress of [0, .21, .36, .47, .62, .82, 1]) {
+        model.update(frame({ tool, motion, progress }));
+        expect([open.visible, grip.visible]).toEqual([true, false]);
+        expect([pose(root), pose(sleeve)]).toEqual(rest);
+      }
+    }
+  });
+
+  it('keeps the supporting grip on the pick and each sleeve attached throughout the action', () => {
+    const model = rig();
+    for (const progress of [0, .21, .47, .60, .82, 1]) {
+      model.update(frame({ tool: 'pick', motion: 'gather', progress }));
+      model.scene.updateMatrixWorld(true);
+      const support = model.left.root.localToWorld(new THREE.Vector3(0, 0, -.042));
+      const handle = model.right.root.localToWorld(new THREE.Vector3(0, -.14, -.042));
+      expect(handle.distanceTo(support)).toBeLessThan(1e-6);
+      expect(model.left.sleeve.quaternion.angleTo(new THREE.Quaternion())).toBeLessThan(.651);
+      for (const arm of [model.left, model.right]) {
+        const pivot = new THREE.Vector3(0, -.083, .017);
+        expect(arm.root.localToWorld(pivot.clone()).distanceTo(arm.sleeve.localToWorld(pivot))).toBeLessThan(1e-6);
+      }
+    }
+  });
+
+  it('responds to a cast, bite, tension and reeling, with a stable reduced-motion pose', () => {
+    const model = rig();
+    const rod = frame({ tool: 'rod' });
+    model.update(rod, still);
+    const rest = pose(model.right.root);
+    const sample = (stage: 'waiting' | 'bite' | 'fight', tensionBps = 0, reeling = false, reducedMotion = false) => {
+      for (let i = 0; i < 6; i++) {
+        model.update({ ...rod, fishing: { stage, tensionBps, reeling }, reducedMotion }, still);
+      }
+      return model.right.root.position.y;
+    };
+    expect(sample('waiting')).toBeGreaterThan(rest[1]!);
+    expect(sample('bite')).toBeLessThan(rest[1]!);
+    const slack = sample('fight');
+    const taut = sample('fight', 9000);
+    expect(taut).toBeLessThan(slack);
+    expect(sample('fight', 9000, true)).toBeGreaterThan(taut);
+    sample('fight', 9000, true, true);
+    expect(pose(model.right.root)).toEqual(rest);
+  });
+
+  it('breathes, follows stride and lowers for a sprint without moving the camera', () => {
+    const model = rig();
+    model.resize(1280, 720);
+    const camera = pose(model.camera), rest = model.root.position.y;
+    for (let i = 0; i < 60; i++) model.update(frame(), still);
+    expect(model.root.position.y - rest).toBeCloseTo(.0024, 4);
+    const walking = { ...still, speed: 4, phase: .25 };
+    for (let i = 0; i < 30; i++) model.update(frame(), walking);
+    expect(model.root.position.x).toBeGreaterThan(0);
+    model.update(frame(), { ...walking, phase: .75 });
+    expect(model.root.position.x).toBeLessThan(0);
+    for (let i = 0; i < 30; i++) model.update(frame(), { ...walking, sprinting: true });
+    expect(model.root.position.y).toBeLessThan(rest - .025);
+    for (let i = 0; i < 30; i++) model.update(frame(), { ...still, airborne: true });
+    expect(model.root.position.y).toBeGreaterThan(rest);
+    model.update(frame(), still);
+    expect(model.root.position.y).toBeLessThan(rest);
+    expect(pose(model.camera)).toEqual(camera);
+  });
+
+  it('wraps look lag at the yaw boundary and resets it on leaving first person', () => {
+    const model = rig();
+    model.update(frame(), { ...still, yaw: Math.PI - .01 });
+    model.update(frame(), { ...still, yaw: -Math.PI + .01 });
+    expect(model.root.position.x).toBeCloseTo(.00084, 5);
+    model.setVisible(false);
+    model.setVisible(true);
+    model.update(frame(), still);
+    expect(model.root.position.x).toBe(0);
+  });
+
+  it('lowers the old item, raises the latest selection and yields immediately to actions', () => {
+    const model = rig();
+    model.resize(390, 844);
+    const rest = model.root.position.y;
+    const step = { ...still, deltaSeconds: .05 };
+    model.update(frame(), step);
+    model.update(frame({ tool: 'bow' }), step);
+    expect(model.root.userData.tool).toBe('axe');
+    expect(model.root.position.y).toBeLessThan(rest - .1);
+    for (let i = 0; i < 6; i++) model.update(frame({ tool: 'pick' }), step);
+    expect(model.root.userData.tool).toBe('pick');
+    expect(model.root.position.y).toBeCloseTo(rest, 2);
+    model.update(frame({ tool: 'hands' }), step);
+    model.update(frame({ tool: 'sword', motion: 'melee', progress: .4 }), step);
+    expect(model.root.userData.tool).toBe('sword');
+    expect(model.root.position.y).toBe(rest);
+  });
+
+  it('cancels all foreground offsets and equips immediately under reduced motion', () => {
+    const model = rig();
+    model.resize(390, 844);
+    const rest = pose(model.root);
+    model.update(frame(), still);
+    model.update(frame({ tier: 'stone' }), still);
+    expect(pose(model.root)).not.toEqual(rest);
+    model.update(frame({ tool: 'bow', reducedMotion: true }), { ...still, yaw: 1, speed: 6, sprinting: true });
+    expect(pose(model.root)).toEqual(rest);
+    expect(model.root.userData.tool).toBe('bow');
+  });
+
   it('changes both glove poses only on equipment changes and restores the original hands', () => {
     const model = rig();
     const poses = [model.left.open, model.left.grip, model.right.open, model.right.grip];
@@ -67,7 +303,49 @@ describe('first-person hands and equipped tools', () => {
       .toMatchObject({ tool: 'bow', motion: 'ranged', progress: .3 });
   });
 
-  it.each(['axe', 'pick', 'sickle', 'sword', 'staff', 'bow', 'hands'] as const)('keeps %s still at rest and within a small visible geometry budget', tool => {
+  it.each(['axe', 'pick', 'sickle', 'sword'] as const)('gives each %s tier its own cached geometry', tool => {
+    const model = rig();
+    const shapes = new Set<string>();
+    for (const tier of ['wooden', 'stone', 'iron'] as const) {
+      model.update(frame({ tool, tier }));
+      const item = model.right.root.children.find(c => c.visible && c.name === `first-person.tool-${tool}`)!;
+      expect(item.children).toHaveLength(1);
+      const mesh = item.children[0] as THREE.Mesh;
+      shapes.add(mesh.geometry.getAttribute('position').array.join(','));
+      model.update(frame({ tool: 'hands' }));
+      expect(item.visible).toBe(false);
+      model.update(frame({ tool, tier }));
+      expect(item.visible).toBe(true);
+    }
+    expect(shapes.size).toBe(3);
+  });
+
+  it.each([[390, 844], [768, 768], [1280, 720]])('frames held items at %i by %i', (width, height) => {
+    const model = rig();
+    model.resize(width, height);
+    model.setVisible(true);
+    const point = new THREE.Vector3();
+    for (const tool of ['axe', 'pick', 'sickle', 'sword', 'rod', 'staff', 'bow'] as const) {
+      model.update(frame({ tool }));
+      model.scene.updateMatrixWorld();
+      const item = model.root.getObjectByName(`first-person.tool-${tool}`)!;
+      let extent = 0, clearance = Infinity;
+      item.traverseVisible(child => {
+        if (!(child instanceof THREE.Mesh)) return;
+        const positions = child.geometry.getAttribute('position');
+        for (let i = 0; i < positions.count; i++) {
+          point.fromBufferAttribute(positions, i).applyMatrix4(child.matrixWorld).project(model.camera);
+          if (point.y < -1) continue;
+          extent = Math.max(extent, Math.abs(point.x), point.y);
+          clearance = Math.min(clearance, Math.hypot(point.x, point.y));
+        }
+      });
+      expect(extent, tool).toBeLessThan(1);
+      expect(clearance, tool).toBeGreaterThan(.1);
+    }
+  });
+
+  it.each(['axe', 'pick', 'sickle', 'sword', 'staff', 'bow', 'rod', 'hands'] as const)('keeps %s still at rest and within a small visible geometry budget', tool => {
     const model = rig(); model.setVisible(true); model.resize(1280, 760);
     model.update(frame({ tool }));
     const left = pose(model.left.root), right = pose(model.right.root);

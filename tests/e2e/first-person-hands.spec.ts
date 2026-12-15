@@ -10,7 +10,8 @@ type Debug = {
     buildResourceNodes(): void; syncWildCreatures(): void;
     performContextAction(): void; performCreatureAttack(id: string): void;
   } } };
-  __renderer3d: { firstPersonHands: FirstPersonHands; firstPersonCamera: THREE.PerspectiveCamera };
+  __renderer3d: { firstPersonHands: FirstPersonHands; firstPersonCamera: THREE.PerspectiveCamera;
+    harvestDebris: { mesh: THREE.InstancedMesh } };
 };
 
 // The view switch lives in Admin now; these checks exercise the hand renderer.
@@ -74,11 +75,13 @@ test('first-person hands animate real gathering and combat without moving the ca
       const cameraBefore = [...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov];
       const hp = resource ? scene.state.resourceNodes[0]!.hp : scene.state.wildCreatures[0]!.hp;
       if (resource) scene.performContextAction(); else scene.performCreatureAttack('hand-enemy');
-      const frames: Array<{ motion: unknown; pose: number[]; camera: number[] }> = [];
+      const frames: Array<{ motion: unknown; pose: number[]; camera: number[]; debris: number; glow: number }> = [];
       const start = performance.now();
       return new Promise<{ damage: number; frames: typeof frames; cameraBefore: number[] }>(resolve => {
         const sample = (): void => {
           frames.push({ motion: hands.root.userData.motion, pose: [...hands.right.root.position.toArray(), ...hands.right.root.quaternion.toArray()],
+            debris: debug.__renderer3d.harvestDebris.mesh.count,
+            glow: (hands.left.open.material as THREE.MeshStandardMaterial).emissiveIntensity,
             camera: [...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov] });
           if (performance.now() - start > 750) resolve({ damage: hp - (resource ? scene.state.resourceNodes[0]!.hp : scene.state.wildCreatures[0]!.hp), frames, cameraBefore });
           else requestAnimationFrame(sample);
@@ -88,6 +91,8 @@ test('first-person hands animate real gathering and combat without moving the ca
     }, resource);
     expect(samples.damage).toBeGreaterThan(0);
     expect(samples.frames.some(frame => frame.motion === expectedMotion)).toBe(true);
+    if (resource) expect(samples.frames.some(frame => frame.debris > 0), resource).toBe(true);
+    if (expectedMotion === 'magic') expect(samples.frames.some(frame => frame.glow > 0)).toBe(true);
     expect(new Set(samples.frames.map(frame => JSON.stringify(frame.pose))).size).toBeGreaterThan(2);
     expect(samples.frames.every(frame => JSON.stringify(frame.camera) === JSON.stringify(samples.cameraBefore))).toBe(true);
   }
@@ -121,13 +126,21 @@ test('first-person hands remain steady and readable in portrait and landscape', 
     }
     await page.screenshot({ path: testInfo.outputPath(`hands-${viewport.width}x${viewport.height}.png`) });
   }
+  const handHeight = () => page.evaluate(() => (globalThis as unknown as Debug).__renderer3d.firstPersonHands.root.position.y);
+  const initialHeight = await handHeight();
+  await expect.poll(handHeight).not.toBe(initialHeight);
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  // Allow the renderer to consume the changed media preference.
+  await expect.poll(handHeight).toBeCloseTo(-.064, 6);
   const frames = await page.evaluate(async () => {
     const renderer = (globalThis as unknown as Debug).__renderer3d, result: number[][] = [];
     const started = performance.now();
     return new Promise<number[][]>(resolve => {
       const sample = (): void => {
-        result.push([...renderer.firstPersonHands.right.root.position.toArray(), ...renderer.firstPersonHands.right.root.quaternion.toArray(), renderer.firstPersonCamera.position.y, renderer.firstPersonCamera.fov]);
+        const hands = renderer.firstPersonHands;
+        result.push([...hands.root.position.toArray(), ...hands.root.quaternion.toArray(),
+          ...hands.right.root.position.toArray(), ...hands.right.root.quaternion.toArray(),
+          renderer.firstPersonCamera.position.y, renderer.firstPersonCamera.fov]);
         if (performance.now() - started > 450) resolve(result); else requestAnimationFrame(sample);
       }; requestAnimationFrame(sample);
     });

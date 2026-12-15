@@ -68,7 +68,8 @@ export const BLUEPRINT_GATES: readonly BlueprintGate[] = [
   // The Workbench is named rather than left to be found because it is where
   // blueprints are registered. Everything else you build to run a homestead is
   // supplementary — see FACILITY_BLUEPRINT_IDS below.
-  { level: 4, items: ['wooden-sword', 'field-cache', 'workbench', 'bow', 'arrow'] },
+  // The Practice Dummy arrives with the first weapons, so every build can be tried before a fight.
+  { level: 4, items: ['wooden-sword', 'field-cache', 'workbench', 'bow', 'arrow', 'practice-dummy'] },
   { level: 7, items: ['bed', 'taming-snare'] },
   { level: 10, items: [], sweeps: ['wood-', 'wooden-'] },
   { level: 15, items: [], sweeps: ['stone-'] },

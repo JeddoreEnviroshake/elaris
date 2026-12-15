@@ -20,7 +20,7 @@ import {
 import { awardCreatureDefeat } from './creatureDefeat';
 import { provokeCreature } from './creatureCombat';
 import { damageWildCreature } from './tameChance';
-import { equippedBow } from './gameplayCommands';
+import { equippedBow, repairBrokenToolOnUse } from './gameplayCommands';
 import { gameToolDefinition, leveledCreatureDefinition } from '../config/balance';
 import { creatureDefinition } from '../content/creatures';
 import { dungeonBossFor, dungeonPathClear, inDungeonBossArena } from '../content/dungeons';
@@ -62,9 +62,8 @@ export function strikeCreatureMelee(state: GameState, creatureId?: string): Crea
   if (profile.damage <= 0) {
     return { ok: false, message: 'That tool cannot be used as a weapon', creatureId: target.id };
   }
-  if (profile.tool && profile.tool.durability <= 0) {
-    return { ok: false, message: `Your ${profile.definition!.displayName} is broken`, creatureId: target.id };
-  }
+  const repair = profile.tool ? repairBrokenToolOnUse(state, profile.tool) : null;
+  if (repair) return { ok: repair.ok, message: repair.message, creatureId: target.id };
 
   const definition = leveledCreatureDefinition(state, target);
   const name = `Level ${target.level} ${definition.displayName}`;

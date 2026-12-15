@@ -142,12 +142,16 @@ export class ContactShadows {
   }
 
   update(state: GameState, actors: readonly THREE.Object3D[] = [], playerPosition: Pick<GameState['player'], 'x' | 'y'> = state.player,
-    wildlife?: Iterable<{ root: THREE.Object3D }>): void {
+    wildlife?: Iterable<{ root: THREE.Object3D }>, pedestrians?: THREE.InstancedMesh): void {
     this.index=this.resourceCount;
     this.add(playerPosition.x/TILE_SIZE,playerPosition.y/TILE_SIZE,.7,.46);
     if (wildlife) for (const { root } of wildlife) this.add(root.position.x,root.position.z,.95,.65);
     else for(const creature of state.wildCreatures) this.add(creature.x/TILE_SIZE,creature.y/TILE_SIZE,.95,.65);
     for(const actor of actors) this.add(actor.position.x,actor.position.z,.8,.55);
+    if (pedestrians) {
+      const matrices = pedestrians.instanceMatrix.array;
+      for (let i=0; i<pedestrians.count; i++) this.add(matrices[i*16+12]!,matrices[i*16+14]!,.8,.52);
+    }
     this.mesh.count=this.index;
     this.mesh.instanceMatrix.clearUpdateRanges();
     const start = this.resourcesDirty ? 0 : this.resourceCount;

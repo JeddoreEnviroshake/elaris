@@ -15,6 +15,7 @@ export type SfxCue =
   | 'strike-melee'
   | 'strike-magic'
   | 'strike-ranged'
+  | 'swing-whiff'
   | SpellCue
   | 'impact-meteor'
   | 'impact-fireball'
@@ -56,10 +57,46 @@ export interface SfxCueDefinition {
   readonly volume: number;
   /** Minimum gap between two plays of this cue; extra requests are dropped. */
   readonly cooldownMs: number;
+  /** Random spread per play, as fractions: 0.06 pitch means ±6% playback rate. */
+  readonly vary?: { readonly pitch: number; readonly volume: number };
+  /** Low-pass cutoff in Hz; softens the click so the sound sits under the mix. */
+  readonly lowpassHz?: number;
+  /**
+   * Repeats that arrive within `gapMs` of the last play count as one run; after
+   * the first `accent` plays of a run the gain drops to `to`.
+   */
+  readonly settle?: { readonly gapMs: number; readonly accent: number; readonly to: number };
+  /** Base playback rate before `vary`; below 1 lowers the pitch for a heavier sound. */
+  readonly pitch?: number;
+  /**
+   * Loudness follows pace: a play `slowMs` or more after the last one keeps the
+   * base volume, one `fastMs` or less after it is multiplied by `fastGain`.
+   * Footsteps use it so a walk is barely there and a sprint lands heavier.
+   */
+  readonly pace?: { readonly slowMs: number; readonly fastMs: number; readonly fastGain: number };
 }
+
+/**
+ * Footsteps in the survival-game style: low, dull, earthy thuds tucked under the
+ * ambience rather than clicks on top of it. Pitched down and darkly filtered so
+ * only the body of the step remains, varied enough never to repeat, constant
+ * while walking (no accent on the first steps), and heavier only when sprinting.
+ */
+const FOOTSTEP_FEEL = {
+  cooldownMs: 250,
+  pitch: 0.9,
+  vary: { pitch: 0.08, volume: 0.25 },
+  pace: { slowMs: 470, fastMs: 340, fastGain: 1.7 },
+} as const;
 
 const KENNEY = '/audio/kenney';
 const ELEMENTAL = '/audio/elemental-forces';
+/** Fantozzi's recorded single steps (CC0), left and right foot. */
+const FANTOZZI = '/audio/fantozzi';
+
+function fantozzi(surface: 'sand' | 'stone'): string[] {
+  return ['l1', 'l2', 'l3', 'r1', 'r2', 'r3'].map((step) => `${FANTOZZI}/${surface}${step}.ogg`);
+}
 
 function elemental(...names: string[]): string[] {
   return names.map((name) => `${ELEMENTAL}/${name}.wav`);
@@ -73,9 +110,12 @@ function numbered(folder: string, stem: string, from: number, to: number, pad = 
 
 export const SFX_CATALOG: Readonly<Record<SfxCue, SfxCueDefinition>> = {
   'ui-click': { files: numbered('interface-sounds', 'click_', 1, 5), volume: 0.3, cooldownMs: 40 },
-  'footstep-grass': { files: numbered('impact-sounds', 'footstep_grass_', 0, 4), volume: 0.22, cooldownMs: 120 },
-  'footstep-wood': { files: numbered('impact-sounds', 'footstep_wood_', 0, 4), volume: 0.24, cooldownMs: 120 },
-  'footstep-stone': { files: numbered('impact-sounds', 'footstep_concrete_', 0, 4), volume: 0.22, cooldownMs: 120 },
+  // Grass is the softest and the most walked; wood and stone keep a little more knock.
+  // Grass and stone are real field recordings (Fantozzi's sand doubles as earth
+  // and grass); their gains are matched to the Kenney clips they replaced.
+  'footstep-grass': { files: fantozzi('sand'), volume: 0.037, lowpassHz: 1_400, ...FOOTSTEP_FEEL },
+  'footstep-wood': { files: numbered('impact-sounds', 'footstep_wood_', 0, 4), volume: 0.06, lowpassHz: 1_500, ...FOOTSTEP_FEEL },
+  'footstep-stone': { files: fantozzi('stone'), volume: 0.03, lowpassHz: 2_000, ...FOOTSTEP_FEEL },
   'gather-wood': { files: [`${KENNEY}/rpg-audio/chop.ogg`, ...numbered('impact-sounds', 'impactPlank_medium_', 0, 4)], volume: 0.45, cooldownMs: 120 },
   'gather-stone': { files: numbered('impact-sounds', 'impactMining_', 0, 4), volume: 0.45, cooldownMs: 120 },
   'gather-fiber': { files: numbered('rpg-audio', 'cloth', 1, 4, 1), volume: 0.45, cooldownMs: 120 },
@@ -83,6 +123,8 @@ export const SFX_CATALOG: Readonly<Record<SfxCue, SfxCueDefinition>> = {
   // A staff swing; spells play their own cast sound below.
   'strike-magic': { files: numbered('impact-sounds', 'impactGlass_light_', 0, 4), volume: 0.35, cooldownMs: 80 },
   'strike-ranged': { files: numbered('rpg-audio', 'drawKnife', 1, 3, 1), volume: 0.4, cooldownMs: 80 },
+  // A swing that hit nothing: Wind-015 at +15%/+25%, short and soft, so it sits above the dodge whoosh.
+  'swing-whiff': { files: elemental('swing-1', 'swing-2'), volume: 0.32, cooldownMs: 150, lowpassHz: 6_000, vary: { pitch: 0.05, volume: 0.15 } },
   // Wind-015 pitched +6% and −6%; the user picked these two by ear over the unshifted original.
   'spell-lightning': { files: elemental('bolt-2', 'bolt-3'), volume: 0.4, cooldownMs: 90 },
   'spell-chain-lightning': { files: [`${ELEMENTAL}/chain-lightning.wav`], volume: 0.45, cooldownMs: 200 },

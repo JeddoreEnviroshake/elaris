@@ -1,5 +1,328 @@
 # Elaris development checkpoint
 
+## Spell cores + modifiers, Phase 6: finding combos — December 15, 2026 (not deployed)
+
+[spell-modifiers-plan.md](../spell-modifiers-plan.md) "Phase 6 as built".
+- **Grimoire**: a Magic sub-tab with every combo cast, its count and best hit, and Use.
+  The old Magic page is its "Spells" sub-tab.
+- **12 Masterworks**: hidden recipes with a small bonus and a colour, found by casting them.
+- **Wands**: loot that casts a spell with two modifiers for a few charges. Fifth rune or X.
+- **Fix**: Mine, Echo and Carry keep the modifiers they were cast with.
+- `wands.ts` must not import the casting code (`spellTriggers.ts`): that import cycle made a
+  War Table range constant NaN. Casting a wand lives in `magicAbilities.ts`.
+
+2,200 unit tests and the build pass; the magic e2e set passes 13/13
+(`tmp/modifier-shot/config.ts`). Still save 150 / content 120 (unreleased).
+All six phases are built and nothing is committed or deployed. Next: the user's play test.
+
+## Spell cores + modifiers, Phase 5: triggers — December 15, 2026 (not deployed)
+
+[spell-modifiers-plan.md](../spell-modifiers-plan.md) "Phase 5 as built". Four new modifiers:
+- **Cluster**: bomblets where the spell ends.
+- **Echo**: the same cast again, 0.5 s later.
+- **Mine**: the spell laid as a trap.
+- **Carry**: the next rune-bar damage spell is cast where this one ends.
+
+`src/simulation/spellTriggers.ts` is the single cast entry for the damage spells.
+It is advanced after `advanceSpellField` in commands.ts.
+2,177 unit tests and the build pass; the magic e2e set passes 9/9. Still save 150 (unreleased).
+Next: Phase 6 (Grimoire, Masterworks, wands).
+
+## Spell cores + modifiers, Phase 4: reactions — December 15, 2026 (not deployed)
+
+[spell-modifiers-plan.md](../spell-modifiers-plan.md) "Phase 4 as built".
+- Earth (stagger), Water (soak) and Air (gust) are element modifiers.
+- Seven reactions fire when a status already on a body meets the right element,
+  whoever applied it: Electrocute, Freeze, Shatter, Steam, Firestorm, Drench and Overload.
+- New statuses: stagger and blind.
+- Still save 150 / content 120, unreleased.
+- 2,168 unit tests and the build pass. The magic e2e set (8 tests) passes on dev-chrome
+  with GPU flags (`tmp/modifier-shot/config.ts`).
+
+Next: Phase 5 (Carry, Echo, Mine, Cluster).
+
+## Spell cores + modifiers, Phase 3: modifiers + editor — December 15, 2026 (not deployed)
+
+[spell-modifiers-plan.md](../spell-modifiers-plan.md) "Phase 3 as built". Save schema 150 /
+content 120. The modifiers and the editor are in play:
+- 12 modifiers can be learned from found rune pages; the 5 glyphs are modifiers too.
+- They slot into spells by rank, anywhere, even mid-fight, from the Magic tab editor (Edit).
+- Paths are retired: a matching path becomes a modifier, every other pick refunds 30 coins.
+- Chain Lightning is now Bolt + Chain + Storm.
+- 2,152 unit tests, the typecheck and the build pass. e2e `spell-mastery.spec.ts` and
+  `area-spells.spec.ts` pass on dev-chrome with GPU (`tmp/modifier-shot/config.ts`).
+
+Follow-up built the same day: practice dummies, which are the arena training posts
+plus a buildable Practice Dummy (level 4 blueprint). They take every spell and status, show
+a running readout, never fall and never count toward ranks. Admin → Global Values →
+Spell Modifiers tunes every modifier number and its extra MP (`gameBalance.modifiers`,
+added to the same unreleased save 150). 2,158 unit tests and the build pass, and
+e2e `practice-dummy.spec.ts` passes. Next: Phase 4 (reactions + the other infusions).
+
+## Spell cores + modifiers, Phase 2: statuses — December 15, 2026 (not deployed)
+
+[spell-modifiers-plan.md](../spell-modifiers-plan.md) "Phase 2 as built". Enemies can now
+carry root, chill, knockback/pull, soak, shock, mark and weaken alongside burn and stun:
+raiders and creatures obey them (movement, damage dealt, damage taken), and a tinted ring
+plus overhead icons show them in first person (`src/three/spellStatusMarkers.ts`). Nothing
+in play applies the new statuses until Phase 3's modifiers. 2,145 unit tests + typecheck
+pass; screenshots `tmp/status-shot/dev-chrome.png` / `dev-mobile-chrome.png`. Next:
+Phase 3 (Chain, Fork, Pierce, Ricochet, Stun, Knockback, Burst, Linger, Fire, Frost,
+Storm, Rapid + the spell editor + migration of paths and glyphs).
+
+## Spell cores + modifiers, Phase 1: cast packet engine — December 15, 2026 (not deployed)
+
+Plan: [spell-modifiers-plan.md](../spell-modifiers-plan.md) (user decisions: modifiers
+swap anywhere, even in combat; learned once; slots by rank 1/2/3; paths retired). Phase 1
+moves Bolt, Fireball, Chain Lightning, Flame Nova and Meteor onto one cast packet
+(`src/simulation/spellPacket.ts`) with no change in play and no save change. Modifier
+pipeline and the 12-hit / 8-emission budget exist and are tested, but no modifiers are
+learnable yet. 2,135 unit tests + typecheck pass. Next: Phase 2 (chill, root, knockback,
+pull, soak, shock, mark, weaken).
+
+## Tunable equipment + glyphs in Admin → Global Values — December 14, 2026 (not deployed)
+
+Save schema 149 / content 119 (v148→v149 adds the tables; it follows codex's v147→v148
+Ruins step). 2,124 unit tests + typecheck pass; e2e equipment.spec "Admin Global Values…"
+and "crafts a cloth piece…" pass on dev-chrome + dev-mobile-chrome. Not published to Firebase.
+
+- `gameBalance.equipment[id]` = all 15 bonuses (0 = none, negatives allowed, ±1,000,000)
+  + `craftCost` for crafted pieces. Read through `equipmentStats` / `equipmentCraftCost`
+  (`simulation/equipment.ts`); the content table is now only the shipped default.
+- `gameBalance.glyphs` = every full and echo number (Siphon MP, Ward shield/rearm ticks,
+  Blood HP per MP + echo cap, Quiet echo tiles, Reach range bps) + each glyph's cost
+  (the default recipe's materials only). Read through `glyphBalance(state)` /
+  `glyphCost`. Glyph and echo text is generated (`glyphSummary` / `echoSummary`), so
+  the static `summary` / `echoSummary` fields are gone. What a glyph does, and which
+  spells it fits, stays in code.
+- Admin sections: Glyphs (after Spells) and Equipment (grouped by slot, labelled crafted /
+  temple relic / quality). Old published documents fill from defaults
+  (`fillMissingBalanceFields`); validation is in `admin.ts` and the save validator.
+
+## First return to the Ruins of Elaris — December 14, 2026 (not deployed)
+
+Save schema 148 / content 118. 2,115 unit tests + typecheck pass; new e2e
+`tests/e2e/ruinsArrival.spec.ts` passes on the GPU config. Not phone-tested.
+
+- The user chose **board plus survivor**. Past level 7, the fall toast now pulls the
+  player home; entering Elaris adds "A survivor is waiting inside the west gate".
+- **Nell**, Relief Wagon Driver (the driver on Tavi's receipt who "went back for
+  more people"), stands inside the west gate, X 64, Y 84. She is not an NpcId: a
+  compact rig in `Elaris3DRenderer.buildRuinsArrival`, hidden once the walk is done
+  (a per-frame visibility flip, no rebuild). Her three pages use a second
+  `NpcDialogue` (`WorldScene.ruinsDialogue`); a missing portrait falls back to initials.
+- Walk: Nell → north gate breach 104,66 → cold purifier 79,78 → empty Ward socket
+  85,90 → survivor board 77,86. Steps run through the restoration walk-up
+  (`{ ruins: step }` action). Clue text stays 7 s. The board lists Mara + the five
+  residents at their current step's spot (ghosts say Elaris); the choice pins that
+  quest and finishes the walk. Five `ruins-arrival-*` quests lead `activeQuest`
+  ahead of Mara; 15 coins at the board.
+- `state.ruinsArrival.step` (0–5). The v147 migration marks it done for saves that
+  already began rebuilding. The walk also counts as done once the reunion quests open
+  (they reuse the gate/purifier/Ward spots).
+- Not built from the proposal: two Scavengers in the rubble and a no-raid grace on the
+  first visit; no new ambience.
+- e2e: 7 tests in `restoration.spec.ts` fail before this change: they still expect a
+  "Rebuild Elaris" button where the one-tap walk-up now names the action.
+
+## Bag: Equipment tab + crafted cloth gear — December 14, 2026 (not deployed)
+
+Save schema 147 / content 117 (v146→v147 is a meta-only step). 2,102 unit tests + typecheck pass.
+
+- Bag group sub-tabs are now **Items · Equipment · Stats**. Equipment (`MenuTabId 'equipment'`)
+  is the old slot/compare panel (`EquipmentPanel`), moved out of Character; Character is
+  renamed **Stats** (id stays `'character'`, aria-label stays "Character stats"). Bag cells
+  for gear open Equipment.
+- Equipment ends with **Craft equipment**: six cloth pieces (hood, tunic, gloves, trousers,
+  shoes, cape), 5–10 fiber each, small bonuses, made by hand anywhere (`craftEquipment` in
+  `supplyCrafting.ts`, recipes `EQUIPMENT_RECIPES` in `content/equipment.ts`). Not
+  blueprint-gated. `crafted: true` keeps them out of cache loot and Garrick/Brannoc stock.
+- They render as `style: 'scout'` in undyed-linen colours (no new 3D art yet).
+- E2E: equipment.spec "crafts a cloth piece…" passes on dev-chrome + dev-mobile-chrome. The
+  strongbox test there fails at the full-bag pick-up step: the fixture Bag is already over
+  20 slots before its fillers run (same item set as HEAD; not from this change).
+
+## Ark-style character stats — December 14, 2026 (not deployed)
+
+Save schema 146 / content 116. 2,097 unit tests + typecheck pass. Not played in the game yet.
+
+- Six stats, one flat list (no section headings): Health, Stamina, Mana, Weight (was
+  Carry Weight), Melee Damage (was Strength), Movement Speed (was Speed). Ark's names;
+  Mana under Stamina at the user's request. Internal ids unchanged.
+- Retired: Health/Stamina/Mana Regeneration, Dexterity, Magic, Luck
+  (`RETIRED_ATTRIBUTE_IDS`). Saves keep their counts (no refund, per the user) but
+  nothing reads them; level-ups, trainers and Admin skip them. Ranged/magic damage
+  and taming come from gear only; hit, dodge and double-drop bonuses are 0.
+- Stamina: 3x the base rate standing still, base while walking, none while sprinting
+  or for 1 s after any stamina spend. Health: 0.5 HP/s, only out of combat and 10 s
+  after the last hit. Runtime bookkeeping lives in `GridMovementState.recovery`
+  (`commands.ts`); rules in `applyPlayerRegen`. v146 migration and the published
+  balance (`fillMissingBalanceFields`) lift a zero HP base to 50 hundredths.
+- Trainers: Hesta = Melee Damage only, Vaela = Mana only, Selene sells no Magic.
+- Ondine (Stillwater Cloister) sells a **Rest**: 150 coins, full HP/SP/MP; refused in
+  combat or when already full (`restAtCloister`).
+- Isolde (Hollowmarch Fencing Hall) tunes bows: **Draw** ranks 1–3 at 150/400/900,
+  +3 arrow damage each, stored as optional `ToolInstance.drawRank` (absent = 0, no
+  migration) and read by `rangedDamageBonus` for the bow in hand.
+
+## Recorded footsteps (Fantozzi, CC0) — December 14, 2026 (not deployed)
+
+- Grass and stone footsteps now play Fantozzi's 12 recorded single steps
+  (`public/audio/fantozzi/`, credited in `public/audio/CREDITS.md`); sand
+  plays as grass/earth. Wood (indoors) keeps the Kenney clips.
+- Gains matched by measured per-step energy: grass 0.037, stone 0.03;
+  low-pass grass 1,400 / stone 2,000 Hz; base pitch 0.9. Pace, cooldown and
+  variation unchanged from the Ark-style pass below.
+
+## Deploy: Ark-style footsteps + calmer hands — December 14, 2026 (deployed)
+
+Deployed to Hosting on 2026-12-14 as `index-BNAb03ft.js` (SHA-256
+`8D0EB86C2345F6E42819935776F6EA01935F6E94FED0097BE43B80C0E778025E`); the
+live entry matches dist and sw.js precaches it. Hosting only, whole working
+tree, no commit. Save schema 145 / content 115 (unchanged). 2,081 unit tests
+and the build's typecheck passed first. The three "not deployed" sections
+below shipped with it. Phone check pending.
+
+- Footsteps (user found them annoying; asked for Ark Survival Evolved's
+  style): one step per 48 px (~2/s walking, was 5.3/s), 250 ms cooldown,
+  pitched down (`pitch: 0.84`), dark low-pass (grass 1,000 / wood 1,500 /
+  stone 1,800 Hz), quiet (grass 0.045, wood/stone 0.06), no first-step
+  accent or fade, ±8% pitch / ±25% volume. New `pace` field in
+  `SfxCueDefinition`: steps ≤340 ms apart (sprint) play 1.7× louder.
+  Next if still disliked: replace the Kenney clips with a CC0 dirt/grass pack.
+- First-person hands: no roll from the walk sway, sway and bob ~60% smaller,
+  and the hand gait runs at half the body's rhythm (`firstPersonHands.ts`).
+  Fallback if still bothersome: freeze the hands while walking.
+
+## Desktop Tab swaps the hotbar page — December 14, 2026 (not deployed)
+
+- **Tab** flips the hotbar between Tools and Magic (`Hotbar.togglePage`, bound in `WorldScene.onHotbarPageShortcut`). Bound without capture: it does nothing, and Tab keeps moving focus normally, while focus is in a text field or an open dialog (`aria-modal`/`<dialog>`), during respawn or an overlay.
+- The Tools 1/2 / Magic 2/2 toggle wears a "Tab" key badge for mouse-and-keyboard players; Settings' key list gained Tab.
+- Test: hotbar.test.ts "flips between tools and magic from the desktop Tab key…". 2,082 unit tests + typecheck pass. Not played in the game yet.
+
+## Desktop quest claims without a cursor — December 14, 2026 (not deployed)
+
+- **G** collects the reward on the quest banner (`QuestCelebration.claimShown`, via `GameplayHud.claimShownQuestReward`). On mouse and keyboard the banner's pill reads "[G] Collect"; touch still reads "Collect" (`[data-kbm-only]` / `[data-touch-only]` swap on `.elaris-kbm`).
+- A mouse-and-keyboard player who leaves the banner for 6 s (`QUEST_BANNER_FOLD_MS`) gets a slim chip (title + key; `.elaris-quest-folded`). Touch never folds. The Journal's Ready-to-collect rows and the menu badge already existed.
+- **Hold Alt** frees the cursor to click the HUD; letting go re-locks with no click (a page may re-lock after its own `exitPointerLock`). Lives in `src/three/mouseLook.ts`; `mouseCursorFreed()` keeps build mode from reading that capture loss as Esc. Alt+Tab (window blur) never re-locks.
+- Settings key list gained G and Hold Alt. `hud-rewards.spec.ts` moved to the dev-chrome project (it always imported `/src`).
+- Tests: questCelebration + mouseLook unit tests, hud-rewards e2e "collects with G…" (GPU config). 2,063 unit tests passed before the final pill-text tweak.
+
+## Desktop build mode keeps the mouse; key badges — December 14, 2026 (not deployed)
+
+- Picking a blueprint (or Delete / Upgrade Mode) re-captures the mouse inside that click, so the ghost follows the crosshair with no extra click.
+- Captured left click places (the user chose this for desktop; touch still aims, then Place). R rotates, Z undoes, Q or right click leaves build mode like Cancel. Esc is swallowed by the browser when it frees the mouse, so a capture loss while building is treated as that Esc (`WorldScene.handleMouseCaptureChange`).
+- Key badges (`setKeyHint` in `src/ui/inputModality.ts`) on Place/Rotate/Undo/Cancel/Exit, Gather (E), Bolt (RMB), Craft (C), Menu (I), Build (B). They show only when the last input was mouse or keyboard; the CSS alt text keeps accessible names unchanged.
+- Test: building.spec.ts "Q leaves build mode, and mouse users see the shortcut badges".
+- Fixed double-encoded UTF-8 (middle dots, dashes, ellipses, an arrow, one emoji) in WorldScene.ts, inventoryPanel.ts, gameplayHud.ts and a migrations.ts comment; some were player-visible. A tool writing UTF-8 as cp1252 caused it: write files as UTF-8 bytes.
+
+## Broken tools repair on use — December 14, 2026 (not deployed)
+
+Not committed or deployed. No save-schema change.
+
+- `repairBrokenToolOnUse` (`src/simulation/gameplayCommands.ts`): using a
+  broken tool spends the normal repair price (half its recipe) from the bag
+  and restores it to full; that tap is the repair, the next one uses it.
+  Short of materials, the toast reads "Wooden Pick is broken. Repair needs
+  1/3 wood. Collect 2 wood more." (carried/required, then what's missing).
+- Hooked into: Equip (hotbar, tool list, Bag), gathering, wall hits,
+  creature and raider strikes, and casting a broken rod. The tool list's
+  button reads "Repair & Equip" and is no longer disabled for broken tools.
+  Repairs save immediately (`CommandResult.critical` now honoured by
+  `WorldScene.performToolCommand`).
+- Note: this repairs iron tools in the field too, which Mara's counter
+  refuses. Resident-attack (`npcCombat`) still just says to equip a weapon.
+- Test in `tests/unit/gameplay.test.ts`; 2,059 unit tests + typecheck pass.
+  Not played in the game yet.
+
+## Deploy: quest compass + timed challenges + other sessions' work — December 14, 2026 (deployed)
+
+Deployed to Hosting on 2026-12-14 as `index-DAUtd6gv.js` (SHA-256
+`88B00DB140FE291CD509F33D10391B9B0F06AFA774810D8F4777FBC4579F6A87`); the
+live entry matches dist and sw.js precaches it. Hosting only, whole working
+tree, no commit. **Save schema 145 / content 115** (first deploy with the
+`questChallenges` migration). Shipped together: quest-clarity Phase 1
+(tracked compass pip) and Phase 5 (timed challenges, ground ring,
+weapon/spell rule), plus the other sessions' uncommitted work in the tree
+(mouse look, desktop controls, first-person hands/models, townsfolk,
+district art, coins/NPC stock changes). 2,058 unit tests and the build's
+typecheck passed first. Phone check pending; choose **Save & update**.
+
+## Timed quest challenges — December 14, 2026 (deployed)
+
+Plan: `quest-clarity-plan.md` Phase 5. Not committed or deployed. Save schema
+145 / content 115 (migration 144 adds empty `questChallenges`).
+
+- A resident step with `trial` replaces its tap with Start challenge → intro
+  card → Begin → timer under the compass. Win finishes the step and its
+  quest pays through the normal banner (`ResidentStep.reward`). Fail keeps
+  everything; the card's Retry puts you back at the board.
+- Kinds: defeat (raiders spawned as roamers already chasing), gather, endure
+  (miasma ring; collapses at 1 HP, never kills). Four authored: Tavi
+  shipment, Elowen shelter, Garrick approach, Bram caravan.
+- Tests: `tests/unit/questChallenges.test.ts`; resident/ghost chapter tests
+  mark the trial won before tapping. 2,040 unit tests + typecheck pass.
+- Played in the game with `tmp/quest-compass/challenge.mjs` (Garrick's
+  miasma: intro, timer, burn, fail on leaving the ring, retry). The defeat
+  and gather kinds are covered by unit tests only so far, not played.
+- Added the same day: a ground ring for endure (`src/three/challengeRing.ts`,
+  three lines in Elaris3DRenderer) and the weapon/spell rule (`using` on a
+  defeat goal; `damageRaider(..., source)` records kills; `wrong-means`
+  failure). New: Kael trainees = sword drill, Elowen farm = Bolt vs Drifters.
+  Played with `tmp/quest-compass/challenge2.mjs` (ring visible; sword drill
+  at Kestrel: turret kill fails it, all-sword retry wins). 2,058 unit tests
+  + typecheck pass.
+- Next: marker over challenge raiders, phone check of the card and ring.
+
+## Quest clarity Phase 1: the compass follows your quest — December 14, 2026 (deployed)
+
+Plan: repo-root `quest-clarity-plan.md` (Phases 1–5: compass, Go buttons and
+gather targets, world marker, rewards, livelier steps). Phase 1 built, not
+committed or deployed.
+
+- The tracked quest is the pinned one (`src/ui/questPin.ts`), or the Up next
+  quest when nothing is pinned. `src/presentation/questCompass.ts` turns it
+  into a compass target **across regions** (region x,y at x·WORLD_PX, y·WORLD_PX,
+  +y south); region-only quests aim at the region middle until you arrive;
+  temples/dungeons show none. WorldScene re-resolves it every 500 ms.
+- `QuestView.mapTile` / `QuestDefinition.mapTile`: resident, protection and
+  Mara steps carry their authored tile; a live `destination` tile wins.
+- Compass strip: `tracked` pip is a gold wedge that never drops off (behind
+  you it holds the nearer edge); its caption ("title · N tiles ▶") is a
+  separate row under the strip. The strip's ahead tick must stay its last
+  child — `field.css` styles it with `:last-child`.
+- Verified with `tmp/quest-compass/shot.mjs` (vite dev + GPU Chrome): from
+  Elaris, pinned `mara-find` reads "A Smith Far from Home · 481 tiles".
+  2,029 unit tests and the typecheck pass. Phone viewport not yet looked at.
+- Next: Phase 2 (Go buttons, gather targets, a test that every open quest
+  has a target or a Go action).
+
+## Menu simplified: six groups, quest log cleanup, badges — December 14, 2026 (deployed)
+
+Deployed to Hosting on 2026-12-14 as `index-D5-MlNWA.js` (SHA-256
+`672FDDA4EF869B3E5F299E85CC641D3AFFBDBF3A08DF5D176BEE3B630A39200B`); the
+live entry matches dist and sw.js precaches it. Hosting only, whole working
+tree. The quest log and badges are committed (`463656b`); the six-group menu
+and Codex's in-progress townsfolk/district art went out uncommitted.
+
+- Quest log (`src/ui/progressionGuide.ts`): rewards waiting first, the
+  current quest as one large card, then only the next step of each
+  questline. Later steps, paused, failed and completed quests fold into
+  closed sections. A fresh game had listed 241 open quests.
+- Gold attention badges on Quests (rewards), Character (attribute points)
+  and Blueprints (claims); groups and the Menu button show the sum.
+- Menu: 15 tabs became six sidebar groups (`MENU_GROUPS` in
+  `src/ui/inventoryPanel.ts`): Bag (Items, Character), Make (Craft, Build,
+  Blueprints), Magic, Journal (Quests, Rebuild Elaris, Codex, Shelter,
+  Supply Run, Garden), Companions (Creatures, Paddock), Settings. Pages are
+  pill sub-tabs; `openTab(id)` is unchanged. E2E opens pages through
+  `openMenuTab` in `tests/e2e/menu.ts`.
+- 2,022 unit tests and the typecheck pass. 13 e2e specs (building,
+  craftCosts, facilityInteract) fail identically on the pre-change commit.
+- Next ideas shown to the user, not yet approved: hide tabs until relevant,
+  open Menu where attention is, Collect all, resident story progress,
+  Codex completion. Phone check of the new menu pending.
+
 ## Dialogue and quest text rewrite — December 13, 2026 (deployed)
 
 Live on Firebase Hosting. Hosting only, whole working tree, no commit. Save

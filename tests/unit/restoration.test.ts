@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
 import { createOpeningChapter } from '../../src/content/onboarding';
 import { MARA_CHAPTER_STEPS, MARA_OLD_FORGE, MARA_REFUGE, MARA_STAGES } from '../../src/content/restoration';
+import { RUINS_ARRIVAL_DONE } from '../../src/content/ruinsArrival';
 import { townBuildingsInArea } from '../../src/content/townBuildings';
 import { migrateToCurrent, SaveValidationError } from '../../src/persistence/migrations';
 import { NpcDialogueController } from '../../src/presentation/npcDialogue';
@@ -58,6 +59,9 @@ describe('Mara’s restoration chapter', () => {
     expect(questViews(state).some((quest) => quest.id.startsWith('mara-'))).toBe(false);
     expect(performMaraAction(state, 'accept').ok).toBe(false);
     state.player.level = 8;
+    // The first walk through the ruins leads (ruinsArrival.test.ts); Mara follows it.
+    expect(activeQuest(state)?.id).toBe('ruins-arrival-nell');
+    state.ruinsArrival.step = RUINS_ARRIVAL_DONE;
     expect(activeQuest(state)?.id).toBe('mara-find');
     travel(state, MARA_REFUGE);
     reconcileQuestProgress(state);

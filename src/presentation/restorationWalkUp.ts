@@ -6,7 +6,10 @@ import {
   companionVictoryCount, nearbyMaraWorksite, protectionChapterStep, residentChapterStepAt, withinRestorationTarget, type RestorationAction,
 } from '../simulation/restoration';
 import { PROTECTION_CHAPTERS } from '../content/elarisProtections';
+import { nearbyRuinsArrivalStep } from '../simulation/ruinsArrival';
 import type { GameState } from '../simulation/state';
+import { questChallenge, questChallengeSummary } from '../content/questChallenges';
+import { missingMeans, questChallengeWon } from '../simulation/questChallenges';
 import { canAffordCost, stockedCostText as rawCostText } from '../ui/costs';
 
 /** Cornerstone is the save id; players know it as Elarium. */
@@ -26,6 +29,8 @@ export interface RestorationWalkUp {
   /** Carried/required costs ("4/10 stone + 1/1 cornerstone"), or why it cannot happen yet. */
   readonly detail: string;
   readonly ready: boolean;
+  /** Set when the step is a timed challenge: the button opens its intro instead of acting. */
+  readonly challengeId?: string;
 }
 
 function civicLay(state: GameState, id: CivicBuildingId, label: string, action: RestorationAction): RestorationWalkUp {
@@ -48,6 +53,8 @@ function unfinished(state: GameState, id: CivicBuildingId, keeper: string, actio
 /** The walk-up offer at the worksite beside the player, or null when there is none (charter stones need a choice). */
 export function restorationWalkUp(state: GameState): RestorationWalkUp | null {
   if (state.pendingRespawn) return null;
+  const arrival = nearbyRuinsArrivalStep(state);
+  if (arrival) return { action: { ruins: state.ruinsArrival.step }, label: arrival.action, detail: arrival.target.label, ready: true };
   if (nearbyMaraWorksite(state)) {
     const stage = state.restoration.maraStage;
     const forgeStands = isCivicRebuilt(state, 'weaponsmith');
@@ -72,6 +79,15 @@ export function restorationWalkUp(state: GameState): RestorationWalkUp | null {
     const progress = state.restoration.residents[chapter.id];
     if (step.challenge && (progress.challengeWinsAtStart === null || companionVictoryCount(state) <= progress.challengeWinsAtStart)) {
       return { action, label, detail: 'Win one new companion battle first', ready: false };
+    }
+    if (step.trial && !questChallengeWon(state, step.trial)) {
+      const challenge = questChallenge(step.trial);
+      if (challenge) {
+        const running = state.questChallenges.active?.id === step.trial;
+        const missing = running ? null : missingMeans(state, challenge);
+        return { action, label: running ? 'Challenge underway' : 'Start challenge', challengeId: step.trial,
+          detail: running ? challenge.goalText : missing ?? questChallengeSummary(challenge), ready: !running && !missing };
+      }
     }
     const civic = civicBuildingForChapter(chapter.id);
     if (civic && step.id === 'return' && !isCivicRebuilt(state, civic.id)) return unfinished(state, civic.id, chapter.name, action, label);

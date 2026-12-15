@@ -1,3 +1,4 @@
+import { isModifierPageId } from './modifierPages';
 import type { ResourceAmounts } from './buildingParts';
 import { isSpellScrollId } from './spells';
 import type { MasterySpellId } from './spellPaths';
@@ -17,7 +18,7 @@ export type GlyphRecipeId = `${GlyphId}-glyph`;
 export interface GlyphDefinition {
   readonly id: GlyphId;
   readonly label: string;
-  readonly summary: string;
+  /** Shipped cost; the live one is `gameBalance.glyphs[id].cost`. Its text is `glyphSummary`. */
   readonly cost: ResourceAmounts;
   /** Spells the glyph does something for; the spellbook offers it only there. */
   readonly fits: readonly MasterySpellId[];
@@ -27,23 +28,23 @@ const DAMAGE_SPELLS: readonly MasterySpellId[] = ['lightning', 'chain-lightning'
 
 export const GLYPHS: Readonly<Record<GlyphId, GlyphDefinition>> = {
   siphon: {
-    id: 'siphon', label: 'Siphon', summary: '+2 MP back for every enemy the spell defeats',
+    id: 'siphon', label: 'Siphon',
     cost: { 'arcane-dust': 3, 'mistmoth-scale': 1 }, fits: DAMAGE_SPELLS,
   },
   ward: {
-    id: 'ward', label: 'Ward', summary: 'Casting shields you for half a second · at most once every 3 seconds',
+    id: 'ward', label: 'Ward',
     cost: { 'arcane-dust': 2, 'craghopper-shell': 2 }, fits: ['chain-lightning', 'flame-nova', 'meteor'],
   },
   blood: {
-    id: 'blood', label: 'Blood', summary: 'Short of MP, pay the rest in HP at 2 HP each · never below 1 HP',
+    id: 'blood', label: 'Blood',
     cost: { 'arcane-dust': 2, 'boar-tusk': 2 }, fits: ['lightning', 'chain-lightning', 'flame-nova', 'meteor', 'shield'],
   },
   quiet: {
-    id: 'quiet', label: 'Quiet', summary: 'Hits never anger wild creatures',
+    id: 'quiet', label: 'Quiet',
     cost: { 'arcane-dust': 2, 'snarlfox-pelt': 2 }, fits: DAMAGE_SPELLS,
   },
   reach: {
-    id: 'reach', label: 'Reach', summary: '25% more range',
+    id: 'reach', label: 'Reach',
     cost: { 'arcane-dust': 2, lens: 1, 'quillfinch-quill': 1 }, fits: ['lightning', 'chain-lightning', 'fireball', 'meteor'],
   },
 };
@@ -82,6 +83,59 @@ export const ECHO_FITS: Readonly<Record<GlyphId, readonly MasterySpellId[]>> = {
   reach: ['lightning', 'chain-lightning', 'fireball', 'meteor'],
 };
 
+/*
+ * Live glyph tuning (Admin → Global Values → Glyphs). The constants above are
+ * the shipped defaults; the simulation and the spellbook read this record, so
+ * every number a glyph or its echo uses, and each glyph's cost, can be tuned
+ * and published without a deploy. What a glyph does, and which spells it fits,
+ * stays in code.
+ */
+export interface GlyphBalance {
+  siphon: { cost: Record<string, number>; manaPerDefeat: number; echoManaPerDefeat: number };
+  ward: { cost: Record<string, number>; shieldTicks: number; rearmTicks: number; echoShieldTicks: number; echoRearmTicks: number };
+  blood: { cost: Record<string, number>; hpPerMp: number; echoHpPerMp: number; echoMaxMp: number };
+  quiet: { cost: Record<string, number>; echoMinTiles: number };
+  reach: { cost: Record<string, number>; rangeBps: number; echoRangeBps: number };
+}
+export function createDefaultGlyphBalance(): GlyphBalance {
+  const cost = (glyph: GlyphId) => ({ ...GLYPHS[glyph].cost }) as Record<string, number>;
+  return {
+    siphon: { cost: cost('siphon'), manaPerDefeat: SIPHON_MANA_PER_DEFEAT, echoManaPerDefeat: ECHO_SIPHON_MANA_PER_DEFEAT },
+    ward: { cost: cost('ward'), shieldTicks: WARD_SHIELD_TICKS, rearmTicks: WARD_REARM_TICKS, echoShieldTicks: ECHO_WARD_SHIELD_TICKS, echoRearmTicks: ECHO_WARD_REARM_TICKS },
+    blood: { cost: cost('blood'), hpPerMp: BLOOD_HP_PER_MP, echoHpPerMp: ECHO_BLOOD_HP_PER_MP, echoMaxMp: ECHO_BLOOD_MAX_MP },
+    quiet: { cost: cost('quiet'), echoMinTiles: ECHO_QUIET_MIN_TILES },
+    reach: { cost: cost('reach'), rangeBps: REACH_RANGE_BPS, echoRangeBps: ECHO_REACH_RANGE_BPS },
+  };
+}
+/** Ticks as the player reads them: "0.5 s", "3 s". */
+function glyphSeconds(ticks: number): string {
+  return `${Math.round(ticks / 6) / 10} s`;
+}
+function morePercent(bps: number): string {
+  const percent = Math.round((bps - 10_000) / 10) / 10;
+  return percent >= 0 ? `${percent}% more range` : `${-percent}% less range`;
+}
+/** A glyph's rule with its live numbers. */
+export function glyphSummary(balance: GlyphBalance, glyph: GlyphId): string {
+  switch (glyph) {
+    case 'siphon': return `+${balance.siphon.manaPerDefeat} MP back for every enemy the spell defeats`;
+    case 'ward': return `Casting shields you for ${glyphSeconds(balance.ward.shieldTicks)} · at most once every ${glyphSeconds(balance.ward.rearmTicks)}`;
+    case 'blood': return `Short of MP, pay the rest in HP at ${balance.blood.hpPerMp} HP each · never below 1 HP`;
+    case 'quiet': return 'Hits never anger wild creatures';
+    case 'reach': return morePercent(balance.reach.rangeBps);
+  }
+}
+/** A signature colour's echo with its live numbers. */
+export function echoSummary(balance: GlyphBalance, glyph: GlyphId): string {
+  switch (glyph) {
+    case 'siphon': return `Echo of Siphon: +${balance.siphon.echoManaPerDefeat} MP back for every enemy the spell defeats`;
+    case 'ward': return `Echo of Ward: casting shields you for ${glyphSeconds(balance.ward.echoShieldTicks)} · at most once every ${glyphSeconds(balance.ward.echoRearmTicks)}`;
+    case 'blood': return `Echo of Blood: up to ${balance.blood.echoMaxMp} MP short, pay the rest at ${balance.blood.echoHpPerMp} HP each`;
+    case 'quiet': return `Echo of Quiet: hits don't anger wild creatures more than ${balance.quiet.echoMinTiles} tiles away`;
+    case 'reach': return `Echo of Reach: ${morePercent(balance.reach.echoRangeBps)}`;
+  }
+}
+
 export function isGlyphId(id: string): id is GlyphId {
   return Object.prototype.hasOwnProperty.call(GLYPHS, id);
 }
@@ -96,7 +150,7 @@ export function glyphForRecipe(id: GlyphRecipeId): GlyphId {
  * fetched by an expedition or handed out by a fallback pool.
  */
 export function isFoundOnlyMagicPaper(id: string): boolean {
-  return isSpellScrollId(id) || isGlyphRecipeId(id);
+  return isSpellScrollId(id) || isGlyphRecipeId(id) || isModifierPageId(id);
 }
 
 /**
@@ -111,21 +165,20 @@ export interface SignatureTint {
   readonly color: number;
   /** Shown while locked. */
   readonly unlock: string;
-  /** The glyph this colour echoes. */
+  /** The glyph this colour echoes; its text is `echoSummary(balance, echo)`. */
   readonly echo: GlyphId;
-  readonly echoSummary: string;
 }
 export const SIGNATURE_TINTS: Readonly<Record<SignatureTintId, SignatureTint>> = {
   verdant: { id: 'verdant', label: 'Verdant', color: 0x7ee07a, unlock: 'Defeat the Earth Temple guardian',
-    echo: 'ward', echoSummary: 'Echo of Ward: casting shields you for a fifth of a second · at most once every 6 seconds' },
+    echo: 'ward' },
   ember: { id: 'ember', label: 'Ember', color: 0xff5a1f, unlock: 'Defeat the Fire Temple guardian',
-    echo: 'blood', echoSummary: 'Echo of Blood: up to 2 MP short, pay the rest at 3 HP each' },
+    echo: 'blood' },
   frost: { id: 'frost', label: 'Frost', color: 0x8fd8ff, unlock: 'Defeat the Water Temple guardian',
-    echo: 'quiet', echoSummary: 'Echo of Quiet: hits don\'t anger wild creatures more than 4 tiles away' },
+    echo: 'quiet' },
   storm: { id: 'storm', label: 'Storm', color: 0xc9a6ff, unlock: 'Defeat the Air Temple guardian',
-    echo: 'reach', echoSummary: 'Echo of Reach: 10% more range' },
+    echo: 'reach' },
   gilded: { id: 'gilded', label: 'Gilded', color: 0xffd24a, unlock: 'Bring any spell to Rank III',
-    echo: 'siphon', echoSummary: 'Echo of Siphon: +1 MP back for every enemy the spell defeats' },
+    echo: 'siphon' },
 };
 export const SIGNATURE_TINT_IDS = Object.keys(SIGNATURE_TINTS) as SignatureTintId[];
 export function isSignatureTintId(id: string): id is SignatureTintId {

@@ -101,6 +101,11 @@ export const SPELL_COLORS: Readonly<Record<AreaSpellId, number>> = {
   meteor: 0xff6a2a,
 };
 
+export const CAST_COLORS = {
+  ...SPELL_COLORS, lightning: 0xb8edff, fireball: 0xff7518, shield: 0x8fcfff,
+  levitation: 0xcfe8ff, gale: 0xb2f7e6,
+} as const;
+
 /**
  * Spell scrolls (magic-and-tools-plan.md, Phase 3): found paper that rides the
  * carried-blueprint pipeline (bag slot, raider heat, ground drops, death

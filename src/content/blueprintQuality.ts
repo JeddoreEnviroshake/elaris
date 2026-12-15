@@ -74,6 +74,12 @@ const QUALITY_BY_ID: Readonly<Partial<Record<BlueprintItemId, BlueprintQuality>>
   'chain-lightning-scroll': 'rare', 'flame-nova-scroll': 'rare', 'meteor-scroll': 'epic',
   // Glyph recipes: Rare, except Blood, which bends the rules most.
   'siphon-glyph': 'rare', 'ward-glyph': 'rare', 'quiet-glyph': 'rare', 'reach-glyph': 'rare', 'blood-glyph': 'epic',
+  // Modifier pages: Rare, except the ones that multiply a cast (Chain, Fork, Linger, Cluster, Echo, Carry).
+  'pierce-rune': 'rare', 'ricochet-rune': 'rare', 'stun-rune': 'rare', 'knockback-rune': 'rare', 'burst-rune': 'rare',
+  'fire-rune': 'rare', 'frost-rune': 'rare', 'storm-rune': 'rare', 'rapid-rune': 'rare',
+  'earth-rune': 'rare', 'water-rune': 'rare', 'air-rune': 'rare', 'mine-rune': 'rare',
+  'cluster-rune': 'epic', 'echo-rune': 'epic', 'carry-rune': 'epic',
+  'chain-rune': 'epic', 'fork-rune': 'epic', 'linger-rune': 'epic',
 
   // Legendary — the logistics endgame and the two things that answer a siege.
   warehouse: 'legendary', 'logistics-hub': 'legendary',

@@ -18,6 +18,10 @@ import { cameraOrientationFromTenths, type ElarisCameraOrientation } from './thr
 import { LocalWorlds, type LocalWorld } from './persistence/localWorlds';
 import { worldDatabaseName } from './persistence/IndexedDbSaveRepository';
 import { SessionMenu } from './ui/sessionMenu';
+import { startInputModality } from './ui/inputModality';
+
+// Desktop key badges follow whichever input was used last.
+startInputModality();
 
 /**
  * Menu-first boot. The local directory adopts the old save before listing
@@ -194,6 +198,21 @@ async function startWorld(world: LocalWorld | null, fresh = false): Promise<void
       const scene = game.scene.getScene('world') as WorldScene | null;
       scene?.handle3DWorldPointer(worldX, worldY, intent, clientX, clientY, wallHeight, project);
     });
+    // Desktop: click the world to capture the mouse; left click acts, right click casts.
+    renderer3d.setMouseLookHandlers(
+      () => {
+        const scene = game.scene.getScene('world') as WorldScene | null;
+        return !!scene?.scene.isActive() && scene.mouseCaptureAllowed();
+      },
+      (intent) => {
+        const scene = game.scene.getScene('world') as WorldScene | null;
+        if (scene?.scene.isActive()) scene.handleMouseButton(intent);
+      },
+      (captured) => {
+        const scene = game.scene.getScene('world') as WorldScene | null;
+        if (scene?.scene.isActive()) scene.handleMouseCaptureChange(captured);
+      },
+    );
 
     // --- orientation-change scale correction ---
     // Mobile browsers (notably iOS Safari) report stale viewport dimensions for a

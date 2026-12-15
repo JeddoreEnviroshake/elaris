@@ -93,6 +93,7 @@ const BUILD_DESCRIPTIONS: Readonly<Record<BuildableId, string>> = {
   'woodlot-planter': 'Grows renewable wood wherever its footprint is open.',
   'war-table': 'Plans the defence of your base. Unlocks Turrets and reports the coming raid.',
   turret: 'Shoots the Hollow during a raid. Load it with arrows to keep it firing.',
+  'practice-dummy': 'Takes every spell, arrow and status and shows the numbers. It never falls and never counts toward a rank.',
 };
 
 export function describeBuildable(id: BuildableId): string {

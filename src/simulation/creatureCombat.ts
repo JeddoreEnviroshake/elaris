@@ -15,7 +15,7 @@ import { solidBoundaryBetween } from './buildingCollision';
 import { beginPlayerDefeat, type PlayerDefeatResult } from './survivalCycle';
 import type { GameState, WildCreatureState } from './state';
 import { isHeldInPlace } from './tameChance';
-import { isSpellStunned } from './spellStatus';
+import { isSpellStunned, spellMoveStep, spellWeakenedDamage } from './spellStatus';
 import { BOSS_CROSS_HALF_WIDTH_PX, BOSS_CROSS_REACH_PX, BOSS_FROST_INNER_PX, BOSS_FROST_OUTER_PX, BOSS_SLAM_RADIUS_PX, dungeonBossFor, dungeonForInstance, dungeonPathClear, inDungeonBossArena, type DungeonBoss } from '../content/dungeons';
 
 /**
@@ -402,7 +402,9 @@ function contactAttack(
   creature.nextAttackTick = state.tick + definition.encounter.attackIntervalTicks;
   // The encounter's contact formula, moved intact: armour shaves the hit, but a
   // connected hit always costs at least a point.
-  const damage = Math.max(1, definition.encounter.attackPower - defensePower(state));
+  // A blinded creature (Steam) swings at nothing.
+  const dealt = spellWeakenedDamage(state, 'creature', creature.id, definition.encounter.attackPower);
+  const damage = dealt > 0 ? Math.max(1, dealt - defensePower(state)) : 0;
   if (!magicShieldActive(state)) state.player.hp = Math.max(0, state.player.hp - damage);
   if (state.player.hp > 0) return { changed: true };
   // Cleared so a stale start tick cannot bill the defeated player for exposure
@@ -430,6 +432,9 @@ function stepCreature(
   speedPxPerTick: number,
   target: { x: number; y: number },
 ): boolean {
+  // Root, chill or a shove in progress (spellStatus.ts).
+  speedPxPerTick = spellMoveStep(state, 'creature', creature.id, speedPxPerTick);
+  if (speedPxPerTick <= 0) return false;
   const dx = target.x - creature.x;
   const dy = target.y - creature.y;
   const horizontal = Math.abs(dx) >= Math.abs(dy);

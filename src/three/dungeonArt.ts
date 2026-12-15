@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BOSS_CROSS_HALF_WIDTH_PX, BOSS_CROSS_REACH_PX, BOSS_FROST_INNER_PX, BOSS_FROST_OUTER_PX, BOSS_SLAM_RADIUS_PX, SOUTHWATCH_VAULT, dungeonFloorAt, type DungeonBoss, type DungeonDefinition } from '../content/dungeons';
+import { undergroundVault } from './undergroundVault';
 import { CraftGeometry } from './craftGeometry';
 import { TILE_SIZE } from '../config/platform';
 import { BREAKER_CHARGE_HALF_WIDTH_PX } from '../simulation/enemyWindup';
@@ -65,6 +66,7 @@ export function buildDungeonInterior(dungeon: DungeonDefinition): THREE.Group {
   const floor = new CraftGeometry();
   const walls = new CraftGeometry();
   const lights = new CraftGeometry();
+  const perimeter: { x: number; z: number }[] = [];
   const masonry = dungeon.style !== 'cave';
   const crypt = dungeon.style === 'crypt';
   const bastion = dungeon.style === 'bastion';
@@ -86,6 +88,7 @@ export function buildDungeonInterior(dungeon: DungeonDefinition): THREE.Group {
         }
       } else if (dungeonFloorAt(dungeon, tileX - 1, tileY) || dungeonFloorAt(dungeon, tileX + 1, tileY)
         || dungeonFloorAt(dungeon, tileX, tileY - 1) || dungeonFloorAt(dungeon, tileX, tileY + 1)) {
+        perimeter.push({ x: position[0], z: position[1] });
         if (masonry) {
           walls.box([position[0], 1.13, position[1]], [.95, 2.26, .95], crypt || bastion ? stones[variant < 6 ? 0 : 1] : (variant < 6 ? 0x5d544e : 0x6f6358));
           for (const band of [.28, 1.08, 1.93, 2.22]) {
@@ -111,6 +114,7 @@ export function buildDungeonInterior(dungeon: DungeonDefinition): THREE.Group {
       }
     }
   }
+  root.add(undergroundVault(dungeon.style, perimeter));
   for (const mesh of floor.finish(root, 'dungeon.floor')) mesh.receiveShadow = true;
   walls.finish(root, 'dungeon.walls');
   for (const mesh of lights.finish(root, 'dungeon.lights')) {

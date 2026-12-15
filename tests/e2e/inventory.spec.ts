@@ -174,13 +174,13 @@ test('bag panel shows the slot grid and stays exclusive with craft and build', a
   await page.getByRole('button', { name: 'Menu' }).click();
   await expect(page.locator('.elaris-bag-capacity')).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Quests', exact: true }).click();
+  await openMenuTab(page, 'Quests');
   await expect(page.getByRole('tabpanel', { name: 'Quests', exact: true })).toBeVisible();
-  await expect(page.getByText(/\d+\/\d+ complete/)).toBeVisible();
+  await expect(page.locator('[data-quest-summary]')).toHaveText(/^\d+ done$|rewards? waiting$/);
   await expect(page.locator('.elaris-quest-objective')).not.toBeEmpty();
 
   // Panels are mutually exclusive in both directions.
-  await page.getByRole('tab', { name: 'Craft', exact: true }).click();
+  await openMenuTab(page, 'Craft');
   await expect(page.getByText('Handcraft')).toBeVisible();
   await expect(page.locator('.elaris-bag-capacity')).toBeHidden();
   await page.getByRole('tab', { name: 'Bag', exact: true }).click();

@@ -246,7 +246,7 @@ describe('click-to-open crafting facility interaction', () => {
 });
 
 describe('character menu', () => {
-  it('opens the Character tab when the XP bar is clicked', () => {
+  it('opens the Stats tab when the XP bar is clicked', () => {
     const state = createInitialState(123);
     const noop = (): void => {};
     const actions: GameplayHudActions = {
@@ -306,27 +306,20 @@ describe('character menu', () => {
     };
 
     const hud = new GameplayHud(document.body, state, actions);
-    const stats = document.querySelector('[aria-label="Maximum stats and attributes"]')!;
-    const labels = Array.from(stats.children).map((stat) => stat.getAttribute('aria-label'));
-
-    expect(labels).toHaveLength(12);
-    expect(labels).toEqual(expect.arrayContaining([
+    const labels = Array.from(document.querySelector('[aria-label="Stats"]')!.children)
+      .map((stat) => stat.getAttribute('aria-label') ?? '');
+    // One list: Ark's names, Mana under Stamina; the retired stats are gone.
+    expect(labels).toEqual([
+      expect.stringContaining('Health, attribute 3. Health 130'),
+      expect.stringContaining('Stamina, attribute 2. Stamina 120'),
+      expect.stringContaining('Mana, attribute 2. Mana 50'),
+      expect.stringContaining('Weight, attribute 2. Weight 104'),
       // The weapon is the base and the attribute is the bonus, so the sheet
       // shows the part the attribute owns rather than a total that would be
       // wrong the moment the player equipped something else.
-      expect.stringContaining('Strength, attribute 2. Melee Damage +4'),
-      expect.stringContaining('Dexterity, attribute 3. Ranged Damage +6'),
-      expect.stringContaining('Magic, attribute 4. Magic Damage +8'),
-      expect.stringContaining(`Speed, attribute 2. Walk Speed ${state.gameBalance.characterDefaults.walkSpeed + 20} px/s`),
-      expect.stringContaining('Health, attribute 3. Health 130'),
-      // A quarter a second per point, on top of the base rate for that vital.
-      expect.stringContaining('Health Regeneration, attribute 1. Health Regen 0.25 HP/s'),
-      expect.stringContaining('Stamina, attribute 2. Stamina 120'),
-      expect.stringContaining('Stamina Regeneration, attribute 1. Stamina Regen 5.25 SP/s'),
-      expect.stringContaining('Carry Weight, attribute 2. Carry Weight 104'),
-      expect.stringContaining('Mana, attribute 2. Mana 50'),
-      expect.stringContaining('Mana Regeneration, attribute 1. Mana Regen 2.25 MP/s'),
-    ]));
+      expect.stringContaining('Melee Damage, attribute 2. Melee Damage +4'),
+      expect.stringContaining(`Movement Speed, attribute 2. Walk Speed ${state.gameBalance.characterDefaults.walkSpeed + 20} px/s`),
+    ]);
     expect(document.querySelector('[aria-label="Character stats"]')!.textContent).not.toContain('Unlock points');
 
     hud.destroy();
@@ -521,7 +514,7 @@ describe('player XP bar', () => {
     expect(bar.textContent).toBe('XP75/150');
     expect(bar.getAttribute('aria-valuenow')).toBe('75');
     expect(bar.getAttribute('aria-valuemax')).toBe('150');
-    expect(bar.getAttribute('aria-label')).toBe('Level 2 experience 75 of 150 · open Character');
+    expect(bar.getAttribute('aria-label')).toBe('Level 2 experience 75 of 150 · open Stats');
     expect(fill.style.width).toBe('50%');
     expect(bar.classList.contains('elaris-xp-points-ready')).toBe(false);
 
@@ -532,12 +525,12 @@ describe('player XP bar', () => {
     expect(bar.style.display).toBe('flex');
     expect(bar.classList.contains('elaris-xp-points-ready')).toBe(true);
     expect(bar.dataset.unspentAttributePoints).toBe('2');
-    expect(bar.title).toBe('2 attribute points ready to spend · opens Character');
+    expect(bar.title).toBe('2 attribute points ready to spend · opens Stats');
 
     state.player.attributePoints = 0;
     hud.refresh(null);
     expect(bar.classList.contains('elaris-xp-points-ready')).toBe(false);
-    expect(bar.title).toBe('Opens Character');
+    expect(bar.title).toBe('Opens Stats');
     hud.destroy();
   });
 });

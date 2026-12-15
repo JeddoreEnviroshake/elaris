@@ -61,3 +61,34 @@ for (const [width, height] of [[844, 390], [390, 844], [568, 320], [1280, 720]] 
     await expect(quest).toContainText('A Nook of Your Own');
   });
 }
+
+test('a desktop player collects with G and an ignored banner folds to a chip', async ({ page }, info) => {
+  test.skip(Boolean(info.project.use.hasTouch), 'desktop keys only');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.addInitScript(() => localStorage.setItem('elaris.testViewMode', 'first-person'));
+  await openApp(page, 'graphics=performance', 90000);
+  await waitForDebugHandles(page);
+  const quest = page.getByTestId('quest-complete-banner');
+  await page.evaluate(async () => {
+    const world = (globalThis as any).__game.scene.getScene('world');
+    const { reconcileQuestProgress } = await import('/src/simulation/progression.ts' as string);
+    world.state.resourcesCollected.fiber = 5;
+    world.state.highestAreaTierEver = 4;
+    reconcileQuestProgress(world.state);
+    world.refreshHudNow();
+  });
+  // Keyboard input marks a desktop player; the card then names the key.
+  await page.keyboard.press('Shift');
+  await page.keyboard.press('Shift');
+  await expect(quest).toBeVisible();
+  await expect(quest.locator('[data-kbm-only]')).toHaveText('G Collect');
+  await expect(quest.locator('[data-touch-only]')).toBeHidden();
+  await expect(quest).toHaveClass(/elaris-quest-folded/, { timeout: 9000 });
+  await expect(quest.locator('[data-reward-detail]')).toBeHidden();
+  const coins = await page.evaluate(() => (globalThis as any).__game.scene.getScene('world').state.coins);
+  await page.keyboard.press('g');
+  await expect.poll(() => page.evaluate(() => (globalThis as any).__game.scene.getScene('world').state.coins)).toBe(coins + 1);
+  // The next reward in the queue arrives as a full card again.
+  await expect(quest).toContainText('A Nook of Your Own', { timeout: 4000 });
+  await expect(quest).not.toHaveClass(/elaris-quest-folded/);
+});

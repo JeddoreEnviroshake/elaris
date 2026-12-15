@@ -1,4 +1,4 @@
-import { EQUIPMENT, EQUIPMENT_SLOTS, type EquipmentSlot } from '../content/equipment';
+import { EQUIPMENT, EQUIPMENT_BONUS_KEYS, EQUIPMENT_CRAFT_RESOURCES, EQUIPMENT_RECIPES, EQUIPMENT_SLOTS, type EquipmentSlot } from '../content/equipment';
 import { createResidentChapters, RESIDENT_CHAPTERS } from '../content/residentRestoration';
 import { createElementalTempleState, TEMPLE_IDS, templeDefinition } from '../content/temples';
 import { initialPartState } from '../simulation/templeParts';
@@ -12,10 +12,11 @@ import { REGIONAL_IDENTITIES } from '../content/regions';
 import { CREATURE_DEFINITIONS, MAX_ACTIVE_FOLLOWERS, MAX_CREATURE_ROSTER, creatureDefinition, isSpeciesId } from '../content/creatures';
 import { RAIDER_KIND_IDS, isRaiderKindId, raiderDefinition } from '../content/raiders';
 import { companionAbility, isCompanionAbilityId, signatureCompanionAbility } from '../content/companionAbilities';
+import { BOW_DRAW_MAX_RANK } from '../content/economy';
 import type { PortableSave } from './types';
 import { SAVE_VERSION } from './types';
 import {
-  BAG_ITEM_IDS, createDefaultGameBalance, DANGER_PHASE_SECONDS, RESOURCE_BALANCE, RESOURCE_NODE_KINDS, RESOURCE_STACK_SIZE,
+  BAG_ITEM_IDS, createDefaultGameBalance, DANGER_PHASE_SECONDS, HEALTH_TRICKLE_HUNDREDTHS, RESOURCE_BALANCE, RESOURCE_NODE_KINDS, RESOURCE_STACK_SIZE,
   STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, WALL_MATERIAL_IDS, upgradeDrifterTiming,
 } from '../config/balance';
 import { DANGER_THREAT_IDS } from '../content/dangerThreats';
@@ -38,12 +39,14 @@ import { MAX_FACILITY_LEVEL, isLeveledFacilityId } from '../content/facilityLeve
 import { storageSlotsForLevel } from '../simulation/facilityLevels';
 import { createRestorationState, MARA_STAGES } from '../content/restoration';
 import { ELARIS_LAST_SAFE_LEVEL } from '../simulation/elarisFall';
+import { RUINS_ARRIVAL_DONE } from '../content/ruinsArrival';
 import type { BuildingState } from '../simulation/state';
 import { protectSilverfallProperty, reconcileSilverfall } from '../simulation/silverfall';
 import { reconcileWildernessGeography } from '../simulation/wildernessMigration';
 import { createNpcConsequencesState } from '../simulation/state';
 import { NPC_VITALS } from '../simulation/npcCombat';
 import { FISH_DEFINITIONS, FISH_IDS } from '../content/fish';
+import { QUEST_CHALLENGE_IDS } from '../content/questChallenges';
 import { TOWN_SUPPLY_IDS } from '../content/townSupplies';
 import {
   CHARTER_DISTRICT_IDS, CHARTER_PLEDGE_TARGET, CIVIC_BUILDINGS, CIVIC_BUILDING_IDS, civicBuildingTotalLays, createCivicProgressState,
@@ -55,8 +58,17 @@ import { PROTECTION_CHAPTERS, createProtectionChapters } from '../content/elaris
 const PROTECTION_CIVIC_IDS = PROTECTION_CHAPTERS.map(chapter => chapter.civicId);
 import { MAGIC_ABILITY_IDS, MAGIC_LOADOUT_SLOTS } from '../simulation/magicStatus';
 import { AREA_SPELL_IDS, SPELL_SCROLL_FOR, isAreaSpell } from '../content/spells';
+import { SPELL_STATUS_KINDS } from '../simulation/spellStatus';
 import { SPELL_MASTERY, isMasterySpell } from '../content/spellPaths';
-import { GLYPH_STASH_CAP, SPELL_NAME_PATTERN, isGlyphId, isSignatureTintId } from '../content/glyphs';
+import { GLYPHS, GLYPH_IDS, GLYPH_STASH_CAP, REATTUNE_COINS_PER_PATH, SPELL_NAME_PATTERN, isGlyphId, isSignatureTintId } from '../content/glyphs';
+import { MASTERWORK_IDS, isMasterworkId, parseCombo } from '../content/masterworks';
+import { MAX_WANDS, MAX_WAND_CHARGES, WAND_BALANCE_KEYS, WAND_CHARGE_KEYS, WAND_MODIFIER_COUNT, WAND_SPELLS, wandModifiers } from '../content/wands';
+import { GRIMOIRE_MAX_COMBOS, GRIMOIRE_MAX_COUNT } from '../simulation/grimoire';
+import {
+  CORE_MODIFIER_IDS, ELEMENT_MODIFIERS, MAX_LINGER_ZONES, MAX_SPELL_MINES, MODIFIER_NUMBERS, MODIFIER_POSITIVE_KEYS, PATH_TO_MODIFIER, SPELL_MODIFIER_IDS, isSpellModifierId, modifierDefinition, type SpellModifierId,
+} from '../content/spellModifiers';
+import { SPELL_ELEMENTS } from '../simulation/spellPacket';
+import { SPELL_MAX_RANK } from '../content/spellPaths';
 import { HIGHLAND_TRIAL_AREA } from '../content/highlandFormations';
 import { isStillwaterCausewayArea, STILLWATER_CAUSEWAY } from '../content/stillwaterCauseway';
 import { SOUTHWATCH_BREAKER, SOUTHWATCH_VAULT } from '../content/dungeons';
@@ -73,6 +85,55 @@ import { createSouthwatchBreaker } from '../simulation/areas';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Spell modifiers (spell-modifiers-plan.md, Phase 3): paths, glyphs and Chain Lightning become modifiers.
+  // Their numbers join Admin → Global Values as `gameBalance.modifiers`, at the shipped values.
+  // Phase 6 adds an empty Grimoire and wand belt, with the Masterwork and wand numbers.
+  149: raw => {
+    const state = migrateSpellModifiers(asRecord(raw['state']));
+    const balance = asRecord(state['gameBalance']);
+    return { ...raw, state: { ...state, gameBalance: { ...balance,
+      modifiers: isRecord(balance['modifiers']) ? balance['modifiers'] : createDefaultGameBalance().modifiers,
+      masterworks: isRecord(balance['masterworks']) ? balance['masterworks'] : createDefaultGameBalance().masterworks,
+      wands: isRecord(balance['wands']) ? balance['wands'] : createDefaultGameBalance().wands,
+    } }, meta: { ...asRecord(raw['meta']), saveVersion: 150, contentVersion: 120 } };
+  },
+  // Equipment bonuses and glyph numbers became tunable Global Values: the save's
+  // balance gains the shipped tables, so nothing plays differently.
+  148: raw => {
+    const state = asRecord(raw['state']);
+    const balance = asRecord(state['gameBalance']);
+    const defaults = createDefaultGameBalance();
+    return { ...raw, state: { ...state, gameBalance: { ...balance,
+      equipment: isRecord(balance['equipment']) ? balance['equipment'] : defaults.equipment,
+      glyphs: isRecord(balance['glyphs']) ? balance['glyphs'] : defaults.glyphs,
+    } }, meta: { ...asRecord(raw['meta']), saveVersion: 149, contentVersion: 119 } };
+  },
+  // The first return to the Ruins of Elaris (content/ruinsArrival.ts): saves that
+  // already began rebuilding skip the walk-through; everyone else starts at Nell.
+  147: raw => {
+    const state = asRecord(raw['state']);
+    const restoration = asRecord(state['restoration']);
+    const begun = restoration['maraStage'] !== 'unmet'
+      || Object.values(asRecord(restoration['residents'])).some(progress => Number(asRecord(progress)['step']) > 0)
+      || Object.values(asRecord(restoration['protections'])).some(progress => Number(asRecord(progress)['step']) > 0);
+    return { ...raw, state: { ...state, ruinsArrival: { step: begun ? RUINS_ARRIVAL_DONE : 0 } },
+      meta: { ...asRecord(raw['meta']), saveVersion: 148, contentVersion: 118 } };
+  },
+  // Crafted cloth equipment: six new definition ids; nothing in a save changes.
+  146: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 147, contentVersion: 117 } }),
+  // Ark-style stats: the regeneration attributes retired, so health gains a
+  // small out-of-combat base trickle where it had none. Spent points stay put.
+  145: raw => {
+    const state = asRecord(raw['state']);
+    const balance = asRecord(state['gameBalance']);
+    const defaults = asRecord(balance['characterDefaults']);
+    return { ...raw, state: { ...state, gameBalance: { ...balance, characterDefaults: {
+      ...defaults, hpRegenBaseHundredths: defaults['hpRegenBaseHundredths'] === 0 ? HEALTH_TRICKLE_HUNDREDTHS : defaults['hpRegenBaseHundredths'],
+    } } }, meta: { ...asRecord(raw['meta']), saveVersion: 146, contentVersion: 116 } };
+  },
+  // Timed quest challenges (quest-clarity-plan.md, Phase 5): none running, none won.
+  144: raw => ({ ...raw, state: { ...asRecord(raw['state']), questChallenges: { active: null, won: [], lastResult: null } },
+    meta: { ...asRecord(raw['meta']), saveVersion: 145, contentVersion: 115 } }),
   // Lyra's finale appends two steps; the previous ending is now the worksite step.
   143: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 144, contentVersion: 114 } }),
   // The backtrack secrets (elemental-temples-plan.md, step 8b): Earth, Fire and
@@ -1601,7 +1662,7 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
-  // v54 â†’ v55: species worksites add Stone Yard output and Cart Dock links.
+  // v54 → v55: species worksites add Stone Yard output and Cart Dock links.
   // New facilities get explicit finite/edge-trigger state; all prior entities
   // are retained verbatim because these definitions did not exist in v54.
   54: (raw) => {
@@ -2844,6 +2905,8 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   }
   validateOpeningChapter(state);
   validateFishing(state['fishing']);
+  validateQuestChallenges(state['questChallenges']);
+  validateRuinsArrival(state['ruinsArrival']);
   if (state['dangerExposureStartedAtTick'] !== null) {
     requireNonNegativeInteger(state, 'dangerExposureStartedAtTick');
     if ((state['dangerExposureStartedAtTick'] as number) > (state['tick'] as number)) {
@@ -3344,7 +3407,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       if (arrow['originHeight'] !== undefined && !Number.isSafeInteger(arrow['originHeight'])) throw new SaveValidationError('invalid player arrow originHeight');
       const homing = arrow['homing'];
       if (homing !== undefined && (!isRecord(homing) || typeof homing['id'] !== 'string'
-        || !['raider', 'creature', 'resource', 'npc'].includes(homing['kind'] as string)
+        || !['raider', 'creature', 'resource', 'npc', 'dummy'].includes(homing['kind'] as string)
         || (homing['kind'] === 'npc' && !isNpcId(homing['id'])))) throw new SaveValidationError('invalid player arrow homing');
       for (const field of ['id', 'originX', 'originY', 'x', 'y', 'height', 'dx', 'dy', 'slope', 'distance', 'range', 'damage']) {
         if (!Number.isSafeInteger(arrow[field])) throw new SaveValidationError('invalid player arrow ' + field);
@@ -3354,6 +3417,14 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
         || (arrow['distance'] as number) < 0 || (arrow['damage'] as number) < 0
         || Math.abs(arrow['dx'] as number) > 1000 || Math.abs(arrow['dy'] as number) > 1000
         || Math.abs(arrow['slope'] as number) > 1733) throw new SaveValidationError('invalid player arrow bounds');
+      if (arrow['payload'] !== undefined) {
+        if (arrow['kind'] === undefined) throw new SaveValidationError('invalid player arrow payload');
+        validatePacketPayload(arrow['payload']);
+      }
+      const hitIds = arrow['hitIds'];
+      if (hitIds !== undefined && (!Array.isArray(hitIds) || hitIds.length > 32 || hitIds.some(id => typeof id !== 'string'))) {
+        throw new SaveValidationError('invalid player arrow hitIds');
+      }
       arrowIds.add(arrow['id'] as number);
     }
   }
@@ -3455,6 +3526,10 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     requireNonNegativeInteger(tool, 'durabilityRank');
     if ((tool['powerRank'] as number) > 2 || (tool['speedRank'] as number) > 2 || (tool['durabilityRank'] as number) > 2) {
       throw new SaveValidationError('tool upgrade rank exceeds world Weaponsmith limit');
+    }
+    if (tool['drawRank'] !== undefined) {
+      requireNonNegativeInteger(tool, 'drawRank');
+      if ((tool['drawRank'] as number) > BOW_DRAW_MAX_RANK) throw new SaveValidationError('bow Draw rank exceeds its limit');
     }
     if ((tool['durability'] as number) > (tool['maxDurability'] as number)) {
       throw new SaveValidationError('tool durability exceeds maxDurability');
@@ -3666,6 +3741,36 @@ function validateGameBalance(raw: unknown): void {
       requireNonNegativeInteger(spell, key);
     }
   }
+
+  const equipmentBalance = asRecord(balance['equipment']);
+  for (const definition of EQUIPMENT) {
+    const tuning = asRecord(equipmentBalance[definition.id]);
+    const bonuses = asRecord(tuning['bonuses']);
+    for (const key of EQUIPMENT_BONUS_KEYS) {
+      if (!Number.isSafeInteger(bonuses[key])) throw new SaveValidationError(`invalid equipment bonus ${definition.id}.${key}`);
+    }
+    if (EQUIPMENT_RECIPES.some(recipe => recipe.equipmentId === definition.id)) {
+      const craftCost = asRecord(tuning['craftCost']);
+      for (const resource of EQUIPMENT_CRAFT_RESOURCES) requireNonNegativeInteger(craftCost, resource);
+    }
+  }
+  const glyphBalance = asRecord(balance['glyphs']);
+  for (const id of GLYPH_IDS) {
+    const tuning = asRecord(glyphBalance[id]);
+    const cost = asRecord(tuning['cost']);
+    for (const resource of Object.keys(GLYPHS[id].cost)) requireNonNegativeInteger(cost, resource);
+    for (const [key, value] of Object.entries(tuning)) if (key !== 'cost' && !Number.isSafeInteger(value)) throw new SaveValidationError(`invalid glyph value ${id}.${key}`);
+  }
+
+  const modifierBalance = asRecord(balance['modifiers']);
+  for (const id of CORE_MODIFIER_IDS) {
+    const tuning = asRecord(modifierBalance[id]);
+    for (const key of [...Object.keys(MODIFIER_NUMBERS[id]), 'manaBps']) requireNonNegativeInteger(tuning, key);
+    for (const key of MODIFIER_POSITIVE_KEYS[id]) requirePositiveInteger(tuning, key);
+  }
+  for (const id of MASTERWORK_IDS) requireNonNegativeInteger(asRecord(balance['masterworks']), id);
+  for (const key of WAND_BALANCE_KEYS) requireNonNegativeInteger(asRecord(balance['wands']), key);
+  for (const key of WAND_CHARGE_KEYS) requirePositiveInteger(asRecord(balance['wands']), key);
 
   const world = asRecord(balance['world']);
   for (const key of ['levelBandTiles', 'maxEnemyLevel']) requirePositiveInteger(world, key);
@@ -3934,6 +4039,44 @@ function validateTownServices(raw: unknown): void {
 }
 
 /** Fishing Phase 1: the cast counter, the active cast and the journal. */
+const QUEST_CHALLENGE_FAILURES = new Set(['time', 'left-area', 'defeated', 'collapsed', 'left-ring', 'wrong-means']);
+
+function validateRuinsArrival(raw: unknown): void {
+  const arrival = asRecord(raw);
+  const step = arrival['step'];
+  if (!Number.isInteger(step) || (step as number) < 0 || (step as number) > RUINS_ARRIVAL_DONE) throw new SaveValidationError('invalid ruinsArrival step');
+}
+
+function validateQuestChallenges(raw: unknown): void {
+  const challenges = asRecord(raw);
+  const known = new Set(QUEST_CHALLENGE_IDS);
+  const won = challenges['won'];
+  if (!Array.isArray(won) || won.some((id) => !known.has(String(id))) || new Set(won).size !== won.length) {
+    throw new SaveValidationError('invalid questChallenges won');
+  }
+  const active = challenges['active'];
+  if (active !== null) {
+    if (!isRecord(active) || !known.has(String(active['id'])) || typeof active['areaKey'] !== 'string'
+      || !Array.isArray(active['raiderIds']) || active['raiderIds'].some((id) => typeof id !== 'string')) {
+      throw new SaveValidationError('invalid questChallenges active');
+    }
+    for (const key of ['startTick', 'endTick', 'gatheredAtStart']) requireNonNegativeInteger(active, key);
+    const kills = active['kills'];
+    if (kills !== undefined && (!Array.isArray(kills) || kills.some((source) => typeof source !== 'string'))) {
+      throw new SaveValidationError('invalid questChallenges kills');
+    }
+    if ((active['endTick'] as number) < (active['startTick'] as number)) throw new SaveValidationError('invalid questChallenges timer');
+  }
+  const result = challenges['lastResult'];
+  if (result !== null) {
+    if (!isRecord(result) || !known.has(String(result['id'])) || !['won', 'failed'].includes(String(result['outcome']))
+      || typeof result['seen'] !== 'boolean'
+      || (result['outcome'] === 'failed' ? !QUEST_CHALLENGE_FAILURES.has(String(result['failure'])) : result['failure'] !== null)) {
+      throw new SaveValidationError('invalid questChallenges lastResult');
+    }
+  }
+}
+
 function validateFishing(raw: unknown): void {
   const fishing = asRecord(raw);
   requireNonNegativeInteger(fishing, 'castIndex');
@@ -4292,6 +4435,7 @@ function validateResourceCounter(value: unknown, label: string): void {
 
 const MAGIC_IDS: ReadonlySet<string> = new Set(MAGIC_ABILITY_IDS);
 const TEMPLE_ID_SET: ReadonlySet<string> = new Set(TEMPLE_IDS);
+const SPELL_STATUS_KIND_SET: ReadonlySet<string> = new Set(SPELL_STATUS_KINDS);
 
 /** Burns, stuns and pending ground spells: bounded lists of whole numbers. */
 function validateSpellField(field: unknown): void {
@@ -4300,13 +4444,224 @@ function validateSpellField(field: unknown): void {
     || field['effects'].length > 256 || field['impacts'].length > 64) throw new SaveValidationError('invalid spell field');
   requireNonNegativeInteger(field, 'nextId');
   for (const effect of field['effects'] as unknown[]) {
-    if (!isRecord(effect) || (effect['target'] !== 'raider' && effect['target'] !== 'creature')
-      || (effect['kind'] !== 'burn' && effect['kind'] !== 'stun') || typeof effect['id'] !== 'string') throw new SaveValidationError('invalid spell effect');
+    if (!isRecord(effect) || !['raider', 'creature', 'dummy'].includes(effect['target'] as string)
+      || typeof effect['kind'] !== 'string' || !SPELL_STATUS_KIND_SET.has(effect['kind']) || typeof effect['id'] !== 'string') throw new SaveValidationError('invalid spell effect');
     for (const key of ['untilTick', 'nextTick', 'damage']) requireNonNegativeInteger(effect, key);
+    // Shoves carry a signed whole-pixel step; nothing else does.
+    for (const key of ['dx', 'dy']) {
+      const value = effect[key];
+      if (value !== undefined && (effect['kind'] !== 'shove' || !Number.isSafeInteger(value) || Math.abs(value as number) > 4096)) {
+        throw new SaveValidationError('invalid spell effect');
+      }
+    }
   }
   for (const impact of field['impacts'] as unknown[]) {
-    if (!isRecord(impact) || typeof impact['spell'] !== 'string' || !isAreaSpell(impact['spell'])) throw new SaveValidationError('invalid spell impact');
+    // A Cluster bomblet may come from any damage spell and always carries its payload.
+    const bomblet = isRecord(impact) && impact['cluster'] !== undefined;
+    if (!isRecord(impact) || typeof impact['spell'] !== 'string' || !(bomblet ? PACKET_SPELL_SET.has(impact['spell']) : isAreaSpell(impact['spell']))
+      || (bomblet && (impact['cluster'] !== true || impact['payload'] === undefined))) throw new SaveValidationError('invalid spell impact');
     for (const key of ['id', 'x', 'y', 'castAtTick', 'landsAtTick', 'radiusPx', 'damage']) requireNonNegativeInteger(impact, key);
+    if (impact['payload'] !== undefined) validatePacketPayload(impact['payload']);
+  }
+  const casts = field['casts'];
+  if (casts !== undefined) {
+    if (!Array.isArray(casts) || casts.length === 0 || casts.length > 16) throw new SaveValidationError('invalid spell casts');
+    for (const cast of casts as unknown[]) {
+      if (!isRecord(cast) || (cast['from'] !== 'echo' && cast['from'] !== 'carry') || typeof cast['spell'] !== 'string'
+        || !PACKET_SPELL_SET.has(cast['spell'])) throw new SaveValidationError('invalid spell cast');
+      for (const key of ['id', 'atTick', 'x', 'y']) requireNonNegativeInteger(cast, key);
+      for (const key of ['aimX', 'aimY', 'pitch']) {
+        if (!Number.isSafeInteger(cast[key]) || Math.abs(cast[key] as number) > 1000) throw new SaveValidationError('invalid spell cast');
+      }
+      if (cast['hp'] !== undefined) requirePositiveInteger(cast, 'hp');
+      validateComboField(cast);
+      const skip = cast['skip'];
+      if (skip !== undefined && (!Array.isArray(skip) || skip.length === 0 || skip.length > 16 || skip.some(key => typeof key !== 'string'))) {
+        throw new SaveValidationError('invalid spell cast');
+      }
+    }
+  }
+  const mines = field['mines'];
+  if (mines !== undefined) {
+    if (!Array.isArray(mines) || mines.length === 0 || mines.length > MAX_SPELL_MINES) throw new SaveValidationError('invalid spell mines');
+    for (const mine of mines as unknown[]) {
+      if (!isRecord(mine) || typeof mine['spell'] !== 'string' || !PACKET_SPELL_SET.has(mine['spell'])) throw new SaveValidationError('invalid spell mine');
+      for (const key of ['id', 'x', 'y', 'armTick', 'untilTick']) requireNonNegativeInteger(mine, key);
+      requirePositiveInteger(mine, 'radiusPx');
+      if (mine['hp'] !== undefined) requirePositiveInteger(mine, 'hp');
+      validateComboField(mine);
+    }
+  }
+  const zones = field['zones'];
+  if (zones !== undefined) {
+    if (!Array.isArray(zones) || zones.length === 0 || zones.length > MAX_LINGER_ZONES) throw new SaveValidationError('invalid spell zones');
+    for (const zone of zones as unknown[]) {
+      if (!isRecord(zone)) throw new SaveValidationError('invalid spell zone');
+      for (const key of ['id', 'x', 'y', 'radiusPx', 'damage', 'nextTick', 'untilTick']) requireNonNegativeInteger(zone, key);
+      requirePositiveInteger(zone, 'pulseTicks');
+      if (zone['reaction'] !== undefined && zone['reaction'] !== 'steam') throw new SaveValidationError('invalid spell zone reaction');
+      validatePacketPayload(zone['payload']);
+    }
+  }
+}
+
+/**
+ * Save 150 (spell-modifiers-plan.md): mastery paths are retired, glyphs are
+ * modifiers learned once, and Chain Lightning is Bolt with Chain and Storm.
+ * - Each picked path that lives on as a modifier is learned and slotted; every
+ *   other pick refunds the re-attune price.
+ * - Every glyph the player knew, held or had socketed is learned and slotted
+ *   where it was socketed. The stash is emptied.
+ * - Chain Lightning leaves the spellbook: Bolt is learned (taking its rune-bar
+ *   slot when Bolt was not on the bar), Bolt keeps the higher of the two
+ *   ranks, and Chain then Storm take Bolt's free slots.
+ */
+export function migrateSpellModifiers(state: Record<string, unknown>): Record<string, unknown> {
+  const mastery: Record<string, Record<string, unknown>> = Object.fromEntries(Object.entries(asRecord(state['spellMastery']))
+    .map(([spell, entry]) => [spell, { ...asRecord(entry) }]));
+  const unlockedItems = Array.isArray(state['unlockedItemIds']) ? state['unlockedItemIds'] as string[] : [];
+  const learned = new Set<string>();
+  for (const glyph of GLYPH_IDS) if (unlockedItems.includes(`${glyph}-glyph`)) learned.add(glyph);
+  for (const [glyph, count] of Object.entries(asRecord(state['glyphStash']))) if (isGlyphId(glyph) && Number(count) > 0) learned.add(glyph);
+  let refund = 0;
+  const reachedRank = (spell: string, uses: number) => isMasterySpell(spell)
+    ? 1 + (uses >= SPELL_MASTERY[spell].rankUses[0] ? 1 : 0) + (uses >= SPELL_MASTERY[spell].rankUses[1] ? 1 : 0) : 1;
+  const slots = new Map<string, string[]>();
+  for (const [spell, entry] of Object.entries(mastery)) {
+    if (!isMasterySpell(spell)) continue;
+    const wanted: string[] = [];
+    const paths = Array.isArray(entry['paths']) ? entry['paths'] as number[] : [];
+    paths.forEach((choice, index) => {
+      const option = SPELL_MASTERY[spell].ranks[index]?.[choice];
+      const modifier = option ? PATH_TO_MODIFIER[spell]?.[option.id] : undefined;
+      if (modifier) { learned.add(modifier); wanted.push(modifier); } else refund += REATTUNE_COINS_PER_PATH;
+    });
+    const glyphs = Array.isArray(entry['glyphs']) ? (entry['glyphs'] as string[]).filter(isGlyphId) : [];
+    for (const glyph of glyphs) { learned.add(glyph); wanted.push(glyph); }
+    slots.set(spell, wanted);
+    entry['paths'] = [];
+    delete entry['glyphs'];
+  }
+  let unlocked = Array.isArray(state['unlockedMagic']) ? [...state['unlockedMagic'] as string[]] : [];
+  let equipped = Array.isArray(state['equippedMagic']) ? [...state['equippedMagic'] as string[]] : [];
+  if (unlocked.includes('chain-lightning')) {
+    learned.add('chain'); learned.add('storm');
+    if (!unlocked.includes('lightning')) unlocked.push('lightning');
+    equipped = equipped.includes('lightning') ? equipped.filter(id => id !== 'chain-lightning')
+      : equipped.map(id => id === 'chain-lightning' ? 'lightning' : id);
+    const bolt = mastery['lightning'] ?? { uses: 0, paths: [] };
+    const chain = mastery['chain-lightning'];
+    bolt['uses'] = Math.min(SPELL_MASTERY.lightning.rankUses[1], Math.max(Number(bolt['uses'] ?? 0), Number(chain?.['uses'] ?? 0)));
+    mastery['lightning'] = bolt;
+    slots.set('lightning', ['chain', ...(slots.get('lightning') ?? []), 'storm', ...(slots.get('chain-lightning') ?? [])]);
+  }
+  unlocked = unlocked.filter(id => id !== 'chain-lightning');
+  equipped = equipped.filter(id => id !== 'chain-lightning');
+  delete mastery['chain-lightning'];
+  for (const [spell, wanted] of slots) {
+    const entry = mastery[spell];
+    if (!entry || !isMasterySpell(spell)) continue;
+    const rank = reachedRank(spell, Number(entry['uses'] ?? 0));
+    const kept: string[] = [];
+    for (const id of wanted) {
+      if (kept.length >= rank || kept.includes(id) || !isSpellModifierId(id) || !modifierDefinition(id).fits.includes(spell)) continue;
+      if (ELEMENT_MODIFIERS.has(id) && kept.some(other => ELEMENT_MODIFIERS.has(other as SpellModifierId))) continue;
+      kept.push(id);
+    }
+    if (kept.length) entry['modifiers'] = kept; else delete entry['modifiers'];
+  }
+  const order = MAGIC_ABILITY_IDS as readonly string[];
+  return { ...state, spellMastery: mastery, glyphStash: {},
+    learnedModifiers: SPELL_MODIFIER_IDS.filter(id => learned.has(id)),
+    grimoire: { combos: {}, masterworks: [] }, wands: [], drawnWandId: null, wandsFound: 0,
+    unlockedMagic: unlocked.sort((a, b) => order.indexOf(a) - order.indexOf(b)), equippedMagic: equipped,
+    coins: Number(state['coins'] ?? 0) + refund };
+}
+
+/** Modifiers learned for good: unique, known ids. */
+function validateLearnedModifiers(raw: unknown): void {
+  if (!Array.isArray(raw) || raw.some(id => typeof id !== 'string' || !isSpellModifierId(id)) || new Set(raw).size !== raw.length) {
+    throw new SaveValidationError('invalid learned modifiers');
+  }
+}
+
+/** Combo pages (canonical keys, two counts each) and the Masterworks found. */
+function validateGrimoire(raw: unknown): void {
+  const fail = () => { throw new SaveValidationError('invalid grimoire'); };
+  if (!isRecord(raw) || !isRecord(raw['combos']) || !Array.isArray(raw['masterworks'])) return fail();
+  const pages = Object.entries(raw['combos']);
+  if (pages.length > GRIMOIRE_MAX_COMBOS) fail();
+  for (const [key, page] of pages) {
+    if (!parseCombo(key) || !Array.isArray(page) || page.length !== 2
+      || page.some(count => !Number.isSafeInteger(count) || count < 0 || count > GRIMOIRE_MAX_COUNT)) fail();
+  }
+  if (!raw['masterworks'].every(isMasterworkId) || new Set(raw['masterworks']).size !== raw['masterworks'].length) fail();
+}
+
+/** The wand belt: known spells and modifiers that fit, whole charges, and a drawn wand that is on it. */
+function validateWands(state: Record<string, unknown>): void {
+  const fail = () => { throw new SaveValidationError('invalid wands'); };
+  const wands = state['wands'];
+  requireNonNegativeInteger(state, 'wandsFound');
+  if (!Array.isArray(wands) || wands.length > MAX_WANDS) return fail();
+  for (const wand of wands as unknown[]) {
+    if (!isRecord(wand) || typeof wand['id'] !== 'string') return fail();
+    const spell = WAND_SPELLS.find(id => id === wand['spell']);
+    const modifiers = wand['modifiers'];
+    if (!spell || !Array.isArray(modifiers) || modifiers.length !== WAND_MODIFIER_COUNT || new Set(modifiers).size !== modifiers.length
+      || modifiers.some(id => !wandModifiers(spell).includes(id)) || modifiers.filter(id => ELEMENT_MODIFIERS.has(id)).length > 1) return fail();
+    requirePositiveInteger(wand, 'charges');
+    if ((wand['charges'] as number) > MAX_WAND_CHARGES) fail();
+  }
+  if (new Set(wands.map(wand => (wand as Record<string, unknown>)['id'])).size !== wands.length) fail();
+  if (state['drawnWandId'] !== null && !wands.some(wand => (wand as Record<string, unknown>)['id'] === state['drawnWandId'])) fail();
+}
+
+/** A combo key on something in flight: canonical, and for the spell that carries it. */
+function validateComboField(record: Record<string, unknown>): void {
+  if (record['combo'] !== undefined && (typeof record['combo'] !== 'string' || parseCombo(record['combo'])?.spell !== record['spell'])) {
+    throw new SaveValidationError('invalid spell combo');
+  }
+}
+
+const PACKET_SPELL_SET: ReadonlySet<string> = new Set(['lightning', 'fireball', ...AREA_SPELL_IDS]);
+const PACKET_EFFECT_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  burn: ['damage', 'pulses'], stun: ['ticks'], 'heal-caster': ['hp'], chill: ['ticks'], root: ['ticks'], soak: ['ticks'],
+  shock: ['ticks'], mark: ['ticks'], weaken: ['ticks'], stagger: ['ticks'], blind: ['ticks'], knockback: ['px'], pull: ['px'],
+};
+/** What a projectile, meteor or zone carries from its cast: bounded whole numbers only. */
+function validatePacketPayload(raw: unknown): void {
+  const fail = () => { throw new SaveValidationError('invalid spell payload'); };
+  if (!isRecord(raw) || typeof raw['spell'] !== 'string' || !PACKET_SPELL_SET.has(raw['spell'])
+    || typeof raw['element'] !== 'string' || !(SPELL_ELEMENTS as readonly string[]).includes(raw['element'])) fail();
+  const record = raw as Record<string, unknown>;
+  const bounded = (value: unknown, max: number) => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= max;
+  if (!bounded(record['damageBps'], 1_000_000) || (record['damageBps'] as number) < 1) fail();
+  const onHit = record['onHit'];
+  if (!Array.isArray(onHit) || onHit.length > 16) fail();
+  for (const effect of onHit as unknown[]) {
+    if (!isRecord(effect) || typeof effect['kind'] !== 'string') fail();
+    const fields = PACKET_EFFECT_FIELDS[(effect as Record<string, unknown>)['kind'] as string];
+    if (!fields || Object.keys(effect as object).length !== fields.length + 1
+      || fields.some(field => !bounded((effect as Record<string, unknown>)[field], 100_000))) fail();
+  }
+  const parts: Readonly<Record<string, readonly string[]>> = {
+    chain: ['hops', 'radiusPx', 'falloffBps'], arc: ['radiusPx', 'damageBps'], burst: ['radiusPx', 'damageBps'],
+    linger: ['ticks', 'pulseTicks', 'radiusPx', 'damageBps'], cluster: ['count', 'radiusPx', 'spreadPx', 'damageBps', 'delayTicks'],
+  };
+  for (const [part, fields] of Object.entries(parts)) {
+    const value = record[part];
+    if (value !== undefined && (!isRecord(value) || fields.some(field => !bounded(value[field], 100_000)))) fail();
+  }
+  if (isRecord(record['linger']) && (record['linger']['pulseTicks'] as number) < 1) fail();
+  validateComboField(record);
+  if (record['masterwork'] !== undefined && !isMasterworkId(record['masterwork'])) fail();
+  const carry = record['carry'];
+  if (isRecord(carry)) validateComboField(carry);
+  if (carry !== undefined && (!isRecord(carry) || typeof carry['spell'] !== 'string' || !PACKET_SPELL_SET.has(carry['spell'])
+    || (carry['hp'] !== undefined && (!bounded(carry['hp'], 1_000_000) || (carry['hp'] as number) < 1)))) fail();
+  for (const counter of ['pierce', 'bounces']) {
+    if (record[counter] !== undefined && (!bounded(record[counter], 16) || (record[counter] as number) < 1)) fail();
   }
 }
 
@@ -4324,10 +4679,13 @@ function validateSpellMastery(raw: unknown): void {
       || paths.some((choice, index) => !Number.isInteger(choice) || choice < 0 || choice >= definition.ranks[index]!.length)) {
       throw new SaveValidationError('invalid spell paths');
     }
-    const glyphs = entry['glyphs'];
-    if (glyphs !== undefined && (!Array.isArray(glyphs) || glyphs.length === 0 || glyphs.length > reached
-      || glyphs.some(glyph => typeof glyph !== 'string' || !isGlyphId(glyph)) || new Set(glyphs).size !== glyphs.length)) {
-      throw new SaveValidationError('invalid spell glyphs');
+    // Slotted modifiers: unique, known, at most one per rank and one element.
+    if (entry['glyphs'] !== undefined) throw new SaveValidationError('invalid spell glyphs');
+    const modifiers = entry['modifiers'];
+    if (modifiers !== undefined && (!Array.isArray(modifiers) || modifiers.length === 0 || modifiers.length > SPELL_MAX_RANK
+      || modifiers.some(id => typeof id !== 'string' || !isSpellModifierId(id)) || new Set(modifiers).size !== modifiers.length
+      || modifiers.filter(id => ELEMENT_MODIFIERS.has(id as SpellModifierId)).length > 1)) {
+      throw new SaveValidationError('invalid spell modifiers');
     }
     if (entry['tint'] !== undefined && (typeof entry['tint'] !== 'string' || !isSignatureTintId(entry['tint']))) throw new SaveValidationError('invalid spell tint');
     if (entry['name'] !== undefined && (typeof entry['name'] !== 'string' || !SPELL_NAME_PATTERN.test(entry['name']))) throw new SaveValidationError('invalid spell name');
@@ -4354,6 +4712,9 @@ function validateElementalTemples(state: Record<string, unknown>): void {
   validateSpellField(state['spellField']);
   validateSpellMastery(state['spellMastery']);
   validateGlyphStash(state['glyphStash']);
+  validateLearnedModifiers(state['learnedModifiers']);
+  validateGrimoire(state['grimoire']);
+  validateWands(state);
   const temples = state['elementalTemples'];
   if (!isRecord(temples) || typeof temples['fadeNoticePending'] !== 'boolean') throw new SaveValidationError('invalid elemental temples');
   requireNonNegativeInteger(temples, 'lyraStep');

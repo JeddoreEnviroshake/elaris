@@ -18,6 +18,7 @@ import {
   TOOL_DROP_TTL_TICKS,
   gatherNearest,
   repairTool,
+  repairBrokenToolOnUse,
   selectCompanionAbility,
   setBattleCompanion,
   setCreatureRole,
@@ -364,6 +365,35 @@ describe('gathering and crafting vertical slice', () => {
     expect(state.inventory.wood).toBe(0);
     expect(equipTool(state, pick.instanceId)).toMatchObject({ ok: true });
     expect(state.equippedToolId).toBe(pick.instanceId);
+  });
+
+  it('equipping a broken tool repairs it from the bag, or lists what the repair still needs', () => {
+    const state = createInitialState(123);
+    state.inventory.wood = 5;
+    state.unlockedItemIds.push('wooden-pick');
+    expect(craftWoodenPick(state).ok).toBe(true);
+    const pick = state.tools[0]!;
+    pick.durability = 0;
+    state.equippedToolId = null;
+    state.inventory.wood = 1;
+
+    expect(equipTool(state, pick.instanceId)).toMatchObject({
+      ok: false, message: 'Wooden Pick is broken. Repair needs 1/3 wood. Collect 2 wood more.',
+    });
+    expect(state.equippedToolId).toBeNull();
+    expect(state.inventory.wood).toBe(1);
+    expect(repairBrokenToolOnUse(state, pick)).toMatchObject({ ok: false });
+
+    state.inventory.wood = 4;
+    expect(equipTool(state, pick.instanceId)).toMatchObject({
+      ok: true, critical: true, message: 'Repaired Wooden Pick with 3 wood and equipped it',
+    });
+    expect(pick.durability).toBe(pick.maxDurability);
+    expect(state.equippedToolId).toBe(pick.instanceId);
+    expect(state.inventory.wood).toBe(1);
+    expect(state.repairsMade).toBe(1);
+    // A sound tool is left alone.
+    expect(repairBrokenToolOnUse(state, pick)).toBeNull();
   });
 
   it('drops the equipped tool whole, unequips it, and picks the same instance back up', () => {

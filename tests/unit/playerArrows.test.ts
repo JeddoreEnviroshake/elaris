@@ -252,16 +252,16 @@ describe('Bolt', () => {
     expect(playerArrows(state)).toHaveLength(0);
   });
 
-  it('hits only the first body and includes the Magic attribute bonus', () => {
+  it('hits only the first body, and points left in the retired Magic stat add nothing', () => {
     const state = world(); state.player.attributes.magic = 3;
     const first = raider(state, TILE_SIZE * 2);
     const second = raider(state, TILE_SIZE * 3);
     fireLightningBolt(state, { x: 1, y: 0 });
     expect(first.hp).toBe(100);
     run(state, 10);
-    expect(first.hp).toBe(93); expect(second.hp).toBe(100);
+    expect(first.hp).toBe(99); expect(second.hp).toBe(100);
     expect(state.tools[0]!.durability).toBe(120);
-    expect(takePlayerArrowHits(state)).toEqual([expect.objectContaining({ damage: 7, projectileKind: 'lightning' })]);
+    expect(takePlayerArrowHits(state)).toEqual([expect.objectContaining({ damage: 1, projectileKind: 'lightning' })]);
   });
 
   it('expires at three tiles without the bow gravity or overrun, and uses its own aiming range', () => {
@@ -376,32 +376,32 @@ it('a disabled lightning target relationship passes through to an enabled target
 
 
 describe('damage progression and target multipliers', () => {
-  it.each([[10_000, 7], [15_000, 11], [20_000, 14], [2_500, 2], [0, 0]])(
-    'scales lightning including Magic by %i bps', (multiplier, expected) => {
-      const state = world(); state.player.attributes.magic = 3;
+  it.each([[10_000, 1], [15_000, 2], [20_000, 2], [2_500, 1], [0, 0]])(
+    'scales lightning by %i bps', (multiplier, expected) => {
+      const state = world();
       state.gameBalance.lightning.damageMultiplierBpsByTarget.raider = multiplier;
       const enemy = raider(state, 32);
       fireLightningBolt(state, { x: 1, y: 0 }); run(state, 8);
       expect(enemy.hp).toBe(100 - expected);
     });
 
-  it('applies Magic and a usable staff before object, structure and creature multipliers', () => {
-    const state = world(); state.player.attributes.magic = 3;
+  it('applies a usable staff before object, structure and creature multipliers', () => {
+    const state = world();
     state.tools.push({ instanceId: 'staff', definitionId: 'magic-staff', durability: 100, maxDurability: 240,
       powerRank: 0, speedRank: 0, durabilityRank: 0 });
     state.equippedToolId = 'staff';
     for (const target of ['tree', 'structure', 'creature'] as const) {
       state.gameBalance.lightning.damageMultiplierBpsByTarget[target] = 20_000;
-      expect(lightningDamage(state, target)).toBe(50);
+      expect(lightningDamage(state, target)).toBe(38);
     }
     state.tools[1]!.durability = 0;
-    expect(lightningDamage(state, 'tree')).toBe(14);
+    expect(lightningDamage(state, 'tree')).toBe(2);
     state.resourceNodes = [{ id: 'magic-tree', kind: 'tree', x: 632, y: 600, hp: 40, maxHp: 40, respawnAtTick: null }];
     fireLightningBolt(state, { x: 1, y: 0 }); run(state, 8);
-    expect(state.resourceNodes[0]!.hp).toBe(26);
+    expect(state.resourceNodes[0]!.hp).toBe(38);
   });
 
-  it('scales Dexterity on arrows by the kind of body actually hit', () => {
+  it('scales arrows by the kind of body actually hit', () => {
     const state = world(); state.player.attributes.dexterity = 3;
     const base = playerShotDamage(state, null);
     state.gameBalance.tools.bow.damageMultiplierBpsByTarget.raider = 15_000;
@@ -427,11 +427,12 @@ describe('damage progression and target multipliers', () => {
 });
 
 
-it('spending a Magic point increases the very next lightning hit', () => {
+it('Magic is retired: it takes no points and adds no lightning damage', () => {
   const state = world(); state.player.attributePoints = 1;
   const initial = lightningDamage(state, 'creature');
-  expect(spendAttributePoint(state, 'magic')).toBe(true);
-  expect(lightningDamage(state, 'creature')).toBe(initial + state.gameBalance.attributeGains.magicDamage);
+  expect(spendAttributePoint(state, 'magic')).toBe(false);
+  state.player.attributes.magic = 5;
+  expect(lightningDamage(state, 'creature')).toBe(initial);
 });
 
 it('arrows pass through a creature whose damage multiplier is disabled', () => {

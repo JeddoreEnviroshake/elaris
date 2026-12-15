@@ -1,3 +1,4 @@
+import { MODIFIER_PAGE_IDS } from '../../src/content/modifierPages';
 import { SPELL_SCROLL_IDS } from '../../src/content/spells';
 import { GLYPH_RECIPE_IDS } from '../../src/content/glyphs';
 import { describe, expect, it } from 'vitest';
@@ -14,14 +15,14 @@ import {
 describe('expanded quest catalog', () => {
   it('contains a unique quest for every permanent unlock across parallel lines', () => {
     const ids = QUEST_DEFINITIONS.map((quest) => quest.id);
-    expect(QUEST_DEFINITIONS).toHaveLength(297);
+    expect(QUEST_DEFINITIONS).toHaveLength(303);
     expect(new Set(ids).size).toBe(ids.length);
     // The unlock line covers what you place or equip and can reach by playing.
     // The handcraft consumables have quests in the crafting line instead, and
     // the variants have none at all by design: no quest can promise a recipe
     // that only exists as a blueprint someone has to find. Spell scrolls are
     // the same: found paper, never a quest reward.
-    const excluded = new Set<string>([...CONSUMABLE_BLUEPRINT_IDS, ...VARIANT_BLUEPRINT_IDS, ...SPELL_SCROLL_IDS, ...GLYPH_RECIPE_IDS]);
+    const excluded = new Set<string>([...CONSUMABLE_BLUEPRINT_IDS, ...VARIANT_BLUEPRINT_IDS, ...SPELL_SCROLL_IDS, ...GLYPH_RECIPE_IDS, ...MODIFIER_PAGE_IDS]);
     const placeableOrEquippable = BLUEPRINT_ITEM_IDS.filter((id) => !excluded.has(id));
     for (const unlockId of placeableOrEquippable) expect(ids).toContain(`unlock-${unlockId}`);
     expect(new Set(QUEST_DEFINITIONS.map((quest) => quest.category))).toEqual(new Set([

@@ -1,8 +1,9 @@
+import { buildSpellPacket, packetManaCost, type PacketSpell } from '../simulation/spellPacket';
 import { equipmentDefinition } from '../content/equipment';
 import { commissionBoardOffers } from '../presentation/commissionBoard';
 import { NpcServiceActions } from './npcServiceActions';
 import { spellCustomName } from '../simulation/spellMastery';
-import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, selectedMagic, isLevitating, magicShieldActive, levitationPayment, magicDescription, spellBalance, boltBalance } from '../simulation/magicStatus';
+import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, castingMagic, drawnWand, isLevitating, magicShieldActive, levitationPayment, magicDescription, spellBalance } from '../simulation/magicStatus';
 import { GALE, isAreaSpell } from '../content/spells';
 import { areaSpellDefinition } from '../simulation/spellAreas';
 import { lightningDamage } from '../simulation/playerArrows';
@@ -72,6 +73,7 @@ import { raiderBounty } from '../content/raiders';
 import { equippedBow, isStructureDamaged } from '../simulation/gameplayCommands';
 import { combatActionLabel, loadoutStrikeStyle, type ResolvedCombatTarget } from '../scenes/combatPresentation';
 import { VitalBarActivity, vitalBarHidden, vitalBarOpacity } from './vitalBars';
+import { setKeyHint } from './inputModality';
 
 
 /**
@@ -511,7 +513,7 @@ export class GameplayHud {
     this.xpBarValue = document.createElement('span');
     this.xpBarValue.style.whiteSpace = 'nowrap';
     this.xpBar.append(xpLabel, xpTrack, this.xpBarValue);
-    // The XP bar is the readout for everything the Character tab explains, so
+    // The XP bar is the readout for everything the Stats tab explains, so
     // tapping it is the shortest path there.
     this.xpBar.style.pointerEvents = 'auto';
     this.xpBar.style.cursor = 'pointer';
@@ -620,6 +622,7 @@ export class GameplayHud {
     this.actionButton = uiButton('Gather', () => this.actions.onAction());
     this.actionButton.setAttribute('aria-label', 'Gather');
     this.actionButton.dataset.actionButton = '';
+    setKeyHint(this.actionButton, 'E');
     // Held state, not just clicks: the bow fires and a resource keeps taking
     // swings for as long as the thumb stays down, which is what makes shooting
     // on the move and felling a tree possible without machine-gunning the
@@ -658,6 +661,7 @@ export class GameplayHud {
 
     this.magicButton = uiButton('⚡ Bolt', () => this.actions.onMagicAttack?.());
     this.magicButton.dataset.magicAttack = '';
+    setKeyHint(this.magicButton, 'RMB');
     this.magicButton.setAttribute('aria-label', 'Cast Bolt');
     this.magicButton.title = 'Bolt · 2 MP · 1 damage · short range · hold to repeat';
     this.magicButton.addEventListener('pointerdown', () => { this.magicHeld = true; });
@@ -676,6 +680,7 @@ export class GameplayHud {
 
     this.craftButton = railButton('craft', 'Craft', () => this.toggleCraft());
     this.craftButton.style.bottom = RAIL_BOTTOMS.craft;
+    setKeyHint(this.craftButton, 'C');
 
     this.creatureButton = railButton('creature', 'Creatures', () => this.toggleCreatures());
     this.creatureButton.style.bottom = RAIL_BOTTOMS.creatures;
@@ -768,7 +773,7 @@ export class GameplayHud {
     this.statsPanel.setAttribute('aria-label', 'Character stats');
     wireDisclosure(this.statsButton, this.statsPanel, 'stats-panel');
     const statsHeading = document.createElement('strong');
-    statsHeading.textContent = 'Character';
+    statsHeading.textContent = 'Stats';
     this.statsSummary = div({
       marginTop: '10px', padding: '10px 12px', borderRadius: '9px', lineHeight: '1.5',
       background: 'rgba(255,255,255,0.055)', border: '1px solid rgba(255,255,255,0.1)', opacity: '0.92',
@@ -780,7 +785,7 @@ export class GameplayHud {
       display: 'grid', gap: '8px', marginTop: '8px',
     });
     this.statsGrid.setAttribute('role', 'group');
-    this.statsGrid.setAttribute('aria-label', 'Maximum stats and attributes');
+    this.statsGrid.setAttribute('aria-label', 'Stats');
     this.attributeAllocationSummary = div({
       marginTop: '10px', color: '#ffe08a', fontSize: '12px', fontWeight: '700',
     });
@@ -793,7 +798,6 @@ export class GameplayHud {
     this.statsPanel.append(
       statsHeading,
       characterHero,
-      paletteSection('Maximum stats & attributes'),
       this.statsGrid,
       this.attributeAllocationSummary,
       this.attributeApplyButton,
@@ -1104,6 +1108,11 @@ export class GameplayHud {
     return this.actions.onClaimQuestReward(questId);
   }
 
+  /** The desktop G key: collect whatever the quest banner is showing. */
+  claimShownQuestReward(): boolean {
+    return this.questCelebration.claimShown();
+  }
+
   /** The compass shares the event/vitals stack so it flows above the timer. */
   get navigationHost(): HTMLDivElement { return this.navigationHeader; }
 
@@ -1243,7 +1252,7 @@ export class GameplayHud {
       this.creaturePanel.style.display = 'block';
       this.refreshCreatures();
     });
-    menu.registerTab('character', 'Character', this.statsPanel, () => {
+    menu.registerTab('character', 'Stats', this.statsPanel, () => {
       this.statsPanel.style.display = 'block';
       this.refreshStats();
     });
@@ -1398,13 +1407,13 @@ export class GameplayHud {
     this.xpBar.setAttribute('aria-valuemin', '0');
     this.xpBar.setAttribute('aria-valuemax', String(xpMax));
     this.xpBar.setAttribute('aria-valuenow', String(this.state.player.xp));
-    this.xpBar.setAttribute('aria-label', `Level ${this.state.player.level} experience ${this.state.player.xp} of ${xpMax} · open Character`);
+    this.xpBar.setAttribute('aria-label', `Level ${this.state.player.level} experience ${this.state.player.xp} of ${xpMax} · open Stats`);
     const hasUnspentAttributePoints = this.state.player.attributePoints > 0;
     this.xpBar.classList.toggle('elaris-xp-points-ready', hasUnspentAttributePoints);
     this.xpBar.dataset.unspentAttributePoints = String(this.state.player.attributePoints);
     this.xpBar.title = hasUnspentAttributePoints
-      ? `${this.state.player.attributePoints} attribute point${this.state.player.attributePoints === 1 ? '' : 's'} ready to spend · opens Character`
-      : 'Opens Character';
+      ? `${this.state.player.attributePoints} attribute point${this.state.player.attributePoints === 1 ? '' : 's'} ready to spend · opens Stats`
+      : 'Opens Stats';
     const xpActivity = this.vitalActivity.record('xp', this.state.player.xp, this.state.player.level, performance.now());
     const showXp = performance.now() - xpActivity <= 5000;
     this.xpBar.style.display = showXp ? 'flex' : 'none';
@@ -1657,7 +1666,7 @@ export class GameplayHud {
     if (facility.definitionId === 'stone-yard') {
       const stone = facility.producer?.bin.stone ?? 0;
       const status = div({ marginTop: '8px', fontSize: '12px', lineHeight: '1.5', opacity: '0.86' });
-      status.textContent = `Stone bin ${workerFacilityBinCount(facility)}/${workerFacilityBinCapacity(facility)} Â· assign a housed Craghopper to work here.`;
+      status.textContent = `Stone bin ${workerFacilityBinCount(facility)}/${workerFacilityBinCapacity(facility)} · assign a housed Craghopper to work here.`;
       const collect = paletteCard(uiButton(`Collect stone (${stone})`, () => this.actions.onCollectHousingBin?.(facility.id, 'stone')));
       collect.disabled = stone <= 0;
       collect.setAttribute('aria-label', 'Collect worker stone');
@@ -1668,7 +1677,7 @@ export class GameplayHud {
     const linked = facility.cartDock?.linkedStorageId ?? null;
     const assigned = this.state.ownedCreatures.find((creature) => creature.speciesId === 'glade-stag'
       && creature.role === 'work' && creature.worksiteId === facility.id);
-    status.textContent = `${assigned ? `${assigned.name} assigned` : 'No Glade Stag assigned'} Â· ${facility.cartDock?.lastTransferMessage ?? 'Choose a destination, then re-enter this work yard to unload.'}`;
+    status.textContent = `${assigned ? `${assigned.name} assigned` : 'No Glade Stag assigned'} · ${facility.cartDock?.lastTransferMessage ?? 'Choose a destination, then re-enter this work yard to unload.'}`;
     const clear = paletteCard(uiButton('Clear storage link', () => this.actions.onLinkCartDockStorage?.(facility.id, null)));
     clear.disabled = linked === null;
     const destinations = cartDockStorageCandidates(this.state).map((storage) => {
@@ -2082,26 +2091,28 @@ export class GameplayHud {
       this.target.style.display = 'none';
       return;
     }
-    const spell = boltBalance(this.state);
-    const ability = MAGIC_ABILITIES.find(entry => entry.id === selectedMagic(this.state))!;
+    const wand = drawnWand(this.state);
+    const ability = MAGIC_ABILITIES.find(entry => entry.id === castingMagic(this.state))!;
     const levitating = isLevitating(this.state);
     const shielded = magicShieldActive(this.state);
     // Spell signature: the player's own name for the spell, if they gave it one.
-    this.magicButton.firstChild!.textContent = `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : spellCustomName(this.state, ability.id) ?? ability.label}`;
+    this.magicButton.firstChild!.textContent = `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : (wand ? null : spellCustomName(this.state, ability.id)) ?? ability.label}`;
     this.magicButton.setAttribute('aria-label', ability.id === 'lightning' ? 'Cast Bolt' : `${ability.id === 'levitation' && levitating ? 'End' : 'Cast'} ${ability.label}`);
     const area = isAreaSpell(ability.id) ? areaSpellDefinition(this.state, ability.id) : null;
     const tunedSpells = spellBalance(this.state);
-    this.magicCost.textContent = ability.id === 'lightning' ? `${spell.manaCost} MP`
-      : area ? `${area.manaCost} MP`
+    // Bolt and the area spells cost what their slotted modifiers add (spell-modifiers-plan.md).
+    const packetCost = ability.id === 'lightning' || area ? wand ? buildSpellPacket(this.state, wand.spell).manaCost : packetManaCost(this.state, ability.id as PacketSpell) : 0;
+    this.magicCost.textContent = wand ? `${packetCost} MP · ${wand.charges} left` : ability.id === 'lightning' ? `${packetCost} MP`
+      : area ? `${packetCost} MP`
       : ability.id === 'fireball' ? `${this.state.player.mana} MP / DMG`
       : ability.id === 'levitation' ? `${levitating ? 'Active · ' : ''}${tunedSpells.levitation.manaPerSecond} MP/s`
       : ability.id === 'gale' ? `${GALE.manaCost} MP`
       : shielded ? `${Math.ceil(((this.state.magicShieldUntilTick ?? 0) - this.state.tick) / 60)}s left` : `${tunedSpells.shield.manaCost} MP`;
     this.magicButton.title = ability.id === 'lightning'
-      ? `Bolt · ${lightningDamage(this.state, 'creature')} damage vs creatures · ${spell.manaCost} MP · hold to repeat`
+      ? `Bolt · ${lightningDamage(this.state, 'creature')} damage vs creatures · ${packetCost} MP · hold to repeat`
       : magicDescription(this.state, ability.id);
-    const cost = ability.id === 'lightning' ? spell.manaCost : area ? area.manaCost : ability.id === 'shield' ? tunedSpells.shield.manaCost : ability.id === 'gale' ? GALE.manaCost : ability.id === 'levitation' ? levitating ? 0 : levitationPayment(this.state).mana : 1;
-    this.magicButton.disabled = !isMagicUnlocked(this.state, ability.id);
+    const cost = ability.id === 'lightning' || area ? packetCost : ability.id === 'shield' ? tunedSpells.shield.manaCost : ability.id === 'gale' ? GALE.manaCost : ability.id === 'levitation' ? levitating ? 0 : levitationPayment(this.state).mana : 1;
+    this.magicButton.disabled = !wand && !isMagicUnlocked(this.state, ability.id);
     if (this.magicButton.disabled) this.magicButton.title = MAGIC_UNLOCK_SOURCE[ability.id] ?? magicDescription(this.state, ability.id);
     this.magicButton.style.opacity = !this.magicButton.disabled && this.state.player.mana >= cost ? '1' : '0.55';
     this.actionButton.disabled = false;
@@ -2205,9 +2216,11 @@ export class GameplayHud {
       const equipped = tool.instanceId === this.state.equippedToolId;
       const definition = toolDefinition(tool.definitionId);
       label.textContent = `${definition.displayName} ${tool.durability}/${tool.maxDurability} · ${effectiveToolDamage(this.state, tool)} power · ${effectiveToolActionTicks(this.state, tool)} ticks/action · ${useCostLabel(definition.useCost)}${equipped ? ' · equipped' : ''}`;
-      const equip = uiButton('Equip', () => this.actions.onEquipTool(tool.instanceId));
+      // A broken tool's Equip repairs it first (simulation/repairBrokenToolOnUse),
+      // or answers with what the repair still needs, so it stays pressable.
+      const equip = uiButton(tool.durability <= 0 ? 'Repair & Equip' : 'Equip', () => this.actions.onEquipTool(tool.instanceId));
       equip.style.minHeight = '44px';
-      equip.disabled = equipped || tool.durability <= 0;
+      equip.disabled = equipped;
       // Repair moved to the tool's card in the Bag, where the tool itself is:
       // this list is now only the loadout question, "which one am I holding?"
       row.append(label, equip);
@@ -2227,7 +2240,7 @@ export class GameplayHud {
     this.craftButton.setAttribute('aria-expanded', 'false');
   }
 
-  /** Open the Character tab, falling back to the standalone panel pre-menu. */
+  /** Open the Stats tab, falling back to the standalone panel pre-menu. */
   private openCharacterMenu(): void {
     if (this.menu) {
       this.menu.openTab('character');
@@ -2419,7 +2432,7 @@ export class GameplayHud {
       case 'healthRegen': return [['Health Regen', `${healthRegeneration(state)} HP/s`]];
       case 'stamina': return [['Stamina', String(state.player.maxStamina)]];
       case 'staminaRegen': return [['Stamina Regen', `${staminaRegeneration(state)} SP/s`]];
-      case 'carryWeight': return [['Carry Weight', formatWeight(effectiveBagCapacityHundredths(state))]];
+      case 'carryWeight': return [['Weight', formatWeight(effectiveBagCapacityHundredths(state))]];
       case 'mana': return [['Mana', String(state.player.maxMana)]];
       case 'manaRegen': return [['Mana Regen', `${manaRegeneration(state)} MP/s`]];
     }

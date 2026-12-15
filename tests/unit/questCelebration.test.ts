@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { QuestCelebration } from '../../src/ui/questCelebration';
+import { QUEST_BANNER_FOLD_MS, QuestCelebration } from '../../src/ui/questCelebration';
 import { claimQuestReward, reconcileQuestProgress } from '../../src/simulation/progression';
 import { createInitialState } from '../../src/simulation/state';
 
+const modality = vi.hoisted(() => ({ kbm: false }));
+vi.mock('../../src/ui/inputModality', () => ({ usingMouseAndKeyboard: () => modality.kbm }));
+
 afterEach(() => {
+  modality.kbm = false;
   vi.useRealTimers();
   document.body.replaceChildren();
 });
@@ -80,6 +84,54 @@ describe('quest completion celebration', () => {
     expect(strip().style.display).toBe('none');
     celebration.setHidden(false);
     expect(strip().style.display).toBe('flex');
+
+    celebration.destroy();
+  });
+
+  it('collects on the desktop key, and not while a dialog hides the banner', () => {
+    vi.useFakeTimers();
+    const state = createInitialState(7);
+    state.resourcesCollected.fiber = 5;
+    reconcileQuestProgress(state);
+
+    const celebration = new QuestCelebration(document.body, state, (questId) => claimQuestReward(state, questId));
+    celebration.sync();
+    expect(banner().querySelector('[data-kbm-only]')?.textContent).toBe('G Collect');
+
+    celebration.setHidden(true);
+    expect(celebration.claimShown()).toBe(false);
+    expect(state.coins).toBe(0);
+    celebration.setHidden(false);
+
+    expect(celebration.claimShown()).toBe(true);
+    expect(state.coins).toBe(1);
+    expect(celebration.claimShown()).toBe(false);
+    vi.advanceTimersByTime(2_000);
+    expect(celebration.claimShown()).toBe(false);
+
+    celebration.destroy();
+  });
+
+  it('folds to a chip for a mouse-and-keyboard player who leaves it, never on touch', () => {
+    vi.useFakeTimers();
+    const state = createInitialState(7);
+    state.resourcesCollected.fiber = 5;
+    reconcileQuestProgress(state);
+
+    const celebration = new QuestCelebration(document.body, state, (questId) => claimQuestReward(state, questId));
+    celebration.sync();
+    vi.advanceTimersByTime(QUEST_BANNER_FOLD_MS + 100);
+    expect(banner().classList.contains('elaris-quest-folded')).toBe(false);
+
+    // The player picks up the mouse: the next check folds it, still claimable.
+    modality.kbm = true;
+    vi.advanceTimersByTime(QUEST_BANNER_FOLD_MS);
+    expect(banner().classList.contains('elaris-quest-folded')).toBe(true);
+    expect(strip().style.display).toBe('flex');
+
+    expect(celebration.claimShown()).toBe(true);
+    expect(banner().classList.contains('elaris-quest-folded')).toBe(false);
+    expect(state.coins).toBe(1);
 
     celebration.destroy();
   });

@@ -5,6 +5,7 @@ import { FIRE_TEMPLE_LAYOUT } from '../../content/fireTemple';
 import { WATER_TEMPLE_LAYOUT } from '../../content/waterTemple';
 import { WORLD_TILES } from '../../config/platform';
 import { templeLayoutTerrain } from '../../simulation/templeTerrain';
+import { dressChokingDeep, tintDeepStone, undergroundVault, weatherStone } from '../undergroundVault';
 import { CraftGeometry } from '../craftGeometry';
 import { tintAirTempleTile } from '../airTempleArt';
 import { createFireTempleLavaMap, tintFireTempleTile } from '../fireTempleArt';
@@ -16,7 +17,7 @@ export function createTempleShell(layout:TempleLayout):THREE.Group {
   const fire = layout === FIRE_TEMPLE_LAYOUT;
   const water = layout === WATER_TEMPLE_LAYOUT;
   const air = layout === AIR_TEMPLE_LAYOUT;
-  const tint = fire ? tintFireTempleTile : water ? tintWaterTempleTile : air ? tintAirTempleTile : undefined;
+  const tint = fire ? tintFireTempleTile : water ? tintWaterTempleTile : air ? tintAirTempleTile : tintDeepStone;
   const floorTiles:THREE.Vector3[]=[],walls:THREE.Vector3[]=[];
   for(let z=0;z<WORLD_TILES;z++)for(let x=0;x<WORLD_TILES;x++) {
     const kind=templeLayoutTerrain(layout,x,z);
@@ -24,10 +25,15 @@ export function createTempleShell(layout:TempleLayout):THREE.Group {
     else if(kind==='rock-wall' && [[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dz])=>templeLayoutTerrain(layout,x+dx!,z+dz!)!=='rock-wall'))
       walls.push(new THREE.Vector3(x+.5,0,z+.5));
   }
+  if (!air) {
+    const vault = undergroundVault(fire ? 'fire' : water ? 'water' : 'earth', walls);
+    if (!fire && !water) dressChokingDeep(vault);
+    group.add(vault);
+  }
   const floor=new CraftGeometry();
   floor.box([0,-.045,0],[1,.08,1],0x475b4b);
   floor.box([0,0,0],[.965,.035,.965],0x8b9277);
-  floor.box([-.24,.02,-.36],[.4,.004,.015],0xa0a487);
+  if (air || fire || water) floor.box([-.24,.02,-.36],[.4,.004,.015],0xa0a487);
   batch(group,floor,floorTiles,'temple.shell.floor',false,0x8b9277,tint);
   const stone=new CraftGeometry();
   stone.box([0,1.5,0],[1,3,1],0x67765f);
@@ -72,6 +78,7 @@ function batch(parent:THREE.Group,craft:CraftGeometry,positions:THREE.Vector3[],
   wall:boolean, baseColor:number, tint?: typeof tintFireTempleTile):void {
   const temporary=new THREE.Group();const source=craft.finish(temporary,name)[0]!;temporary.remove(source);
   const mesh=new THREE.InstancedMesh(source.geometry,source.material,positions.length);mesh.name=name;
+  if (tint === tintDeepStone) weatherStone(mesh);
   const matrix=new THREE.Matrix4(),color=new THREE.Color();
   const base = new THREE.Color(baseColor);
   positions.forEach((position,index)=>{
@@ -86,5 +93,6 @@ function batch(parent:THREE.Group,craft:CraftGeometry,positions:THREE.Vector3[],
 
 /** Overhead cutaway changes the visible wall height, never the collision mask. */
 export function updateTempleShell(group:THREE.Group,firstPerson:boolean):void {
+  const vault=group.getObjectByName('underground.vault');if(vault)vault.visible=firstPerson;
   const walls=group.getObjectByName('temple.shell.walls');if(walls)walls.scale.y=firstPerson?1:.24;
 }

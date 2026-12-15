@@ -21,12 +21,17 @@ export class EarthTemplePartArt {
   readonly root = new THREE.Group();
   private readonly solid = new THREE.Group();
   private readonly moving = new THREE.Group();
+  private readonly breakaway: THREE.Group[] = [];
   private readonly glow: THREE.Mesh;
   private readonly fire: THREE.Mesh;
   private state: EarthPartArtState = {};
   constructor(readonly kind: EarthPartKind) {
     this.root.name = `earth-kit.${kind}`; this.root.add(this.solid, this.moving);
     const c = new CraftGeometry(), light = new Sculpt('compact'), flame = new Sculpt('compact');
+    // Batch loose stones and outer stems by damage stage, leaving the core
+    // in place until the final blow. Restoring a save needs no animation history.
+    const loose = kind === 'cracked-wall' || kind === 'root-barrier' || kind === 'bramble'
+      ? [new CraftGeometry(), new CraftGeometry()] : [];
     if(kind === 'target-sigil') {
       c.add(new THREE.CylinderGeometry(.42,.48,.12,8),0x777f6a,[0,0,-.06],[1,1,1],[Math.PI/2,0,0]);
       c.ring([0,0,.03],.34,.045,0xb8a374,[0,0,0]);
@@ -59,19 +64,31 @@ export class EarthTemplePartArt {
       }
     } else if(kind === 'cracked-wall') {
       for(let row=0;row<4;row++) for(let col=0;col<3;col++)
-        c.box([-.33+col*.33+(row%2? .035:0),.25+row*.5,0],[.31,.48,.22],(row+col)%3?0x7e866f:0x93977b);
-      c.tube([[.05,1.98,.13],[-.15,1.5,.14],[.12,1.12,.14],[-.07,.76,.14],[.17,.18,.14]],.025,0x343f35);
+        (row === 3 && col === 0 ? loose[0]! : (row === 3 || (row === 2 && col === 2)) ? loose[1]! : c)
+          .box([-.33+col*.33+(row%2? .035:0),.25+row*.5,0],[.31,.48,.22],(row+col)%3?0x7e866f:0x93977b);
+      loose[1]!.tube([[.05,1.98,.13],[-.15,1.5,.14]],.025,0x343f35);
+      c.tube([[-.15,1.5,.14],[.12,1.12,.14],[-.07,.76,.14],[.17,.18,.14]],.025,0x343f35);
       c.tube([[.12,1.12,.14],[.39,.9,.14],[.48,.55,.14]],.018,0x343f35);
     } else if(kind === 'root-barrier' || kind === 'bramble') {
       const bramble=kind==='bramble';
       for(let i=0;i<(bramble?9:5);i++) {
         const x=(i/(bramble?8:4)-.5)*.86;
-        c.tube([[x,0,0],[x+.17,.6,.03],[x-.14,1.25,-.05],[x+.08,1.95,0]],
-          bramble?.035:.085,bramble?0x596246:0x655b40);
+        const stem = i === 0 || (bramble && i === 7) ? loose[0]!
+          : i === (bramble ? 8 : 4) || (bramble && i === 1) ? loose[1]! : c;
+        const bend = .14*Math.cos(i*3.7);
+        const depth = .09*Math.sin(i*2);
+        const spine = [[x,0,0],[x+bend,.58,depth],[x-bend,1.24,-depth],[x+.05,1.95,0]] as const;
+        stem.tube(spine, bramble ? .035 : .078 + .014*Math.sin(i), bramble ? 0x596246 : i%2 ? 0x685338 : 0x483a29);
+        if (!bramble) stem.tube([[x,0,.055],[x+bend,.58,depth+.07],[x-bend,1.24,.07-depth],[x+.05,1.95,.05]],.016,0x93805a);
         for(let j=0;j<3;j++) {
           const y=.35+j*.5;
-          if(bramble) c.add(new THREE.ConeGeometry(.04,.19,4),0xaca47a,[x+.1,y,.01],[1,1,1],[0,0,-1]);
-          else c.tube([[x,y,0],[x+.25,y+.2,.03],[x+.33,y+.48,0]],.025,0x72704d);
+          if(bramble) stem.add(new THREE.ConeGeometry(.04,.19,4),0xaca47a,[x+.1,y,.01],[1,1,1],[0,0,-1]);
+          else {
+            const t = (j+1)/4;
+            const start = spine[j+1]!;
+            const dir = i%2 ? -1 : 1;
+            stem.tube([start,[x+dir*.15,start[1]-.2,t*.19],[x+dir*.22,start[1]-.44,.02]],.025,0x72704d);
+          }
         }
       }
       for(let i=0;i<6;i++) flame.add(new THREE.ConeGeometry(.09,.5+i%3*.13,5),
@@ -94,6 +111,12 @@ export class EarthTemplePartArt {
       for(let i=0;i<3;i++) light.ellipsoid([Math.sin(i*3)*.12,.18+i*.24,0],[.48,.22,.48],0x9cb28b);
     }
     c.finish(this.solid,kind);
+    for (const batch of loose) {
+      const group = new THREE.Group();
+      batch.finish(group, kind + '.fragment');
+      this.solid.add(group);
+      this.breakaway.push(group);
+    }
     const hasInlay=!['cracked-wall','root-barrier','bramble','push-block'].includes(kind);
     this.glow = hasInlay ? light.finish(this.moving,`${kind}.state-inlay`,.8,0x88ad72)
       : new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial());
@@ -127,6 +150,10 @@ export class EarthTemplePartArt {
   /** Direct adapter to Claude's saved state contract. Placement stays with the host. */
   setPartState(state:TemplePartState,tick:number,definition?:TemplePartDefinition):void {
     if(state.kind!==this.kind)return;
+    if ('hitsLeft' in state && definition && 'hits' in definition) {
+      const damage = 1 - state.hitsLeft / definition.hits;
+      this.breakaway.forEach((group, index) => { group.visible = damage < (index + 1) / 3; });
+    }
     switch(state.kind) {
       case 'target-sigil': this.setState({active:state.lit,remainingFraction:state.litUntilTick!==null
         && definition?.kind==='target-sigil' && definition.ticks

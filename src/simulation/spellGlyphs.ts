@@ -1,22 +1,21 @@
 import {
-  GLYPHS, GLYPH_STASH_CAP, REATTUNE_COINS_PER_PATH, SIGNATURE_TINTS, SPELL_NAME_PATTERN,
+  REATTUNE_COINS_PER_PATH, SIGNATURE_TINTS, SPELL_NAME_PATTERN,
   type GlyphId, type SignatureTintId,
 } from '../content/glyphs';
 import { SPELL_MASTERY, isMasterySpell, type MasterySpellId } from '../content/spellPaths';
 import { TEMPLE_IDS } from '../content/temples';
-import { canRegisterHere } from './carriedBlueprints';
 import { spendCoins } from './coins';
-import { reconcileResourceStacks } from './inventoryStacks';
-import { loadoutLockedReason, magicAbility, type MagicAbility } from './magicStatus';
+import { magicAbility, type MagicAbility } from './magicStatus';
 import { serviceUnavailable } from './npcConsequences';
-import { glyphSlots, spellGlyphs, spellMastery, spellRank } from './spellMastery';
-import type { GameState, ResourceId, SpellMasteryState } from './state';
+import { knowsModifier } from './spellModifierSlots';
+import { spellMastery, spellRank } from './spellMastery';
+import type { GameState, SpellMasteryState } from './state';
 
 /**
- * Glyphs, re-attuning and spell signatures (magic-and-tools-plan.md, Phase 3b).
- * Crafting and socketing happen at a Workbench out of combat, like picking a
- * path. Re-attuning is a coin service at the magic shop. Signatures are
- * cosmetic and can change anywhere.
+ * Re-attuning and spell signatures (magic-and-tools-plan.md, Phase 3b).
+ * Glyphs are modifiers since spell-modifiers-plan.md: learned once and slotted
+ * like any other (spellModifierSlots.ts). Re-attuning is dormant with paths
+ * retired. Signatures are cosmetic and can change anywhere.
  */
 
 type Result = { ok: boolean; message: string };
@@ -25,76 +24,15 @@ type MasteryChange = { [K in keyof SpellMasteryState]?: SpellMasteryState[K] | u
 function setMastery(state: GameState, spell: MasterySpellId, change: MasteryChange): void {
   state.spellMastery ??= {};
   const next = { ...spellMastery(state, spell), ...change } as SpellMasteryState;
-  for (const key of ['glyphs', 'tint', 'name'] as const) {
+  for (const key of ['modifiers', 'tint', 'name'] as const) {
     if (next[key] === undefined || (Array.isArray(next[key]) && next[key]!.length === 0)) delete next[key];
   }
   state.spellMastery[spell] = next;
 }
 
+/** A glyph is a modifier now: learned once from its recipe (spell-modifiers-plan.md). */
 export function knowsGlyph(state: GameState, glyph: GlyphId): boolean {
-  return state.unlockedItemIds.includes(`${glyph}-glyph`);
-}
-export function stashedGlyphs(state: GameState, glyph: GlyphId): number {
-  return state.glyphStash?.[glyph] ?? 0;
-}
-function changeStash(state: GameState, glyph: GlyphId, delta: number): void {
-  state.glyphStash ??= {};
-  const next = stashedGlyphs(state, glyph) + delta;
-  if (next > 0) state.glyphStash[glyph] = next; else delete state.glyphStash[glyph];
-}
-
-/** Why glyph work cannot happen here right now, or null. */
-function benchBlockedReason(state: GameState): string | null {
-  if (state.pendingRespawn) return 'Cannot work glyphs while defeated';
-  if (!canRegisterHere(state)) return 'Work glyphs at a Workbench';
-  return loadoutLockedReason(state);
-}
-
-export function craftGlyphBlockedReason(state: GameState, glyph: GlyphId): string | null {
-  if (!knowsGlyph(state, glyph)) return 'Glyph recipe not yet found';
-  if (stashedGlyphs(state, glyph) >= GLYPH_STASH_CAP) return `You already hold ${GLYPH_STASH_CAP}`;
-  const bench = benchBlockedReason(state);
-  if (bench) return bench;
-  const short = Object.entries(GLYPHS[glyph].cost).find(([resource, amount]) => state.inventory[resource as ResourceId] < (amount ?? 0));
-  return short ? `Need ${short[1]} ${short[0].replace(/-/g, ' ')}` : null;
-}
-
-export function craftGlyph(state: GameState, glyph: GlyphId): Result {
-  const blocked = craftGlyphBlockedReason(state, glyph);
-  if (blocked) return { ok: false, message: blocked };
-  for (const [resource, amount] of Object.entries(GLYPHS[glyph].cost)) {
-    state.inventory[resource as ResourceId] -= amount ?? 0;
-    reconcileResourceStacks(state, resource as ResourceId);
-  }
-  changeStash(state, glyph, 1);
-  return { ok: true, message: `Crafted a ${GLYPHS[glyph].label} glyph` };
-}
-
-export function socketGlyphBlockedReason(state: GameState, spell: MasterySpellId, glyph: GlyphId): string | null {
-  if (!state.unlockedMagic.includes(spell as MagicAbility)) return 'You have not learned that spell';
-  if (!GLYPHS[glyph].fits.includes(spell)) return `${GLYPHS[glyph].label} does nothing for ${magicAbility(spell as MagicAbility).label}`;
-  if (stashedGlyphs(state, glyph) <= 0) return `No ${GLYPHS[glyph].label} glyph crafted`;
-  const glyphs = spellGlyphs(state, spell);
-  if (glyphs.includes(glyph)) return `${GLYPHS[glyph].label} is already set in this spell`;
-  if (glyphs.length >= glyphSlots(state, spell)) return glyphSlots(state, spell) === 0 ? 'Reach Rank II to open a glyph slot' : 'Every glyph slot is full';
-  return benchBlockedReason(state);
-}
-
-export function socketGlyph(state: GameState, spell: MasterySpellId, glyph: GlyphId): Result {
-  const blocked = socketGlyphBlockedReason(state, spell, glyph);
-  if (blocked) return { ok: false, message: blocked };
-  changeStash(state, glyph, -1);
-  setMastery(state, spell, { glyphs: [...spellGlyphs(state, spell), glyph] });
-  return { ok: true, message: `${GLYPHS[glyph].label} set in ${magicAbility(spell as MagicAbility).label}` };
-}
-
-export function unsocketGlyph(state: GameState, spell: MasterySpellId, glyph: GlyphId): Result {
-  if (!spellGlyphs(state, spell).includes(glyph)) return { ok: false, message: 'That glyph is not set in this spell' };
-  const bench = benchBlockedReason(state);
-  if (bench) return { ok: false, message: bench };
-  setMastery(state, spell, { glyphs: spellGlyphs(state, spell).filter(id => id !== glyph) });
-  changeStash(state, glyph, 1);
-  return { ok: true, message: `${GLYPHS[glyph].label} returned to your glyphs` };
+  return knowsModifier(state, glyph);
 }
 
 /** Coins to re-attune, or 0 when there is nothing to undo. */

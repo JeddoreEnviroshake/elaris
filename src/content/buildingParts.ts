@@ -315,6 +315,17 @@ export const BUILDABLES: readonly BuildableDefinition[] = [
     efficiencyAxes: ['safety'],
   },
   {
+    // Takes every spell and shows the numbers; never falls (practiceDummies.ts).
+    id: 'practice-dummy',
+    displayName: 'Practice Dummy',
+    layer: 'footprint',
+    footprintKind: 'facility',
+    cost: { wood: 6, fiber: 4 },
+    tilesWide: 1,
+    tilesHigh: 1,
+    efficiencyAxes: ['safety'],
+  },
+  {
     id: 'woodlot-planter',
     displayName: 'Woodlot Planter',
     layer: 'footprint',

@@ -281,6 +281,13 @@ export class WorldNavigator {
     return this.worldMap.open;
   }
 
+  /** The M key: open the world map, or close it when it is already up. */
+  toggleWorldMap(): void {
+    if (this.battleMode) return;
+    if (this.worldMap.open) this.worldMap.close();
+    else this.openWorldMap();
+  }
+
   /** Called every frame; the small map itself redraws at most eight times/sec. */
   refresh(force = false): void {
     if (this.battleMode) return;

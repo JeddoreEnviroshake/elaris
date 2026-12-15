@@ -50,6 +50,11 @@ describe('the other Elaris residents', () => {
         expect(performResidentAction(state, { resident: chapter.id, step: index }).ok).toBe(false);
         state.questProgress.companionWins.tuftle++;
       }
+      if (step.trial) {
+        // A timed challenge stands in for the tap until it is won (questChallenges.test.ts plays it).
+        expect(performResidentAction(state, { resident: chapter.id, step: index }).ok).toBe(false);
+        state.questChallenges.won.push(step.trial);
+      }
       if (step.id === 'return') {
         // The homecoming waits for the whole civic building; the town finishes it.
         expect(performResidentAction(state, { resident: chapter.id, step: index }).ok).toBe(false);
@@ -107,6 +112,7 @@ describe('the other Elaris residents', () => {
   it('keeps personal records after defeat and does not let earlier victories finish Kael’s lesson', () => {
     let state = fallen(); const kael = RESIDENT_CHAPTERS.find(c => c.id === 'kael')!;
     state.questProgress.companionWins.tuftle = 5;
+    state.questChallenges.won.push('kestrel-blade-drill');
     for (const index of [0, 1]) { travel(state, kael.steps[index]!.target); expect(performResidentAction(state, { resident: 'kael', step: index }).ok).toBe(true); }
     expect(companionVictoryCount(state)).toBe(5); state = reload(state);
     travel(state, kael.refuge); expect(performResidentAction(state, { resident: 'kael', step: 2 }).ok).toBe(false);
@@ -140,6 +146,7 @@ describe('the other Elaris residents', () => {
     const bram = RESIDENT_CHAPTERS.find(chapter => chapter.id === 'bram')!;
     for (const index of [1, 2]) {
       state.restoration.residents.bram.step = index; travel(state, bram.steps[index]!.target);
+      if (bram.steps[index]!.trial) state.questChallenges.won.push(bram.steps[index]!.trial!);
       expect(performResidentAction(state, { resident: 'bram', step: index }).ok).toBe(true);
     }
   });

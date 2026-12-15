@@ -1,5 +1,6 @@
 import {expect,test} from '@playwright/test';
 import {openApp} from './app';
+import { openMenuTab } from './menu';
 
 for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',width:390,height:844},{name:'landscape',width:844,height:390}]){
   test(`clean HUD and separated menus work on ${viewport.name}`,async({page})=>{
@@ -29,14 +30,14 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',wid
     await expect(page.locator('[data-rail-button][aria-label="Admin"]')).toBeHidden();
     const rect=await menu.boundingBox();expect(rect!.x).toBeGreaterThanOrEqual(0);expect(rect!.y).toBeGreaterThanOrEqual(0);
     expect(rect!.x+rect!.width).toBeLessThanOrEqual(viewport.width);expect(rect!.y+rect!.height).toBeLessThanOrEqual(viewport.height);
-    for(const name of ['Bag','Craft','Build','Blueprints','Quests','Creatures','Codex','Character']){
-      const tab=menu.getByRole('tab',{name,exact:true});await tab.click();await expect(tab).toHaveAttribute('aria-selected','true');
+    for(const name of ['Bag','Craft','Build','Blueprints','Quests','Creatures','Codex','Stats']){
+      const tab=await openMenuTab(page,name);await expect(tab).toHaveAttribute('aria-selected','true');
       const content=page.locator(`#${await tab.getAttribute('aria-controls')}`);await expect(content).toBeVisible();
       expect(await content.evaluate(element=>element.scrollWidth<=element.clientWidth+1)).toBe(true);
     }
-    await menu.getByRole('tab',{name:'Craft',exact:true}).click();
+    await openMenuTab(page,'Craft');
     await expect(menu.locator('[data-menu-view="craft"] [aria-label="Build palette"]')).toHaveCount(0);
-    await menu.getByRole('tab',{name:'Quests',exact:true}).click();
+    await openMenuTab(page,'Quests');
     const pin=menu.locator('[data-pin-quest]').first();
     await pin.click();await expect(menu.locator('[data-pin-quest][aria-pressed="true"]')).toHaveCount(1);
     await menu.getByRole('button',{name:'Close',exact:true}).click();await expect(menu).toBeHidden();

@@ -12,7 +12,7 @@ import { shellDoorstep } from '../content/interiors';
 import { TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
 import { inUndergroundSanctuary } from './temples';
 import { magicShieldActive } from './magicStatus';
-import { isSpellStunned } from './spellStatus';
+import { isSpellStunned, spellMoveStep, spellWeakenedDamage, spendSpellMark } from './spellStatus';
 import {
   BREAKER_CHARGE_HALF_WIDTH_PX,
   BREAKER_CHARGE_OPEN_TICKS,
@@ -34,13 +34,14 @@ import { scaleByLevel, spawnLevel } from './enemyLevels';
 import { TILE_SIZE, WORLD_PX } from '../config/platform';
 import { buildableById } from '../content/buildingParts';
 import { RAIDER_BODY, RAIDER_KIND_IDS, raiderBounty, raiderDefinition, type RaiderDefinition } from '../content/raiders';
-import { addGroundDrop, damageStructure, equippedBow, structureMaxHp, tryAddResource, type CommandResult } from './gameplayCommands';
+import { addGroundDrop, damageStructure, equippedBow, repairBrokenToolOnUse, structureMaxHp, tryAddResource, type CommandResult } from './gameplayCommands';
 import { boundaryEdgeKey, buildOccupancy, cellKey } from './environmentProgress';
 import { effectiveBuildingDimensions } from './buildingGeometry';
 import { solidBoundaryBetween } from './buildingCollision';
 import { homesteadRating } from './scoring';
 import { creditCoins } from './coins';
 import { rollRaiderBlueprint } from './blueprintFinds';
+import { rollRaiderWand } from './wands';
 import { BLUEPRINT_EXTRA_RAIDERS, blueprintWaveBonus, boxHoldsBlueprint, effectiveAggroRangePx } from './blueprintHeat';
 import { createRng } from './rng';
 import { currentSiteProgress, ensureSiteProgress, liveAreaSites } from './sites';
@@ -649,7 +650,7 @@ function huntPlayer(
       return { changed: true };
     }
     raider.nextAttackTick = state.tick + definition.attackCooldownTicks;
-    return hitPlayer(state, definition.playerDamage);
+    return hitPlayer(state, spellWeakenedDamage(state, 'raider', raider.id, definition.playerDamage));
   }
 
   // Rounded because the player walks on interpolated, fractional pixels while
@@ -732,7 +733,7 @@ function advanceBreakerCharge(state: GameState, raider: RaiderState, definition:
     && !solidBoundaryBetween(state.buildings, raider.x, raider.y, player.x, player.y)) {
     cancelRaiderWindup(raider);
     raider.nextAttackTick = state.tick + definition.attackCooldownTicks;
-    return hitPlayer(state, definition.playerDamage);
+    return hitPlayer(state, spellWeakenedDamage(state, 'raider', raider.id, definition.playerDamage));
   }
   if (blocked || fraction === 1) {
     openRaiderAfterMiss(state, raider, BREAKER_CHARGE_OPEN_TICKS);
@@ -774,7 +775,7 @@ function resolveRaiderWindup(
   }
   cancelRaiderWindup(raider);
   raider.nextAttackTick = state.tick + definition.attackCooldownTicks;
-  return hitPlayer(state, definition.playerDamage);
+  return hitPlayer(state, spellWeakenedDamage(state, 'raider', raider.id, definition.playerDamage));
 }
 
 /** One landed raider hit on the player: armour, shield, and defeat. */
@@ -880,10 +881,13 @@ function stepRaider(
   if (waypoint && state.tick < waypoint.untilTick
     && squaredDistance(raider.x, raider.y, waypoint.x, waypoint.y) > 1) destination = waypoint;
   else delete raider.raidWaypoint;
+  // Root, chill or a shove in progress (spellStatus.ts).
+  const speed = spellMoveStep(state, 'raider', raider.id, definition.speedPxPerTick);
+  if (speed <= 0) return null;
   let dx = destination.x - raider.x, dy = destination.y - raider.y;
   let horizontal = Math.abs(dx) >= Math.abs(dy);
-  const directX = raider.x + (horizontal ? Math.sign(dx) : 0) * Math.min(definition.speedPxPerTick, Math.abs(dx));
-  const directY = raider.y + (horizontal ? 0 : Math.sign(dy)) * Math.min(definition.speedPxPerTick, Math.abs(dy));
+  const directX = raider.x + (horizontal ? Math.sign(dx) : 0) * Math.min(speed, Math.abs(dx));
+  const directY = raider.y + (horizontal ? 0 : Math.sign(dy)) * Math.min(speed, Math.abs(dy));
   // A chaser can still be in the old area after the frame shifts. Let it walk
   // through that off-map strip until it reaches this area's terrain.
   const enteringFromOutside = raider.x < 0 || raider.y < 0 || raider.x >= WORLD_PX || raider.y >= WORLD_PX;
@@ -899,7 +903,7 @@ function stepRaider(
   if (directionX === 0 && directionY === 0) return null;
   const blocking = blockingBoundary(state.buildings, raider.x, raider.y, directionX, directionY);
   if (blocking) return blocking;
-  const step = Math.min(definition.speedPxPerTick, Math.abs(horizontal ? dx : dy));
+  const step = Math.min(speed, Math.abs(horizontal ? dx : dy));
   const nextX = raider.x + directionX * step, nextY = raider.y + directionY * step;
   if ((!raider.roaming || isSouthwatchBreaker(state.currentArea.key, raider.id))
     && raidGroundBlocked(state, nextX, nextY, enteringFromOutside)) return null;
@@ -907,7 +911,8 @@ function stepRaider(
   return null;
 }
 
-function raidGroundBlocked(state: GameState, x: number, y: number, enteringFromOutside = false): boolean {
+/** Ground a raider cannot stand on: off-map, town shells, cliffs, water, the walled town. Spell shoves use it too. */
+export function raidGroundBlocked(state: GameState, x: number, y: number, enteringFromOutside = false): boolean {
   if (x < 0 || y < 0 || x >= WORLD_PX || y >= WORLD_PX) return !enteringFromOutside;
   return isTownPositionBlocked(state, x, y)
     || wildernessGroundBlocked(state.seed, state.currentArea, x / TILE_SIZE, y / TILE_SIZE)
@@ -1053,9 +1058,9 @@ function attack(
   if (state.tick < raider.nextAttackTick) return false;
   raider.nextAttackTick = state.tick + definition.attackCooldownTicks;
   const isBoundary = buildableById(target.definitionId).layer === 'boundary';
-  const damage = isBoundary
+  const damage = spellWeakenedDamage(state, 'raider', raider.id, isBoundary
     ? Math.floor(definition.damage * definition.wallDamagePercent / 100)
-    : definition.damage;
+    : definition.damage);
   return damageStructure(state, target.id, damage).ok;
 }
 
@@ -1096,7 +1101,7 @@ function advanceTurrets(state: GameState): { changed: boolean; bounty: number } 
 
     ammunition.ammo -= 1;
     ammunition.nextFireTick = state.tick + stats.cooldownTicks;
-    bounty += damageRaider(state, victim, stats.damage).bounty;
+    bounty += damageRaider(state, victim, stats.damage, 'turret').bounty;
     changed = true;
   }
   return { changed, bounty };
@@ -1355,9 +1360,21 @@ export interface RaiderDamageResult {
  * it: a base that fought its raid off-screen kills raiders but earns nothing,
  * because the bounty is payment for having been there.
  */
-export function damageRaider(state: GameState, raider: RaiderState, amount: number): RaiderDamageResult {
-  raider.hp = Math.max(0, raider.hp - Math.max(0, Math.floor(amount)));
+/**
+ * What landed a hit, for challenges that ask for one weapon or spell:
+ * `spell:<MagicAbility>`, `tool:<ToolDefinitionId>`, `turret` or `companion`.
+ */
+export type RaiderDamageSource = `spell:${string}` | `tool:${string}` | 'turret' | 'companion' | 'other';
+
+export function damageRaider(state: GameState, raider: RaiderState, amount: number, source: RaiderDamageSource = 'other',
+  spendsMark = true): RaiderDamageResult {
+  // A spell Mark makes the next hit from any source land harder (spellStatus.ts).
+  const dealt = spendsMark ? spendSpellMark(state, 'raider', raider.id, Math.floor(amount)) : amount;
+  raider.hp = Math.max(0, raider.hp - Math.max(0, Math.floor(dealt)));
   if (raider.hp > 0) return { killed: false, bounty: 0, blueprintId: null };
+  // A timed challenge's raider records what finished it (simulation/questChallenges.ts).
+  const challenge = state.questChallenges.active;
+  if (challenge?.raiderIds.includes(raider.id)) (challenge.kills ??= []).push(source);
 
   const definition = leveledRaiderDefinition(state, raider);
   const bounty = raiderBounty(definition);
@@ -1384,6 +1401,7 @@ export function damageRaider(state: GameState, raider: RaiderState, amount: numb
   // came for. Rolled from the raider's own position, not a running RNG, so the
   // same fight always resolves the same way.
   const find = rollRaiderBlueprint(state, raider);
+  rollRaiderWand(state);
   return { killed: true, bounty, blueprintId: find && !find.spilled ? find.blueprintId : null };
 }
 
@@ -1453,9 +1471,8 @@ export function playerShotRangePx(state: GameState): number {
 /**
  * What one arrow deals, wherever it lands.
  *
- * The shipped shot damage plus what Dexterity has bought, because "Increases
- * ranged damage" is the promise the character sheet makes for every point spent
- * there and the bow is the only ranged weapon in the world. Kept here beside
+ * The shipped shot damage plus gear's ranged bonus (Dexterity retired, so no
+ * attribute adds to it). Kept here beside
  * `playerShotRangePx` so a raider shot and a hunting shot can never disagree
  * about what an arrow is worth.
  */
@@ -1521,7 +1538,7 @@ export function firePlayerShot(state: GameState, raiderId?: string): PlayerShotR
   const name = `Level ${target.level} ${gameRaiderDefinition(state, target.kindId).displayName}`;
   const assist = prepareCompanionAttack(state, target.hp, playerShotDamage(state));
   const counter = counterRaiderHit(state, target, playerShotDamage(state));
-  const { killed, bounty, blueprintId } = damageRaider(state, target, counter.damage + assist.damage);
+  const { killed, bounty, blueprintId } = damageRaider(state, target, counter.damage + assist.damage, `tool:${bow.definitionId}`);
   finishCompanionAttack(state, assist, killed);
   const looted = blueprintId ? ` · Blueprint: ${blueprintId.replace(/-/g, ' ')}` : '';
   return {
@@ -1565,14 +1582,14 @@ export function strikeRaiderMelee(state: GameState, raiderId?: string): PlayerSh
   if (profile.damage <= 0) {
     return { ok: false, message: 'That tool cannot be used as a weapon', targetId: target.id };
   }
-  if (profile.tool && profile.tool.durability <= 0) {
-    return { ok: false, message: `Your ${profile.definition!.displayName} is broken`, targetId: target.id };
-  }
+  const repair = profile.tool ? repairBrokenToolOnUse(state, profile.tool) : null;
+  if (repair) return { ...repair, targetId: target.id };
 
   const name = `Level ${target.level} ${gameRaiderDefinition(state, target.kindId).displayName}`;
   const assist = prepareCompanionAttack(state, target.hp, profile.damage);
   const counter = counterRaiderHit(state, target, profile.damage);
-  const { killed, bounty, blueprintId } = damageRaider(state, target, counter.damage + assist.damage);
+  const { killed, bounty, blueprintId } = damageRaider(state, target, counter.damage + assist.damage,
+    profile.tool ? `tool:${profile.tool.definitionId}` : 'other');
   finishCompanionAttack(state, assist, killed);
   const looted = blueprintId ? ` · Blueprint: ${blueprintId.replace(/-/g, ' ')}` : '';
   const toolBroke = payStrikeCost(state, profile);

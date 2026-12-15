@@ -13,6 +13,13 @@ export interface ResidentStep {
   conversation?: boolean;
   cost?: Partial<Record<'wood' | 'stone' | 'fiber' | 'iron-ore', number>>;
   challenge?: boolean;
+  /**
+   * A timed challenge (content/questChallenges.ts) that replaces the tap: the
+   * walk-up offers Start challenge, and winning it completes this step.
+   */
+  trial?: string;
+  /** Coins the step's quest pays, collected from the quest banner like any quest reward. */
+  reward?: number;
 }
 export interface ResidentChapter {
   id: ResidentId; name: string; title: string; npcId: NpcId; buildingId: TownBuildingId; service: NpcService;
@@ -38,8 +45,8 @@ export const RESIDENT_CHAPTERS: readonly ResidentChapter[] = [
         text: 'A warped dispatch box sits under a fallen awning. The book inside is still dry.',
         action: 'Recover the dispatch book',
         result: 'In the margin of the last entry, a driver sketched the Hollow, the creatures that feed on magic, pulling Elarium from a broken crate and running north to Glowstone Cave. The next entry sends a relief convoy to Verdant Reach.' },
-      { id: 'shipment', title: 'The Last Delivery', target: farm,
-        objective: 'Collect the signed relief receipt from the survivor board at Verdant Reach (region 1, 0), X 78, Y 82.',
+      { id: 'shipment', title: 'The Last Delivery', target: farm, trial: 'verdant-relief-pouches', reward: 25,
+        objective: 'Collect the signed relief receipt from the survivor board at Verdant Reach (region 1, 0), X 78, Y 82. Scavengers are at the board: expect a timed fight.',
         text: 'A weatherproof pouch on the board holds receipts from the caravans that carried survivors out.',
         action: 'Collect the relief receipt',
         result: 'Every sack of grain arrived. The driver who signed for it went back to Elaris the same night for more people.' },
@@ -60,13 +67,13 @@ export const RESIDENT_CHAPTERS: readonly ResidentChapter[] = [
     steps: [
       { id: 'find', title: 'The Names She Carries', target: target('-1,3', 80, 72, 'Elowen at Stillwater Chapel'), conversation: true,
         objective: 'Talk to Elowen at Stillwater Chapel (region -1, 3), X 80, Y 72.', text: 'Elowen shields a small lamp. “Families got split up when the town fell. Nobody will move home until they know who’s alive. The shelters at Verdant Reach and Fallowmere both kept lists. Start with the survivor board at Verdant Reach.”', action: 'Help Elowen find the scattered families', result: 'Elowen marks the Verdant Reach survivor board on your map.' },
-      { id: 'farm', title: 'A Place at the Farm', target: farm,
-        objective: 'Read the survivor register on the board at Verdant Reach (region 1, 0), X 78, Y 82.',
+      { id: 'farm', title: 'A Place at the Farm', target: farm, trial: 'verdant-drifter-bolt', reward: 25,
+        objective: 'Read the survivor register on the board at Verdant Reach (region 1, 0), X 78, Y 82. Drifters are at the board: bring Bolt and expect a timed fight.',
         text: 'Survivors signed next to their shelter assignments. One family drew the route they took out of town.',
         action: 'Copy the farm’s survivor register',
         result: 'A note by the sketch reads: “The Ward flashed and the north gate fell. We followed the chapel bell down the south road. Please tell our family at Fallowmere we made it.”' },
-      { id: 'shelter', title: 'Word Across the Water', target: fallowmere,
-        objective: 'Match the family messages on the shelter board at Fallowmere (region 1, 2), X 78, Y 69.',
+      { id: 'shelter', title: 'Word Across the Water', target: fallowmere, trial: 'fallowmere-wet-messages', reward: 25,
+        objective: 'Match the family messages on the shelter board at Fallowmere (region 1, 2), X 78, Y 69. Rain is reaching them: expect to gather fiber against the clock.',
         text: 'A ribbon ties a bundle of unanswered family messages to the board.',
         action: 'Match the separated families’ messages',
         result: 'The names match. One reply asks whether whoever kept ringing the chapel bell got out too. You leave copies at both shelters and take the replies to Elowen.' },
@@ -92,8 +99,8 @@ export const RESIDENT_CHAPTERS: readonly ResidentChapter[] = [
         text: 'A dented shield lies edge-up under a smashed rack.',
         action: 'Recover the retreat shield',
         result: 'Three deep claw marks cross the shield above the names of the evacuation watch. A splinter from the north gate is jammed under the grip.' },
-      { id: 'approach', title: 'A Watchful Return', target: target('0,0', 91, 80, 'Armoury evacuation approach'),
-        objective: 'Look over the evacuation route just west of the armoury, X 91, Y 80.',
+      { id: 'approach', title: 'A Watchful Return', target: target('0,0', 91, 80, 'Armoury evacuation approach'), trial: 'armoury-route-miasma', reward: 25,
+        objective: 'Look over the evacuation route just west of the armoury, X 91, Y 80. Hollow miasma lingers there: bring food and expect to hold your ground.',
         text: 'Crowded footprints head for the south road. A deep drag mark cuts across them toward the north gate.',
         action: 'Survey the evacuation approach',
         result: 'You note the survivors’ route. The drag mark starts at the broken footing of the Ward.' },
@@ -114,8 +121,8 @@ export const RESIDENT_CHAPTERS: readonly ResidentChapter[] = [
     steps: [
       { id: 'find', title: 'An Innkeeper’s Empty Table', target: target('1,2', 80, 72, 'Bram at Fallowmere Tavern'), conversation: true,
         objective: 'Talk to Bram at Fallowmere Tavern (region 1, 2), X 80, Y 72.', text: 'Bram sets out cups for people who aren’t here. “My regulars are scattered everywhere. Pin these invitations on the caravan board at Kestrel Crossing and the message board at Stillwater, so they know the tavern’s coming back. And grab my guestbook from the old tavern doorway when you’re in Elaris.”', action: 'Help Bram gather his regulars', result: 'Bram gives you two invitations.' },
-      { id: 'caravan', title: 'For Those Still on the Road', target: kestrel,
-        objective: 'Pin Bram’s invitation on the caravan board at Kestrel Crossing (region 2, -2), X 78, Y 69.', text: 'Drivers pin their next stops under the caravan notices.', action: 'Post the caravan invitation', result: 'The invitation is up where the old regulars will see it, even after Tavi moves back to Elaris.' },
+      { id: 'caravan', title: 'For Those Still on the Road', target: kestrel, trial: 'kestrel-notice-raiders', reward: 30,
+        objective: 'Pin Bram’s invitation on the caravan board at Kestrel Crossing (region 2, -2), X 78, Y 69. Raiders are stripping the board: expect a timed fight.', text: 'Drivers pin their next stops under the caravan notices.', action: 'Post the caravan invitation', result: 'The invitation is up where the old regulars will see it, even after Tavi moves back to Elaris.' },
       { id: 'chapel', title: 'For Those Waiting for News', target: stillwater,
         objective: 'Pin the second invitation on the message board at Stillwater (region -1, 3), X 78, Y 76.', text: 'Travellers stop here to read news of scattered families.', action: 'Post the chapel invitation', result: 'Bram’s invitation joins the others: “First cup is free. Come home when you can.”' },
       { id: 'guestbook', title: 'The Pages That Stayed', target: target('0,0', 68, 87, 'Old tavern guestbook'),
@@ -138,8 +145,8 @@ export const RESIDENT_CHAPTERS: readonly ResidentChapter[] = [
     steps: [
       { id: 'find', title: 'A Lesson Interrupted', target: target('-2,-2', 83, 73, 'Kael at Hollowmarch Arena'), conversation: true,
         objective: 'Talk to Kael at Hollowmarch Arena (region -2, -2), X 83, Y 73.', text: 'Kael rubs out a half-drawn drill. “My trainees scattered with the caravans. They left a sign-in sheet on the caravan board at Kestrel Crossing. Bring me their replies. Then I want you to show them what fighting alongside a companion looks like.”', action: 'Help Kael reunite the trainees', result: 'Kael marks the Kestrel Crossing caravan board on your map.' },
-      { id: 'trainees', title: 'The Names Beyond the Ring', target: kestrel,
-        objective: 'Collect the trainees’ replies from the caravan board at Kestrel Crossing (region 2, -2), X 78, Y 69.',
+      { id: 'trainees', title: 'The Names Beyond the Ring', target: kestrel, trial: 'kestrel-blade-drill', reward: 30,
+        objective: 'Collect the trainees’ replies from the caravan board at Kestrel Crossing (region 2, -2), X 78, Y 69. Kael left a sword drill there: bring a sword.',
         text: 'A folded practice roster is pinned beside the notices. Someone drew Stalkers circling both sides of the road.',
         action: 'Collect the trainees’ replies',
         result: 'The trainees are safe. One wrote: “My companion spotted them while I was watching the road. Teach us to fight together.” Your next companion victory counts toward this lesson.' },

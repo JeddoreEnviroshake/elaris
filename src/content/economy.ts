@@ -110,6 +110,18 @@ export const SKILL_POINT_COST = 100;
 export const MAGIC_STAFF_COST = 3_000;
 
 export const TOOL_POWER_PER_RANK = 3;
+
+/**
+ * Isolde's bow tuning (Hollowmarch). Each Draw rank adds this much damage to
+ * every arrow the bow looses; it is the only thing that raises arrow damage
+ * besides gear, since Dexterity retired.
+ */
+export const BOW_DRAW_DAMAGE_PER_RANK = 3;
+export const BOW_DRAW_COSTS = [150, 400, 900] as const;
+export const BOW_DRAW_MAX_RANK = BOW_DRAW_COSTS.length;
+
+/** Ondine's Rest (Stillwater cloister): full health, stamina and mana. */
+export const CLOISTER_REST_PRICE = 150;
 /** Bow power tempering extends its effective flight range by 20% of base per rank. */
 export const BOW_RANGE_BONUS_PER_RANK = 0.2;
 export const TOOL_SPEED_BPS_PER_RANK = 1_000;

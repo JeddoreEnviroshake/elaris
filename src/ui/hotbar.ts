@@ -1,5 +1,5 @@
 import { setTempleRuneIcon } from './templeIcons';
-import { MAGIC_LOADOUT_SLOTS, equippedMagic, magicAbility, magicDescription, magicForRuneKey, selectedMagic, type MagicAbility } from '../simulation/magicStatus';
+import { MAGIC_LOADOUT_SLOTS, equippedMagic, magicAbility, magicDescription, magicForRuneKey, drawnWand, selectedMagic, type MagicAbility } from '../simulation/magicStatus';
 import { SpellbookPanel } from './spellbookPanel';
 import type { InventoryPanel } from './inventoryPanel';
 import { anyPendingPathPick } from '../simulation/spellMastery';
@@ -8,6 +8,9 @@ import type { GameState, ResourceId } from '../simulation/state';
 import { isHotbarItem } from '../simulation/hotbarItems';
 import { durabilityColor, inventorySlotEntries, type SlotEntry } from './inventorySlots';
 import { createUiIcon, setUiIcon, type UiIconName } from './icons';
+import { setKeyHint } from './inputModality';
+import { GrimoirePanel } from './grimoirePanel';
+import { wandName } from '../simulation/wands';
 import { BAG_ITEM_LABELS } from '../config/balance';
 
 export const HOTBAR_SLOTS = 5;
@@ -30,6 +33,8 @@ type HotbarEntry = { kind: 'tool'; entry: ToolSlot } | { kind: 'item'; resource:
 export interface HotbarActions {
   /** Select a rune without casting or replacing the equipped tool. */
   onSelectMagic?: (ability: MagicAbility) => void;
+  /** Draw the next wand on the belt, or put the last one away. */
+  onCycleWand?(): void;
   /** A slot holding a tool was selected (tap/click or 1–5 key). */
   onEquipTool: (toolId: string) => void;
   /** A slot holding a usable item (food, snare) was selected: use it now. */
@@ -61,6 +66,11 @@ export class Hotbar {
   private readonly column: HTMLDivElement;
   private readonly root: HTMLDivElement;
   private readonly runeBar: HTMLDivElement;
+  /** The fifth rune: shown only while the player carries a wand. */
+  private readonly wandRune: HTMLButtonElement;
+  private readonly wandCharges: HTMLElement;
+  private readonly pages: HTMLDivElement;
+  private grimoire: GrimoirePanel | null = null;
   private readonly pageToggle: HTMLButtonElement;
   private magicPage = false;
   private swipe: { pointerId: number; x: number; y: number } | null = null;
@@ -242,6 +252,27 @@ export class Hotbar {
       this.runes.push(rune);
       runeBar.appendChild(rune);
     }
+    const wand = document.createElement('button');
+    wand.className = 'elaris-button';
+    wand.dataset.wandRune = '';
+    wand.style.display = 'none';
+    Object.assign(wand.style, { position: 'relative', flex: '1', minWidth: '0', padding: '2px', fontSize: '18px', touchAction: 'none' });
+    const wandIcon = document.createElement('span');
+    wandIcon.append(createUiIcon('staff', 22));
+    wandIcon.style.display = 'inline-flex';
+    wandIcon.style.pointerEvents = 'none';
+    this.wandCharges = document.createElement('small');
+    Object.assign(this.wandCharges.style, { position: 'absolute', bottom: '1px', right: '3px', fontSize: '9px', pointerEvents: 'none' });
+    wand.append(wandIcon, this.wandCharges);
+    setKeyHint(wand, 'X');
+    wand.addEventListener('pointerdown', event => event.stopPropagation());
+    wand.addEventListener('click', event => {
+      event.stopPropagation();
+      if (this.suppressClick) { this.suppressClick = false; return; }
+      this.cycleWand();
+    });
+    runeBar.appendChild(wand);
+    this.wandRune = wand;
     const book = document.createElement('button');
     book.className = 'elaris-button';
     book.dataset.spellbookOpen = '';
@@ -263,6 +294,7 @@ export class Hotbar {
     });
     const pages = document.createElement('div');
     pages.dataset.hotbarPages = '';
+    this.pages = pages;
     Object.assign(pages.style, { width: '200px', height: '42px', pointerEvents: 'auto', touchAction: 'none' });
     this.root.style.height = runeBar.style.height = '100%';
     this.root.style.boxSizing = runeBar.style.boxSizing = 'border-box';
@@ -279,6 +311,8 @@ export class Hotbar {
     });
     this.pageToggle.addEventListener('pointerdown', event => event.stopPropagation());
     this.pageToggle.addEventListener('click', event => { event.stopPropagation(); this.showPage(!this.magicPage); });
+    // Desktop: the mouse is usually captured, so Tab flips the page (WorldScene).
+    setKeyHint(this.pageToggle, 'Tab');
     this.showPage(false);
     const strip = document.createElement('div');
     strip.dataset.hotbarStrip = '';
@@ -295,7 +329,18 @@ export class Hotbar {
     this.runeBar.style.display = magic ? 'flex' : 'none';
     this.pageToggle.textContent = magic ? 'Magic 2/2' : 'Tools 1/2';
     this.pageToggle.setAttribute('aria-label', `Show ${magic ? 'tools' : 'magic'} hotbar`);
-    this.pageToggle.title = 'Swipe left or right on the hotbar to switch';
+    this.pageToggle.title = 'Swipe left or right on the hotbar, or press Tab, to switch';
+  }
+
+  /** Flip between the tools and magic pages; the desktop Tab key. */
+  togglePage(): void {
+    if (this.suppressed) return;
+    this.showPage(!this.magicPage);
+  }
+
+  /** Whether the magic (rune) page is the one showing. */
+  get showingMagic(): boolean {
+    return this.magicPage;
   }
 
   private beginSwipe = (event: PointerEvent): void => {
@@ -341,6 +386,31 @@ export class Hotbar {
     if (!ability) { this.spellbook.open(); return; }
     this.actions.onSelectMagic?.(ability);
     this.refresh();
+  }
+
+  /** The wand rune and X: the next wand, then back to the selected rune. */
+  cycleWand(): void {
+    if (this.suppressed) return;
+    this.actions.onCycleWand?.();
+    this.refresh();
+  }
+
+  /** Touches the DOM only when the belt, the wand in hand or its charges change. */
+  private wandSignature = '';
+  private refreshWandRune(wand: ReturnType<typeof drawnWand>): void {
+    const held = this.state.wands.length;
+    const signature = wand ? `${held}:${wand.id}:${wand.charges}` : String(held);
+    if (signature === this.wandSignature) return;
+    this.wandSignature = signature;
+    this.wandRune.style.display = held ? '' : 'none';
+    this.pages.toggleAttribute('data-has-wand', held > 0);
+    this.wandRune.setAttribute('aria-pressed', String(wand !== null));
+    this.wandRune.style.border = wand ? '2px solid #b9d9ff' : '1px solid rgba(255,255,255,.2)';
+    this.wandRune.style.background = wand ? '#344b78' : 'rgba(9,20,14,.9)';
+    this.wandCharges.textContent = wand ? String(wand.charges) : `×${held}`;
+    const label = wand ? `${wandName(this.state, wand)} wand in hand, ${wand.charges} charges left. Next wand, or put it away` : `Draw a wand, ${held} on your belt`;
+    this.wandRune.title = label;
+    this.wandRune.setAttribute('aria-label', label);
   }
 
   /** Equip a tool, use an item, or select bare hands for an empty slot. */
@@ -545,6 +615,8 @@ export class Hotbar {
   refresh(): void {
     const loadout = equippedMagic(this.state);
     const selected = selectedMagic(this.state);
+    const wand = drawnWand(this.state);
+    this.refreshWandRune(wand);
     // A published Global Values change swaps the whole balance object, so the
     // rune tooltips re-read their costs only then, never every frame.
     const retuned = this.runeBalance !== this.state.gameBalance;
@@ -562,7 +634,7 @@ export class Hotbar {
         rune.setAttribute('aria-label', ability ? `Select ${ability.label}: ${description}` : `Empty rune slot ${index + 6}: open the spellbook`);
         rune.style.opacity = id ? '1' : '.55';
       }
-      const active = id !== null && id === selected;
+      const active = id !== null && id === selected && !wand;
       rune.setAttribute('aria-pressed', String(active));
       rune.style.border = active ? '2px solid #b9d9ff' : '1px solid rgba(255,255,255,.2)';
       rune.style.background = active ? '#344b78' : 'rgba(9,20,14,.9)';
@@ -629,7 +701,7 @@ export class Hotbar {
       slot.setAttribute('aria-pressed', equipped ? 'true' : 'false');
       slot.setAttribute(
         'aria-label',
-        `Hotbar slot ${index + 1}: ${toolDefinition(tool.definitionId).displayName} ${tool.durability}/${tool.maxDurability}. Tap to ${equipped ? 'switch to bare hands' : 'equip'}. Hold and drag to rearrange; drag up to remove from the bar.`,
+        `Hotbar slot ${index + 1}: ${toolDefinition(tool.definitionId).displayName} ${tool.durability}/${tool.maxDurability}. Tap to ${equipped ? 'switch to bare hands' : tool.durability > 0 ? 'equip' : 'repair and equip'}. Hold and drag to rearrange; drag up to remove from the bar.`,
       );
       setUiIcon(icon, toolDefinition(tool.definitionId).kind, 19);
       bar.style.display = 'block';
@@ -723,7 +795,7 @@ export class Hotbar {
     }
   }
 
-  /** Mount the spellbook as the menu's Magic tab: the same spells, paths, glyphs and signatures, plus the full path trees. */
+  /** Mount the spellbook as the menu's Magic tab: the same spells, modifiers and signatures, plus every modifier and colour. */
   attachMagicTab(menu: InventoryPanel): void {
     const holder = document.createElement('div');
     this.menuSpellbook = new SpellbookPanel(holder, this.state, (message, ok) => {
@@ -731,6 +803,11 @@ export class Hotbar {
       this.refresh();
     }, true);
     menu.registerTab('magic', 'Magic', this.menuSpellbook.element, () => this.menuSpellbook?.open());
+    this.grimoire = new GrimoirePanel(this.state, (message, ok) => {
+      this.actions.onLoadoutChanged?.(message, ok);
+      this.refresh();
+    });
+    menu.registerTab('grimoire', 'Grimoire', this.grimoire.element, () => this.grimoire?.open());
   }
 
   destroy(): void {
@@ -739,6 +816,7 @@ export class Hotbar {
     this.column.remove();
     this.spellbook.destroy();
     this.menuSpellbook?.destroy();
+    this.grimoire?.destroy();
   }
 }
 

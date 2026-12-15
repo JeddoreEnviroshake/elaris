@@ -71,6 +71,15 @@ chapters become playable through the existing ghosts automatically.
    the town's protection is failing.
 3. Experience the fall and learn where survivors have fled. Keep a clear next
    objective and a recoverable route forward.
+   **Built 2026-12-14 (first return).** On first entering the ruins after
+   the fall, Nell (the relief-wagon driver from Tavi's receipt) waits inside the
+   west gate, X 64, Y 84. Her account sends the player past the north gate
+   breach, the cold Great Purifier and the empty Ward socket (the same spots
+   the reunion quests rebuild) to the survivor board in the square, X 77, Y 86.
+   The board lists every resident with an open chapter (ghosts included);
+   choosing one pins their quest. Five `ruins-arrival-*` quests, 15 coins at
+   the board. Per-player `state.ruinsArrival.step`; the ruins stay derived.
+   Content `src/content/ruinsArrival.ts`, sim `src/simulation/ruinsArrival.ts`.
 4. Find a displaced resident, learn what they lost, and help resolve their
    personal problem through exploration, creature cooperation, and preparation.
 5. Finish their questline with a return-home objective that includes the needed

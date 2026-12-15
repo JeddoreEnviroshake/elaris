@@ -8,6 +8,8 @@ import { PROTECTION_CHAPTERS } from './elarisProtections';
 import { lyraMissionObjective, lyraMissionTarget } from '../simulation/npcQuestLocations';
 import { hasElarisFallen } from '../simulation/elarisFall';
 import { hollowEvidenceQuests } from './hollowQuestEvidence';
+import { RUINS_ARRIVAL_STEPS } from './ruinsArrival';
+import { ruinsArrivalStepDone } from '../simulation/ruinsArrival';
 import { BUILDABLES, buildableById } from './buildingParts';
 import { COMPANION_ABILITIES, creatureBondLevel } from './companionAbilities';
 import { CREATURE_DEFINITIONS } from './creatures';
@@ -41,7 +43,8 @@ export type QuestReward = {
 export interface QuestDefinition {
   requiredNpc?: NpcId;
   ghostPlayable?: boolean;
-  destination?: (state: GameState) => { areaKey: string; label: string } | null;
+  /** Where the step happens now; tileX/tileY let the compass point at the exact spot. */
+  destination?: (state: GameState) => { areaKey: string; label: string; tileX?: number; tileY?: number } | null;
   id: QuestId;
   title: string;
   category: QuestCategory;
@@ -49,6 +52,8 @@ export interface QuestDefinition {
   /** Optional atlas destination for authored travel objectives. */
   mapAreaKey?: string;
   locationLabel?: string;
+  /** The authored tile inside `mapAreaKey`, used when `destination` has no live spot. */
+  mapTile?: { x: number; y: number };
   objective: (state: GameState) => string;
   complete: (state: GameState) => boolean;
   available?: (state: GameState) => boolean;
@@ -243,6 +248,7 @@ const unlockSpecs: readonly UnlockQuestSpec[] = [
   ['iron-axe', 'Iron Woodcutter', 12, 1], ['iron-pick', 'Iron Miner', 12, 1],
   ['iron-sickle', 'Iron Harvester', 12, 1], ['air-purifier', 'Clean Air', 3, 1],
   ['war-table', 'Plans for the Worst', 9, 1], ['turret', 'Hold the Line', 14, 2],
+  ['practice-dummy', 'Target Practice', 4, 1],
   ['wooden-sword', 'First Blade', 4, 1], ['stone-sword', 'Tempered Edge', 7, 1],
   ['iron-sword', 'Iron Blade', 13, 1], ['bow', 'Ready the Bow', 6, 1],
   ['thatch-ceiling', 'A Roof Overhead', 2, 4], ['wood-ceiling', 'Timber Overhead', 5, 8],
@@ -540,13 +546,26 @@ const maraQuests: QuestDefinition[] = MARA_CHAPTER_STEPS.map((step, index) => ({
   destination: state => maraChapterStepAt(state, step.stage)?.destination ?? null,
   id: step.id, title: step.title, category: 'main', tier: 3,
   mapAreaKey: step.destination.areaKey, locationLabel: step.destination.label,
+  mapTile: { x: step.destination.tileX, y: step.destination.tileY },
   objective: state => maraChapterStepAt(state, step.stage)?.objective ?? step.objective,
   available: (state) => hasElarisFallen(state)
     && MARA_STAGES.indexOf(state.restoration.maraStage) >= index,
   complete: (state) => MARA_STAGES.indexOf(state.restoration.maraStage) > index,
 }));
 
+/** The first return to the ruins (content/ruinsArrival.ts): one quest per step, paid at the board. */
+const ruinsArrivalQuests: QuestDefinition[] = RUINS_ARRIVAL_STEPS.map((step, index) => ({
+  id: `ruins-arrival-${step.id}`, title: step.title, category: 'main', tier: 3,
+  mapAreaKey: step.target.areaKey, locationLabel: step.target.label,
+  mapTile: { x: step.target.tileX, y: step.target.tileY },
+  objective: () => step.objective,
+  available: state => hasElarisFallen(state) && state.ruinsArrival.step >= index,
+  complete: state => ruinsArrivalStepDone(state, index),
+  ...(step.reward ? { reward: coins(step.reward) } : {}),
+}));
+
 export const QUEST_DEFINITIONS: readonly QuestDefinition[] = [
+  ...ruinsArrivalQuests,
   ...maraQuests,
   ...RESIDENT_CHAPTERS.flatMap(chapter => chapter.steps.map((step, index): QuestDefinition => ({
     requiredNpc: chapter.npcId,
@@ -554,9 +573,11 @@ export const QUEST_DEFINITIONS: readonly QuestDefinition[] = [
     destination: state => residentChapterStepAt(state, chapter.id, index)?.target ?? null,
     id: `${chapter.id}-restoration-${step.id}`, title: step.title, category: 'main', tier: 3,
     mapAreaKey: step.target.areaKey, locationLabel: step.target.label,
+    mapTile: { x: step.target.tileX, y: step.target.tileY },
     objective: state => residentChapterStepAt(state, chapter.id, index)?.objective ?? step.objective,
     available: state => hasElarisFallen(state) && state.restoration.residents[chapter.id].step >= index,
     complete: state => state.restoration.residents[chapter.id].step > index,
+    ...(step.reward ? { reward: coins(step.reward) } : {}),
   }))),
   // Reunion quests (elaris-protections-plan.md): open once every resident is home.
   ...PROTECTION_CHAPTERS.flatMap(chapter => chapter.steps.map((step, index): QuestDefinition => ({
@@ -565,6 +586,7 @@ export const QUEST_DEFINITIONS: readonly QuestDefinition[] = [
     destination: state => protectionChapterStepAt(state, chapter.id, index)?.target ?? null,
     id: `protection-${chapter.id}-${step.id}`, title: step.title, category: 'main', tier: 3,
     mapAreaKey: step.target.areaKey, locationLabel: step.target.label,
+    mapTile: { x: step.target.tileX, y: step.target.tileY },
     objective: state => protectionChapterStepAt(state, chapter.id, index)?.objective ?? step.objective,
     available: state => protectionChapterOpen(state) && state.restoration.protections[chapter.id].step >= index,
     complete: state => state.restoration.protections[chapter.id].step > index,
@@ -743,4 +765,13 @@ function hasFurnishedMaterialEnvironment(state: GameState, area: number, facilit
     if (!environment.valid || environment.kind !== 'indoor' || environment.area < area || !environmentUsesMaterial(buildings, environment, 'wood')) return false;
     return facilityIds.every((id) => buildings.some((building) => building.definitionId === id && environment.cells.has(`${building.tileX},${building.tileY}`)));
   }));
+}
+
+/** The quest a timed challenge belongs to, for showing its reward up front. */
+export function questIdForChallenge(challengeId: string): QuestId | null {
+  for (const chapter of RESIDENT_CHAPTERS) {
+    const step = chapter.steps.find((candidate) => candidate.trial === challengeId);
+    if (step) return `${chapter.id}-restoration-${step.id}`;
+  }
+  return null;
 }

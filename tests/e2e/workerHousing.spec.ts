@@ -4,6 +4,7 @@ import { enclosedEnvironment } from '../unit/helpers/buildings';
 import { openApp, reloadApp } from './app';
 import { tapWorld } from './interact';
 import { releaseSaveWriter, expectSavedState } from './save';
+import { openMenuTab } from './menu';
 
 test('orders, houses, works, and collects a Tuftle through the 3D facility flow', async ({ page }) => {
   await openApp(page);
@@ -59,7 +60,7 @@ test('orders, houses, works, and collects a Tuftle through the 3D facility flow'
 
   await facility.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Menu' }).click();
-  await page.getByRole('tab', { name: 'Creatures', exact: true }).click();
+  await openMenuTab(page, 'Creatures');
   const work = page.getByRole('button', { name: 'Work selected creature' });
   await expect(work).toBeEnabled();
   await work.click();

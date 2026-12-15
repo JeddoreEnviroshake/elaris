@@ -2,14 +2,38 @@ import * as THREE from 'three';
 import { equipmentDefinition } from '../content/equipment';
 import { wornEquipment } from '../simulation/equipment';
 import { gameToolDefinition } from '../config/balance';
-import type { GameState, ResourceNodeKind } from '../simulation/state';
+import type { FishingSession, GameState, ResourceNodeKind } from '../simulation/state';
 import { ease, envelope } from './animationMotion';
-import { createFirstPersonArm, createFirstPersonTool, type FirstPersonTool, type FirstPersonToolModel,
+import { createFirstPersonArm, createFirstPersonTool, type FirstPersonArm, type FirstPersonTool, type FirstPersonToolModel,
   type FirstPersonToolTier } from './firstPersonModels';
 import type { ThreePresentationState } from './presentationState';
 import { releaseArt } from './quaterniusArt';
+import type { ToolCondition } from './firstPersonFinishes';
+
+// Wrist anchors at the grip centre. Wide screens move the main hand out
+// towards the right third, leaving the interaction target clear.
+const wristPoses: Record<FirstPersonTool, readonly [number, number, number, number, number, number]> = {
+  hands: [.30, -.27, -.68, .08, -.16, -.12],
+  axe: [.295, -.22, -.71, -.16, -.30, -.15],
+  pick: [.30, -.146, -.79, -.22, .55, -.09],
+  sickle: [.29, -.23, -.70, -.17, -.26, -.04],
+  sword: [.31, -.235, -.71, -.38, .14, .17],
+  staff: [.298, -.235, -.72, -.23, .08, .06],
+  rod: [.30, -.22, -.70, -.44, .03, .055],
+  bow: [.28, -.29, -.70, .05, -.20, -.10],
+};
+
+export interface HandTravel {
+  readonly deltaSeconds: number;
+  readonly yaw: number;
+  readonly speed: number;
+  readonly phase: number;
+  readonly sprinting: boolean;
+  readonly airborne: boolean;
+}
 
 export interface FirstPersonHandsFrame {
+  readonly condition?: ToolCondition;
   readonly glovesId?: string;
   readonly chestId?: string;
   readonly tool: FirstPersonTool;
@@ -19,6 +43,8 @@ export interface FirstPersonHandsFrame {
   readonly resourceKind: ResourceNodeKind | null;
   readonly arrowsAvailable: boolean;
   readonly reducedMotion: boolean;
+  readonly castColor?: number;
+  readonly fishing?: Readonly<Pick<FishingSession, 'stage' | 'tensionBps' | 'reeling'>>;
 }
 
 /** Use the tool actually equipped, including swords used to harvest and empty hands. */
@@ -33,6 +59,9 @@ export function firstPersonHandsFrame(state: GameState, presentation: ThreePrese
     ...(wornEquipment(state, 'gloves') ? { glovesId: wornEquipment(state, 'gloves')!.definitionId } : {}),
     ...(wornEquipment(state, 'chest') ? { chestId: wornEquipment(state, 'chest')!.definitionId } : {}),
     tool, tier: definition?.tier ?? 'wooden',
+    ...(tool !== 'hands' && equipped ? { condition: equipped } : {}),
+    ...(action?.castColor !== undefined ? { castColor: action.castColor } : {}),
+    ...(tool === 'rod' && state.fishing.session ? { fishing: state.fishing.session } : {}),
     motion: action?.kind ?? (gathering ? 'gather' : 'idle'),
     progress: action?.progress ?? (gathering ? presentation?.gatherProgress ?? 0 : 0),
     resourceKind: presentation?.gatherKind ?? null,
@@ -59,6 +88,28 @@ export class FirstPersonHands {
     new THREE.MeshBasicMaterial({ color: 0x9fe5d8, transparent: true, opacity: .7, depthWrite: false }));
   private clothingSignature = '|';
   private readonly inverseLook = new THREE.Quaternion();
+  private readonly roomDirection = new THREE.Vector3();
+  private restY = 0;
+  private breath = 0;
+  private walk = 0;
+  private sprint = 0;
+  private turn = 0;
+  private lastYaw: number | undefined;
+  private lastPhase: number | undefined;
+  /** Hand gait, in cycles: half the body's step rhythm so the hands drift instead of pumping. */
+  private gait = 0;
+  private lift = 0;
+  private wasAirborne = false;
+  private lower = 0;
+  private shown: FirstPersonHandsFrame | null = null;
+  private fishingStage: FishingSession['stage'] | undefined;
+  private fishingSeconds = 0;
+  private linePull = 0;
+  private reel = 0;
+  private readonly drawPoint = new THREE.Vector3();
+  private readonly gripOffset = new THREE.Vector3();
+  private readonly forearmPose = new THREE.Quaternion();
+  private readonly forearmAngles = new THREE.Euler();
 
   constructor() {
     this.root.name = 'first-person.hands';
@@ -78,22 +129,106 @@ export class FirstPersonHands {
     // Retain both wrists on portrait phones without changing the world's FOV.
     const fit = .8 * Math.min(1, aspect);
     this.root.scale.set(fit, fit, 1);
-    this.root.position.y = -.28 + .27 * fit;
+    // Lift the grip above the portrait Gather button while preserving desktop height.
+    this.restY = -.064 - .11 * (.8 - fit);
+    this.root.position.y = this.restY;
   }
 
-  setVisible(visible: boolean): void { this.root.visible = visible; }
+  setVisible(visible: boolean): void {
+    if (!visible) {
+      this.resetTravel();
+      this.resetFishing();
+    }
+    this.root.visible = visible;
+  }
 
-  lightFrom(hemisphere: THREE.HemisphereLight, sun: THREE.DirectionalLight, camera: THREE.Camera): void {
+  private resetTravel(): void {
+    this.breath = this.walk = this.sprint = this.turn = this.lift = this.lower = 0;
+    this.lastYaw = this.lastPhase = undefined;
+    this.gait = 0;
+    this.wasAirborne = false;
+    this.shown = null;
+    this.root.position.set(0, this.restY, 0);
+    this.root.rotation.z = 0;
+  }
+
+  // Move both wrists together so the supporting hand stays on the same grip.
+  // The foreground camera and the world camera never inherit these offsets.
+  private travelPose(frame: FirstPersonHandsFrame, travel?: HandTravel): FirstPersonHandsFrame {
+    if (!travel || frame.reducedMotion) {
+      this.resetTravel();
+      return frame;
+    }
+    const dt = THREE.MathUtils.clamp(travel.deltaSeconds, 0, .1);
+    const active = frame.motion !== 'idle' || !!frame.fishing;
+    const previous = this.shown;
+    const swapping = previous && previous.motion === 'idle' && !active &&
+      (previous.tool !== frame.tool || (frame.tool !== 'hands' && previous.tier !== frame.tier));
+    // Reverse smoothly if the slot changes again. An action always displays
+    // its actual item immediately, including temporary bare-hand spell poses.
+    if (active) this.lower = 0;
+    else if (swapping) this.lower = Math.min(1, this.lower + dt / .11);
+    else this.lower = Math.max(0, this.lower - dt / .16);
+    this.shown = swapping && this.lower < 1 ? previous : frame;
+
+    const smooth = 1 - Math.exp(-13 * dt);
+    const moving = travel.airborne || active ? 0 : ease(travel.speed / 1.6);
+    this.walk += (moving - this.walk) * smooth;
+    this.sprint += ((travel.sprinting ? moving : 0) - this.sprint) * smooth;
+    this.breath = (this.breath + dt * 1.55) % (2 * Math.PI);
+    const change = travel.yaw - (this.lastYaw ?? travel.yaw);
+    this.lastYaw = travel.yaw;
+    const angle = Math.atan2(Math.sin(change), Math.cos(change));
+    this.turn = THREE.MathUtils.clamp(this.turn * Math.exp(-12 * dt) + angle * .042, -.018, .018);
+    if (this.wasAirborne && !travel.airborne) this.lift = -.019;
+    this.wasAirborne = travel.airborne;
+    this.lift += ((travel.airborne ? .018 : 0) - this.lift) * smooth;
+
+    // Advance at half the body's gait (wrapping the shared 0..1 phase) and keep
+    // the motion small: walking hands should barely drift, never rock.
+    const step = travel.phase - (this.lastPhase ?? travel.phase);
+    this.lastPhase = travel.phase;
+    this.gait = (this.gait + .5 * (step - Math.round(step))) % 1;
+    const stride = this.gait * Math.PI * 2;
+    const sway = Math.sin(stride) * (.0036 * this.walk + .002 * this.sprint);
+    const bob = -Math.cos(2 * stride) * (.002 * this.walk + .0012 * this.sprint);
+    const breathing = Math.sin(this.breath) * .003 * (1 - this.walk);
+    const weight = active ? 1 - ease(frame.progress * 5) : 1;
+    const scale = this.root.scale.y;
+    this.root.position.set((sway + this.turn) * scale * weight,
+      this.restY + (breathing + bob + this.lift - .048 * this.sprint) * scale * weight
+        - .85 * ease(this.lower), 0);
+    this.root.rotation.z = (this.turn * .45 - this.sprint * .035) * weight;
+    return this.shown;
+  }
+
+  lightFrom(hemisphere: THREE.HemisphereLight, sun: THREE.DirectionalLight, camera: THREE.Camera,
+    room?: THREE.PointLight): void {
+    this.inverseLook.copy(camera.quaternion).invert();
+    this.ambient.position.copy(hemisphere.position).applyQuaternion(this.inverseLook);
     this.ambient.color.copy(hemisphere.color);
     this.ambient.groundColor.copy(hemisphere.groundColor);
     this.ambient.intensity = hemisphere.intensity;
     this.key.color.copy(sun.color);
     this.key.intensity = sun.intensity * .75;
-    this.inverseLook.copy(camera.quaternion).invert();
-    this.key.position.copy(sun.position).sub(sun.target.position).applyQuaternion(this.inverseLook);
+    this.key.position.copy(sun.position).sub(sun.target.position).normalize();
+    // Follow the room's existing doorway fade without adding a foreground light.
+    if (room && room.intensity > .001) {
+      const mix = ease(room.intensity / 2.4);
+      this.ambient.color.lerp(room.color, .25 * mix);
+      this.ambient.groundColor.lerp(room.color, .16 * mix);
+      this.ambient.intensity = THREE.MathUtils.lerp(hemisphere.intensity, .65 + .42 * hemisphere.intensity, mix);
+      this.key.color.lerp(room.color, mix);
+      this.key.intensity = THREE.MathUtils.lerp(this.key.intensity, room.intensity * .56, mix);
+      this.roomDirection.subVectors(room.position, camera.position);
+      this.roomDirection.y = Math.max(.4, this.roomDirection.y);
+      this.key.position.lerp(this.roomDirection.normalize(), mix);
+    }
+    this.key.position.applyQuaternion(this.inverseLook);
   }
 
-  update(frame: FirstPersonHandsFrame): void {
+  update(requested: FirstPersonHandsFrame, travel?: HandTravel): void {
+    const frame = this.travelPose(requested, travel);
     const clothing = `${frame.glovesId ?? ''}|${frame.chestId ?? ''}`;
     if (clothing !== this.clothingSignature) {
       this.clothingSignature = clothing;
@@ -122,56 +257,195 @@ export class FirstPersonHands {
     this.root.userData.motion = motion;
     this.root.userData.progress = p;
     this.selectTool(tool, frame.tier);
+    this.selected?.finish.update(frame.condition, reducedMotion ? 0 : this.breath);
     const left = this.left.root, right = this.right.root;
-    // Deliberately motionless idle, walking and sprinting poses.
-    left.position.set(-.29, -.30, -.68); left.rotation.set(.04, .15, .12);
-    right.position.set(.30, -.27, -.68); right.rotation.set(.08, -.16, -.12);
+    const [x, y, z, pitch, yaw, roll] = wristPoses[tool];
+    const wide = THREE.MathUtils.clamp((this.camera.aspect - 1) / .78, 0, 1);
+    left.position.set(-.29 - wide * .09, -.33, -.68); left.rotation.set(.04, .50, -.40);
+    right.position.set(x + wide * .125, y, z);
+    right.rotation.set(pitch, yaw, roll);
     const wind = reducedMotion ? 0 : envelope(p, 0, .20, .46);
     const hit = reducedMotion ? 0 : envelope(p, .20, .47, 1);
     const gather = motion === 'gather';
     const casting = motion === 'magic' || (gather && tool === 'staff');
-    const harvest = gather && (frame.resourceKind === 'plant' || frame.resourceKind === 'berry-bush');
-    const twoHandPick = tool === 'pick' && (motion === 'idle' || gather);
-    this.left.open.visible = casting || (!twoHandPick && tool !== 'bow' && motion !== 'melee');
+    const twoHandPick = tool === 'pick' && !casting;
+    // A one-handed strike leaves the off hand in its resting pose.
+    this.left.open.visible = casting || (!twoHandPick && tool !== 'bow');
     this.left.grip.visible = !this.left.open.visible;
     this.right.open.visible = tool === 'hands' && motion !== 'melee';
     this.right.grip.visible = !this.right.open.visible;
-    if (motion === 'idle') {
-      if (this.left.open.visible) left.rotation.x = -.30;
-      if (this.right.open.visible) right.rotation.x = -.30;
-    }
+    if (this.left.open.visible) left.rotation.x = -.30;
+    if (this.right.open.visible) right.rotation.x = -.30;
 
+    if (tool === 'bow') this.updateBow(frame, p, wide);
     if ((gather || motion === 'melee') && !casting && !reducedMotion) {
-      if (tool === 'hands') {
-        right.position.add(new THREE.Vector3(-hit * .16, wind * .05 + hit * .07, -hit * .25));
-        right.rotation.x -= hit * .48;
-        if (gather) {
-          left.position.add(new THREE.Vector3(hit * .12, hit * .04, -hit * .18));
-          left.rotation.x -= hit * .35;
-        }
-      } else if (tool === 'sickle' || harvest) {
-        right.position.add(new THREE.Vector3(wind * .08 - hit * .28, wind * .04 - hit * .025, -hit * .18));
-        right.rotation.set(.12 - hit * .85, -.16 + wind * .42 - hit * .50, -.12 - wind * .30 + hit * .75);
-      } else {
-        right.position.add(new THREE.Vector3(wind * .10 - hit * .23, wind * .10 - hit * .03, wind * .06 - hit * .24));
-        right.rotation.set(.08 + wind * .38 - hit * 1.18, -.16 + wind * .30 - hit * .34, -.12 - wind * .40 + hit * .62);
-      }
+      this.swing(tool, p, gather, wide);
     }
     if (twoHandPick) {
-      left.position.set(0, -.14, .015).applyQuaternion(right.quaternion).add(right.position);
       left.quaternion.copy(right.quaternion);
-      left.rotateY(-.35);
+      const supportAngle = -1.35;
+      left.rotateY(supportAngle);
+      // Pivot around the handle, compensating for the grip's local depth.
+      left.position.set(.042 * Math.sin(supportAngle), -.14, .042 * (Math.cos(supportAngle) - 1))
+        .applyQuaternion(right.quaternion).add(right.position);
     }
-    if (tool === 'bow') this.updateBow(frame, p);
+    if (tool === 'rod' && !reducedMotion && motion === 'idle') {
+      this.updateFishing(frame.fishing, travel?.deltaSeconds ?? 0);
+    } else this.resetFishing();
     if (casting && !reducedMotion) {
-      right.position.add(new THREE.Vector3(-wind * .035 - hit * .07, wind * .06 + hit * .02, wind * .04 - hit * .17));
-      right.rotation.x += wind * .17 - hit * .34;
-      left.position.add(new THREE.Vector3(wind * .10 + hit * .12, wind * .09 + hit * .15, -hit * .22));
-      left.rotation.set(-hit * .55, .15 - hit * .20, .12 - wind * .24);
+      const pulse = envelope(p, .35, .55, .86);
+      if (tool === 'staff') {
+        right.position.x -= wind * .04 + hit * (.15 + wide * .08);
+        right.position.y += wind * .08 + hit * .045;
+        right.position.z += wind * .045 - hit * .21 + pulse * .055;
+        right.rotation.x += wind * .16 - hit * .68 + pulse * .14;
+        right.rotation.z += wind * .13 + hit * .19;
+      } else {
+        right.position.x -= wind * .11 + hit * .14;
+        right.position.y += wind * .10 + hit * .16;
+        right.position.z -= hit * .24;
+        right.rotation.y -= wind * .44;
+      }
+      left.position.x += wind * .11 + hit * .14;
+      left.position.y += wind * .10 + hit * .16;
+      left.position.z -= hit * .24;
+      left.rotation.set(-.30 - hit * .29, .50 - hit * .43, -.40 + hit * .52 - wind * .18);
     }
     this.rune.visible = casting;
+    this.rune.material.color.setHex(frame.castColor ?? 0x9fe5d8);
+    // A local wash on the gloves and cuffs, strongest under the casting rune.
+    // No point lights or shader variants, including in Performance mode.
+    const glow = casting && !reducedMotion ? .14 * wind + .23 * hit : 0;
+    this.lightGlove(this.left, glow);
+    this.lightGlove(this.right, glow * (tool === 'staff' ? .42 : .76));
     this.rune.material.opacity = reducedMotion ? .45 : .20 + wind * .60 + hit * .15;
     this.rune.scale.setScalar(reducedMotion ? 1 : 1 + wind * .30);
+    const bend = reducedMotion || motion === 'idle' ? 0 : envelope(p, 0, .36, 1);
+    this.alignSleeve(this.right, 1, bend);
+    const leftActive = casting || twoHandPick || tool === 'bow' || (gather && tool === 'hands');
+    this.alignSleeve(this.left, -1, leftActive ? bend : 0, twoHandPick ? .65 : Math.PI);
+  }
+
+  private lightGlove(arm: FirstPersonArm, intensity: number): void {
+    const hand = (arm.open.visible ? arm.open : arm.grip).material as THREE.MeshStandardMaterial;
+    const cuff = arm.sleeve.material as THREE.MeshStandardMaterial;
+    hand.emissive.copy(this.rune.material.color);
+    hand.emissiveIntensity = intensity;
+    cuff.emissive.copy(hand.emissive);
+    cuff.emissiveIntensity = intensity * .22;
+  }
+
+  // Keep the elbow below the viewport while the hand rotates independently.
+  // Compensate at the cuff so the sleeve stays joined to the wrist.
+  private alignSleeve(arm: FirstPersonArm, side: number, bend: number, maxAngle = Math.PI): void {
+    const sleeve = arm.sleeve;
+    sleeve.quaternion.identity();
+    sleeve.position.set(0, 0, 0);
+    if (!bend) return;
+    this.forearmPose.setFromEuler(this.forearmAngles.set(-.18, 0, side * .32))
+      .premultiply(this.inverseLook.copy(arm.root.quaternion).invert());
+    // The supporting grip follows the handle through a steep arc. Limit
+    // compensation so the forearm can't fold back against the glove.
+    const angle = sleeve.quaternion.angleTo(this.forearmPose);
+    sleeve.quaternion.slerp(this.forearmPose, angle > maxAngle ? bend * maxAngle / angle : bend);
+    sleeve.position.set(0, .083, -.017).applyQuaternion(sleeve.quaternion);
+    sleeve.position.y -= .083;
+    sleeve.position.z += .017;
+  }
+
+  // All offsets are relative to the item's resting wrist. The gameplay clock
+  // supplies p for both the short gathering cycle and the longer combat cycle.
+  private swing(tool: FirstPersonTool, p: number, gather: boolean, wide: number): void {
+    const right = this.right.root, left = this.left.root;
+    const pos = right.position, rot = right.rotation;
+    const load = envelope(p, 0, .21, .45);
+    const contact = envelope(p, .20, .47, 1);
+    const follow = envelope(p, .43, .62, 1);
+    const reach = .10 * wide;
+    switch (tool) {
+      case 'axe':
+        pos.x += .055 * load - (.21 + reach) * contact - .065 * follow;
+        pos.y += .115 * load + .055 * contact - .075 * follow;
+        pos.z += .04 * load - .24 * contact;
+        rot.x += .36 * load - .91 * contact - .23 * follow;
+        rot.z += -.21 * load + .48 * contact + .22 * follow;
+        break;
+      case 'pick': {
+        const drop = envelope(p, .26, .47, 1);
+        const rebound = envelope(p, .47, .60, .79);
+        pos.x -= (.23 + reach) * drop + .045 * load;
+        pos.y += .145 * load - .025 * drop + .038 * rebound;
+        pos.z -= .23 * drop - .045 * rebound;
+        rot.x += .43 * load - 1.02 * drop + .21 * rebound;
+        rot.y -= .44 * drop;
+        rot.z += .11 * drop;
+        break;
+      }
+      case 'sickle':
+        pos.x += .04 * load - (.22 + reach) * contact - .095 * follow;
+        pos.y += .035 * load - .045 * contact + .075 * follow;
+        pos.z -= .24 * contact - .14 * follow;
+        rot.x -= .78 * contact;
+        rot.y += .38 * load - .52 * contact;
+        rot.z += -.26 * load + .62 * contact + .44 * follow;
+        break;
+      case 'sword': {
+        const sweep = envelope(p, .22, .50, 1);
+        pos.x += .045 * load - (.24 + reach) * sweep - .115 * follow;
+        pos.y += .065 * load + .115 * sweep - .045 * follow;
+        pos.z -= .22 * sweep;
+        rot.x += .18 * load - .72 * sweep;
+        rot.y -= .39 * load - .25 * sweep;
+        rot.z += -.46 * load + .40 * sweep + .65 * follow;
+        break;
+      }
+      case 'bow':
+        // The close-range fallback is separate from a ranged release.
+        left.position.x += (.15 + reach) * contact;
+        left.position.z -= .18 * contact;
+        left.rotation.z -= .32 * contact;
+        pos.x -= .13 * contact;
+        break;
+      case 'hands':
+        pos.x -= (.16 + reach) * contact;
+        pos.y += load * .05 + contact * .10;
+        pos.z -= contact * .25;
+        rot.x -= contact * .48;
+        if (gather) {
+          left.position.x += follow * .12;
+          left.position.y += follow * .07;
+          left.position.z -= follow * .18;
+          left.rotation.x -= follow * .35;
+        }
+        break;
+    }
+  }
+
+  private resetFishing(): void {
+    this.fishingStage = undefined;
+    this.fishingSeconds = this.linePull = this.reel = 0;
+  }
+
+  private updateFishing(session: FirstPersonHandsFrame['fishing'], dt: number): void {
+    if (this.fishingStage !== session?.stage) {
+      this.fishingStage = session?.stage;
+      this.fishingSeconds = 0;
+    }
+    this.fishingSeconds += dt;
+    const t = this.fishingSeconds;
+    const lift = session?.stage === 'waiting' ? envelope(t, 0, .14, .32) : 0;
+    const cast = session?.stage === 'waiting' ? envelope(t, .14, .33, .69) : 0;
+    const bite = session?.stage === 'bite' ? envelope(t, 0, .10, .38) : 0;
+    const fight = session?.stage === 'fight';
+    const smooth = 1 - Math.exp(-14 * dt);
+    this.linePull += ((fight ? session.tensionBps / 10000 : 0) - this.linePull) * smooth;
+    this.reel += ((fight && session.reeling ? 1 : 0) - this.reel) * smooth;
+    const pull = .45 * cast + .22 * bite + .21 * this.linePull;
+    const wrist = this.right.root;
+    wrist.position.y += .072 * lift - .08 * pull + .045 * this.reel;
+    wrist.position.z += .04 * lift - .16 * cast;
+    wrist.rotation.x += .31 * lift - pull + .12 * this.reel;
+    wrist.rotation.z += .10 * cast + .035 * this.reel * Math.sin(t * 13);
   }
 
   private selectTool(tool: FirstPersonTool, tier: FirstPersonToolTier): void {
@@ -189,19 +463,25 @@ export class FirstPersonHands {
     this.selected = model;
   }
 
-  private updateBow(frame: FirstPersonHandsFrame, p: number): void {
+  private updateBow(frame: FirstPersonHandsFrame, p: number, wide: number): void {
     const model = this.selected;
     if (!model?.string || !model.arrow) return;
     const firing = frame.motion === 'ranged';
     const draw = firing && !frame.reducedMotion ? ease(p / .16) * (1 - ease((p - .16) / .08)) : 0;
     const release = firing && !frame.reducedMotion ? envelope(p, .16, .28, .65) : 0;
-    this.left.root.position.set(-.22, -.24 + draw * .04, -.70 - draw * .04);
-    this.left.root.rotation.set(.04, -.10, -.18);
-    const hold = firing && !frame.reducedMotion ? envelope(p, 0, .16, .85) : 0;
-    this.right.root.position.lerp(new THREE.Vector3(-.22, -.24 + draw * .04, -.80 + draw * .18), hold);
+    const aim = firing && !frame.reducedMotion ? envelope(p, 0, .16, .68) : 0;
+    const settle = firing && !frame.reducedMotion ? envelope(p, .27, .40, .65) : 0;
+    this.left.root.position.set(-.23 - wide * .09 + aim * (.12 + wide * .06),
+      -.175 + aim * .115 + release * .018, -.70 - aim * .075 + release * .03);
+    this.left.root.rotation.set(.04 + release * .12 - settle * .04, -.10, .15 - aim * .18 + release * .09);
+    const hold = firing && !frame.reducedMotion ? ease(p / .16) * (1 - ease((p - .18) / .58)) : 0;
+    this.drawPoint.set(0, 0, -.142 + draw * .22).applyQuaternion(this.left.root.quaternion)
+      .add(this.left.root.position);
+    this.right.root.rotation.set(.05, -.2, -.10 - hold * .30);
+    this.drawPoint.add(this.gripOffset.set(0, 0, .042).applyQuaternion(this.right.root.quaternion));
+    this.right.root.position.lerp(this.drawPoint, hold);
     this.right.root.position.x += release * .24;
     this.right.root.position.z += release * .09;
-    this.right.root.rotation.set(.05, -.2, -.10);
     const string = model.string.geometry.getAttribute('position') as THREE.BufferAttribute;
     string.setZ(1, -.10 + draw * .22);
     string.needsUpdate = true;

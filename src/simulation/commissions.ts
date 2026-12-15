@@ -199,7 +199,8 @@ export function commissionOffers(state: GameState): CommissionOffer[] {
 /* -------------------------------------------------------------------------- */
 
 /** How close the player must stay to a War Table to use its board. */
-const WAR_TABLE_BOARD_RANGE_PX = FACILITY_INTERACTION_RANGE_PX + 2 * TILE_SIZE;
+// Read when asked: worked out at load, an import cycle could make it NaN and switch the check off.
+const warTableBoardRangePx = (): number => FACILITY_INTERACTION_RANGE_PX + 2 * TILE_SIZE;
 
 function warTableFor(state: GameState, board: CommissionBoard): BuildingState | null {
   if (board.kind !== 'war-table') return null;
@@ -220,7 +221,7 @@ export function commissionBoardBlockedReason(state: GameState, board: Commission
   const table = warTableFor(state, board);
   if (!table) return 'War Table not found';
   const center = buildingCenterPx(table);
-  if (Math.hypot(center.x - state.player.x, center.y - state.player.y) > WAR_TABLE_BOARD_RANGE_PX) return 'Too far from the War Table';
+  if (Math.hypot(center.x - state.player.x, center.y - state.player.y) > warTableBoardRangePx()) return 'Too far from the War Table';
   return null;
 }
 

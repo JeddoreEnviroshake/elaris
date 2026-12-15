@@ -1,22 +1,21 @@
 import type { GameState } from './state';
 import { fireFireball, fireLightningBolt } from './playerArrows';
 import {
-  boltBalance, inCombat, isLevitating, isMagicUnlocked, levitationPayment, magicShieldActive, selectedMagic, spellBalance, type MagicAbility,
+  drawnWand, inCombat, isLevitating, isMagicUnlocked, levitationPayment, magicShieldActive, selectedMagic, spellBalance, type MagicAbility,
 } from './magicStatus';
-import { areaSpellDefinition, castAreaSpell } from './spellAreas';
-import {
-  BLOOD_HP_PER_MP, ECHO_BLOOD_HP_PER_MP, ECHO_BLOOD_MAX_MP, ECHO_WARD_REARM_TICKS, ECHO_WARD_SHIELD_TICKS, WARD_REARM_TICKS,
-  WARD_SHIELD_TICKS,
-} from '../content/glyphs';
+import { castAreaSpell } from './spellAreas';
+import { castPacketSpell } from './spellTriggers';
+import { spendWandCharge } from './wands';
+import { packetManaCost } from './spellPacket';
 import { GALE, isAreaSpell } from '../content/spells';
-import { glyphPower, healCaster, recordSpellUse, shieldHealOnCast } from './spellMastery';
+import { glyphBalance, glyphPower, healCaster, recordSpellUse, shieldHealOnCast } from './spellMastery';
 
 /** The MP one cast costs, for the spells Blood can pay for; null for the rest. */
 function castManaCost(state: GameState, ability: MagicAbility): number | null {
-  if (ability === 'lightning') return boltBalance(state).manaCost;
+  if (ability === 'lightning') return packetManaCost(state, 'lightning');
   if (ability === 'shield') return spellBalance(state).shield.manaCost;
   if (ability === 'gale') return GALE.manaCost;
-  if (isAreaSpell(ability)) return areaSpellDefinition(state, ability).manaCost;
+  if (isAreaSpell(ability)) return packetManaCost(state, ability);
   return null;
 }
 
@@ -29,22 +28,31 @@ function castManaCost(state: GameState, ability: MagicAbility): number | null {
 export function castSelectedMagic(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0,
   lock?: { kind: string; id: string } | null): { ok: boolean; message: string } {
   if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
+  // A drawn wand casts itself; Blood and Ward in the player's own spells stay out of it.
+  const wand = drawnWand(state);
+  if (wand) {
+    const result = castPacketSpell(state, wand.spell, aim, pitchDegrees, lock, wand.modifiers);
+    if (result.ok) spendWandCharge(state, wand);
+    return result;
+  }
   const ability = selectedMagic(state);
   let blood = { mana: 0, hp: 0 };
   const bloodPower = glyphPower(state, ability, 'blood');
   const cost = bloodPower ? castManaCost(state, ability) : null;
   if (cost !== null && state.player.mana < cost && isMagicUnlocked(state, ability)) {
-    const mana = cost - state.player.mana, hp = mana * (bloodPower === 'full' ? BLOOD_HP_PER_MP : ECHO_BLOOD_HP_PER_MP);
-    const covered = bloodPower === 'full' || mana <= ECHO_BLOOD_MAX_MP;
+    const tuning = glyphBalance(state).blood;
+    const mana = cost - state.player.mana, hp = mana * (bloodPower === 'full' ? tuning.hpPerMp : tuning.echoHpPerMp);
+    const covered = bloodPower === 'full' || mana <= tuning.echoMaxMp;
     if (covered && state.player.hp > hp) { blood = { mana, hp }; state.player.mana += mana; state.player.hp -= hp; }
   }
   const result = castSpell(state, ability, aim, pitchDegrees, lock);
   if (!result.ok && blood.mana > 0) { state.player.mana -= blood.mana; state.player.hp += blood.hp; }
   const ward = result.ok ? glyphPower(state, ability, 'ward') : null;
   if (ward) {
-    const rearm = ward === 'full' ? WARD_REARM_TICKS : ECHO_WARD_REARM_TICKS;
+    const tuning = glyphBalance(state).ward;
+    const rearm = ward === 'full' ? tuning.rearmTicks : tuning.echoRearmTicks;
     if (state.magicShieldUntilTick === undefined || state.tick >= state.magicShieldUntilTick + rearm) {
-      state.magicShieldUntilTick = state.tick + (ward === 'full' ? WARD_SHIELD_TICKS : ECHO_WARD_SHIELD_TICKS);
+      state.magicShieldUntilTick = state.tick + (ward === 'full' ? tuning.shieldTicks : tuning.echoShieldTicks);
     }
   }
   return result.ok && blood.mana > 0 ? { ok: true, message: `${result.message} · paid ${blood.hp} HP` } : result;

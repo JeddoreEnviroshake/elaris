@@ -1,6 +1,6 @@
 import { BAG_ITEM_LABELS, INVENTORY_SLOTS, gameToolDefinition } from '../config/balance';
 import { CIVIC_BUILDINGS } from '../content/civicBuild';
-import { SKILL_POINT_COST } from '../content/economy';
+import { BOW_DRAW_COSTS, BOW_DRAW_DAMAGE_PER_RANK, BOW_DRAW_MAX_RANK, CLOISTER_REST_PRICE, SKILL_POINT_COST } from '../content/economy';
 import { EQUIPMENT, equipmentDefinition } from '../content/equipment';
 import { npcDefinition, type NpcId } from '../content/npcs';
 import { POTIONS, type PotionId } from '../content/townSupplies';
@@ -8,6 +8,7 @@ import { BEACON_BLESSING_COST, SADDLEBAG_BONUS_PERCENT, SADDLEBAG_MAX_RANK, sadd
 import { ATTRIBUTE_LABELS, canIncreaseAttribute, increaseAttribute } from './characterProgression';
 import { spendCoins } from './coins';
 import { isCivicRebuilt } from './elarisFall';
+import { inCombat } from './magicStatus';
 import { grantEquipment } from './equipment';
 import { tryAddResource, usedInventorySlots, type CommandResult } from './gameplayCommands';
 import { reconcileResourceStacks } from './inventoryStacks';
@@ -25,14 +26,16 @@ import type { AttributeId, GameState, ToolDefinitionId } from './state';
 
 /** Dorran, Cinderpost Forgeworks: the iron tools. */
 export const DORRAN_TOOL_STOCK: readonly ToolDefinitionId[] = ['iron-axe', 'iron-pick', 'iron-sickle', 'iron-sword'];
-/** Every attribute's skill-point counter, by district trainer. Selene keeps Magic at the Sylvaren Arcanum. */
+/**
+ * Every attribute's skill-point counter, by district trainer. Ondine and Isolde
+ * taught only stats that retired (the regenerations, Dexterity); Ondine now
+ * sells a Rest and Isolde tunes bows (below).
+ */
 export const DISTRICT_SKILLS: Readonly<Partial<Record<NpcId, readonly AttributeId[]>>> = {
-  'hesta-drillmaster': ['strength', 'luck'],
+  'hesta-drillmaster': ['strength'],
   'sefa-quartermaster': ['health', 'carryWeight'],
-  'ondine-contemplative': ['healthRegen', 'staminaRegen'],
-  'vaela-lector': ['mana', 'manaRegen'],
+  'vaela-lector': ['mana'],
   'corvin-champion': ['stamina', 'speed'],
-  'isolde-fencer': ['dexterity'],
 };
 /** The greater potions: Brannoc (health), Maelis (stamina), Ithren (mana). */
 export const DISTRICT_POTIONS: Readonly<Partial<Record<NpcId, PotionId>>> = {
@@ -48,7 +51,7 @@ export const BRANNOC_ARMOUR_PRICE = 400;
 export const ARMOUR_REINFORCE_MAX_RANK = 3;
 export const ARMOUR_REINFORCE_BASE_COST = 120;
 
-export const BRANNOC_ARMOUR_STOCK: readonly string[] = EQUIPMENT.filter(item => item.quality === 'uncommon' && !item.templeRelic).map(item => item.id);
+export const BRANNOC_ARMOUR_STOCK: readonly string[] = EQUIPMENT.filter(item => item.quality === 'uncommon' && !item.templeRelic && !item.crafted).map(item => item.id);
 
 /** Why this district keeper cannot serve right now, or null. */
 export function districtKeeperBlockedReason(state: GameState, npcId: NpcId): string | null {
@@ -99,6 +102,62 @@ export function buyDistrictSkillPoint(state: GameState, npcId: NpcId, attribute:
   const transaction = spendCoins(state, SKILL_POINT_COST, `${ATTRIBUTE_LABELS[attribute]} increased to ${state.player.attributes[attribute] + 1}`);
   if (!transaction.ok) return transaction;
   increaseAttribute(state, attribute);
+  return transaction;
+}
+
+/* -------------------------------------------------------------- Ondine -- */
+
+/** Why Ondine cannot sell a Rest right now, or null. */
+export function cloisterRestBlockedReason(state: GameState): string | null {
+  const closed = districtKeeperBlockedReason(state, 'ondine-contemplative'); if (closed) return closed;
+  if (inCombat(state)) return 'You cannot rest while something is hunting you';
+  const { hp, maxHp, stamina, maxStamina, mana, maxMana } = state.player;
+  if (hp >= maxHp && stamina >= maxStamina && mana >= maxMana) return 'You are already fully rested';
+  if (state.coins < CLOISTER_REST_PRICE) return `Need ${CLOISTER_REST_PRICE - state.coins} more coins`;
+  return null;
+}
+
+/** Ondine's Rest: health, stamina and mana all return to full. */
+export function restAtCloister(state: GameState): CommandResult {
+  const blocked = cloisterRestBlockedReason(state);
+  if (blocked) return { ok: false, message: blocked };
+  const transaction = spendCoins(state, CLOISTER_REST_PRICE, 'Rested in the cloister · health, stamina and mana restored');
+  if (!transaction.ok) return transaction;
+  state.player.hp = state.player.maxHp;
+  state.player.stamina = state.player.maxStamina;
+  state.player.mana = state.player.maxMana;
+  return transaction;
+}
+
+/* -------------------------------------------------------------- Isolde -- */
+
+/** The coin price of the next Draw rank on this bow, or null at the top rank. */
+export function bowDrawCost(drawRank: number): number | null {
+  return drawRank >= BOW_DRAW_MAX_RANK ? null : BOW_DRAW_COSTS[drawRank]!;
+}
+
+/** Why Isolde cannot add a Draw rank to this tool right now, or null. */
+export function bowDrawBlockedReason(state: GameState, toolId: string): string | null {
+  const closed = districtKeeperBlockedReason(state, 'isolde-fencer'); if (closed) return closed;
+  const bow = state.tools.find(tool => tool.instanceId === toolId);
+  if (!bow) return 'Carry a bow to tune';
+  if (gameToolDefinition(state, bow.definitionId).kind !== 'bow') return 'Isolde only tunes bows';
+  const cost = bowDrawCost(bow.drawRank ?? 0);
+  if (cost === null) return `Draw is already rank ${BOW_DRAW_MAX_RANK}`;
+  if (state.coins < cost) return `Need ${cost - state.coins} more coins`;
+  return null;
+}
+
+/** Isolde's bow tuning: one Draw rank, +BOW_DRAW_DAMAGE_PER_RANK damage per arrow. */
+export function upgradeBowDraw(state: GameState, toolId: string): CommandResult {
+  const blocked = bowDrawBlockedReason(state, toolId);
+  if (blocked) return { ok: false, message: blocked };
+  const bow = state.tools.find(tool => tool.instanceId === toolId)!;
+  const rank = (bow.drawRank ?? 0) + 1;
+  const transaction = spendCoins(state, bowDrawCost(rank - 1)!,
+    `Bow Draw raised to rank ${rank} · +${rank * BOW_DRAW_DAMAGE_PER_RANK} arrow damage`);
+  if (!transaction.ok) return transaction;
+  bow.drawRank = rank;
   return transaction;
 }
 

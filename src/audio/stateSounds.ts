@@ -1,5 +1,5 @@
 import type { GameState } from '../simulation/state';
-import { selectedMagic } from '../simulation/magicStatus';
+import { castingMagic } from '../simulation/magicStatus';
 import { SPELL_CUES, type SfxCue } from './sfxCatalog';
 
 export type SoundSurface = 'grass' | 'wood' | 'stone';
@@ -82,14 +82,14 @@ export function soundFrameFrom(state: GameState, context: SoundFrameContext): So
     latestStaggerTick,
     latestShardId: (state.hollowShards ?? []).reduce((latest, shard) => Math.max(latest, shard.id), 0),
     mana: player.mana,
-    spell: selectedMagic(state),
+    spell: castingMagic(state),
     strikeId: context.strike?.id ?? null,
     strikeKind: context.strike?.kind ?? null,
   };
 }
 
-/** Source pixels walked per footstep (a tile is 16). */
-export const FOOTSTEP_STRIDE_PX = 18;
+/** Source pixels walked per footstep (a tile is 16): ~2 steps/s walking, ~3 sprinting. */
+export const FOOTSTEP_STRIDE_PX = 48;
 /** A single-frame move longer than this is a teleport, area swap or respawn. */
 const TELEPORT_PX = 64;
 /** Health drops smaller than this share of max are drains (fog, hunger), not hits. */

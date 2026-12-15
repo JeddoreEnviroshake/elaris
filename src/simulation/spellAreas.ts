@@ -1,18 +1,32 @@
+import { REACTION_MAX_BODIES, REACTION_NUMBERS, reactionsFor, type SpellReactionId } from '../content/spellReactions';
+import { practiceDummies, practiceDummy } from './practiceDummies';
 import { TILE_SIZE, WORLD_PX } from '../config/platform';
-import { AREA_SPELLS, SPELL_BURN_PULSE_TICKS, type AreaSpellDefinition, type AreaSpellId } from '../content/spells';
+import { SPELL_BURN_PULSE_TICKS, type AreaSpellDefinition, type AreaSpellId } from '../content/spells';
 import { isOpeningTuftle } from '../content/onboarding';
 import { magicDamageBonus, magicStaffPowerBonus } from './characterProgression';
-import { damageRaider } from './raids';
-import { counterRaiderHit } from './enemyWindup';
+import { damageRaider, raidGroundBlocked } from './raids';
+import { cancelRaiderWindup, counterRaiderHit } from './enemyWindup';
 import { damageWildCreature } from './tameChance';
 import { provokeCreature } from './creatureCombat';
 import { awardCreatureDefeat } from './creatureDefeat';
 import { stunTempleAdd } from './temples';
-import { currentSpellField, type SpellFieldState, type SpellStatusEffect, type SpellTargetKind } from './spellStatus';
+import {
+  SPELL_CONTROL_IMMUNITY_TICKS, SPELL_SHOVE_TICKS, currentSpellField, spellStatusesOn, spendSpellMark,
+  type SpellFieldState, type SpellStatusEffect, type SpellStatusKind, type SpellTargetKind, type SpellZone,
+} from './spellStatus';
+import { solidBoundaryBetween } from './buildingCollision';
+import { dungeonBossFor, dungeonPathClear } from '../content/dungeons';
 import type { GameState } from './state';
-import { spellBalance } from './magicStatus';
-import { leavesCreatureCalm, healCaster, meteorCount, novaHealPerHit, recordSpellUse, siphonMana } from './spellMastery';
-import { METEOR_SHOWER_SPREAD_TILES } from '../content/spellPaths';
+import { noteComboHit } from './grimoire';
+import type { MasterworkId } from '../content/masterworks';
+import { leavesCreatureCalm, healCaster, recordSpellUse, siphonMana } from './spellMastery';
+import {
+  SPELL_PACKET_BUDGET, areaSpellDefinition, packetPayload, scaledPacketDamage,
+  type CastResult, type PacketEffect, type PacketPayload, type PacketSpell, type SpellElement, type SpellPacket,
+} from './spellPacket';
+import { CLUSTER_MAX_TARGETS, MAX_LINGER_ZONES } from '../content/spellModifiers';
+import { castPacketSpell } from './spellTriggers';
+import { isAreaSpell as isAreaSpellId } from '../content/spells';
 
 /**
  * The one resolver behind every area spell (magic-and-tools-plan.md §2).
@@ -24,7 +38,7 @@ import { METEOR_SHOWER_SPREAD_TILES } from '../content/spellPaths';
  */
 
 export interface SpellHitEvent {
-  spell: AreaSpellId;
+  spell: PacketSpell;
   kind: SpellTargetKind;
   id: string;
   x: number;
@@ -39,14 +53,24 @@ export interface SpellHitEvent {
 
 /** Presentation only: what to draw. Points are world pixels. */
 export interface SpellVisualEvent {
-  spell: AreaSpellId;
-  kind: 'chain' | 'nova' | 'meteor-cast' | 'meteor-land' | 'burn';
+  spell: PacketSpell;
+  /** `chain` starts at the caster; `arc` runs through its points from the first (modifier hops and Storm arcs). */
+  kind: 'chain' | 'arc' | 'nova' | 'meteor-cast' | 'meteor-land' | 'burn' | 'zone' | 'reaction';
   points: Array<{ x: number; y: number }>;
   radiusPx: number;
+  /** An element modifier's colour, when one changed the spell's own. */
+  element?: SpellElement;
+  /** `reaction` visuals (and a Steam cloud's pulses): which reaction, for its colour. */
+  reaction?: SpellReactionId;
+  /** A Masterwork's own colour, over any other. */
+  masterwork?: MasterworkId;
 }
 
+/** Presentation only: a reaction went off on a body (Phase 4), for its floating name and the practice readout. */
+export interface SpellReactionEvent { reaction: SpellReactionId; target: SpellTargetKind; id: string; x: number; y: number }
+
 /** Re-stunning the same body waits this long after its last stun ended. */
-export const SPELL_STUN_IMMUNITY_TICKS = 180;
+export const SPELL_STUN_IMMUNITY_TICKS = SPELL_CONTROL_IMMUNITY_TICKS;
 /** Chain Lightning looks for its first body within this cone of the aim. */
 export const CHAIN_AIM_CONE_DEGREES = 30;
 /** A look this far below level picks a ground point for Meteor. */
@@ -63,6 +87,13 @@ export function takeSpellHits(state: GameState): SpellHitEvent[] {
   return hits;
 }
 
+const reactionEvents = new WeakMap<GameState, SpellReactionEvent[]>();
+export function takeSpellReactions(state: GameState): SpellReactionEvent[] {
+  const events = reactionEvents.get(state) ?? [];
+  reactionEvents.delete(state);
+  return events;
+}
+
 export function takeSpellVisuals(state: GameState): SpellVisualEvent[] {
   const visuals = visualEvents.get(state) ?? [];
   visualEvents.delete(state);
@@ -75,7 +106,12 @@ function pushHit(state: GameState, hit: SpellHitEvent): void {
   hits.push(hit);
 }
 
-function pushVisual(state: GameState, visual: SpellVisualEvent): void {
+/** What colours a cast's visuals: its element, or its Masterwork. */
+const lookOf = (cast: { element: SpellElement; masterwork?: MasterworkId | null }): { element: SpellElement; masterwork?: MasterworkId } =>
+  cast.masterwork ? { element: cast.element, masterwork: cast.masterwork } : { element: cast.element };
+const elementOf = (resolution: PacketResolution) => lookOf(resolution.payload);
+
+export function pushVisual(state: GameState, visual: SpellVisualEvent): void {
   const visuals = visualEvents.get(state) ?? [];
   visualEvents.set(state, visuals);
   if (visuals.length < 64) visuals.push(visual);
@@ -86,26 +122,9 @@ export function areaSpellDamage(state: GameState, spell: AreaSpellDefinition): n
   return spell.baseDamage + Math.floor((magicDamageBonus(state) + magicStaffPowerBonus(state)) * spell.bonusScale);
 }
 
-/**
- * The spell as it plays now: its shape from content, every number from the
- * published Global Values (Admin → Global Values → Spells). A zero burn or
- * stun switches that effect off.
- */
-export function areaSpellDefinition(state: GameState, id: AreaSpellId): AreaSpellDefinition {
-  // Published numbers with the player's mastery paths folded in.
-  const tuned = spellBalance(state).area?.[id];
-  if (!tuned) return AREA_SPELLS[id];
-  return {
-    id, shape: AREA_SPELLS[id].shape, manaCost: tuned.manaCost, cooldownTicks: tuned.cooldownTicks,
-    rangePx: tuned.rangePx, radiusPx: tuned.radiusPx, baseDamage: tuned.baseDamage,
-    bonusScale: tuned.bonusScaleBps / 10_000, maxTargets: tuned.maxTargets, delayTicks: tuned.delayTicks,
-    hopFalloffBps: tuned.hopFalloffBps,
-    ...(tuned.burnDamage > 0 && tuned.burnPulses > 0 ? { burn: { damage: tuned.burnDamage, pulses: tuned.burnPulses } } : {}),
-    ...(tuned.stunTicks > 0 ? { stunTicks: tuned.stunTicks } : {}),
-  };
-}
+export { areaSpellDefinition } from './spellPacket';
 
-interface SpellTarget { kind: SpellTargetKind; id: string; x: number; y: number }
+export interface SpellTarget { kind: SpellTargetKind; id: string; x: number; y: number }
 
 function hostileTargets(state: GameState): SpellTarget[] {
   const targets: SpellTarget[] = [];
@@ -113,6 +132,8 @@ function hostileTargets(state: GameState): SpellTarget[] {
   for (const creature of state.wildCreatures) {
     if (creature.hp > 0 && !isOpeningTuftle(state, creature.id)) targets.push({ kind: 'creature', id: creature.id, x: creature.x, y: creature.y });
   }
+  // Practice dummies take every spell like an enemy, so a build can be tried on them (practiceDummies.ts).
+  for (const dummy of practiceDummies(state)) targets.push({ kind: 'dummy', id: dummy.id, x: dummy.x, y: dummy.y });
   return targets;
 }
 
@@ -140,17 +161,28 @@ function ensureField(state: GameState): SpellFieldState {
   return fresh;
 }
 
-/** Apply spell damage to one body. A direct hit that lands counts toward the spell's mastery. */
-function strike(state: GameState, spell: AreaSpellId, target: SpellTarget, damage: number, burn = false): void {
+/**
+ * Apply spell damage to one body. A direct hit that lands counts toward the
+ * spell's mastery, and toward the best hit of the `combo` that dealt it
+ * (burns and reactions belong to none).
+ */
+function strike(state: GameState, spell: PacketSpell, target: SpellTarget, damage: number, burn = false, combo?: string): void {
   const removed = strikeBody(state, spell, target, damage, burn);
+  if (combo !== undefined) noteComboHit(state, combo, target.kind === 'dummy' ? damage : removed);
   if (removed > 0 && !burn) recordSpellUse(state, spell);
   // Siphon glyph: a defeat pays mana back.
   if (removed > 0 && !stillAlive(state, target)) siphonMana(state, spell);
 }
 
 /** Returns the HP actually removed. */
-function strikeBody(state: GameState, spell: AreaSpellId, target: SpellTarget, damage: number, burn: boolean): number {
+function strikeBody(state: GameState, spell: PacketSpell, target: SpellTarget, damage: number, burn: boolean): number {
   if (damage <= 0) return 0;
+  if (target.kind === 'dummy') {
+    // A dummy shows the hit (Mark included) and keeps standing. It removes no HP, so no rank, Siphon or heal.
+    pushHit(state, { spell, kind: 'dummy', id: target.id, x: target.x, y: target.y,
+      damage: burn ? damage : spendSpellMark(state, 'dummy', target.id, damage), killed: false, ...(burn ? { burn } : {}) });
+    return 0;
+  }
   if (target.kind === 'raider') {
     const raider = state.raiders.find(entry => entry.id === target.id);
     if (!raider || raider.hp <= 0) return 0;
@@ -158,14 +190,15 @@ function strikeBody(state: GameState, spell: AreaSpellId, target: SpellTarget, d
     // A burn pulse is the spell's afterglow, not a fresh hit, so it never
     // spends an opening the player earned by dodging.
     const counter = burn ? { damage, countered: false } : counterRaiderHit(state, raider, damage);
-    const result = damageRaider(state, raider, counter.damage);
+    // A burn pulse is not a fresh hit, so it never spends a Mark either.
+    const result = damageRaider(state, raider, counter.damage, `spell:${spell}`, !burn);
     pushHit(state, { spell, kind: 'raider', id: target.id, x, y, damage: before - raider.hp, killed: result.killed, ...(burn ? { burn } : {}), ...(counter.countered ? { countered: true } : {}) });
     return before - raider.hp;
   }
   const creature = state.wildCreatures.find(entry => entry.id === target.id);
   if (!creature || creature.hp <= 0) return 0;
   const before = creature.hp, x = creature.x, y = creature.y;
-  damageWildCreature(state, creature, damage);
+  damageWildCreature(state, creature, damage, !burn);
   // Quiet glyph (or Frost's echo): the spell's hits leave wild creatures calm.
   if (!leavesCreatureCalm(state, spell, creature)) provokeCreature(state, creature);
   const removed = before - creature.hp;
@@ -176,6 +209,7 @@ function strikeBody(state: GameState, spell: AreaSpellId, target: SpellTarget, d
 }
 
 function stillAlive(state: GameState, target: SpellTarget): boolean {
+  if (target.kind === 'dummy') return practiceDummy(state, target.id) !== undefined;
   return target.kind === 'raider'
     ? state.raiders.some(raider => raider.id === target.id && raider.hp > 0)
     : state.wildCreatures.some(creature => creature.id === target.id && creature.hp > 0);
@@ -190,38 +224,415 @@ function applyBurn(state: GameState, target: SpellTarget, burn: NonNullable<Area
     untilTick: state.tick + burn.pulses * SPELL_BURN_PULSE_TICKS, nextTick: state.tick + SPELL_BURN_PULSE_TICKS, damage: burn.damage });
 }
 
-/** A body stunned recently shrugs off the next stun until its immunity runs out. */
-function applyStun(state: GameState, target: SpellTarget, ticks: number): void {
-  if (!stillAlive(state, target) || ticks <= 0) return;
-  const field = ensureField(state);
-  const recent = field.effects.some(effect => effect.kind === 'stun' && effect.target === target.kind && effect.id === target.id
-    && effect.untilTick + SPELL_STUN_IMMUNITY_TICKS > state.tick);
-  if (recent) return;
-  field.effects.push({ target: target.kind, id: target.id, kind: 'stun', untilTick: state.tick + ticks, nextTick: 0, damage: 0 });
+/** Stun and root wear off into a window where the same one will not take again. */
+const CONTROL_STATUSES: ReadonlySet<SpellStatusKind> = new Set(['stun', 'root']);
+/** Dungeon bosses shrug off anything that would stop, slow or move them. */
+const BOSS_IGNORES: ReadonlySet<SpellStatusKind> = new Set(['stun', 'root', 'chill', 'shove']);
+
+function ignoresStatus(state: GameState, target: SpellTarget, kind: SpellStatusKind): boolean {
+  // A dummy is planted: it shows every status but is never thrown or dragged.
+  if (target.kind === 'dummy') return kind === 'shove';
+  return BOSS_IGNORES.has(kind) && target.kind === 'creature' && !!dungeonBossFor(state.currentArea.key, target.id);
 }
 
-type CastResult = { ok: boolean; message: string };
+/**
+ * A timed status. Stun and root are refused while the last one is still in
+ * its immunity window; every other status refreshes, the newest replacing the old.
+ */
+function applyStatus(state: GameState, target: SpellTarget, kind: Exclude<SpellStatusKind, 'burn' | 'shove'>, ticks: number): void {
+  if (!stillAlive(state, target) || ticks <= 0 || ignoresStatus(state, target, kind)) return;
+  const field = ensureField(state);
+  const same = (effect: SpellStatusEffect) => effect.kind === kind && effect.target === target.kind && effect.id === target.id;
+  if (CONTROL_STATUSES.has(kind)) {
+    if (field.effects.some(effect => same(effect) && effect.untilTick + SPELL_CONTROL_IMMUNITY_TICKS > state.tick)) return;
+  } else field.effects = field.effects.filter(effect => !same(effect));
+  field.effects.push({ target: target.kind, id: target.id, kind, untilTick: state.tick + ticks, nextTick: 0, damage: 0 });
+  // Earth's stagger breaks a raider's wind-up: the swing never lands.
+  if (kind === 'stagger' && target.kind === 'raider') {
+    const raider = state.raiders.find(entry => entry.id === target.id);
+    if (raider) cancelRaiderWindup(raider);
+  }
+}
+
+function applyStun(state: GameState, target: SpellTarget, ticks: number): void {
+  applyStatus(state, target, 'stun', ticks);
+}
 
 /**
- * Cast an area spell along an aim. Checks cooldown and MP, then spends them
- * only when the spell actually goes off.
+ * Knockback (positive px) pushes away from `from`; pull (negative) drags
+ * toward it, never past it. Plays out over SPELL_SHOVE_TICKS in whole pixels.
+ */
+function applyShove(state: GameState, target: SpellTarget, from: { x: number; y: number }, px: number): void {
+  if (!stillAlive(state, target) || px === 0 || ignoresStatus(state, target, 'shove')) return;
+  let dx = target.x - from.x, dy = target.y - from.y;
+  let length = Math.hypot(dx, dy);
+  // Already at the middle: there is nowhere to drag it.
+  if (length === 0 && px < 0) return;
+  if (length === 0) { dx = target.x - state.player.x; dy = target.y - state.player.y; length = Math.hypot(dx, dy); }
+  if (length === 0) return;
+  const distance = px > 0 ? px : -Math.min(-px, Math.floor(length));
+  const perTick = distance / SPELL_SHOVE_TICKS;
+  const stepX = Math.round(dx / length * perTick), stepY = Math.round(dy / length * perTick);
+  if (stepX === 0 && stepY === 0) return;
+  const field = ensureField(state);
+  field.effects = field.effects.filter(effect => !(effect.kind === 'shove' && effect.target === target.kind && effect.id === target.id));
+  // The tick after the hit is the first step, so the shove covers SPELL_SHOVE_TICKS steps.
+  field.effects.push({ target: target.kind, id: target.id, kind: 'shove', untilTick: state.tick + SPELL_SHOVE_TICKS + 1, nextTick: 0, damage: 0, dx: stepX, dy: stepY });
+}
+
+/**
+ * One tick of a shove. A wall, cliff or water stops it where it is. Like a
+ * creature's own step, a body already on blocked ground may still be moved.
+ */
+function advanceShove(state: GameState, effect: SpellStatusEffect): void {
+  const body = effect.target === 'raider'
+    ? state.raiders.find(raider => raider.id === effect.id)
+    : state.wildCreatures.find(creature => creature.id === effect.id);
+  if (!body) return;
+  const x = body.x + (effect.dx ?? 0), y = body.y + (effect.dy ?? 0);
+  const blocked = (raidGroundBlocked(state, x, y) && !raidGroundBlocked(state, body.x, body.y))
+    // Measured from half a pixel behind, so a body resting exactly on a wall line still meets that wall.
+    || !!solidBoundaryBetween(state.buildings, body.x - Math.sign(effect.dx ?? 0) / 2, body.y - Math.sign(effect.dy ?? 0) / 2, x, y)
+    || !dungeonPathClear(state.currentArea.key, body.x, body.y, x, y);
+  if (blocked) { effect.untilTick = state.tick; return; }
+  body.x = x; body.y = y;
+}
+
+/**
+ * Cast an area spell along an aim through its cast packet. Checks cooldown
+ * and MP, then spends them only when the spell actually goes off.
  */
 export function castAreaSpell(state: GameState, id: AreaSpellId, aim: { x: number; y: number }, pitchDegrees = 0,
   lock?: { kind: string; id: string } | null): CastResult {
-  const spell = areaSpellDefinition(state, id);
-  if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
-  if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
-  if (state.player.mana < spell.manaCost) return { ok: false, message: 'Not enough MP' };
-  const result = spell.shape === 'chain' ? castChain(state, spell, aim, lock)
-    : spell.shape === 'self' ? castNova(state, spell)
-    : castGround(state, spell, aim, pitchDegrees);
-  if (!result.ok) return result;
-  state.player.mana -= spell.manaCost;
-  state.actionCooldownUntilTick = state.tick + spell.cooldownTicks;
-  return result;
+  return castPacketSpell(state, id, aim, pitchDegrees, lock);
 }
 
-function castChain(state: GameState, spell: AreaSpellDefinition, aim: { x: number; y: number }, lock?: { kind: string; id: string } | null): CastResult {
+/** Run a chain, self or ground packet. */
+export function launchAreaPacket(state: GameState, packet: SpellPacket, aim: { x: number; y: number }, pitchDegrees: number,
+  lock?: { kind: string; id: string } | null, groundAt?: { x: number; y: number }): CastResult {
+  return packet.shape === 'chain' ? castChain(state, packet, aim, lock)
+    : packet.shape === 'self' ? castNova(state, packet)
+    : castGround(state, packet, aim, pitchDegrees, groundAt);
+}
+
+/** A packet's flat damage with its multiplier, in whole HP. */
+function packetHp(packet: SpellPacket): number {
+  return packet.damage.kind === 'flat' ? scaledPacketDamage(packet, packet.damage.hp) : 0;
+}
+
+/**
+ * Everything a packet does to one body it hit, besides damage. `from` is
+ * where the hit came from, for knockback and pull. Returns caster healing owed.
+ */
+function applyHitEffects(state: GameState, packet: SpellPacket, target: SpellTarget, from: { x: number; y: number }, damage: number): number {
+  const reactions = reactionsOnHit(state, packet.element, target);
+  let heal = 0;
+  for (const effect of packet.onHit) heal += applySpellEffect(state, effect, target, from);
+  resolveReactions(state, packet.spell, reactions, target, damage);
+  return heal;
+}
+
+/** One packet effect on one body. Returns caster healing owed. */
+export function applySpellEffect(state: GameState, effect: PacketEffect, target: SpellTarget, from: { x: number; y: number }): number {
+  switch (effect.kind) {
+    case 'burn': applyBurn(state, target, effect); return 0;
+    case 'heal-caster': return target.kind === 'dummy' ? 0 : effect.hp;
+    case 'knockback': applyShove(state, target, from, effect.px); return 0;
+    case 'pull': applyShove(state, target, from, -effect.px); return 0;
+    default: applyStatus(state, target, effect.kind, effect.ticks); return 0;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modifier follow-ups (spell-modifiers-plan.md, Phase 3)                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One cast (or one projectile) resolving: the bodies it has touched, so a
+ * chain, arc or burst never takes the same body twice, and the hits it has
+ * left under SPELL_PACKET_BUDGET.
+ */
+export interface PacketResolution { spell: PacketSpell; payload: PacketPayload; touched: Set<string>; hitsLeft: number }
+
+export function startResolution(spell: PacketSpell, payload: PacketPayload, touched: Iterable<string> = []): PacketResolution {
+  return { spell, payload, touched: new Set(touched), hitsLeft: SPELL_PACKET_BUDGET.maxHits };
+}
+
+export const spellBodyKey = (target: { kind: string; id: string }): string => `${target.kind}:${target.id}`;
+const at = ({ x, y }: { x: number; y: number }) => ({ x: Math.round(x), y: Math.round(y) });
+const scaleHp = (hp: number, bps: number) => Math.max(1, Math.floor(hp * bps / 10_000));
+
+/** A raider or wild creature as a spell target, alive or not (a defeated body still marks where a chain jumps from). */
+export function spellTargetOf(state: GameState, kind: string, id: string): SpellTarget | null {
+  if (kind === 'dummy') { const dummy = practiceDummy(state, id); return dummy ? { kind: 'dummy', id, x: dummy.x, y: dummy.y } : null; }
+  const body = kind === 'raider' ? state.raiders.find(raider => raider.id === id)
+    : kind === 'creature' ? state.wildCreatures.find(creature => creature.id === id) : undefined;
+  return body ? { kind: kind as SpellTargetKind, id, x: body.x, y: body.y } : null;
+}
+
+function nearestUntouched(state: GameState, resolution: PacketResolution, x: number, y: number, radiusPx: number): SpellTarget | undefined {
+  return targetsInRadius(state, x, y, radiusPx, 64).find(target => !resolution.touched.has(spellBodyKey(target)));
+}
+
+/**
+ * A packet landing on one body, then Chain's hops from it, then Storm's arcs
+ * from every body the chain reached (so an arc never steals a hop). A
+ * projectile has already dealt its first hit (`struck`); everything else
+ * strikes here. `damage` is what that first hit was worth; hops and arcs
+ * scale from it. Returns caster healing owed.
+ */
+export function resolvePacketHit(state: GameState, resolution: PacketResolution, target: SpellTarget, damage: number,
+  from: { x: number; y: number }, struck: boolean): number {
+  let heal = landOne(state, resolution, target, damage, from, struck);
+  const reached: Array<{ target: SpellTarget; damage: number }> = [{ target, damage }];
+  const chain = resolution.payload.chain;
+  if (chain) {
+    let current = target, hopDamage = damage;
+    for (let hop = 0; hop < chain.hops && resolution.hitsLeft > 0; hop++) {
+      const next = nearestUntouched(state, resolution, current.x, current.y, chain.radiusPx);
+      if (!next) break;
+      hopDamage = scaleHp(hopDamage, chain.falloffBps);
+      heal += landOne(state, resolution, next, hopDamage, current, false);
+      reached.push({ target: next, damage: hopDamage });
+      current = next;
+    }
+    if (reached.length > 1) pushVisual(state, { spell: resolution.spell, kind: 'arc', points: reached.map(entry => at(entry.target)), radiusPx: 0, ...elementOf(resolution) });
+  }
+  for (const entry of reached) arcFrom(state, resolution, entry.target, entry.damage);
+  return heal;
+}
+
+/** Damage (unless already struck) and every on-hit effect on one body. */
+function landOne(state: GameState, resolution: PacketResolution, target: SpellTarget, damage: number,
+  from: { x: number; y: number }, struck: boolean): number {
+  resolution.touched.add(spellBodyKey(target));
+  if (!struck && resolution.hitsLeft <= 0) return 0;
+  // What was on the body before this hit is what reacts (Phase 4).
+  const reactions = reactionsOnHit(state, resolution.payload.element, target);
+  if (!struck) {
+    resolution.hitsLeft--;
+    strike(state, resolution.spell, target, damage, false, resolution.payload.combo);
+  }
+  let heal = 0;
+  for (const effect of resolution.payload.onHit) heal += applySpellEffect(state, effect, target, from);
+  resolveReactions(state, resolution.spell, reactions, target, damage);
+  // Elemental temples: lightning stuns the Stone Warden's Pebble-mites, however it arrives.
+  const creature = resolution.payload.element === 'storm' && target.kind === 'creature' ? state.wildCreatures.find(entry => entry.id === target.id) : null;
+  if (creature) stunTempleAdd(state, creature);
+  return heal;
+}
+
+/** Storm: one short arc from a body to its nearest untouched neighbour, for a share of the hit, shocking it. */
+function arcFrom(state: GameState, resolution: PacketResolution, source: SpellTarget, damage: number): void {
+  const arc = resolution.payload.arc;
+  if (!arc || resolution.hitsLeft <= 0) return;
+  const next = nearestUntouched(state, resolution, source.x, source.y, arc.radiusPx);
+  if (!next) return;
+  resolution.touched.add(spellBodyKey(next));
+  resolution.hitsLeft--;
+  pushVisual(state, { spell: resolution.spell, kind: 'arc', points: [at(source), at(next)], radiusPx: 0, ...elementOf(resolution) });
+  strike(state, resolution.spell, next, scaleHp(damage, arc.damageBps), false, resolution.payload.combo);
+  for (const effect of resolution.payload.onHit) if (effect.kind === 'shock') applySpellEffect(state, effect, next, source);
+}
+
+/**
+ * Where a packet ends: Burst explodes there and Linger leaves a zone. `damage`
+ * is the hit the packet was worth. Returns caster healing owed.
+ */
+export function resolvePacketEnd(state: GameState, resolution: PacketResolution, point: { x: number; y: number }, damage: number): number {
+  let heal = 0;
+  const burst = resolution.payload.burst;
+  if (burst) {
+    pushVisual(state, { spell: resolution.spell, kind: 'nova', points: [at(point)], radiusPx: burst.radiusPx, ...elementOf(resolution) });
+    const burstDamage = scaleHp(damage, burst.damageBps);
+    for (const target of targetsInRadius(state, point.x, point.y, burst.radiusPx, 64)) {
+      if (resolution.touched.has(spellBodyKey(target)) || resolution.hitsLeft <= 0) continue;
+      heal += landOne(state, resolution, target, burstDamage, point, false);
+    }
+  }
+  const linger = resolution.payload.linger;
+  if (linger) {
+    const field = ensureField(state);
+    const zones = field.zones ?? [];
+    // A new zone pushes out the oldest, so one player never keeps more than MAX_LINGER_ZONES.
+    while (zones.length >= MAX_LINGER_ZONES) zones.shift();
+    const pulse = triggerFreePayload(resolution.payload);
+    zones.push({ id: ++field.nextId, ...at(point), radiusPx: linger.radiusPx, damage: scaleHp(damage, linger.damageBps),
+      nextTick: state.tick + linger.pulseTicks, untilTick: state.tick + linger.ticks, pulseTicks: linger.pulseTicks, payload: pulse });
+    field.zones = zones;
+    pushVisual(state, { spell: resolution.spell, kind: 'zone', points: [at(point)], radiusPx: linger.radiusPx, ...elementOf(resolution) });
+  }
+  const cluster = resolution.payload.cluster;
+  if (cluster) {
+    // Bomblets fall evenly round the end point, a fixed spread, and carry no trigger of their own.
+    const field = ensureField(state);
+    const bomblet = triggerFreePayload(resolution.payload);
+    const room = Math.max(0, 64 - field.impacts.length);
+    for (let index = 0; index < Math.min(cluster.count, room); index++) {
+      const angle = (index / cluster.count) * Math.PI * 2;
+      field.impacts.push({ id: ++field.nextId, spell: resolution.spell, cluster: true,
+        x: Math.max(0, Math.min(WORLD_PX - 1, Math.round(point.x + Math.cos(angle) * cluster.spreadPx))),
+        y: Math.max(0, Math.min(WORLD_PX - 1, Math.round(point.y + Math.sin(angle) * cluster.spreadPx))),
+        castAtTick: state.tick, landsAtTick: state.tick + Math.max(1, cluster.delayTicks), radiusPx: cluster.radiusPx,
+        damage: scaleHp(damage, cluster.damageBps), payload: { ...bomblet, onHit: bomblet.onHit.map(effect => ({ ...effect })) } });
+    }
+  }
+  const carry = resolution.payload.carry;
+  if (carry) {
+    // The carried spell goes off from here next tick, flying on the way the carrier was heading.
+    const field = ensureField(state);
+    const aim = carryAim(state, point);
+    const casts = field.casts ?? [];
+    const skip = [...resolution.touched].slice(0, 16);
+    if (casts.length < 16) casts.push({ id: ++field.nextId, from: 'carry', spell: carry.spell, ...(carry.hp !== undefined ? { hp: carry.hp } : {}),
+      ...(carry.combo !== undefined ? { combo: carry.combo } : {}),
+      atTick: state.tick + 1, ...at(point), aimX: aim.x, aimY: aim.y, pitch: 0, ...(skip.length ? { skip } : {}) });
+    field.casts = casts;
+  }
+  return heal;
+}
+
+/** A payload with every trigger taken off, for bomblets and zone pulses: none of them may set off another cast. */
+export function triggerFreePayload(payload: PacketPayload): PacketPayload {
+  const { linger: _linger, burst: _burst, chain: _chain, cluster: _cluster, carry: _carry, ...rest } = payload;
+  return rest;
+}
+
+/**
+ * Which way a carried spell flies, in thousandths: on along the line from the
+ * caster through where the carrier ended; from the caster's own feet (a Nova),
+ * toward the nearest enemy, else the way the caster faces.
+ */
+function carryAim(state: GameState, point: { x: number; y: number }): { x: number; y: number } {
+  const unit = (dx: number, dy: number) => { const length = Math.hypot(dx, dy); return { x: Math.round(dx / length * 1000), y: Math.round(dy / length * 1000) }; };
+  const dx = point.x - state.player.x, dy = point.y - state.player.y;
+  if (Math.hypot(dx, dy) >= TILE_SIZE / 2) return unit(dx, dy);
+  const enemy = hostileTargets(state).filter(target => Math.hypot(target.x - point.x, target.y - point.y) > 0).sort(byDistanceFrom(point.x, point.y))[0];
+  if (enemy) return unit(enemy.x - point.x, enemy.y - point.y);
+  const facing = { up: { x: 0, y: -1000 }, down: { x: 0, y: 1000 }, left: { x: -1000, y: 0 }, right: { x: 1000, y: 0 } } as const;
+  return facing[state.player.facing as keyof typeof facing] ?? { x: 0, y: 1000 };
+}
+
+/** One pulse of a lingering zone: every enemy inside, with the cast's effects; no chains. */
+function pulseZone(state: GameState, zone: SpellZone): void {
+  const resolution = startResolution(zone.payload.spell, zone.payload);
+  pushVisual(state, { spell: zone.payload.spell, kind: 'zone', points: [{ x: zone.x, y: zone.y }], radiusPx: zone.radiusPx, ...lookOf(zone.payload),
+    ...(zone.reaction ? { reaction: zone.reaction } : {}) });
+  let heal = 0;
+  for (const target of targetsInRadius(state, zone.x, zone.y, zone.radiusPx, SPELL_PACKET_BUDGET.maxHits)) {
+    heal += landOne(state, resolution, target, zone.damage, { x: zone.x, y: zone.y }, false);
+  }
+  healCaster(state, heal);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Reactions (spell-modifiers-plan.md, Phase 4; content/spellReactions.ts)      */
+/* -------------------------------------------------------------------------- */
+
+/** The reactions a hit of this element sets off on this body, read before the hit lands. */
+export function reactionsOnHit(state: GameState, element: SpellElement | undefined, target: SpellTarget): SpellReactionId[] {
+  if (!element || element === 'arcane' || !currentSpellField(state)) return [];
+  return reactionsFor(element, new Set(spellStatusesOn(state, target.kind, target.id)));
+}
+
+function statusEffect(state: GameState, target: SpellTarget, kind: SpellStatusKind): SpellStatusEffect | undefined {
+  return currentSpellField(state)?.effects.find(effect => effect.kind === kind && effect.target === target.kind
+    && effect.id === target.id && effect.untilTick > state.tick);
+}
+
+/** A reaction spends the status it reacted with. */
+function consumeStatus(state: GameState, target: SpellTarget, kind: SpellStatusKind): void {
+  const field = currentSpellField(state);
+  if (field) field.effects = field.effects.filter(effect => !(effect.kind === kind && effect.target === target.kind && effect.id === target.id));
+}
+
+/** Up to REACTION_MAX_BODIES other bodies near a point, nearest first, that pass the test. */
+function reactionNeighbours(state: GameState, source: SpellTarget, radiusPx: number, test: (target: SpellTarget) => boolean = () => true): SpellTarget[] {
+  const key = spellBodyKey(source);
+  return targetsInRadius(state, source.x, source.y, radiusPx, 64)
+    .filter(target => spellBodyKey(target) !== key && test(target)).slice(0, REACTION_MAX_BODIES);
+}
+
+/**
+ * Set off what this hit reacted with. `damage` is the hit that did it; every
+ * share is a plain strike, so a reaction never sets off another.
+ */
+export function resolveReactions(state: GameState, spell: PacketSpell, reactions: readonly SpellReactionId[], hit: SpellTarget, damage: number): void {
+  for (const reaction of reactions) {
+    const target = spellTargetOf(state, hit.kind, hit.id) ?? hit;
+    const N = REACTION_NUMBERS;
+    const events = reactionEvents.get(state) ?? [];
+    reactionEvents.set(state, events);
+    events.push({ reaction, target: target.kind, id: target.id, ...at(target) });
+    pushVisual(state, { spell, kind: 'reaction', reaction, points: [at(target)], radiusPx: TILE_SIZE });
+    switch (reaction) {
+      case 'electrocute': {
+        consumeStatus(state, target, 'soak');
+        const soaked = reactionNeighbours(state, target, N.electrocute.radiusPx, other => !!statusEffect(state, other, 'soak'));
+        if (soaked.length) pushVisual(state, { spell, kind: 'arc', points: [at(target), ...soaked.map(at)], radiusPx: 0, element: 'storm' });
+        for (const other of soaked) {
+          consumeStatus(state, other, 'soak');
+          strike(state, spell, other, scaleHp(damage, N.electrocute.damageBps));
+          applyStatus(state, other, 'shock', state.gameBalance.modifiers.storm.shockTicks);
+        }
+        break;
+      }
+      case 'freeze':
+        consumeStatus(state, target, 'soak');
+        applyStun(state, target, N.freeze.stunTicks);
+        break;
+      case 'shatter':
+        consumeStatus(state, target, 'chill');
+        if (stillAlive(state, target)) strike(state, spell, target, scaleHp(damage, N.shatter.damageBps));
+        break;
+      case 'steam': {
+        consumeStatus(state, target, 'burn');
+        const field = ensureField(state);
+        const zones = field.zones ?? [];
+        while (zones.length >= MAX_LINGER_ZONES) zones.shift();
+        // A cloud: no damage, and every pulse blinds whatever stands in it. Arcane, so it never reacts itself.
+        zones.push({ id: ++field.nextId, ...at(target), radiusPx: N.steam.radiusPx, damage: 0, nextTick: state.tick + N.steam.pulseTicks,
+          untilTick: state.tick + N.steam.ticks, pulseTicks: N.steam.pulseTicks, reaction: 'steam',
+          payload: { spell, element: 'arcane', damageBps: 10_000, onHit: [{ kind: 'blind', ticks: N.steam.blindTicks }] } });
+        field.zones = zones;
+        applyStatus(state, target, 'blind', N.steam.blindTicks);
+        for (const other of reactionNeighbours(state, target, N.steam.radiusPx)) applyStatus(state, other, 'blind', N.steam.blindTicks);
+        break;
+      }
+      case 'firestorm': {
+        const burn = statusEffect(state, target, 'burn');
+        if (!burn) break;
+        const pulses = Math.max(1, Math.ceil((burn.untilTick - state.tick) / SPELL_BURN_PULSE_TICKS));
+        for (const other of reactionNeighbours(state, target, N.firestorm.radiusPx, other => !statusEffect(state, other, 'burn'))) {
+          applyBurn(state, other, { damage: burn.damage, pulses });
+        }
+        break;
+      }
+      case 'drench': {
+        const soak = statusEffect(state, target, 'soak');
+        if (!soak) break;
+        for (const other of reactionNeighbours(state, target, N.drench.radiusPx, other => !statusEffect(state, other, 'soak'))) {
+          applyStatus(state, other, 'soak', soak.untilTick - state.tick);
+        }
+        break;
+      }
+      case 'overload':
+        consumeStatus(state, target, 'shock');
+        for (const other of reactionNeighbours(state, target, N.overload.radiusPx)) {
+          strike(state, spell, other, scaleHp(damage, N.overload.damageBps));
+          applyShove(state, other, target, N.overload.knockbackPx);
+        }
+        break;
+    }
+  }
+}
+
+const AREA_SPELL_NAMES: Readonly<Record<AreaSpellId, string>> = {
+  'chain-lightning': 'Chain Lightning', 'flame-nova': 'Flame Nova', meteor: 'Meteor',
+};
+
+function castChain(state: GameState, packet: SpellPacket, aim: { x: number; y: number }, lock?: { kind: string; id: string } | null): CastResult {
+  const spell = packet.spell as AreaSpellId;
   const length = Math.hypot(aim.x, aim.y);
   if (!Number.isFinite(length) || length === 0) return { ok: false, message: 'Choose a direction to cast' };
   const ax = aim.x / length, ay = aim.y / length;
@@ -229,47 +640,63 @@ function castChain(state: GameState, spell: AreaSpellDefinition, aim: { x: numbe
   const px = state.player.x, py = state.player.y;
   // A locked enemy in reach takes the first arc wherever the aim points; otherwise the nearest in the aim cone.
   const locked = lock ? hostileTargets(state).find(target => target.kind === lock.kind && target.id === lock.id
-    && Math.hypot(target.x - px, target.y - py) <= spell.rangePx) : undefined;
+    && Math.hypot(target.x - px, target.y - py) <= packet.rangePx) : undefined;
   const first = locked ?? hostileTargets(state)
     .filter(target => {
       const dx = target.x - px, dy = target.y - py, distance = Math.hypot(dx, dy);
-      return distance <= spell.rangePx && (distance === 0 || (dx * ax + dy * ay) / distance >= cone);
+      return distance <= packet.rangePx && (distance === 0 || (dx * ax + dy * ay) / distance >= cone);
     })
     .sort(byDistanceFrom(px, py))[0];
-  if (!first) return { ok: false, message: 'No enemy in reach for Chain Lightning' };
+  if (!first) return { ok: false, message: `No enemy in reach for ${AREA_SPELL_NAMES[spell]}` };
   const chain: SpellTarget[] = [first];
-  while (chain.length < spell.maxTargets) {
+  while (chain.length < packet.maxHits) {
     const last = chain[chain.length - 1]!;
-    const next = targetsInRadius(state, last.x, last.y, spell.radiusPx, 64)
+    const next = targetsInRadius(state, last.x, last.y, packet.radiusPx, 64)
       .find(target => !chain.some(hit => hit.kind === target.kind && hit.id === target.id));
     if (!next) break;
     chain.push(next);
   }
-  pushVisual(state, { spell: spell.id, kind: 'chain', points: [{ x: px, y: py }, ...chain.map(({ x, y }) => ({ x, y }))], radiusPx: 0 });
-  let damage = areaSpellDamage(state, spell);
+  pushVisual(state, { spell, kind: 'chain', points: [{ x: px, y: py }, ...chain.map(({ x, y }) => ({ x, y }))], radiusPx: 0 });
+  let damage = packetHp(packet), heal = 0;
+  let from = { x: px, y: py };
   for (const target of chain) {
-    strike(state, spell.id, target, damage);
-    if (spell.stunTicks) applyStun(state, target, spell.stunTicks);
+    strike(state, spell, target, damage);
+    heal += applyHitEffects(state, packet, target, from, damage);
+    from = { x: target.x, y: target.y };
     // Elemental temples: lightning stuns the Stone Warden's Pebble-mites, chained or not.
-    const creature = target.kind === 'creature' ? state.wildCreatures.find(entry => entry.id === target.id) : null;
+    const creature = packet.element === 'storm' && target.kind === 'creature' ? state.wildCreatures.find(entry => entry.id === target.id) : null;
     if (creature) stunTempleAdd(state, creature);
-    damage = Math.max(1, Math.floor(damage * (spell.hopFalloffBps ?? 10_000) / 10_000));
+    damage = Math.max(1, Math.floor(damage * packet.hopFalloffBps / 10_000));
   }
-  return { ok: true, message: chain.length > 1 ? `Chain Lightning hit ${chain.length}` : 'Chain Lightning hit' };
+  healCaster(state, heal);
+  return { ok: true, message: chain.length > 1 ? `${AREA_SPELL_NAMES[spell]} hit ${chain.length}` : `${AREA_SPELL_NAMES[spell]} hit` };
 }
 
-function castNova(state: GameState, spell: AreaSpellDefinition): CastResult {
+function castNova(state: GameState, packet: SpellPacket): CastResult {
+  const spell = packet.spell as AreaSpellId;
   const { x, y } = state.player;
-  const targets = targetsInRadius(state, x, y, spell.radiusPx, spell.maxTargets);
-  pushVisual(state, { spell: spell.id, kind: 'nova', points: [{ x: Math.round(x), y: Math.round(y) }], radiusPx: spell.radiusPx });
-  const damage = areaSpellDamage(state, spell);
-  for (const target of targets) {
-    strike(state, spell.id, target, damage);
-    if (spell.burn) applyBurn(state, target, spell.burn);
+  const targets = targetsInRadius(state, x, y, packet.radiusPx, packet.maxHits);
+  pushVisual(state, { spell, kind: 'nova', points: [{ x: Math.round(x), y: Math.round(y) }], radiusPx: packet.radiusPx, ...lookOf(packet) });
+  const damage = packetHp(packet);
+  const payload = packetPayload(packet);
+  let heal = 0;
+  if (payload) {
+    // Modifiers: every body in the ring first, so a Storm arc reaches past the ring rather than double-hitting it.
+    const resolution = startResolution(spell, payload, targets.map(spellBodyKey));
+    for (const target of targets) {
+      strike(state, spell, target, damage, false, packet.combo);
+      heal += resolvePacketHit(state, resolution, target, damage, { x, y }, true);
+    }
+    heal += resolvePacketEnd(state, resolution, { x, y }, damage);
+  } else {
+    for (const target of targets) {
+      strike(state, spell, target, damage, false, packet.combo);
+      heal += applyHitEffects(state, packet, target, { x, y }, damage);
+    }
   }
   // Phoenix path: the burst gives back a little for every enemy it touched.
-  healCaster(state, novaHealPerHit(state) * targets.length);
-  return { ok: true, message: targets.length ? `Flame Nova hit ${targets.length}` : 'Flame Nova' };
+  healCaster(state, heal);
+  return { ok: true, message: targets.length ? `${AREA_SPELL_NAMES[spell]} hit ${targets.length}` : AREA_SPELL_NAMES[spell] };
 }
 
 /**
@@ -277,7 +704,7 @@ function castNova(state: GameState, spell: AreaSpellDefinition): CastResult {
  * under it; a level look snaps to the nearest enemy near the aim; otherwise it
  * lands at full range straight ahead.
  */
-export function groundSpellPoint(state: GameState, spell: AreaSpellDefinition, aim: { x: number; y: number }, pitchDegrees: number): { x: number; y: number } | null {
+export function groundSpellPoint(state: GameState, spell: Pick<AreaSpellDefinition, 'rangePx'>, aim: { x: number; y: number }, pitchDegrees: number): { x: number; y: number } | null {
   const length = Math.hypot(aim.x, aim.y);
   if (!Number.isFinite(length) || length === 0 || !Number.isFinite(pitchDegrees)) return null;
   const ax = aim.x / length, ay = aim.y / length;
@@ -300,31 +727,38 @@ export function groundSpellPoint(state: GameState, spell: AreaSpellDefinition, a
   return { x: clamp(px + ax * distance), y: clamp(py + ay * distance) };
 }
 
-function castGround(state: GameState, spell: AreaSpellDefinition, aim: { x: number; y: number }, pitchDegrees: number): CastResult {
-  const point = groundSpellPoint(state, spell, aim, pitchDegrees);
+function castGround(state: GameState, packet: SpellPacket, aim: { x: number; y: number }, pitchDegrees: number,
+  groundAt?: { x: number; y: number }): CastResult {
+  const spell = packet.spell as AreaSpellId;
+  // A carried or mined Meteor falls on the spot it was handed.
+  const point = groundAt ? at(groundAt) : groundSpellPoint(state, { rangePx: packet.rangePx }, aim, pitchDegrees);
   if (!point) return { ok: false, message: 'Choose a direction to cast' };
   const field = ensureField(state);
-  const count = meteorCount(state);
+  const count = packet.count;
   if (field.impacts.length + count > 16) return { ok: false, message: 'Too many spells already falling' };
-  // Shower path: the extra meteors fall evenly round the aim, a fixed spread, so a replay lands them identically.
-  const spread = METEOR_SHOWER_SPREAD_TILES * TILE_SIZE;
+  // Extra impacts fall evenly round the aim, a fixed spread, so a replay lands them identically.
+  const spread = packet.spreadPx;
   const points = count <= 1 ? [point] : Array.from({ length: count }, (_, index) => {
     const angle = (index / count) * Math.PI * 2;
     return { x: Math.max(0, Math.min(WORLD_PX - 1, Math.round(point.x + Math.cos(angle) * spread))),
       y: Math.max(0, Math.min(WORLD_PX - 1, Math.round(point.y + Math.sin(angle) * spread))) };
   });
-  const damage = areaSpellDamage(state, spell);
-  for (const at of points) {
-    field.impacts.push({ id: ++field.nextId, spell: spell.id, x: at.x, y: at.y,
-      castAtTick: state.tick, landsAtTick: state.tick + (spell.delayTicks ?? 0), radiusPx: spell.radiusPx, damage });
-    pushVisual(state, { spell: spell.id, kind: 'meteor-cast', points: [at], radiusPx: spell.radiusPx });
-  }
+  const damage = packetHp(packet);
+  const payload = packetPayload(packet);
+  points.forEach((spot, index) => {
+    // Carry goes with the first meteor only: one carried spell per cast.
+    const own = payload && index > 0 && payload.carry ? (({ carry: _carry, ...rest }) => rest)(payload) : payload;
+    field.impacts.push({ id: ++field.nextId, spell, x: spot.x, y: spot.y,
+      castAtTick: state.tick, landsAtTick: state.tick + packet.delayTicks, radiusPx: packet.radiusPx, damage,
+      ...(own ? { payload: { ...own, onHit: own.onHit.map(effect => ({ ...effect })) } } : {}) });
+    pushVisual(state, { spell, kind: 'meteor-cast', points: [spot], radiusPx: packet.radiusPx });
+  });
   return { ok: true, message: count > 1 ? `${count} meteors called` : 'Meteor called' };
 }
 
 /**
- * One tick of lingering magic: land due ground spells, pulse burns, expire
- * stuns. Leaving the area drops everything, like arrows in flight.
+ * One tick of lingering magic: land due ground spells, pulse burns, move
+ * shoved bodies, expire statuses. Leaving the area drops everything, like arrows in flight.
  */
 export function advanceSpellField(state: GameState): boolean {
   const saved = state.spellField;
@@ -335,10 +769,39 @@ export function advanceSpellField(state: GameState): boolean {
   if (due.length) {
     saved.impacts = saved.impacts.filter(impact => impact.landsAtTick > state.tick);
     for (const impact of due) {
+      if (impact.cluster || !isAreaSpellId(impact.spell)) {
+        // A Cluster bomblet: a small blast with the cast's effects, never another trigger.
+        if (!impact.payload) continue;
+        pushVisual(state, { spell: impact.spell, kind: 'nova', points: [{ x: impact.x, y: impact.y }], radiusPx: impact.radiusPx, ...lookOf(impact.payload) });
+        const bomblet = targetsInRadius(state, impact.x, impact.y, impact.radiusPx, CLUSTER_MAX_TARGETS);
+        const resolution = startResolution(impact.spell, impact.payload, bomblet.map(spellBodyKey));
+        let heal = 0;
+        for (const target of bomblet) {
+          strike(state, impact.spell, target, impact.damage, false, impact.payload.combo);
+          heal += resolvePacketHit(state, resolution, target, impact.damage, { x: impact.x, y: impact.y }, true);
+        }
+        healCaster(state, heal);
+        continue;
+      }
       const spell = areaSpellDefinition(state, impact.spell);
-      pushVisual(state, { spell: spell.id, kind: 'meteor-land', points: [{ x: impact.x, y: impact.y }], radiusPx: impact.radiusPx });
-      for (const target of targetsInRadius(state, impact.x, impact.y, impact.radiusPx, spell.maxTargets)) {
-        strike(state, spell.id, target, impact.damage);
+      pushVisual(state, { spell: spell.id, kind: 'meteor-land', points: [{ x: impact.x, y: impact.y }], radiusPx: impact.radiusPx,
+        ...(impact.payload ? lookOf(impact.payload) : {}) });
+      const targets = targetsInRadius(state, impact.x, impact.y, impact.radiusPx, spell.maxTargets);
+      if (impact.payload) {
+        // A cast with modifiers lands with the effects it was cast with.
+        const resolution = startResolution(spell.id, impact.payload, targets.map(spellBodyKey));
+        const point = { x: impact.x, y: impact.y };
+        let heal = 0;
+        for (const target of targets) {
+          strike(state, spell.id, target, impact.damage, false, impact.payload.combo);
+          heal += resolvePacketHit(state, resolution, target, impact.damage, point, true);
+        }
+        heal += resolvePacketEnd(state, resolution, point, impact.damage);
+        healCaster(state, heal);
+        continue;
+      }
+      for (const target of targets) {
+        strike(state, spell.id, target, impact.damage, false, spell.id);
         if (spell.burn) applyBurn(state, target, spell.burn);
         // Impact path: a meteor that stuns instead of burning.
         if (spell.stunTicks) applyStun(state, target, spell.stunTicks);
@@ -348,8 +811,9 @@ export function advanceSpellField(state: GameState): boolean {
   }
   const field = state.spellField ?? saved;
   const kept: SpellStatusEffect[] = [];
+  const bodies = field.effects.length ? hostileTargets(state) : [];
   for (const effect of field.effects) {
-    const target: SpellTarget | undefined = hostileTargets(state).find(entry => entry.kind === effect.target && entry.id === effect.id);
+    const target: SpellTarget | undefined = bodies.find(entry => entry.kind === effect.target && entry.id === effect.id);
     if (effect.kind === 'burn') {
       if (!target || effect.untilTick < state.tick) { changed = true; continue; }
       if (state.tick >= effect.nextTick) {
@@ -362,11 +826,25 @@ export function advanceSpellField(state: GameState): boolean {
       kept.push(effect);
       continue;
     }
-    // Stuns are kept through their immunity window so a re-stun can see them.
-    if (!target || effect.untilTick + SPELL_STUN_IMMUNITY_TICKS <= state.tick) { changed = true; continue; }
+    if (!target) { changed = true; continue; }
+    if (effect.kind === 'shove' && effect.untilTick > state.tick) { advanceShove(state, effect); changed = true; }
+    // Stuns and roots are kept through their immunity window so a repeat can see them.
+    const keepUntil = effect.untilTick + (CONTROL_STATUSES.has(effect.kind) ? SPELL_CONTROL_IMMUNITY_TICKS : 0);
+    if (keepUntil <= state.tick) { changed = true; continue; }
     kept.push(effect);
   }
   field.effects = kept;
-  if (!field.effects.length && !field.impacts.length) { state.spellField = null; changed = true; }
+  if (field.zones?.length) {
+    for (const zone of [...field.zones]) {
+      if (state.tick < zone.nextTick) continue;
+      pulseZone(state, zone);
+      zone.nextTick += zone.pulseTicks;
+      changed = true;
+    }
+    const live = (state.spellField ?? field).zones?.filter(zone => zone.nextTick <= zone.untilTick) ?? [];
+    if (live.length !== field.zones.length) changed = true;
+    if (live.length) field.zones = live; else delete field.zones;
+  }
+  if (!field.effects.length && !field.impacts.length && !field.zones?.length && !field.casts?.length && !field.mines?.length) { state.spellField = null; changed = true; }
   return changed;
 }

@@ -8,7 +8,7 @@ import {
   type DocumentSnapshot,
 } from 'firebase/firestore';
 import { validateGameBalance } from '../simulation/admin';
-import { createDefaultGameBalance, upgradeDrifterTiming } from '../config/balance';
+import { createDefaultGameBalance, upgradeDrifterTiming, upgradeHealthTrickle } from '../config/balance';
 import { CONTENT_VERSION } from '../config/versions';
 import type { GameBalanceState } from '../simulation/state';
 import { firebaseIsConfigured, getFirebaseServices } from './firebase';
@@ -16,6 +16,7 @@ import { firebaseIsConfigured, getFirebaseServices } from './firebase';
 const LOAD_TIMEOUT_MS = 5_000;
 const GLOBAL_BALANCE_PATH = ['gameConfig', 'globalBalance'] as const;
 const DRIFTER_TIMING_CONTENT_VERSION = 107;
+const HEALTH_TRICKLE_CONTENT_VERSION = 116;
 
 export type GlobalBalanceSource = 'firebase' | 'firebase-cache' | 'local-fallback';
 
@@ -189,6 +190,9 @@ export function fillMissingBalanceFields(stored: unknown): GameBalanceState {
   const storedVersion = asRecordOrEmpty(stored)['contentVersion'];
   if (typeof storedVersion !== 'number' || storedVersion < DRIFTER_TIMING_CONTENT_VERSION) {
     upgradeDrifterTiming(values.raiders.drifter);
+  }
+  if (typeof storedVersion !== 'number' || storedVersion < HEALTH_TRICKLE_CONTENT_VERSION) {
+    upgradeHealthTrickle(values.characterDefaults);
   }
   return values;
 }

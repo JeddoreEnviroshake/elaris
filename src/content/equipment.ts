@@ -22,6 +22,8 @@ export interface EquipmentDefinition {
   readonly bonuses: Partial<EquipmentBonuses>;
   /** A temple relic: only its secret room gives it, never a cache, drop or shop. */
   readonly templeRelic?: true;
+  /** Made at the Equipment tab only: never a cache find, drop or shop stock. */
+  readonly crafted?: true;
 }
 export const EQUIPMENT: readonly EquipmentDefinition[] = [
   { id: 'raider-helmet', name: 'Hollow Helmet', slot: 'head', quality: 'common', style: 'armour', color: 0x89999c,
@@ -67,7 +69,60 @@ export const EQUIPMENT: readonly EquipmentDefinition[] = [
     description: 'Gauntlets forged under the Fire Temple’s falling slag.', bonuses: { armour: 1, magic: 2, maxMana: 5 } },
   { id: 'choirsilk-hood', name: 'Choirsilk Hood', slot: 'head', quality: 'rare', style: 'arcane', color: 0x4f86a8, templeRelic: true,
     description: 'A sea-blue hood kept in the Water Temple’s wind-sealed choir loft.', bonuses: { maxMana: 10, manaRegen: 15 } },
+  // Crafted cloth (Bag → Equipment). The starter set: a little protection for fiber anyone can cut.
+  { id: 'cloth-hood', name: 'Cloth Hood', slot: 'head', quality: 'common', style: 'scout', color: 0xcbbd98, crafted: true,
+    description: 'Plain woven fiber, stitched into a close hood.', bonuses: { armour: 1 } },
+  { id: 'cloth-tunic', name: 'Cloth Tunic', slot: 'chest', quality: 'common', style: 'scout', color: 0xc4b38b, crafted: true,
+    description: 'A padded fiber tunic, quilted twice over the chest.', bonuses: { armour: 1, maxHp: 5 } },
+  { id: 'cloth-gloves', name: 'Cloth Gloves', slot: 'gloves', quality: 'common', style: 'scout', color: 0xbfae86, crafted: true,
+    description: 'Wrapped fiber gloves that save your palms on rough work.', bonuses: { gathering: 1 } },
+  { id: 'cloth-trousers', name: 'Cloth Trousers', slot: 'legs', quality: 'common', style: 'scout', color: 0xb5a47e, crafted: true,
+    description: 'Loose woven trousers, tied at the ankle.', bonuses: { armour: 1, maxStamina: 5 } },
+  { id: 'cloth-shoes', name: 'Cloth Shoes', slot: 'boots', quality: 'common', style: 'scout', color: 0xa8976f, crafted: true,
+    description: 'Soft wrapped shoes with a doubled sole.', bonuses: { speed: 2 } },
+  { id: 'cloth-cape', name: 'Cloth Cape', slot: 'cloak', quality: 'common', style: 'scout', color: 0xb9a985, crafted: true,
+    description: 'A short fiber cape with a pocket roll at the hem.', bonuses: { carry: 300 } },
 ];
+export const EQUIPMENT_CRAFT_RESOURCES = ['fiber', 'wood', 'stone', 'iron-ingot'] as const;
+export type EquipmentCraftResource = typeof EQUIPMENT_CRAFT_RESOURCES[number];
+/**
+ * What each crafted piece costs, in the order the Equipment tab lists them.
+ * These are the shipped defaults: live costs come from
+ * `gameBalance.equipment[id].craftCost` (Admin → Global Values → Equipment).
+ */
+export interface EquipmentRecipe { readonly equipmentId: string; readonly cost: Readonly<Partial<Record<EquipmentCraftResource, number>>>; readonly xp: number }
+export const EQUIPMENT_RECIPES: readonly EquipmentRecipe[] = [
+  { equipmentId: 'cloth-hood', cost: { fiber: 6 }, xp: 8 },
+  { equipmentId: 'cloth-tunic', cost: { fiber: 10 }, xp: 10 },
+  { equipmentId: 'cloth-gloves', cost: { fiber: 5 }, xp: 6 },
+  { equipmentId: 'cloth-trousers', cost: { fiber: 8 }, xp: 8 },
+  { equipmentId: 'cloth-shoes', cost: { fiber: 5 }, xp: 6 },
+  { equipmentId: 'cloth-cape', cost: { fiber: 8 }, xp: 8 },
+];
+/** Every bonus key, in the order the Admin editor lists them. */
+export const EQUIPMENT_BONUS_KEYS: readonly (keyof EquipmentBonuses)[] = [
+  'armour', 'melee', 'ranged', 'magic', 'gathering', 'maxHp', 'maxStamina', 'maxMana',
+  'healthRegen', 'staminaRegen', 'manaRegen', 'carry', 'speed', 'sprintSaving', 'taming',
+];
+/**
+ * One piece's live tuning, published to every player through Global Values.
+ * Bonuses carry all fifteen keys (0 = none) so the document stays one shape;
+ * only crafted pieces have a craft cost.
+ */
+export interface EquipmentTuning {
+  bonuses: EquipmentBonuses;
+  craftCost?: Record<EquipmentCraftResource, number>;
+}
+export type EquipmentBalance = Record<string, EquipmentTuning>;
+export function createDefaultEquipmentBalance(): EquipmentBalance {
+  return Object.fromEntries(EQUIPMENT.map(definition => {
+    const bonuses = Object.fromEntries(EQUIPMENT_BONUS_KEYS.map(key => [key, definition.bonuses[key] ?? 0])) as unknown as EquipmentBonuses;
+    const recipe = EQUIPMENT_RECIPES.find(candidate => candidate.equipmentId === definition.id);
+    const tuning: EquipmentTuning = { bonuses };
+    if (recipe) tuning.craftCost = Object.fromEntries(EQUIPMENT_CRAFT_RESOURCES.map(resource => [resource, recipe.cost[resource] ?? 0])) as Record<EquipmentCraftResource, number>;
+    return [definition.id, tuning];
+  }));
+}
 export function equipmentDefinition(id: string): EquipmentDefinition {
   const definition = EQUIPMENT.find(item => item.id === id);
   if (!definition) throw new Error(`Unknown equipment: ${id}`);

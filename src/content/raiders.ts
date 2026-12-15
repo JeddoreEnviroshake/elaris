@@ -193,10 +193,8 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
 /**
  * Coins paid for putting a raider down, as half its health rounded down.
  *
- * Coins are also the run's score (see coinScore), so a bounty is not a resource
- * trickle — it moves the number that measures the whole save. That is what pays
- * for the risk of unsealing the door, and pricing it off health means a tougher
- * raider is automatically worth more without a second table to keep in sync.
+ * The bounty is what pays for the risk of unsealing the door, and pricing it
+ * off health means a tougher raider is automatically worth more without a second table to keep in sync.
  *
  * Takes the effective definition rather than a kind id so an Admin-edited maxHp
  * moves the bounty with it.

@@ -6,8 +6,15 @@ export interface SfxBackend {
   readonly supported: boolean;
   /** Resume the context and start fetching; must follow a user gesture. */
   unlock(urls: readonly string[]): void;
-  play(url: string, volume: number): void;
+  play(url: string, volume: number, shape?: SfxShape): void;
   dispose(): void;
+}
+
+/** Per-play colouring on top of volume. */
+export interface SfxShape {
+  /** Playback rate; 1 is the recording's own pitch. */
+  readonly rate?: number;
+  readonly lowpassHz?: number;
 }
 
 const MASTER_VOLUME = 0.8;
@@ -20,6 +27,8 @@ const MASTER_VOLUME = 0.8;
 export class SfxPlayer {
   private readonly lastPlayedAt = new Map<SfxCue, number>();
   private readonly lastVariant = new Map<SfxCue, number>();
+  /** Plays in the current run of a settling cue (see SfxCueDefinition.settle). */
+  private readonly runLength = new Map<SfxCue, number>();
   private unlocked = false;
 
   constructor(
@@ -50,12 +59,41 @@ export class SfxPlayer {
     let variant = Math.min(count - 1, Math.floor(this.random() * count));
     if (count > 1 && variant === this.lastVariant.get(cue)) variant = (variant + 1) % count;
     this.lastVariant.set(cue, variant);
-    this.backend.play(definition.files[variant]!, definition.volume * MASTER_VOLUME * level);
+
+    let gain = definition.volume;
+    const settle = definition.settle;
+    if (settle) {
+      const run = last !== undefined && at - last <= settle.gapMs ? (this.runLength.get(cue) ?? 0) + 1 : 1;
+      this.runLength.set(cue, run);
+      if (run > settle.accent) gain *= settle.to;
+    }
+    const pace = definition.pace;
+    if (pace && last !== undefined) {
+      const quick = (pace.slowMs - (at - last)) / (pace.slowMs - pace.fastMs);
+      gain *= 1 + Math.min(1, Math.max(0, quick)) * (pace.fastGain - 1);
+    }
+    let rate = definition.pitch;
+    if (definition.vary) {
+      gain *= 1 + this.spread() * definition.vary.volume;
+      rate = (rate ?? 1) * (1 + this.spread() * definition.vary.pitch);
+    }
+    const shape: SfxShape | undefined = rate !== undefined || definition.lowpassHz !== undefined
+      ? {
+        ...(rate !== undefined ? { rate } : {}),
+        ...(definition.lowpassHz !== undefined ? { lowpassHz: definition.lowpassHz } : {}),
+      }
+      : undefined;
+    this.backend.play(definition.files[variant]!, gain * MASTER_VOLUME * level, shape);
     return true;
   }
 
   dispose(): void {
     this.backend.dispose();
+  }
+
+  /** A uniform value in [-1, 1]. */
+  private spread(): number {
+    return this.random() * 2 - 1;
   }
 }
 
@@ -76,7 +114,7 @@ class BrowserSfxBackend implements SfxBackend {
     for (const url of urls) this.load(context, url);
   }
 
-  play(url: string, volume: number): void {
+  play(url: string, volume: number, shape?: SfxShape): void {
     const context = this.context;
     if (!context || context.state === 'closed') return;
     if (typeof document !== 'undefined' && document.hidden) return;
@@ -88,12 +126,22 @@ class BrowserSfxBackend implements SfxBackend {
       const source = context.createBufferSource();
       const gain = context.createGain();
       source.buffer = buffer;
+      if (shape?.rate !== undefined) source.playbackRate.value = shape.rate;
       gain.gain.value = volume;
-      source.connect(gain).connect(context.destination);
+      let filter: BiquadFilterNode | null = null;
+      if (shape?.lowpassHz !== undefined) {
+        filter = context.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = shape.lowpassHz;
+        filter.Q.value = 0.5;
+        source.connect(filter).connect(gain);
+      } else source.connect(gain);
+      gain.connect(context.destination);
       this.voices += 1;
       source.onended = () => {
         this.voices -= 1;
         source.disconnect();
+        filter?.disconnect();
         gain.disconnect();
       };
       source.start();

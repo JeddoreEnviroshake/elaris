@@ -20,8 +20,10 @@ import { enterWorldArea } from '../../src/simulation/areas';
 import { civicDay, civicLayBlockedReason, layCivicPiece, nearbyCivicWorksite, pledgeCharter } from '../../src/simulation/civicBuild';
 import {
   DISTRICT_SKILLS, PELL_RUMOURS, buyBeaconBlessing, buyDistrictSkillPoint, buyFineArmour, buyGreaterPotion, buyIronTool,
-  buyPellRumour, fitPackAtQuartermaster, fitSaddlebags, reinforceArmour,
+  buyPellRumour, fitPackAtQuartermaster, fitSaddlebags, reinforceArmour, restAtCloister, upgradeBowDraw,
 } from '../../src/simulation/districtServices';
+import { playerShotDamage } from '../../src/simulation/raids';
+import { BOW_DRAW_COSTS, CLOISTER_REST_PRICE } from '../../src/content/economy';
 import { NPC_DEFINITIONS, type NpcId } from '../../src/content/npcs';
 import { isDistrictOpen, isTownBuildingServing, townBuildingStatusLabel } from '../../src/simulation/elarisFall';
 import { equipmentBonuses, equipEquipment } from '../../src/simulation/equipment';
@@ -194,14 +196,13 @@ describe('districts (single player)', () => {
     }
   });
 
-  it('sells a skill point for every attribute somewhere (Selene keeps Magic)', () => {
+  it('sells a skill point for every live attribute somewhere', () => {
     const state = fallen(); completeCore(state);
     for (const building of CIVIC_BUILDINGS) if (building.district) completeCivic(state, building.id);
     state.coins = 100_000;
     const taught = new Map<string, NpcId>();
     for (const [npcId, attributes] of Object.entries(DISTRICT_SKILLS)) for (const attribute of attributes!) taught.set(attribute, npcId as NpcId);
     for (const attribute of ATTRIBUTE_IDS) {
-      if (attribute === 'magic') { expect(taught.has('magic')).toBe(false); continue; }
       const npcId = taught.get(attribute);
       expect(npcId, attribute).toBeDefined();
       const before = state.player.attributes[attribute];
@@ -219,10 +220,44 @@ describe('districts (single player)', () => {
     const state = fallen(); completeCore(state);
     for (const building of CIVIC_BUILDINGS) if (building.district && building.district !== 'stillwater') completeCivic(state, building.id);
     expect(buyGreaterPotion(state, 1, 'maelis-infirmarian').ok).toBe(false);
-    expect(buyDistrictSkillPoint(state, 'ondine-contemplative', 'healthRegen').ok).toBe(false);
+    state.player.hp = 10;
+    expect(restAtCloister(state).ok).toBe(false);
     completeCivic(state, 'stillwater-waystone'); completeCivic(state, 'stillwater-infirmary');
     expect(buyGreaterPotion(state, 1, 'maelis-infirmarian').ok).toBe(true);
-    expect(buyDistrictSkillPoint(state, 'ondine-contemplative', 'healthRegen').ok).toBe(false);
+    expect(restAtCloister(state).ok).toBe(false);
+    completeCivic(state, 'stillwater-cloister');
+    expect(restAtCloister(state).ok).toBe(true);
+  });
+
+  it('sells Ondine’s Rest: full health, stamina and mana, refused when already full', () => {
+    const state = fallen(); completeCore(state);
+    for (const building of CIVIC_BUILDINGS) if (building.district) completeCivic(state, building.id);
+    Object.assign(state.player, { hp: 5, stamina: 1, mana: 0 });
+    const coins = state.coins;
+    expect(restAtCloister(state)).toMatchObject({ ok: true });
+    expect(state.player).toMatchObject({ hp: state.player.maxHp, stamina: state.player.maxStamina, mana: state.player.maxMana });
+    expect(state.coins).toBe(coins - CLOISTER_REST_PRICE);
+    expect(restAtCloister(state)).toEqual({ ok: false, message: 'You are already fully rested' });
+    expect(state.coins).toBe(coins - CLOISTER_REST_PRICE);
+  });
+
+  it('tunes a bow’s Draw at Isolde’s: three ranks, each adding arrow damage', () => {
+    const state = fallen(); completeCore(state);
+    for (const building of CIVIC_BUILDINGS) if (building.district) completeCivic(state, building.id);
+    state.tools.push({ instanceId: 'test-bow', definitionId: 'bow', durability: 120, maxDurability: 120, powerRank: 0, speedRank: 0, durabilityRank: 0 });
+    state.equippedToolId = 'test-bow';
+    const base = playerShotDamage(state, null);
+    const coins = state.coins;
+    for (let rank = 1; rank <= 3; rank += 1) expect(upgradeBowDraw(state, 'test-bow').ok).toBe(true);
+    expect(upgradeBowDraw(state, 'test-bow')).toEqual({ ok: false, message: 'Draw is already rank 3' });
+    expect(state.coins).toBe(coins - BOW_DRAW_COSTS.reduce((sum, cost) => sum + cost, 0));
+    expect(playerShotDamage(state, null)).toBe(base + 9);
+    // The rank belongs to that bow: with it put away, no bonus applies.
+    state.equippedToolId = null;
+    expect(playerShotDamage(state, null)).toBe(base);
+    // It survives a save round-trip.
+    const saved = JSON.parse(JSON.stringify({ meta: { saveVersion: 146, contentVersion: CONTENT_VERSION, worldGenVersion: WORLD_GEN_VERSION, appVersion: 'test', savedAt: 1 }, state }));
+    expect(migrateToCurrent(saved).save.state.tools.find(tool => tool.instanceId === 'test-bow')?.drawRank).toBe(3);
   });
 
   it('sells the greater potions, the Beacon Blessing, charted rumours, saddlebags and a larger guild board', () => {

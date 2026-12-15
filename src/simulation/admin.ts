@@ -13,6 +13,11 @@ import { ATTRIBUTE_GAIN_FIELDS, ATTRIBUTE_LABELS } from './characterProgression'
 import { structureMaxHp } from './gameplayCommands';
 import { isBlueprintItemId } from './blueprintKnowledge';
 import { AREA_SPELL_IDS, type AreaSpellId } from '../content/spells';
+import { EQUIPMENT, EQUIPMENT_BONUS_KEYS, EQUIPMENT_BONUS_LABELS, EQUIPMENT_CRAFT_RESOURCES, EQUIPMENT_RECIPES } from '../content/equipment';
+import { GLYPHS, GLYPH_IDS } from '../content/glyphs';
+import { MASTERWORKS, MASTERWORK_IDS } from '../content/masterworks';
+import { MAX_WAND_CHARGES, WAND_BALANCE_KEYS, WAND_CHARGE_KEYS } from '../content/wands';
+import { CORE_MODIFIERS, CORE_MODIFIER_IDS, MODIFIER_NUMBERS, MODIFIER_POSITIVE_KEYS } from '../content/spellModifiers';
 import { MAGIC_ABILITY_IDS, MAGIC_LOADOUT_SLOTS, type MagicAbility } from './magicStatus';
 import type { GameBalanceState, GameState, InventoryState, PlayerState, WildCreatureState } from './state';
 
@@ -245,6 +250,14 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
   }
   const spellError = validateSpellBalance(balance.spells);
   if (spellError) return spellError;
+  const equipmentError = validateEquipmentBalance(balance.equipment);
+  if (equipmentError) return equipmentError;
+  const glyphError = validateGlyphBalance(balance.glyphs);
+  if (glyphError) return glyphError;
+  const masterworkError = validateMasterworkAndWandBalance(balance);
+  if (masterworkError) return masterworkError;
+  const modifierError = validateModifierBalance(balance.modifiers);
+  if (modifierError) return modifierError;
   if (!positiveInteger(balance.hands.actionTicks)) return 'Bare Hands action ticks must be positive';
   if (!positiveInteger(balance.hands.rangePx)) return 'Bare Hands range must be a positive whole number of pixels';
   for (const kind of RESOURCE_NODE_KINDS) {
@@ -497,6 +510,81 @@ function finiteInRange(value: number, min: number, max: number): boolean {
 const AREA_SPELL_LABELS: Readonly<Record<AreaSpellId, string>> = {
   'chain-lightning': 'Chain Lightning', 'flame-nova': 'Flame Nova', meteor: 'Meteor',
 };
+
+/** Most any one equipment bonus may add or take away; keeps every total far inside a safe integer. */
+export const EQUIPMENT_BONUS_LIMIT = 1_000_000;
+/** Bonuses are whole numbers and may be negative (a heavy plate slows you); costs never are. */
+function validateEquipmentBalance(equipment: GameBalanceState['equipment'] | undefined): string | null {
+  if (!equipment) return 'Equipment values are missing';
+  for (const definition of EQUIPMENT) {
+    const tuning = equipment[definition.id];
+    if (!tuning?.bonuses) return `${definition.name} values are missing`;
+    for (const key of EQUIPMENT_BONUS_KEYS) {
+      const value = tuning.bonuses[key];
+      if (!Number.isInteger(value) || Math.abs(value) > EQUIPMENT_BONUS_LIMIT) return `${definition.name} ${EQUIPMENT_BONUS_LABELS[key]} must be a whole number`;
+    }
+    if (EQUIPMENT_RECIPES.some(recipe => recipe.equipmentId === definition.id)) {
+      if (!tuning.craftCost) return `${definition.name} crafting cost is missing`;
+      for (const resource of EQUIPMENT_CRAFT_RESOURCES) {
+        if (!nonNegativeInteger(tuning.craftCost[resource])) return `${definition.name} ${resource} cost must be non-negative`;
+      }
+    }
+  }
+  return null;
+}
+
+/** Spell modifier numbers: whole numbers, and the ones a modifier needs to act stay above 0. */
+function validateModifierBalance(modifiers: GameBalanceState['modifiers'] | undefined): string | null {
+  if (!modifiers) return 'Modifier values are missing';
+  for (const id of CORE_MODIFIER_IDS) {
+    const tuning = modifiers[id] as Record<string, number> | undefined;
+    if (!tuning) return `${CORE_MODIFIERS[id].label} values are missing`;
+    for (const key of [...Object.keys(MODIFIER_NUMBERS[id]), 'manaBps']) {
+      if (!nonNegativeInteger(tuning[key]!)) return `${CORE_MODIFIERS[id].label} ${key} must be a non-negative whole number`;
+    }
+    for (const key of MODIFIER_POSITIVE_KEYS[id]) {
+      if (!positiveInteger(tuning[key]!)) return `${CORE_MODIFIERS[id].label} ${key} must be above 0`;
+    }
+  }
+  return null;
+}
+
+/** Masterwork bonuses may be 0 (off); a wand always holds at least one charge. */
+function validateMasterworkAndWandBalance(balance: GameBalanceState): string | null {
+  if (!balance.masterworks || !balance.wands) return 'Masterwork or wand values are missing';
+  for (const id of MASTERWORK_IDS) {
+    if (!nonNegativeInteger(balance.masterworks[id])) return `${MASTERWORKS[id].label} bonus must be a non-negative whole number`;
+  }
+  for (const key of WAND_BALANCE_KEYS) if (!nonNegativeInteger(balance.wands[key])) return `Wand ${key} must be a non-negative whole number`;
+  for (const key of WAND_CHARGE_KEYS) {
+    if (!positiveInteger(balance.wands[key]) || balance.wands[key] > MAX_WAND_CHARGES) return `Wand ${key} must be 1 to ${MAX_WAND_CHARGES}`;
+  }
+  return null;
+}
+
+/** Glyph numbers and costs; durations that must exist stay at least one tick. */
+function validateGlyphBalance(glyphs: GameBalanceState['glyphs'] | undefined): string | null {
+  if (!glyphs) return 'Glyph values are missing';
+  for (const id of GLYPH_IDS) {
+    const tuning = glyphs[id];
+    if (!tuning?.cost) return `${GLYPHS[id].label} values are missing`;
+    for (const resource of Object.keys(GLYPHS[id].cost)) {
+      if (!nonNegativeInteger(tuning.cost[resource]!)) return `${GLYPHS[id].label} ${resource} cost must be non-negative`;
+    }
+  }
+  const numbers: [string, number, boolean][] = [
+    ['Siphon MP per defeat', glyphs.siphon.manaPerDefeat, false], ['Siphon echo MP per defeat', glyphs.siphon.echoManaPerDefeat, false],
+    ['Ward shield ticks', glyphs.ward.shieldTicks, true], ['Ward rearm ticks', glyphs.ward.rearmTicks, false],
+    ['Ward echo shield ticks', glyphs.ward.echoShieldTicks, true], ['Ward echo rearm ticks', glyphs.ward.echoRearmTicks, false],
+    ['Blood HP per MP', glyphs.blood.hpPerMp, false], ['Blood echo HP per MP', glyphs.blood.echoHpPerMp, false],
+    ['Blood echo most MP covered', glyphs.blood.echoMaxMp, false], ['Quiet echo distance', glyphs.quiet.echoMinTiles, false],
+    ['Reach range', glyphs.reach.rangeBps, true], ['Reach echo range', glyphs.reach.echoRangeBps, true],
+  ];
+  for (const [label, value, positive] of numbers) {
+    if (positive ? !positiveInteger(value) : !nonNegativeInteger(value)) return `${label} must be a ${positive ? 'positive' : 'non-negative'} whole number`;
+  }
+  return null;
+}
 
 /** Spells other than Bolt. Cooldowns stay at least one tick so a held button cannot cast every frame. */
 function validateSpellBalance(spells: GameBalanceState['spells'] | undefined): string | null {

@@ -31,13 +31,13 @@ describe('town services', () => {
     state.coins = 800;
     const interior = new NpcServiceOverlay(document.body, state, () => {}, () => {});
     // Skill points moved to the residents' districts (shared-elaris-plan.md);
-    // only Selene, at Sylvaren, still teaches one in the field: Magic.
+    // Selene's Magic lessons retired with the stat, so no field counter teaches one.
     const expectations = [
       ['weaponsmith', '0,0', []],
       ['church', '0,0', []],
       ['armoury', '0,0', []],
       ['magic-shop', '0,0', []],
-      ['magic-shop', '2,0', ['Magic']],
+      ['magic-shop', '2,0', []],
       ['tavern', '0,0', []],
       ['arena', '0,0', []],
     ] as const;

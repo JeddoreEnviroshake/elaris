@@ -1,6 +1,7 @@
 import type { BuildingDefinitionId, GameState, ToolDefinitionId } from './state';
 import { SPELL_SCROLL_IDS, type SpellScrollId } from '../content/spells';
 import { GLYPH_RECIPE_IDS, isFoundOnlyMagicPaper, type GlyphRecipeId } from '../content/glyphs';
+import { MODIFIER_PAGE_IDS, type ModifierPageId } from '../content/modifierPages';
 
 /**
  * What the player knows how to make.
@@ -35,8 +36,10 @@ export type BlueprintItemId =
   // Spell scrolls are paper too: carried, hunted, filed at a workbench. Filing
   // one teaches its spell (registerCarriedBlueprint).
   | SpellScrollId
-  // Glyph recipes (Phase 3b): found paper that teaches a glyph to craft.
-  | GlyphRecipeId;
+  // Glyph recipes: found paper that teaches a glyph, now a modifier (spell-modifiers-plan.md).
+  | GlyphRecipeId
+  // Modifier pages: found paper that teaches one core modifier.
+  | ModifierPageId;
 
 /**
  * Kept nameable on its own because the consumables are the one class of
@@ -75,11 +78,12 @@ export const BLUEPRINT_ITEM_IDS: readonly BlueprintItemId[] = [
   'wood-bridge', 'stone-bridge', 'water', 'wood-stairs', 'field-cache', 'bow',
   'workbench', 'furnace', 'farm-counter', 'small-pen', 'barn', 'stone-yard',
   'cart-dock', 'warehouse', 'logistics-hub', 'bed', 'air-purifier',
-  'garden-bed', 'woodlot-planter', 'war-table', 'turret',
+  'garden-bed', 'woodlot-planter', 'war-table', 'turret', 'practice-dummy',
   ...CONSUMABLE_BLUEPRINT_IDS,
   ...VARIANT_BLUEPRINT_IDS,
   ...SPELL_SCROLL_IDS,
   ...GLYPH_RECIPE_IDS,
+  ...MODIFIER_PAGE_IDS,
 ];
 
 const BLUEPRINT_ITEM_ID_SET: ReadonlySet<string> = new Set(BLUEPRINT_ITEM_IDS);

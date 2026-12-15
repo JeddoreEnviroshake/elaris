@@ -1,6 +1,6 @@
 import { BAG_WEIGHT_SCALE, gameToolDefinition, INVENTORY_SLOTS, TICKS_PER_SECOND } from '../config/balance';
 import { creatureDefinition } from '../content/creatures';
-import { TOOL_POWER_PER_RANK } from '../content/economy';
+import { BOW_DRAW_DAMAGE_PER_RANK, TOOL_POWER_PER_RANK } from '../content/economy';
 import { PACK_RANK_CAPACITY_HUNDREDTHS } from '../content/npcStock';
 import type { AttributeId, GameBalanceState, GameState } from './state';
 import { isBagOverburdened, isBagOverweight } from './bagWeight';
@@ -8,16 +8,34 @@ import { OVERBURDENED_SPEED_PX_PER_S } from '../config/platform';
 import { queueLevelBlueprints } from './blueprintGrants';
 import { equipmentBonuses } from './equipment';
 
+/**
+ * Every attribute a point can still go into, in the order the character sheet,
+ * Admin and trainers list them: Ark's names, with Mana under Stamina. These are
+ * the only ones level-ups and trainers raise.
+ */
 export const ATTRIBUTE_IDS: readonly AttributeId[] = [
-  'strength', 'dexterity', 'magic', 'luck', 'speed',
-  'health', 'healthRegen', 'stamina', 'staminaRegen', 'carryWeight', 'mana', 'manaRegen',
+  'health', 'stamina', 'mana', 'carryWeight', 'strength', 'speed',
 ];
 
+/**
+ * Retired 2026-12-14 to match Ark's short list. Saves still carry their counts
+ * (points already spent are not refunded), but nothing reads them: weapons and
+ * gear carry ranged and magic damage, potions and food carry recovery, and the
+ * dice Luck fed are gone.
+ */
+export const RETIRED_ATTRIBUTE_IDS: readonly AttributeId[] = [
+  'healthRegen', 'staminaRegen', 'manaRegen', 'dexterity', 'magic', 'luck',
+];
+
+export function isActiveAttribute(attribute: AttributeId): boolean {
+  return ATTRIBUTE_IDS.includes(attribute);
+}
+
 export const ATTRIBUTE_LABELS: Readonly<Record<AttributeId, string>> = {
-  strength: 'Strength', dexterity: 'Dexterity', magic: 'Magic', luck: 'Luck', speed: 'Speed',
+  strength: 'Melee Damage', dexterity: 'Dexterity', magic: 'Magic', luck: 'Luck', speed: 'Movement Speed',
   health: 'Health', healthRegen: 'Health Regeneration',
   stamina: 'Stamina', staminaRegen: 'Stamina Regeneration',
-  carryWeight: 'Carry Weight',
+  carryWeight: 'Weight',
   mana: 'Mana', manaRegen: 'Mana Regeneration',
 };
 
@@ -55,13 +73,15 @@ export const ATTRIBUTE_GAIN_SCALE = 100;
  * because what it feeds — damage dealt, pixels moved, a maximum written into a
  * character — is itself whole.
  */
-export const ATTRIBUTE_GAIN_FIELDS: readonly {
+export interface AttributeGainField {
   attribute: AttributeId;
   key: AttributeGainKey;
   label: string;
   /** Defaults to 1: stored exactly as shown. */
   scale?: number;
-}[] = [
+}
+
+const ALL_ATTRIBUTE_GAIN_FIELDS: readonly AttributeGainField[] = [
   { attribute: 'strength', key: 'strengthMeleeDamage', label: 'Melee damage per point' },
   { attribute: 'strength', key: 'strengthGatherDamage', label: 'Resource damage per point' },
   { attribute: 'dexterity', key: 'dexterityRangedDamage', label: 'Ranged damage per point' },
@@ -85,6 +105,10 @@ export const ATTRIBUTE_GAIN_FIELDS: readonly {
   { attribute: 'mana', key: 'manaMaxMana', label: 'Max mana per point' },
   { attribute: 'manaRegen', key: 'manaRegenHundredths', label: 'MP per second, per point', scale: ATTRIBUTE_GAIN_SCALE },
 ];
+
+/** Retired attributes' knobs stay in saved balance but leave the editor. */
+export const ATTRIBUTE_GAIN_FIELDS: readonly AttributeGainField[] =
+  ALL_ATTRIBUTE_GAIN_FIELDS.filter(field => isActiveAttribute(field.attribute));
 
 /** Format a fixed-point knob the way the character sheet and Admin show it. */
 export function formatScaledGain(value: number, scale = 1): string {
@@ -156,20 +180,25 @@ export function meleeDamageBonus(state: GameState): number {
   return state.player.attributes.strength * state.gameBalance.attributeGains.strengthMeleeDamage + equipmentBonuses(state).melee;
 }
 export function rangedDamageBonus(state: GameState): number {
-  return state.player.attributes.dexterity * state.gameBalance.attributeGains.dexterityRangedDamage + equipmentBonuses(state).ranged;
+  return equipmentBonuses(state).ranged + bowDrawBonus(state);
+}
+
+/** What Isolde's Draw ranks on the bow in hand add to each arrow. */
+export function bowDrawBonus(state: GameState): number {
+  const bow = state.tools.find(tool => tool.instanceId === state.equippedToolId);
+  if (!bow || gameToolDefinition(state, bow.definitionId).kind !== 'bow') return 0;
+  return (bow.drawRank ?? 0) * BOW_DRAW_DAMAGE_PER_RANK;
 }
 export function magicDamageBonus(state: GameState): number {
-  return state.player.attributes.magic * state.gameBalance.attributeGains.magicDamage + equipmentBonuses(state).magic;
+  return equipmentBonuses(state).magic;
 }
 
 export function attackPower(state: GameState, style: 'melee' | 'ranged' | 'magic' = 'melee'): number {
-  const gains = state.gameBalance.attributeGains;
-  const attribute = style === 'melee' ? 'strength' : style === 'ranged' ? 'dexterity' : 'magic';
-  const perPoint = style === 'melee'
-    ? gains.strengthMeleeDamage
-    : style === 'ranged' ? gains.dexterityRangedDamage : gains.magicDamage;
+  // Only melee still has an attribute behind it; ranged and magic come from
+  // the weapon and gear alone since Dexterity and Magic retired.
   const gear = equipmentBonuses(state);
-  const base = 10 + state.player.attributes[attribute] * perPoint + gear[style === 'melee' ? 'melee' : style === 'ranged' ? 'ranged' : 'magic'];
+  const attribute = style === 'melee' ? state.player.attributes.strength * state.gameBalance.attributeGains.strengthMeleeDamage : 0;
+  const base = 10 + attribute + gear[style === 'melee' ? 'melee' : style === 'ranged' ? 'ranged' : 'magic'];
   return style === 'magic' ? base + magicStaffPowerBonus(state) : base;
 }
 
@@ -185,16 +214,13 @@ export function magicStaffPowerBonus(state: GameState): number {
  * a rate the player reads as 0.25 has to stay a whole number in state.
  */
 export function healthRegenerationHundredths(state: GameState): number {
-  return state.gameBalance.characterDefaults.hpRegenBaseHundredths
-    + state.player.attributes.healthRegen * state.gameBalance.attributeGains.healthRegenHundredths + equipmentBonuses(state).healthRegen;
+  return state.gameBalance.characterDefaults.hpRegenBaseHundredths + equipmentBonuses(state).healthRegen;
 }
 export function staminaRegenerationHundredths(state: GameState): number {
-  return state.gameBalance.characterDefaults.staminaRegenBaseHundredths
-    + state.player.attributes.staminaRegen * state.gameBalance.attributeGains.staminaRegenHundredths + equipmentBonuses(state).staminaRegen;
+  return state.gameBalance.characterDefaults.staminaRegenBaseHundredths + equipmentBonuses(state).staminaRegen;
 }
 export function manaRegenerationHundredths(state: GameState): number {
-  return state.gameBalance.characterDefaults.manaRegenBaseHundredths
-    + state.player.attributes.manaRegen * state.gameBalance.attributeGains.manaRegenHundredths + equipmentBonuses(state).manaRegen;
+  return state.gameBalance.characterDefaults.manaRegenBaseHundredths + equipmentBonuses(state).manaRegen;
 }
 
 /** The same rates as the player reads them: points per second, with decimals. */
@@ -276,22 +302,14 @@ export function sprintResumeStamina(state: GameState): number {
 }
 export function actionCooldown(_state: GameState, ticks: number): number { return Math.max(1, Math.round(ticks)); }
 export function inventoryCapacity(_state: GameState): number { return INVENTORY_SLOTS; }
-export function hitChanceBonusBps(state: GameState): number {
-  const gains = state.gameBalance.attributeGains;
-  return Math.min(gains.luckHitChanceMaxBps, state.player.attributes.luck * gains.luckHitChanceBps);
-}
-export function dodgeChanceBps(state: GameState): number {
-  const gains = state.gameBalance.attributeGains;
-  return Math.min(gains.luckDodgeChanceMaxBps, state.player.attributes.luck * gains.luckDodgeChanceBps);
-}
+// Luck retired: no attribute adds hit, dodge or double-drop chance any more,
+// and taming success comes from gear (and the snare) alone.
+export function hitChanceBonusBps(_state: GameState): number { return 0; }
+export function dodgeChanceBps(_state: GameState): number { return 0; }
 export function tamingChanceBonusBps(state: GameState): number {
-  const gains = state.gameBalance.attributeGains;
-  return Math.min(10000, Math.min(gains.luckTamingChanceMaxBps, state.player.attributes.luck * gains.luckTamingChanceBps) + equipmentBonuses(state).taming);
+  return Math.min(10000, equipmentBonuses(state).taming);
 }
-export function doubleDropChanceBps(state: GameState): number {
-  const gains = state.gameBalance.attributeGains;
-  return Math.min(gains.luckDoubleDropChanceMaxBps, state.player.attributes.luck * gains.luckDoubleDropChanceBps);
-}
+export function doubleDropChanceBps(_state: GameState): number { return 0; }
 export function battleMoveDistance(state: GameState, baseDistance: number): number {
   const gains = state.gameBalance.attributeGains;
   return baseDistance + Math.min(gains.speedBattleTilesMax, state.player.attributes.speed * gains.speedBattleTiles);
@@ -408,34 +426,49 @@ function increaseAttributeBy(state: GameState, attribute: AttributeId, amount: n
   state.player.mana = Math.min(state.player.maxMana, state.player.mana + state.player.maxMana - oldMaxMana);
 }
 
-/**
- * Once-per-second recovery. Returns whether durable state changed. Stamina is
- * the one vital a sprint suspends — walking or standing still recharges it as
- * usual, which is what makes sprinting a choice rather than a default.
- */
-export function recoverPlayer(state: GameState, sprinting = false): boolean {
-  if (state.tick % TICKS_PER_SECOND !== 0) return false;
-  return applyPlayerRegen(state, sprinting);
-}
+/** Standing still recovers stamina this many times faster than walking. */
+export const STAMINA_STILL_MULTIPLIER = 3;
+/** After any stamina is spent, recovery waits this long (Ark's short pause). */
+export const STAMINA_RECOVERY_DELAY_TICKS = TICKS_PER_SECOND;
+/** Health only trickles back once this long has passed without taking damage. */
+export const HEALTH_TRICKLE_DELAY_TICKS = 10 * TICKS_PER_SECOND;
 
 /**
- * Apply one deterministic recovery pulse. Battle calls this at turn start and
- * passes the round as the pulse, since a turn — not a second — is the unit a
- * fractional rate accrues against once the world is paused behind an encounter.
+ * What the player is doing this second, as far as recovery cares.
+ * - `spending`: sprinting, or stamina was spent within the last second — no stamina back.
+ * - `moving`: walking — the base rate.
+ * - `still`: no movement — STAMINA_STILL_MULTIPLIER times the base rate.
+ * Health trickles only while `outOfCombat`; potions and food are the real heals.
  */
+export interface PlayerRecoveryContext {
+  stamina?: 'spending' | 'moving' | 'still';
+  outOfCombat?: boolean;
+}
+
+/** Once-per-second recovery. Returns whether durable state changed. */
+export function recoverPlayer(state: GameState, context: PlayerRecoveryContext = {}): boolean {
+  if (state.tick % TICKS_PER_SECOND !== 0) return false;
+  return applyPlayerRegen(state, context);
+}
+
+/** Apply one deterministic recovery pulse. */
 export function applyPlayerRegen(
   state: GameState,
-  sprinting = false,
+  context: PlayerRecoveryContext = {},
   pulseIndex = Math.floor(state.tick / TICKS_PER_SECOND),
 ): boolean {
   let changed = false;
   const recover = (current: number, max: number, rateHundredths: number): number => (
     Math.min(max, current + regenPulseAmount(rateHundredths, pulseIndex))
   );
-  const hp = recover(state.player.hp, state.player.maxHp, healthRegenerationHundredths(state));
-  const stamina = sprinting
+  const staminaMode = context.stamina ?? 'moving';
+  const hp = context.outOfCombat === false
+    ? state.player.hp
+    : recover(state.player.hp, state.player.maxHp, healthRegenerationHundredths(state));
+  const stamina = staminaMode === 'spending'
     ? state.player.stamina
-    : recover(state.player.stamina, state.player.maxStamina, staminaRegenerationHundredths(state));
+    : recover(state.player.stamina, state.player.maxStamina,
+      staminaRegenerationHundredths(state) * (staminaMode === 'still' ? STAMINA_STILL_MULTIPLIER : 1));
   const mana = recover(state.player.mana, state.player.maxMana, manaRegenerationHundredths(state));
   if (hp !== state.player.hp) { state.player.hp = hp; changed = true; }
   if (stamina !== state.player.stamina) { state.player.stamina = stamina; changed = true; }

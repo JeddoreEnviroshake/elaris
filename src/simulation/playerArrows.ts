@@ -17,9 +17,16 @@ import { provokeCreature } from './creatureCombat';
 import { awardCreatureDefeat } from './creatureDefeat';
 import type { GameState, RaiderState } from './state';
 import { stunTempleAdd, templeAimAssist, templeProjectileHit } from './temples';
-import { boltBalance, isMagicUnlocked, selectedMagic, spellBalance } from './magicStatus';
+import { boltBalance, castingMagic, isMagicUnlocked, spellBalance } from './magicStatus';
 import { leavesCreatureCalm, recordSpellUse, siphonMana } from './spellMastery';
+import { packetPayload, scaledPacketDamage, type PacketPayload, type SpellPacket } from './spellPacket';
+import { castPacketSpell } from './spellTriggers';
+import { reactionsOnHit, resolvePacketEnd, resolvePacketHit, resolveReactions, spellBodyKey, spellTargetOf, startResolution, targetsInRadius } from './spellAreas';
+import { healCaster } from './spellMastery';
+import { noteComboHit } from './grimoire';
 import { livingNpcsInRoom, nearestHostileNpc } from './npcPresence';
+import { PRACTICE_DUMMY_RADIUS_PX, practiceDummies, practiceDummy } from './practiceDummies';
+import { spendSpellMark, type SpellTargetKind } from './spellStatus';
 import { damageNpc } from './npcCombat';
 
 export interface PlayerArrow {
@@ -46,10 +53,14 @@ export interface PlayerArrow {
    * outside HOMING_CONE_DEGREES of the flight, so a lock guides, never guarantees.
    */
   homing?: HomingTarget;
+  /** What the cast's modifiers do when it lands (spell-modifiers-plan.md); absent on bow arrows and unmodified spells. */
+  payload?: PacketPayload;
+  /** Bodies a piercing or ricocheting projectile has already hit, as `kind:id`. */
+  hitIds?: string[];
 }
 
 /** What a projectile can curve toward. Resource locks are for spells. */
-export interface HomingTarget { kind: 'raider' | 'creature' | 'npc' | 'resource'; id: string }
+export interface HomingTarget { kind: 'raider' | 'creature' | 'npc' | 'resource' | 'dummy'; id: string }
 
 /** How hard a locked projectile turns, in degrees per tile flown (yaw and pitch alike). */
 export const HOMING_DEGREES_PER_TILE = 10;
@@ -68,10 +79,13 @@ export function homingFor(target: { kind: string; id: string } | null | undefine
 
 export interface PlayerArrowHit {
   /** 'temple': a temple part, a temple wall or the temple boss (see simulation/temples.ts). */
-  kind: 'raider' | 'creature' | 'resource' | 'structure' | 'temple' | 'npc';
+  /** 'dummy': a practice dummy (practiceDummies.ts); it shows the hit and never falls. */
+  kind: 'raider' | 'creature' | 'resource' | 'structure' | 'temple' | 'npc' | 'dummy';
   /** Temple hits carry a short HUD message. */
   message?: string;
   projectileKind?: 'lightning' | 'fireball';
+  /** A Masterwork's own colour on the impact. */
+  masterwork?: import('../content/masterworks').MasterworkId;
   id: string;
   x: number;
   y: number;
@@ -206,7 +220,7 @@ export function autoTargetLightningAim(state: GameState, fallback: { x: number; 
   }
   const enemy: { kind: 'raider' | 'creature' | 'npc'; id: string } | null = preferred?.kind === 'raider' || preferred?.kind === 'creature' || preferred?.kind === 'npc'
     ? { kind: preferred.kind, id: preferred.id } : null;
-  return autoTargetArrowAim(state, fallback, pitchDegrees, enemy, range, selectedMagic(state) === 'fireball' ? 'fireball' : 'lightning');
+  return autoTargetArrowAim(state, fallback, pitchDegrees, enemy, range, castingMagic(state) === 'fireball' ? 'fireball' : 'lightning');
 }
 
 /** Base spell damage plus Magic and a usable staff, scaled for the target. */
@@ -220,25 +234,7 @@ export function lightningDamage(state: GameState, target: StrikeTarget): number 
 export function fireLightningBolt(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0,
   lock?: { kind: string; id: string } | null): { ok: boolean; message: string } {
   if (!isMagicUnlocked(state, 'lightning')) return { ok: false, message: 'Learn Bolt by talking to Lyra' };
-  if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
-  if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
-  const spell = boltBalance(state);
-  if (state.player.mana < spell.manaCost) return { ok: false, message: 'Not enough MP' };
-  const length = Math.hypot(aim.x, aim.y);
-  if (!Number.isFinite(length) || length === 0 || !Number.isFinite(pitchDegrees)) return { ok: false, message: 'Choose a direction to cast' };
-  const flight = runtime(state);
-  flight.arrows.push({
-    id: ++flight.nextId, kind: 'lightning', originX: state.player.x, originY: state.player.y,
-    x: state.player.x * 1000, y: state.player.y * 1000, height: 1050 + (state.player.elevation ?? 0),
-    ...((state.player.elevation ?? 0) > 0 ? { originHeight: 1050 + state.player.elevation! } : {}),
-    dx: Math.round(aim.x / length * 1000), dy: Math.round(aim.y / length * 1000),
-    slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
-    distance: 0, range: spell.rangePx, damage: lightningDamage(state, 'creature'),
-    ...homingField(lock, 'lightning'),
-  });
-  state.player.mana -= spell.manaCost;
-  state.actionCooldownUntilTick = state.tick + spell.cooldownTicks;
-  return { ok: true, message: 'Bolt fired' };
+  return castProjectileSpell(state, 'lightning', aim, pitchDegrees, lock);
 }
 
 /** Admin → Global Values → Spells → Fireball with the player's mastery paths folded in. */
@@ -249,23 +245,50 @@ function fireballBalance(state: GameState): GameState['gameBalance']['spells']['
 /** Fireball snapshots its damage before spending the player's entire mana pool. */
 export function fireFireball(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0,
   lock?: { kind: string; id: string } | null): { ok: boolean; message: string } {
-  if (state.pendingRespawn) return { ok: false, message: 'Cannot cast while defeated' };
-  if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
-  if (state.player.mana < 1) return { ok: false, message: 'Not enough MP' };
+  return castProjectileSpell(state, 'fireball', aim, pitchDegrees, lock);
+}
+
+/** Bolt or Fireball through the cast packet (spellPacket.ts). */
+export function castProjectileSpell(state: GameState, spell: 'lightning' | 'fireball', aim: { x: number; y: number }, pitchDegrees = 0,
+  lock?: { kind: string; id: string } | null): { ok: boolean; message: string } {
+  return castPacketSpell(state, spell, aim, pitchDegrees, lock);
+}
+
+/**
+ * Put a projectile packet in flight: one projectile per emission. Bolt's
+ * damage is read from its table when it lands; Fireball's is snapshot here
+ * from the MP it is about to spend.
+ */
+export function launchProjectilePacket(state: GameState, packet: SpellPacket, aim: { x: number; y: number }, pitchDegrees: number,
+  lock?: { kind: string; id: string } | null, skip?: readonly string[]): { ok: boolean; message: string } {
   const length = Math.hypot(aim.x, aim.y);
   if (!Number.isFinite(length) || length === 0 || !Number.isFinite(pitchDegrees)) return { ok: false, message: 'Choose a direction to cast' };
-  const fireball = fireballBalance(state);
+  const kind = packet.core === 'fireball' ? 'fireball' : 'lightning';
+  const damage = packet.damage.kind === 'per-mana'
+    ? scaledPacketDamage(packet, Math.max(1, Math.floor(state.player.mana * packet.damage.bps / 10_000)))
+    : packet.damage.kind === 'flat' ? scaledPacketDamage(packet, packet.damage.hp)
+    // Bolt's table is read on landing; the stored figure is what a creature takes, as before.
+    : lightningDamage(state, 'creature');
   const flight = runtime(state);
-  flight.arrows.push({ id: ++flight.nextId, kind: 'fireball', originX: state.player.x, originY: state.player.y,
-    x: state.player.x * 1000, y: state.player.y * 1000, height: 1050 + (state.player.elevation ?? 0),
-    ...((state.player.elevation ?? 0) > 0 ? { originHeight: 1050 + state.player.elevation! } : {}),
-    dx: Math.round(aim.x / length * 1000), dy: Math.round(aim.y / length * 1000),
-    slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
-    distance: 0, range: fireball.rangePx, damage: Math.max(1, Math.floor(state.player.mana * fireball.damagePerManaBps / 10_000)),
-    ...homingField(lock, 'fireball') });
-  state.player.mana = 0;
-  state.actionCooldownUntilTick = state.tick + fireball.cooldownTicks;
-  return { ok: true, message: 'Fireball fired' };
+  const payload = packetPayload(packet);
+  const heading = Math.atan2(aim.y, aim.x);
+  // Fork: the projectiles fan evenly across the spread; only the middle one follows a lock.
+  const middle = Math.floor((packet.count - 1) / 2);
+  for (let index = 0; index < packet.count; index++) {
+    const offset = packet.count > 1 ? (index / (packet.count - 1) - 0.5) * packet.spreadDegrees * Math.PI / 180 : 0;
+    flight.arrows.push({ id: ++flight.nextId, kind, originX: state.player.x, originY: state.player.y,
+      x: state.player.x * 1000, y: state.player.y * 1000, height: 1050 + (state.player.elevation ?? 0),
+      ...((state.player.elevation ?? 0) > 0 ? { originHeight: 1050 + state.player.elevation! } : {}),
+      dx: Math.round(Math.cos(heading + offset) * 1000), dy: Math.round(Math.sin(heading + offset) * 1000),
+      slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
+      distance: 0, range: packet.rangePx, damage,
+      ...(index === middle ? homingField(lock, kind) : {}),
+      ...(skip?.length ? { hitIds: [...skip] } : {}),
+      // Carry rides the middle projectile only: one carried spell per cast.
+      ...(payload ? { payload: { ...(index === middle || !payload.carry ? payload : (({ carry: _carry, ...rest }) => rest)(payload)),
+        onHit: payload.onHit.map(effect => ({ ...effect })) } } : {}) });
+  }
+  return { ok: true, message: kind === 'fireball' ? 'Fireball fired' : 'Bolt fired' };
 }
 
 function homingField(lock: { kind: string; id: string } | null | undefined, projectile: 'arrow' | 'lightning' | 'fireball'): { homing?: HomingTarget } {
@@ -277,6 +300,7 @@ function homingPoint(state: GameState, homing: HomingTarget): { x: number; y: nu
   if (homing.kind === 'raider') return state.raiders.find(raider => raider.id === homing.id && raider.hp > 0) ?? null;
   if (homing.kind === 'creature') return state.wildCreatures.find(creature => creature.id === homing.id && creature.hp > 0) ?? null;
   if (homing.kind === 'npc') return livingNpcsInRoom(state).find(npc => npc.id === homing.id) ?? null;
+  if (homing.kind === 'dummy') return practiceDummy(state, homing.id) ?? null;
   return state.resourceNodes.find(node => node.id === homing.id && node.hp > 0) ?? null;
 }
 
@@ -345,7 +369,16 @@ export function advancePlayerArrows(state: GameState): boolean {
   flight.arrows = flight.arrows.filter((arrow) => {
     const before = arrow.distance / 1000;
     const magicProjectile = arrow.kind !== undefined;
-    const spellDamage = (target: StrikeTarget) => arrow.kind === 'fireball' ? arrow.damage : lightningDamage(state, target);
+    // Bolt reads its table on landing, with the cast's modifier multiplier; Fireball's figure was snapshot at the cast.
+    const spellDamage = (target: StrikeTarget) => arrow.kind === 'fireball' ? arrow.damage
+      : arrow.payload ? scaledHp(lightningDamage(state, target), arrow.payload.damageBps) : lightningDamage(state, target);
+    const spell = arrow.kind === 'fireball' ? 'fireball' as const : 'lightning' as const;
+    /** Burst, Linger, Cluster and Carry where the projectile stops, whatever stopped it. */
+    const endAt = (distance: number) => {
+      if (!arrow.payload || (!arrow.payload.burst && !arrow.payload.linger && !arrow.payload.cluster && !arrow.payload.carry)) return;
+      const point = { x: arrow.originX + arrow.dx * distance / 1000, y: arrow.originY + arrow.dy * distance / 1000 };
+      healCaster(state, resolvePacketEnd(state, startResolution(spell, arrow.payload, arrow.hitIds ?? []), point, spellDamage('creature')));
+    };
     const after = magicProjectile ? Math.min(arrow.range, before + (arrow.kind === 'fireball' ? fireballBalance(state) : boltBalance(state)).speedPxPerSecond / 60) : before + TILE_SIZE * 18 / 60;
     steerTowardLock(state, arrow, before, after - before);
     let hit: { kind: PlayerArrowHit['kind']; id: string; distance: number } | null = null;
@@ -378,6 +411,7 @@ export function advancePlayerArrows(state: GameState): boolean {
     for (const kind of ['raider', 'creature'] as const) {
       const entities = kind === 'raider' ? state.raiders : state.wildCreatures;
       for (const entity of entities) {
+        if (arrow.hitIds?.includes(`${kind}:${entity.id}`)) continue;
         if (entity.hp <= 0 || (magicProjectile ? spellDamage(kind) === 0
           : state.gameBalance.tools.bow.damageMultiplierBpsByTarget[kind] === 0)) continue;
         const x = entity.x - arrow.originX; const y = entity.y - arrow.originY;
@@ -395,10 +429,19 @@ export function advancePlayerArrows(state: GameState): boolean {
         if (!hit || entry < hit.distance) hit = { kind, id: entity.id, distance: entry };
       }
     }
+    // Practice dummies take arrows and spells like a creature would, and keep standing.
+    const dummyDamage = magicProjectile ? spellDamage('creature')
+      : multipliedDamage(arrow.damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget.creature);
+    for (const dummy of dummyDamage > 0 ? practiceDummies(state) : []) {
+      if (arrow.hitIds?.includes(`dummy:${dummy.id}`)) continue;
+      const entry = circleEntry(arrow, dummy.x, dummy.y, PRACTICE_DUMMY_RADIUS_PX, before, after);
+      if (entry !== null && (!hit || entry < hit.distance)) hit = { kind: 'dummy', id: dummy.id, distance: entry };
+    }
     const end = hit?.distance ?? after;
     if (!dungeonPathClear(state.currentArea.key,
       arrow.originX + arrow.dx * before / 1000, arrow.originY + arrow.dy * before / 1000,
       arrow.originX + arrow.dx * end / 1000, arrow.originY + arrow.dy * end / 1000)) {
+      endAt(before);
       changed = true;
       return false;
     }
@@ -427,6 +470,7 @@ export function advancePlayerArrows(state: GameState): boolean {
       hitEvents.set(state, hits);
       hits.push({ kind: hit.kind, projectileKind: arrow.kind!, id: hit.id, x: point.x, y: point.y,
         damage: hp - remaining, killed: remaining === 0 });
+      endAt(hit.distance);
       changed = true;
       return false;
     }
@@ -435,7 +479,25 @@ export function advancePlayerArrows(state: GameState): boolean {
       const result = damageNpc(state, npc.id, npcDamage, arrow.kind ?? 'arrow');
       const hits = hitEvents.get(state) ?? []; hitEvents.set(state, hits);
       hits.push({ kind: 'npc', id: npc.id, x: npc.x, y: npc.y, ...result, ...(arrow.kind ? { projectileKind: arrow.kind } : {}) });
+      endAt(hit.distance);
       changed = true; return false;
+    }
+    // A Fireball with no modifiers still carries fire, so it sets off reactions (Overload, Steam…) on its own.
+    const plainReactions = (kind: SpellTargetKind, id: string) => {
+      const target = arrow.kind === 'fireball' && !arrow.payload ? spellTargetOf(state, kind, id) : null;
+      return target ? { target, reactions: reactionsOnHit(state, 'fire', target) } : null;
+    };
+    if (hit?.kind === 'dummy') {
+      const dummy = practiceDummy(state, hit.id)!;
+      const plain = plainReactions('dummy', dummy.id);
+      const hits = hitEvents.get(state) ?? []; hitEvents.set(state, hits);
+      hits.push({ ...(magicProjectile ? { projectileKind: arrow.kind, ...(arrow.payload?.masterwork ? { masterwork: arrow.payload.masterwork } : {}) } : {}), kind: 'dummy', id: dummy.id, x: dummy.x, y: dummy.y,
+        damage: spendSpellMark(state, 'dummy', dummy.id, dummyDamage), killed: false });
+      if (magicProjectile) noteComboHit(state, arrow.payload?.combo ?? spell, dummyDamage);
+      changed = true;
+      if (plain) resolveReactions(state, 'fireball', plain.reactions, plain.target, dummyDamage);
+      if (arrow.payload) return carryOn(state, arrow, spell, 'dummy', dummy.id, hit.distance, dummyDamage);
+      return false;
     }
     if (hit) {
       const entity = hit.kind === 'raider'
@@ -443,15 +505,19 @@ export function advancePlayerArrows(state: GameState): boolean {
         : state.wildCreatures.find((creature) => creature.id === hit.id)!;
       if (hit.kind === 'creature' && isOpeningTuftle(state, hit.id)) return false;
       const hp = entity.hp;
+      const plain = plainReactions(hit.kind as SpellTargetKind, hit.id);
       const damage = magicProjectile ? spellDamage(hit.kind as 'raider' | 'creature')
         : multipliedDamage(arrow.damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget[hit.kind as 'raider' | 'creature']);
       const assist = prepareCompanionAttack(state, entity.hp, damage);
-      let countered = false;
+      let countered = false, dealt = damage;
       if (hit.kind === 'raider') {
         const raider = state.raiders.find((candidate) => candidate.id === hit.id)!;
         const counter = counterRaiderHit(state, raider, damage);
         countered = counter.countered;
-        damageRaider(state, raider, counter.damage + assist.damage);
+        dealt = counter.damage;
+        damageRaider(state, raider, counter.damage + assist.damage,
+          // A bow arrow counts as the bow in hand, or any bow if it was put away mid-flight.
+          arrow.kind ? `spell:${arrow.kind}` : `tool:${equippedBow(state)?.definitionId ?? 'bow'}`);
       } else {
         const creature = state.wildCreatures.find((wild) => wild.id === hit.id)!;
         damageWildCreature(state, creature, damage + assist.damage);
@@ -462,22 +528,81 @@ export function advancePlayerArrows(state: GameState): boolean {
         if (creature.hp === 0) awardCreatureDefeat(state, creature);
       }
       finishCompanionAttack(state, assist, entity.hp === 0);
+      // The combo's best hit is its own: a companion's share is left out.
+      if (magicProjectile) noteComboHit(state, arrow.payload?.combo ?? spell, Math.min(hp - entity.hp, dealt));
       // Bolt and Fireball master by landing on real enemies.
       if (magicProjectile && hp - entity.hp > 0) recordSpellUse(state, arrow.kind === 'fireball' ? 'fireball' : 'lightning');
       if (magicProjectile && hp > 0 && entity.hp === 0) siphonMana(state, arrow.kind === 'fireball' ? 'fireball' : 'lightning');
       const hits = hitEvents.get(state) ?? [];
       hitEvents.set(state, hits);
-      hits.push({ ...(magicProjectile ? { projectileKind: arrow.kind } : {}), kind: hit.kind, id: hit.id, x: entity.x, y: entity.y, damage: hp - entity.hp, killed: entity.hp === 0, ...(countered ? { countered: true } : {}) });
+      hits.push({ ...(magicProjectile ? { projectileKind: arrow.kind, ...(arrow.payload?.masterwork ? { masterwork: arrow.payload.masterwork } : {}) } : {}), kind: hit.kind, id: hit.id, x: entity.x, y: entity.y, damage: hp - entity.hp, killed: entity.hp === 0, ...(countered ? { countered: true } : {}) });
       changed = true;
+      if (plain) resolveReactions(state, 'fireball', plain.reactions, plain.target, damage);
+      if (arrow.payload) return carryOn(state, arrow, spell, hit.kind as 'raider' | 'creature', hit.id, hit.distance, damage);
       return false;
     }
     arrow.distance = Math.round(after * 1000);
     arrow.x = Math.round(arrow.originX * 1000 + arrow.dx * after);
     arrow.y = Math.round(arrow.originY * 1000 + arrow.dy * after);
     arrow.height = Math.round(heightAt(arrow, after) * 1000);
-    return arrow.height > 0 && (magicProjectile ? after < arrow.range : after <= arrow.range + TILE_SIZE * 5);
+    const flying = arrow.height > 0 && (magicProjectile ? after < arrow.range : after <= arrow.range + TILE_SIZE * 5);
+    if (!flying) endAt(after);
+    return flying;
   });
   return changed;
+}
+
+const scaledHp = (hp: number, bps: number): number => bps === 10_000 || hp <= 0 ? hp : Math.max(1, Math.floor(hp * bps / 10_000));
+
+/**
+ * A modified spell projectile has hit an enemy: its effects and Chain land,
+ * then it pierces on, ricochets to the next enemy, or stops (Burst, Linger).
+ * Returns whether it is still flying.
+ */
+function carryOn(state: GameState, arrow: PlayerArrow, spell: 'lightning' | 'fireball', kind: SpellTargetKind, id: string,
+  distance: number, damage: number): boolean {
+  const payload = arrow.payload!;
+  const key = spellBodyKey({ kind, id });
+  const hitIds = [...(arrow.hitIds ?? []), key];
+  const resolution = startResolution(spell, payload, hitIds);
+  const target = spellTargetOf(state, kind, id);
+  const point = { x: arrow.originX + arrow.dx * distance / 1000, y: arrow.originY + arrow.dy * distance / 1000 };
+  let heal = target ? resolvePacketHit(state, resolution, target, damage, point, true) : 0;
+  // Pierce: fly on through, never hitting the same body twice.
+  if ((payload.pierce ?? 0) > 0) {
+    payload.pierce = payload.pierce! - 1;
+    if (!payload.pierce) delete payload.pierce;
+    arrow.hitIds = hitIds;
+    arrow.distance = Math.round(distance * 1000);
+    arrow.x = Math.round(arrow.originX * 1000 + arrow.dx * distance);
+    arrow.y = Math.round(arrow.originY * 1000 + arrow.dy * distance);
+    arrow.height = Math.round(heightAt(arrow, distance) * 1000);
+    healCaster(state, heal);
+    return true;
+  }
+  // Ricochet: turn toward the nearest enemy it has not hit, and fly a fresh leg at it.
+  if ((payload.bounces ?? 0) > 0 && target) {
+    const next = targetsInRadius(state, target.x, target.y, state.gameBalance.modifiers.ricochet.seekPx, 64)
+      .find(candidate => !resolution.touched.has(spellBodyKey(candidate)));
+    if (next) {
+      const dx = next.x - point.x, dy = next.y - point.y, length = Math.hypot(dx, dy) || 1;
+      payload.bounces = payload.bounces! - 1;
+      if (!payload.bounces) delete payload.bounces;
+      arrow.hitIds = [...resolution.touched];
+      const height = Math.max(300, Math.min(1600, Math.round(heightAt(arrow, distance) * 1000)));
+      arrow.originX = Math.round(point.x); arrow.originY = Math.round(point.y);
+      arrow.originHeight = height; arrow.slope = 0;
+      arrow.dx = Math.round(dx / length * 1000); arrow.dy = Math.round(dy / length * 1000);
+      arrow.range = Math.max(TILE_SIZE * 2, Math.ceil(length) + TILE_SIZE);
+      arrow.distance = 0; arrow.x = arrow.originX * 1000; arrow.y = arrow.originY * 1000; arrow.height = height;
+      arrow.homing = { kind: next.kind, id: next.id };
+      healCaster(state, heal);
+      return true;
+    }
+  }
+  heal += resolvePacketEnd(state, resolution, point, damage);
+  healCaster(state, heal);
+  return false;
 }
 
 /** Swept circle and slab intersections share the same flight-height check. */

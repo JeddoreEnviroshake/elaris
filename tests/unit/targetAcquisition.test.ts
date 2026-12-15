@@ -197,7 +197,7 @@ describe('strikeCreatureMelee', () => {
     expect(fox.aggroUntilTick).toBeGreaterThan(state.tick);
   });
 
-  it('adds Strength to the weapon, and Magic instead when a staff is in hand', () => {
+  it('adds Melee Damage to a sword, and nothing to a staff now Magic is retired', () => {
     const state = bareState();
     state.gameBalance.attributeGains.strengthMeleeDamage = 3;
     state.gameBalance.attributeGains.magicDamage = 5;
@@ -210,7 +210,7 @@ describe('strikeCreatureMelee', () => {
     strikeCreatureMelee(state, fox.id);
     expect(fox.hp).toBe(200 - (sword + 4 * 3));
 
-    // A staff is swung with Magic the way a sword is swung with Strength.
+    // Points left in the retired Magic stat add nothing to a staff swing.
     state.actionCooldownUntilTick = 0;
     state.tools.length = 0;
     equip(state, 'magic-staff');
@@ -218,7 +218,7 @@ describe('strikeCreatureMelee', () => {
     const before = fox.hp;
 
     strikeCreatureMelee(state, fox.id);
-    expect(fox.hp).toBe(before - (staff + 2 * 5));
+    expect(fox.hp).toBe(before - staff);
   });
 
   it('pays out loot and removes the creature on the killing blow', () => {
@@ -301,7 +301,7 @@ describe('fireCreatureShot', () => {
     expect(state.questProgress.creatureDefeats['glade-stag']).toBe(1);
   });
 
-  it('adds what Dexterity bought to every arrow', () => {
+  it('ignores points left in the retired Dexterity stat', () => {
     const state = bareState();
     equip(state, 'bow');
     state.inventory.arrow = 5;
@@ -312,7 +312,7 @@ describe('fireCreatureShot', () => {
 
     fireCreatureShot(state, stag.id);
 
-    expect(stag.hp).toBe(60 - (6 + 4 * 3));
+    expect(stag.hp).toBe(60 - 6);
   });
 
   it('never picks a placid creature on its own', () => {

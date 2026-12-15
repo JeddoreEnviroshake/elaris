@@ -3,10 +3,9 @@ import { openApp, waitForDebugHandles } from './app';
 import type { GameState } from '../../src/simulation/state';
 
 /**
- * Spell mastery, Phase 3 of magic-and-tools-plan.md: a rank reached marks the
- * spellbook, its path cards stay locked away from a workbench, a pick at one
- * changes the spell (Meteor Shower calls three meteors). Dev server only (it
- * seeds through __game).
+ * Spell modifiers (spell-modifiers-plan.md, Phase 3): the spellbook editor
+ * slots learned modifiers anywhere, mid-fight included, and the next cast
+ * changes (Fork fires three Bolts). Dev server only (it seeds through __game).
  */
 type Scene = { state: GameState; lastAim: { x: number; y: number }; stickyTarget: unknown; refreshHudNow(): void; aimForward(): { x: number; y: number } };
 type Debug = { __game: { scene: { getScene(key: string): Scene } } };
@@ -24,9 +23,55 @@ async function seed(page: Page, change: (state: GameState, tile: number, at: Pla
   }, `(${change.toString()})(state, tile, at)`);
 }
 
-const impacts = (page: Page) => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.spellField?.impacts.length ?? 0);
+const arrowsInFlight = (page: Page) => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.playerArrowFlight?.arrows.length ?? 0);
 
-test('a Meteor rank opens a path pick at a workbench and Shower calls three meteors', async ({ page }) => {
+test('the editor slots a modifier mid-fight, with no workbench, and the next Bolt forks', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openApp(page, 'render=3d', 60_000);
+  await waitForDebugHandles(page);
+  await seed(page, (s, _tile, place) => {
+    s.player.mana = 60; s.player.maxMana = 60;
+    s.actionCooldownUntilTick = 0; s.equippedToolId = null;
+    s.unlockedMagic = ['lightning', 'meteor'];
+    s.equippedMagic = ['lightning', 'meteor'];
+    s.selectedMagic = 'lightning';
+    s.wildCreatures = [];
+    s.spellMastery = { lightning: { uses: 40, paths: [] } };
+    s.learnedModifiers = ['fork', 'storm', 'reach'];
+    // An enemy close by: changing modifiers is allowed mid-fight.
+    const point = place(12, 0);
+    s.raiders = [{ id: 'c', kindId: 'drifter', ...point, hp: 999, maxHp: 999, level: 1, targetBuildingId: null,
+      nextAttackTick: 1e9, roaming: true, homeX: point.x, homeY: point.y }];
+  });
+
+  await page.locator('[data-hotbar-page-toggle]').click();
+  await page.locator('[data-spellbook-open]').click();
+  const book = page.getByRole('dialog', { name: 'Spellbook' });
+  const bolt = book.locator('[data-spellbook-spell="lightning"]');
+  await expect(bolt.locator('[data-spellbook-rank]')).toHaveText(/Rank II · 2 modifier slots · 40\/150 enemy hits to Rank III/);
+  await bolt.locator('[data-spellbook-customise]').click();
+  await expect(bolt.locator('[data-spellbook-empty-slot]')).toHaveCount(2);
+  await bolt.locator('[data-spellbook-slot-modifier="fork"]').click();
+  await expect(bolt.locator('[data-spellbook-unslot="fork"]')).toBeVisible();
+  await expect(bolt.locator('[data-spellbook-cast="lightning"]')).toContainText('3 at once');
+  await bolt.locator('[data-spellbook-slot-modifier="storm"]').click();
+  await expect(bolt.locator('[data-spellbook-empty-slot]')).toHaveCount(0);
+  await expect(bolt.locator('[data-spellbook-slot-modifier="reach"]')).toBeDisabled();
+  await expect(bolt.locator('[data-spellbook-modifiers]')).toHaveAttribute('data-spellbook-modifiers', 'fork,storm');
+  await page.screenshot({ path: 'output/spell-modifiers-editor.png' });
+  await book.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Cast Bolt' }).click();
+  await expect.poll(() => arrowsInFlight(page)).toBe(3);
+  await page.waitForTimeout(120);
+  await page.screenshot({ path: 'output/spell-modifiers-fork.png' });
+  expect(errors).toEqual([]);
+});
+
+test('a glyph slots like any modifier, and the spell takes a tint and a name', async ({ page }) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -34,129 +79,64 @@ test('a Meteor rank opens a path pick at a workbench and Shower calls three mete
   await openApp(page, 'render=3d', 60_000);
   await waitForDebugHandles(page);
   await seed(page, (s) => {
-    s.player.mana = 60; s.player.maxMana = 60;
-    s.gameBalance.characterDefaults.manaRegenBaseHundredths = 0; s.player.attributes.manaRegen = 0;
-    s.actionCooldownUntilTick = 0; s.equippedToolId = null;
     s.unlockedMagic = ['lightning', 'meteor'];
     s.equippedMagic = ['lightning', 'meteor'];
     s.selectedMagic = 'meteor';
     s.wildCreatures = []; s.raiders = [];
-    s.spellMastery = { meteor: { uses: 40, paths: [] } };
-  });
-
-  // The rank waiting on a path marks the spellbook button.
-  await page.locator('[data-hotbar-page-toggle]').click();
-  await expect(page.locator('[data-spellbook-open]')).toHaveAttribute('data-path-waiting', 'true');
-  await page.locator('[data-spellbook-open]').click();
-  const book = page.getByRole('dialog', { name: 'Spellbook' });
-  const meteor = book.locator('[data-spellbook-spell="meteor"]');
-  await expect(meteor.locator('[data-spellbook-rank]')).toHaveText(/Rank II · 40\/150 enemy hits to Rank III/);
-  const shower = meteor.locator('[data-spellbook-path="meteor:0"]');
-  await expect(shower).toBeDisabled();
-  await expect(meteor).toContainText('Study at a Workbench to choose a path');
-  await page.screenshot({ path: 'output/spell-mastery-locked.png' });
-
-  // A workbench at the player's feet opens the pick.
-  await seed(page, (s, tile) => {
-    s.buildings.push({ id: 'e2e-bench', definitionId: 'workbench', tileX: Math.floor(s.player.x / tile), tileY: Math.floor(s.player.y / tile) });
-  });
-  await expect(shower).toBeEnabled();
-  await page.screenshot({ path: 'output/spell-mastery-pick.png' });
-  await shower.click();
-  await expect(meteor.locator('[data-spellbook-rank]')).toHaveText(/Rank II · Shower · 40\/150/);
-  await expect(page.locator('[data-spellbook-open]')).toHaveAttribute('data-path-waiting', 'false');
-  await page.screenshot({ path: 'output/spell-mastery-chosen.png' });
-  await book.getByRole('button', { name: 'Close' }).click();
-
-  // Shower: one cast, three meteors falling.
-  await seed(page, (s, _tile, place) => {
-    s.actionCooldownUntilTick = 0;
-    const point = place(5, 0);
-    s.raiders = [{ id: 'c', kindId: 'scavenger', ...point, hp: 999, maxHp: 999, level: 1, targetBuildingId: null,
-      nextAttackTick: 1e9, roaming: true, homeX: point.x, homeY: point.y }];
-  });
-  await page.getByRole('button', { name: 'Cast Meteor' }).click();
-  await expect.poll(() => impacts(page)).toBe(3);
-  await page.waitForTimeout(450);
-  await page.screenshot({ path: 'output/spell-mastery-shower.png' });
-  expect(errors).toEqual([]);
-});
-
-test('a glyph is crafted and set at a workbench, and the spell takes a tint and a name', async ({ page }) => {
-  test.setTimeout(180_000);
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await openApp(page, 'render=3d', 60_000);
-  await waitForDebugHandles(page);
-  await seed(page, (s, tile) => {
-    s.unlockedMagic = ['lightning', 'meteor'];
-    s.equippedMagic = ['lightning', 'meteor'];
-    s.selectedMagic = 'meteor';
-    s.wildCreatures = []; s.raiders = [];
-    s.spellMastery = { meteor: { uses: 40, paths: [0] } };
-    s.unlockedItemIds.push('reach-glyph');
-    s.inventory['arcane-dust'] = 2; s.inventory['lens'] = 1; s.inventory['quillfinch-quill'] = 1;
+    s.spellMastery = { meteor: { uses: 0, paths: [] } };
+    s.learnedModifiers = ['reach'];
     s.elementalTemples.temples.fire.bossDefeated = true;
-    s.buildings.push({ id: 'e2e-bench', definitionId: 'workbench', tileX: Math.floor(s.player.x / tile), tileY: Math.floor(s.player.y / tile) });
   });
 
   await page.locator('[data-hotbar-page-toggle]').click();
   await page.locator('[data-spellbook-open]').click();
   const book = page.getByRole('dialog', { name: 'Spellbook' });
-  const craft = book.locator('[data-spellbook-craft-glyph="reach"]');
-  await expect(craft).toBeEnabled();
-  await craft.click();
-  await expect(craft).toContainText('held 1');
-  await expect(craft).toBeDisabled();
-
   const meteor = book.locator('[data-spellbook-spell="meteor"]');
   await meteor.locator('[data-spellbook-customise]').click();
-  await meteor.locator('[data-spellbook-socket="reach"]').click();
-  await expect(meteor.locator('[data-spellbook-unsocket="reach"]')).toBeVisible();
-  await expect(meteor.locator('[data-spellbook-glyphs]')).toHaveAttribute('data-spellbook-glyphs', 'reach');
+  await meteor.locator('[data-spellbook-slot-modifier="reach"]').click();
+  await expect(meteor.locator('[data-spellbook-unslot="reach"]')).toBeVisible();
+  await expect(meteor.locator('[data-spellbook-modifiers]')).toHaveAttribute('data-spellbook-modifiers', 'reach');
   await expect(meteor.locator('[data-spellbook-tint="frost"]')).toBeDisabled();
   await meteor.locator('[data-spellbook-tint="ember"]').click();
   await expect(meteor.locator('[data-spellbook-tint="ember"]')).toHaveAttribute('aria-pressed', 'true');
   await meteor.locator('[data-spellbook-name]').fill('Ash Rain');
   await meteor.locator('[data-spellbook-name-save]').click();
-  await expect(meteor.locator('[data-spellbook-glyphs]')).toContainText('Ash Rain');
+  await expect(meteor.locator('[data-spellbook-modifiers]')).toContainText('Ash Rain');
   await page.screenshot({ path: 'output/spell-glyphs-customise.png' });
   await book.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Cast Meteor' })).toContainText('Ash Rain');
   expect(errors).toEqual([]);
 });
 
-test('the menu Magic tab lays out every spell, its full path tree and every glyph, and takes a path at a workbench', async ({ page }) => {
+test('the menu Magic tab lists every spell, every modifier and every colour', async ({ page }) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({ width: 1280, height: 800 });
   await openApp(page, 'render=3d', 60_000);
   await waitForDebugHandles(page);
-  await seed(page, (s, tile) => {
+  await seed(page, (s) => {
     s.unlockedMagic = ['lightning', 'meteor'];
     s.equippedMagic = ['lightning', 'meteor'];
     s.wildCreatures = []; s.raiders = [];
-    s.spellMastery = { meteor: { uses: 40, paths: [] } };
-    s.buildings.push({ id: 'e2e-bench', definitionId: 'workbench', tileX: Math.floor(s.player.x / tile), tileY: Math.floor(s.player.y / tile) });
+    s.spellMastery = { meteor: { uses: 40, paths: [], modifiers: ['storm'] } };
+    s.learnedModifiers = ['storm', 'chain'];
   });
 
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.locator('[data-menu-tab="magic"]').click();
+  await page.locator('[data-menu-group="magic"]').click();
   const tab = page.locator('[data-menu-view="magic"]');
   await expect(tab).toBeVisible();
-  // Locked spells still show what they will become.
-  await expect(tab.locator('[data-magic-path-tree="flame-nova"]')).toContainText('Phoenix');
-  await expect(tab.locator('[data-magic-glyph]')).toHaveCount(5);
+  // Chain Lightning lives on as Bolt with Chain and Storm, so the book never lists it.
+  await expect(tab.locator('[data-spellbook-spell="chain-lightning"]')).toHaveCount(0);
+  await expect(tab.locator('[data-magic-modifier]')).toHaveCount(24);
+  await expect(tab.locator('[data-magic-reaction]')).toHaveCount(7);
+  await expect(tab.locator('[data-magic-modifier="chain"]')).toHaveAttribute('data-learned', 'true');
+  await expect(tab.locator('[data-magic-modifier="fork"]')).toHaveAttribute('data-learned', 'false');
   await expect(tab.locator('[data-magic-tint="gilded"]')).toContainText('Bring any spell to Rank III');
   const meteor = tab.locator('[data-spellbook-spell="meteor"]');
-  await expect(meteor.locator('[data-magic-path="meteor:0:0"]')).toHaveAttribute('data-chosen', 'false');
+  await expect(meteor.locator('[data-spellbook-modifiers]')).toContainText('Storm');
   await page.screenshot({ path: 'output/magic-tab.png' });
-  await meteor.locator('[data-spellbook-path="meteor:1"]').click();
-  await expect(meteor.locator('[data-magic-path="meteor:0:1"]')).toHaveAttribute('data-chosen', 'true');
-  await expect(meteor.locator('[data-spellbook-rank]')).toContainText('Cataclysm');
-  await page.screenshot({ path: 'output/magic-tab-chosen.png' });
   expect(errors).toEqual([]);
 });
 
@@ -174,14 +154,14 @@ test('signature colours tint Bolt, Shield and Levitation, and the spellbook name
     s.wildCreatures = []; s.raiders = [];
     s.elementalTemples.temples.fire.bossDefeated = true;
     s.spellMastery = {
-      lightning: { uses: 150, paths: [0, 0], tint: 'gilded' },
+      lightning: { uses: 150, paths: [], tint: 'gilded' },
       shield: { uses: 0, paths: [], tint: 'ember' },
       levitation: { uses: 0, paths: [], tint: 'verdant' },
     };
   });
 
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.locator('[data-menu-tab="magic"]').click();
+  await page.locator('[data-menu-group="magic"]').click();
   const tab = page.locator('[data-menu-view="magic"]');
   await expect(tab.locator('[data-magic-tint="verdant"]')).toContainText('Echo of Ward');
   const shield = tab.locator('[data-spellbook-spell="shield"]');

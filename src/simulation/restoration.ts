@@ -10,6 +10,7 @@ import { grantCornerstone, layCivicPiece, nearbyCharterStones, nearbyCivicBuildi
 import type { GameState } from './state';
 import { npcIsDead } from './npcConsequences';
 import { npcHomeInElaris, npcMissionConversationTarget } from './npcQuestLocations';
+import { nearbyRuinsArrivalStep, performRuinsArrival, type RuinsArrivalAction } from './ruinsArrival';
 
 export type MaraAction = 'accept' | 'recover-tools' | 'forge-fittings' | 'repair-forge' | 'light-forge';
 export interface RestorationResult { ok: boolean; message: string }
@@ -108,7 +109,7 @@ export interface CivicAction { civic: CivicBuildingId }
 export interface CharterAction { charter: CharterDistrictId }
 /** A step of a reunion quest (elaris-protections-plan.md). */
 export interface ProtectionAction { protection: ProtectionId; step: number }
-export type RestorationAction = MaraAction | ResidentAction | CivicAction | CharterAction | ProtectionAction;
+export type RestorationAction = MaraAction | ResidentAction | CivicAction | CharterAction | ProtectionAction | RuinsArrivalAction;
 export function companionVictoryCount(state: GameState): number {
   return Object.values(state.questProgress.companionWins).reduce((sum, wins) => sum + wins, 0);
 }
@@ -148,6 +149,8 @@ export function restorationWaypoint(state: GameState): RestorationTarget | null 
     - Math.hypot((b.tileX + .5) * TILE_SIZE - state.player.x, (b.tileY + .5) * TILE_SIZE - state.player.y))[0] ?? null;
 }
 export function nearbyRestorationWorksite(state: GameState): RestorationTarget | null {
+  const arrival = nearbyRuinsArrivalStep(state);
+  if (arrival) return arrival.target;
   if (nearbyMaraWorksite(state)) return MARA_OLD_FORGE;
   for (const chapter of RESIDENT_CHAPTERS) {
     const step = residentChapterStep(state, chapter.id);
@@ -170,6 +173,7 @@ export function performRestorationAction(state: GameState, action: RestorationAc
     return layCivicPiece(state, action.civic);
   }
   if ('protection' in action) return performProtectionAction(state, action);
+  if ('ruins' in action) return performRuinsArrival(state, action);
   return performResidentAction(state, action);
 }
 /** Expected step makes replayed clicks, stale dialogue, and repeated requests harmless. */
@@ -182,6 +186,27 @@ export function performResidentAction(state: GameState, action: ResidentAction):
   if (!withinRestorationTarget(state, step.target)) return { ok: false, message: `Move closer to ${step.target.label} (region ${step.target.areaKey}, X ${step.target.tileX}, Y ${step.target.tileY}).` };
   if (step.challenge && (progress.challengeWinsAtStart === null || companionVictoryCount(state) <= progress.challengeWinsAtStart))
     return { ok: false, message: 'Earn one new companion battle victory after collecting the trainees’ replies, then return to Kael.' };
+  // A timed challenge stands in for the tap; winning it completes the step.
+  if (step.trial && !state.questChallenges.won.includes(step.trial)) return { ok: false, message: 'Win the challenge here to finish this step.' };
+  return advanceResidentStep(state, chapter.id, step);
+}
+
+/**
+ * A won challenge finishes the step it belongs to, wherever the player is
+ * standing when the last raider drops or the last fiber comes in.
+ */
+export function completeResidentTrialStep(state: GameState, challengeId: string): RestorationResult | null {
+  if (!hasElarisFallen(state)) return null;
+  for (const chapter of RESIDENT_CHAPTERS) {
+    const step = residentChapterStepAt(state, chapter.id, state.restoration.residents[chapter.id].step);
+    if (step?.trial === challengeId) return advanceResidentStep(state, chapter.id, step);
+  }
+  return null;
+}
+
+function advanceResidentStep(state: GameState, id: ResidentId, step: ResidentStep): RestorationResult {
+  const chapter = residentChapter(id);
+  const progress = state.restoration.residents[id];
   const cost = Object.entries(step.cost ?? {}) as ['wood' | 'stone' | 'fiber' | 'iron-ore', number][];
   if (cost.some(([resource, amount]) => state.inventory[resource] < amount)) return { ok: false, message: `Bring ${cost.map(([resource, amount]) => `${amount} ${resource}`).join(' and ')} in your bag.` };
   // The building is civic (shared-elaris-plan.md): the rebuild step lays one

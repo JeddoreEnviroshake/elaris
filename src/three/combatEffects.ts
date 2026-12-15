@@ -1,3 +1,4 @@
+import { MASTERWORKS } from '../content/masterworks';
 import * as THREE from 'three';
 import { TILE_SIZE } from '../config/platform';
 import type { PlayerArrow } from '../simulation/playerArrows';
@@ -125,7 +126,7 @@ export class CombatEffects {
     this.glyphCount=this.shardCount=0;
     if(camera)camera.getWorldQuaternion(this.facing);else this.facing.identity();
     for(const flight of flights)if(flight.kind){
-      this.projectile(flight,flight.kind==='fireball'?fireTint:boltTint,reducedMotion);
+      this.projectile(flight,flight.payload?.masterwork?MASTERWORKS[flight.payload.masterwork].color:flight.kind==='fireball'?fireTint:boltTint,reducedMotion);
     }
     for(let i=this.cues.length-1;i>=0;i--){
       const cue=this.cues[i]!;

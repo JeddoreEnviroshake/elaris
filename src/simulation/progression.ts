@@ -1,3 +1,4 @@
+import { ruinsArrivalStep } from './ruinsArrival';
 import { QUEST_CATEGORY_LABELS, QUEST_DEFINITIONS, type QuestCategory, type QuestDefinition, type QuestId } from '../content/quests';
 import type { GameState } from './state';
 import { creditCoins } from './coins';
@@ -28,6 +29,8 @@ export interface QuestView {
   tier: number;
   mapAreaKey: string | null;
   locationLabel: string | null;
+  /** The destination tile inside `mapAreaKey`, when the quest knows the exact spot. */
+  mapTile?: { x: number; y: number } | null;
 }
 
 const questById = new Map<QuestId, QuestDefinition>(QUEST_DEFINITIONS.map((quest) => [quest.id, quest]));
@@ -104,10 +107,19 @@ function questView(quest: QuestDefinition, state: GameState, complete: boolean, 
     tier: quest.tier,
     mapAreaKey: failed || paused ? null : destination?.areaKey ?? quest.mapAreaKey ?? null,
     locationLabel: failed || paused ? null : destination?.label ?? quest.locationLabel ?? null,
+    mapTile: failed || paused ? null
+      // A live destination wins; its tile, when it has one, or else the authored tile
+      // as long as the live spot is in the authored region.
+      : destination?.tileX !== undefined && destination.tileY !== undefined ? { x: destination.tileX, y: destination.tileY }
+      : quest.mapTile && (!destination || destination.areaKey === quest.mapAreaKey) ? { ...quest.mapTile }
+      : null,
   };
 }
 
 export function activeQuest(state: GameState): QuestView | null {
+  // The first return to the ruins leads, ahead of every resident chapter.
+  const arrival = ruinsArrivalStep(state);
+  if (arrival) return questViews(state).find((quest) => quest.id === `ruins-arrival-${arrival.id}`) ?? null;
   const chapter = maraChapterStep(state);
   if (chapter) return questViews(state).find((quest) => quest.id === chapter.id) ?? null;
   const opening = activeOpeningMilestone(state);

@@ -1,3 +1,4 @@
+import { Townsfolk } from './townsfolk';
 import { addDistrictArt } from './elarisDistrictArt';
 import { buildVerticalIndex, floorAt, isStairs, JUMP_VELOCITY, stairFacingFromPlayer, stairPlacementLevel, STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
 import { areaFrame } from './areaFrame';
@@ -18,6 +19,8 @@ import { RaidEmergenceArt } from './raidEmergenceArt';
 import { RAID_RISE_TICKS } from '../simulation/raids';
 import { createWaystoneMonument, animateWaystoneMonument } from './waystoneArt';
 import { RESTORATION_MESSAGE_BOARDS } from '../content/residentRestoration';
+import { RUINS_SURVIVOR, RUINS_SURVIVOR_BOARD } from '../content/ruinsArrival';
+import { ruinsArrivalComplete } from '../simulation/ruinsArrival';
 import { isLevitating, magicShieldActive } from '../simulation/magicStatus';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
@@ -141,10 +144,17 @@ import {
 import { activeStormStrikes, stormImpactRadiusPx } from '../simulation/arcaneStorm';
 import { pendingSpellImpacts } from '../simulation/spellStatus';
 import { takeSpellVisuals } from '../simulation/spellAreas';
-import { SPELL_COLORS } from '../content/spells';
+import { CAST_COLORS, SPELL_COLORS } from '../content/spells';
 import { spellTint } from '../simulation/spellMastery';
+import type { SpellElement } from '../simulation/spellPacket';
+
+/** An element modifier recolours the spell it is slotted in (spell-modifiers-plan.md). */
+const NATURAL_ELEMENT: Readonly<Record<string, SpellElement>> = { lightning: 'arcane', fireball: 'fire', 'chain-lightning': 'storm', 'flame-nova': 'fire', meteor: 'fire' };
+const ELEMENT_COLORS: Readonly<Record<Exclude<SpellElement, 'arcane'>, number>> = {
+  fire: 0xff8a3d, frost: 0x9fe3ff, storm: 0x6ff3dc, earth: 0xc9a36b, water: 0x3d8bff, air: 0xe6fbff,
+};
 /** The colours Bolt, Fireball, Shield and Levitation ship with; a signature colour replaces them. */
-const BOLT_COLOR = 0xb8edff, FIREBALL_COLOR = 0xff7518, SHIELD_COLOR = 0x8fcfff, LEVITATION_COLOR = 0xcfe8ff;
+const { lightning: BOLT_COLOR, fireball: FIREBALL_COLOR, shield: SHIELD_COLOR, levitation: LEVITATION_COLOR } = CAST_COLORS;
 import { workerCreaturePlacements, workerCreaturePose } from '../presentation/workerCreatures';
 import { easeFollowerToward, followerCreaturePlacements, followerAssistanceLift, followerRadiusTiles, type GatherAssistancePresentation } from '../presentation/followerCreatures';
 import { COMPANION_ASSIST_MS, COMPANION_STRIKE_AT, companionAssistTarget, companionLungePosition, detectCompanionAssist } from '../presentation/companionAssist';
@@ -159,6 +169,7 @@ import {
   playerExposedTo,
   purifierCoveragePreview,
 } from '../scenes/dangerPresentation';
+import { HarvestDebris } from './harvestDebris';
 import {CombatEffects,COMBAT_PALETTE} from './combatEffects';
 import { TownRoom, type TownRoomSnapshot } from './townRooms';
 import { townBuildingShell } from '../content/interiors';
@@ -168,6 +179,7 @@ import {
   THIRD_PERSON_PIVOT_HEIGHT, thirdPersonCameraOffset, thirdPersonCameraPosition, thirdPersonPullIn,
   pinchZoomDistance, wheelZoomFactor,
 } from './firstPersonView';
+import { MouseLook, type MouseButtonIntent } from './mouseLook';
 import {
   composeHeroEnvironment,
   isGroundOccluder,
@@ -184,6 +196,13 @@ import { doorSwingSeconds, doorSwingTarget } from './doorPresentation';
 import { ResourceGrounding, ROCK_BASE_Y, TREE_BASE_Y } from './resourceGrounding';
 import { WoodlandSky } from './woodlandSky';
 import { PoisonMist } from './poisonMist';
+import { ChallengeRing } from './challengeRing';
+import { SpellStatusMarkers, type StatusBody } from './spellStatusMarkers';
+import { spellStatusTargets } from '../simulation/spellStatus';
+import { PRACTICE_DUMMY_TOP_TILES, practiceDummy } from '../simulation/practiceDummies';
+import { MASTERWORKS } from '../content/masterworks';
+import { SPELL_REACTIONS } from '../content/spellReactions';
+import { questChallengeRing } from '../simulation/questChallenges';
 import { addGroundedTreeWind, updateTreeWind } from './groundedTreeWind';
 import { FirstPersonHands, firstPersonHandsFrame } from './firstPersonHands';
 import { DurationWindow, type DurationStats } from '../platform/durationWindow';
@@ -471,6 +490,9 @@ function civicRiseHeight(height: number, stagesDone: number): number {
 }
 
 class WorldSlot {
+  townsfolk?: Townsfolk;
+  pendingCompiles = 0;
+  retired = false;
   /** The slot's only scene child; holds the world, entity and construction roots. */
   readonly group = new THREE.Group();
   readonly root = new THREE.Group();
@@ -506,6 +528,8 @@ class WorldSlot {
   readonly townGatePivots = new Map<string, DoorPivot>();
   readonly townGateOpenness = new Map<string, number>();
   landmarkBeacon: LandmarkBeacon | null = null;
+  /** Nell inside the Elaris west gate until the first walk through the ruins is done. */
+  ruinsSurvivor: THREE.Object3D | null = null;
   templeExterior: TempleExterior | null = null;
   silverfall: SilverfallArt | null = null;
   stillwater: StillwaterCausewayArt | null = null;
@@ -590,6 +614,7 @@ export class Elaris3DRenderer {
   private readonly shadowCadence: ShadowCadence;
   private readonly graphicsDevice: string;
   private performanceMode = false;
+  private compactCrowd = false;
   /** See warmStreamedArt: added to the scene only while preparing. */
   private readonly streamWarmup = Object.assign(new THREE.Group(), { name: 'stream.warmup', visible: false });
   private readonly warmTreeThemes = new Set<AreaThemeId>();
@@ -610,6 +635,9 @@ export class Elaris3DRenderer {
   private readonly resourceGrounding = new ResourceGrounding();
   private readonly woodlandSky = new WoodlandSky();
   private readonly poisonMist = new PoisonMist();
+  /** The ground ring of a running `endure` quest challenge. */
+  private readonly challengeRing = new ChallengeRing();
+  private readonly statusMarkers = new SpellStatusMarkers();
   private readonly firstPersonHands = new FirstPersonHands();
   private readonly models = new ModelLibrary();
   /** The area being drawn. Build code reaches its parts through the accessors below. */
@@ -650,6 +678,8 @@ export class Elaris3DRenderer {
   private get townGatePivots(): WorldSlot['townGatePivots'] { return this.world.townGatePivots; }
   private get townGateOpenness(): WorldSlot['townGateOpenness'] { return this.world.townGateOpenness; }
   private get landmarkBeacon(): LandmarkBeacon | null { return this.world.landmarkBeacon; }
+  private get ruinsSurvivor(): THREE.Object3D | null { return this.world.ruinsSurvivor; }
+  private set ruinsSurvivor(value: THREE.Object3D | null) { this.world.ruinsSurvivor = value; }
   private set landmarkBeacon(value: LandmarkBeacon | null) { this.world.landmarkBeacon = value; }
   private get templeExterior(): TempleExterior | null { return this.world.templeExterior; }
   private set templeExterior(value: TempleExterior | null) { this.world.templeExterior = value; }
@@ -680,6 +710,7 @@ export class Elaris3DRenderer {
   private readonly protectionRoot = new THREE.Group();
   private protectionRequest = '';
   private lastProtectionSyncAt = Number.NEGATIVE_INFINITY;
+  private readonly harvestDebris = new HarvestDebris();
   private readonly combatEffects = new CombatEffects();
   private lastCombatActionId=Number.NEGATIVE_INFINITY;
   private lastTameThrowId=Number.NEGATIVE_INFINITY;
@@ -796,6 +827,11 @@ export class Elaris3DRenderer {
   /** Fixed real lights that scenery `worldLight()`s shine through (see pointLightPool.ts). */
   private readonly lightPool = new PointLightPool(this.scene, SCENERY_LIGHT_POOL_SIZE);
   private worldPointerHandler: WorldPointerHandler | null = null;
+  /** Desktop mouse capture; the scene says when it may capture and what the buttons do. */
+  private mouseLook: MouseLook | null = null;
+  private mouseCaptureAllowed: () => boolean = () => false;
+  private mouseButtonHandler: ((intent: MouseButtonIntent) => void) | null = null;
+  private mouseCaptureChangeHandler: ((captured: boolean) => void) | null = null;
   private heldPointer: {
     id: number;
     clientX: number;
@@ -851,7 +887,7 @@ export class Elaris3DRenderer {
 
     this.scene.add(
       this.world.group, this.raiderRoot, this.raidEmergenceArt.root, this.workerRoot, this.stormRoot, this.arrowRoot,
-      this.feedbackRoot, this.protectionRoot, this.playerRoot, this.combatEffects.root,
+      this.feedbackRoot, this.protectionRoot, this.playerRoot, this.combatEffects.root, this.harvestDebris.mesh,
       this.roomLight,
       this.contactShadows.mesh,
       this.resourceGrounding.root, this.woodlandSky.mesh, this.poisonMist.mesh,
@@ -872,6 +908,8 @@ export class Elaris3DRenderer {
     this.feedbackRoot.add(this.placementRoot, this.placementRangeRing);
     this.feedbackRoot.add(this.selectionRoot);
     this.feedbackRoot.add(this.batchRoot, this.shelterGuideRoot, this.journeyRoot);
+    this.feedbackRoot.add(this.challengeRing.root);
+    this.feedbackRoot.add(this.statusMarkers.root);
     this.configureLighting();
     this.focusRing = this.createFocusRing();
     this.playerRing = this.createPlayerRing();
@@ -899,6 +937,14 @@ export class Elaris3DRenderer {
     window.addEventListener('pointercancel', this.onWorldPointerUp);
     this.renderer.domElement.addEventListener('wheel', this.onWorldWheel, { passive: false });
     window.addEventListener('pointercancel', this.cancelHeldPointer);
+    this.mouseLook = new MouseLook(this.renderer.domElement, {
+      canCapture: () => this.mouseCaptureAllowed(),
+      onButton: (intent) => {
+        if (intent === 'middle-down') this.lockAtCrosshair();
+        else this.mouseButtonHandler?.(intent);
+      },
+      onCaptureChange: (captured) => { this.lookPointer = null; this.pinch = null; this.mouseCaptureChangeHandler?.(captured); },
+    });
     this.resize();
     this.rebuildWorld();
     this.buildPlayer();
@@ -919,6 +965,33 @@ export class Elaris3DRenderer {
       yawDegrees: Math.max(-180, Math.min(180, orientation.yawDegrees)),
       pitchDegrees: Math.max(10, Math.min(80, orientation.pitchDegrees)),
     };
+  }
+
+  /** Desktop mouse capture: when it is allowed, and what the left/right buttons do. */
+  setMouseLookHandlers(
+    canCapture: () => boolean,
+    onButton: (intent: MouseButtonIntent) => void,
+    onCaptureChange?: (captured: boolean) => void,
+  ): void {
+    this.mouseCaptureAllowed = canCapture;
+    this.mouseButtonHandler = onButton;
+    this.mouseCaptureChangeHandler = onCaptureChange ?? null;
+  }
+
+  get mouseCaptured(): boolean {
+    return this.mouseLook?.captured ?? false;
+  }
+
+  /** Let go of a captured mouse (a panel opened). */
+  releaseMouse(): void {
+    this.mouseLook?.release();
+  }
+
+  /** Middle click while captured: lock whatever is drawn under the crosshair. */
+  private lockAtCrosshair(): void {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    this.worldPointerHandler?.(NaN, NaN, 'look-tap', rect.left + rect.width / 2, rect.top + rect.height / 2, undefined, this.projectToClient);
   }
 
   setWorldPointerHandler(handler: WorldPointerHandler): void {
@@ -942,7 +1015,7 @@ export class Elaris3DRenderer {
       placementTileY: presentation?.placement?.tileY ?? null,
       targetKind: presentation?.target?.kind ?? null,
       firstPerson: this.firstPersonFrame,
-      effectParticles: this.particles.length,
+      effectParticles: this.particles.length + this.harvestDebris.mesh.count,
       combatEffectInstances:this.combatEffects.instanceCount,
       raiderRigs: this.raiderVisuals.size,
       followerRigs: this.followerRigs.size,
@@ -1005,6 +1078,8 @@ export class Elaris3DRenderer {
     // templates now, behind the cover: later ones are cheap copies whose
     // programs already exist.
     const warm = this.warmStreamedArt();
+    const slot = this.world;
+    slot.pendingCompiles++;
     this.scene.add(warm);
     this.dressWorldRelief();
     try {
@@ -1012,7 +1087,10 @@ export class Elaris3DRenderer {
         await this.finish.performanceScene.prepare(this.renderer, this.scene, this.camera);
         await this.finish.performanceScene.prepare(this.renderer, this.firstPersonHands.scene, this.firstPersonHands.camera);
       } else await Promise.all([this.finish.compileAsync(this.scene, this.camera), this.compileShadowPrograms()]);
-    } finally { this.scene.remove(warm); }
+    } finally {
+      this.scene.remove(warm);
+      this.releaseCompile(slot);
+    }
   }
 
   /**
@@ -1104,6 +1182,8 @@ export class Elaris3DRenderer {
     window.removeEventListener('pointercancel', this.onWorldPointerUp);
     this.renderer.domElement.removeEventListener('wheel', this.onWorldWheel);
     window.removeEventListener('pointercancel', this.cancelHeldPointer);
+    this.mouseLook?.dispose();
+    this.mouseLook = null;
     this.cancelHeldPointer();
     this.retireSpare();
     this.retireSlot(this.world);
@@ -1116,12 +1196,15 @@ export class Elaris3DRenderer {
     this.disposeObject(this.protectionRoot);
     this.disposeObject(this.playerRoot);
     this.disposeObject(this.focusRing);
+    this.harvestDebris.dispose();
     this.combatEffects.dispose();
     this.disposeObject(this.contactShadows.mesh);
     this.resourceGrounding.dispose();
     this.terrainRelief.dispose();
     this.woodlandSky.dispose();
     this.poisonMist.dispose();
+    this.challengeRing.dispose();
+    this.statusMarkers.dispose();
     this.firstPersonHands.dispose();
     this.finish.dispose();
     this.environmentTarget?.dispose();
@@ -1369,7 +1452,9 @@ export class Elaris3DRenderer {
   private resize(): void {
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
-    const ratio = worldRenderPixelRatio(width, height, window.devicePixelRatio, window.matchMedia('(pointer: coarse)').matches, this.performanceMode);
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    this.compactCrowd = width < 800 || coarse || this.performanceMode;
+    const ratio = worldRenderPixelRatio(width, height, window.devicePixelRatio, coarse, this.performanceMode);
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(width, height, false);
     this.finish.resize(width, height);
@@ -1396,7 +1481,43 @@ export class Elaris3DRenderer {
    * A lay between the first and last stage raises the building in place: the
    * cut plane moves, nothing is rebuilt, nothing compiles.
    */
+  /**
+   * The survivor board in the square and Nell inside the west gate
+   * (content/ruinsArrival.ts). Nell leaves once the walk-through is done;
+   * that is a visibility flip each frame, never an area rebuild.
+   */
+  private buildRuinsArrival(): void {
+    const board = new THREE.Group(); board.name = 'ruins.survivor-board';
+    board.position.set(RUINS_SURVIVOR_BOARD.tileX + .5, 0, RUINS_SURVIVOR_BOARD.tileY + .5);
+    const timber = new THREE.MeshStandardMaterial({ color: 0x5e412a, roughness: .95 });
+    for (const x of [-.6, .6]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(.12, 1.8, .12), timber);
+      post.position.set(x, .9, 0); post.castShadow = true; board.add(post);
+    }
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.5, .95, .1), timber); back.position.y = 1.35; board.add(back);
+    const paper = new THREE.MeshStandardMaterial({ color: 0xefdfb4, side: THREE.DoubleSide, roughness: 1 });
+    // One note per scattered household, pinned at odd angles.
+    for (const [index, x] of [-.5, -.25, 0, .25, .5].entries()) {
+      const note = new THREE.Mesh(new THREE.PlaneGeometry(.2, .3), paper);
+      note.position.set(x, index % 2 ? 1.2 : 1.5, .06); note.rotation.z = (index - 2) * .12; board.add(note);
+    }
+    const label = this.createWorldLabel(RUINS_SURVIVOR_BOARD.label); label.position.set(0, 2.35, 0); board.add(label);
+    this.worldRoot.add(board);
+    const rig = createPlayerRig({ cloth: 0x6b4a32, leather: 0x3f3128, skin: 0xc08a64, boot: 0x241c18, cloak: 0x55606a }, 'compact');
+    rig.root.name = 'ruins.survivor';
+    rig.root.position.set(RUINS_SURVIVOR.tileX + .5, 0.06, RUINS_SURVIVOR.tileY + .5);
+    rig.root.rotation.y = -Math.PI / 2; // facing the west gate she watches
+    const lights: THREE.Light[] = [];
+    rig.root.traverse((child) => { if (child instanceof THREE.Light) lights.push(child); });
+    for (const light of lights) light.removeFromParent();
+    const name = this.createWorldLabel(RUINS_SURVIVOR.name); name.position.set(0, 2.25, 0); rig.root.add(name);
+    rig.root.visible = !ruinsArrivalComplete(this.state);
+    this.worldRoot.add(rig.root);
+    this.ruinsSurvivor = rig.root;
+  }
+
   private updateCivicRise(): void {
+    if (this.ruinsSurvivor) this.ruinsSurvivor.visible = this.liveState.currentArea.key === RUINS_SURVIVOR_BOARD.areaKey && !ruinsArrivalComplete(this.liveState);
     for (const entry of this.civicRises) {
       const target = civicRiseHeight(entry.height, civicStagesDone(this.liveState, entry.id));
       if (entry.cut.constant !== target) entry.cut.constant = target;
@@ -1462,6 +1583,7 @@ export class Elaris3DRenderer {
     this.clearGroup(this.arrowRoot);
     this.playerArrowMeshes.clear();
     this.hollowShardMeshes.clear();
+    this.harvestDebris.clear();
     this.combatEffects.clear();this.lastCombatActionId=Number.NEGATIVE_INFINITY;this.lastTameThrowId=Number.NEGATIVE_INFINITY;
     this.stormVisuals.clear();
     this.workerRigs.clear();
@@ -1487,6 +1609,17 @@ export class Elaris3DRenderer {
     slot.vegetation?.retire();
     slot.continuationScenery?.retire();
     for (const { room } of slot.townRooms) room.retire();
+    // Three polls currentProgram until compileAsync settles. Detach immediately,
+    // but retain materials through the last poll when travelling rapidly.
+    slot.retired = true;
+    if (!slot.pendingCompiles) this.disposeSlotContents(slot);
+  }
+
+  private releaseCompile(slot: WorldSlot): void {
+    if (--slot.pendingCompiles === 0 && slot.retired) this.disposeSlotContents(slot);
+  }
+
+  private disposeSlotContents(slot: WorldSlot): void {
     slot.townRooms.length = 0;
     this.clearGroup(slot.root);
     this.clearGroup(slot.entityRoot);
@@ -1841,6 +1974,7 @@ export class Elaris3DRenderer {
     if (this.travelAnchor) { this.travelAnchor.x += shiftX; this.travelAnchor.z += shiftZ; }
     this.motionTracker.shiftOrigin(shiftX, shiftZ);
     surfaceMotion.shiftOrigin(shiftX, shiftZ);
+    this.harvestDebris.clear();
     for (const particle of this.particles) { particle.mesh.position.x += shiftX; particle.mesh.position.z += shiftZ; }
     // The live area may differ from the preview (a crop grew, a creature
     // moved), and the player has walked on since it was built: changed and
@@ -1965,6 +2099,7 @@ export class Elaris3DRenderer {
       const label = this.createWorldLabel(board.label); label.position.set(0, 2.25, 0); root.add(label);
       this.worldRoot.add(root);
     }
+    if (fallen && this.state.currentArea.key === RUINS_SURVIVOR_BOARD.areaKey) this.buildRuinsArrival();
     const state = this.state;
     function* buildSettlement(renderer: Elaris3DRenderer, buildings: readonly TownBuildingDefinition[]): Generator<void, void> {
       for (const building of buildings) {
@@ -1992,6 +2127,7 @@ export class Elaris3DRenderer {
       this.buildSanctuaryBeacon();
       yield;
       addDistrictArt(this.worldRoot, state);
+      this.world.townsfolk = new Townsfolk(this.worldRoot, state);
       yield;
     } else if (settlementBuildings.length > 0) {
       yield* buildSettlement(this, settlementBuildings);
@@ -2767,7 +2903,12 @@ export class Elaris3DRenderer {
       for (const material of Array.isArray(child.material) ? child.material : [child.material])
         for (const texture of Object.values(material)) if (texture instanceof THREE.Texture) this.renderer.initTexture(texture);
     });
-    if (!this.performanceMode) await this.finish.compileAsync(entry.room.root, this.camera, this.scene);
+    if (!this.performanceMode) {
+      const slot = this.world;
+      slot.pendingCompiles++;
+      try { await this.finish.compileAsync(entry.room.root, this.camera, this.scene); }
+      finally { this.releaseCompile(slot); }
+    }
     if (revision === this.worldRevision) entry.ready = true;
   }
 
@@ -3158,7 +3299,12 @@ export class Elaris3DRenderer {
     if (!seedOnly) {
       for (const node of this.state.resourceNodes) {
         const previousHp = this.resourceHp.get(node.id);
-        if (previousHp !== undefined && node.hp < previousHp) this.spawnImpactEffect(node, node.hp <= 0);
+        if (previousHp === undefined || node.hp >= previousHp) continue;
+        const at = worldToThree(node.x, node.y);
+        const player = worldToThree(this.state.player.x, this.state.player.y);
+        if (Math.hypot(at.x - player.x, at.z - player.z) <= 12) {
+          this.harvestDebris.emit(node.kind, at.x, at.z, player.x, player.z, node.hp <= 0, this.performanceMode);
+        }
       }
       const currentDropIds = new Set(this.state.groundDrops.map((drop) => drop.id));
       for (const [id, position] of this.previousDrops) {
@@ -3803,29 +3949,6 @@ export class Elaris3DRenderer {
     return sprite;
   }
 
-  private spawnImpactEffect(node: ResourceNodeState, depleted: boolean): void {
-    const position = worldToThree(node.x, node.y);
-    const color = node.kind === 'tree' ? 0xa97843
-      : node.kind === 'stone' ? 0xaeb8b5
-        : node.kind === 'metal' ? 0xd68a51
-          : node.kind === 'berry-bush' ? 0xd85863 : 0xb8ca75;
-    const count = depleted ? 10 : 6;
-    for (let index = 0; index < count; index += 1) {
-      const mesh = new THREE.Mesh(
-        new THREE.TetrahedronGeometry(0.09 + (index % 3) * 0.025),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 }),
-      );
-      mesh.position.set(position.x, 0.65 + (index % 2) * 0.16, position.z);
-      this.feedbackRoot.add(mesh);
-      this.particles.push({
-        mesh,
-        velocity: new THREE.Vector3(((index * 37) % 11 - 5) * 0.18, 1.35 + (index % 3) * 0.35, ((index * 53) % 13 - 6) * 0.16),
-        age: 0,
-        lifetime: 0.55 + (index % 3) * 0.1,
-      });
-    }
-  }
-
   private spawnPickupEffect(x: number, z: number): void {
     for (let index = 0; index < 5; index += 1) {
       const mesh = new THREE.Mesh(
@@ -3883,7 +4006,8 @@ export class Elaris3DRenderer {
    * records. The outer ring is the damage radius; the inner ring counts down.
    */
   private syncSpellImpacts(reducedMotion: boolean): void {
-    const impacts = pendingSpellImpacts(this.state);
+    // Cluster bomblets land within a fraction of a second: no telegraph ring, so no meshes are made mid-fight.
+    const impacts = pendingSpellImpacts(this.state).filter((impact) => !impact.cluster);
     const live = new Set(impacts.map((impact) => impact.id));
     for (const [id, visual] of this.spellImpactVisuals) {
       if (live.has(id)) continue;
@@ -3894,7 +4018,7 @@ export class Elaris3DRenderer {
     for (const impact of impacts) {
       let visual = this.spellImpactVisuals.get(impact.id);
       if (!visual) {
-        const color = spellTint(this.state, impact.spell, SPELL_COLORS[impact.spell]);
+        const color = impact.payload?.masterwork ? MASTERWORKS[impact.payload.masterwork].color : spellTint(this.state, impact.spell, SPELL_COLORS[impact.spell as keyof typeof SPELL_COLORS] ?? 0xffd27a);
         visual = createArcaneStrikeVisual(impact.radiusPx / WORLD_UNIT_PX, false, { ring: color, countdown: 0xffd27a, column: color });
         const position = worldToThree(impact.x, impact.y);
         visual.root.position.set(position.x, 0, position.z);
@@ -3914,9 +4038,29 @@ export class Elaris3DRenderer {
       return { x: position.x, y: height, z: position.z };
     };
     for (const visual of takeSpellVisuals(this.state)) {
-      const color = spellTint(this.state, visual.spell, SPELL_COLORS[visual.spell]);
+      const own = CAST_COLORS[visual.spell];
+      // A slotted element shows in its own colour; the spell's natural element keeps the spell's colour.
+      const shipped = visual.element && visual.element !== 'arcane' && visual.element !== NATURAL_ELEMENT[visual.spell] ? ELEMENT_COLORS[visual.element] : own;
+      // Reactions (and a Steam cloud's pulses) wear the reaction's colour, never the caster's tint.
+      const color = visual.reaction ? SPELL_REACTIONS[visual.reaction].color
+        : visual.masterwork ? MASTERWORKS[visual.masterwork].color : spellTint(this.state, visual.spell, shipped);
       const radius = visual.radiusPx / WORLD_UNIT_PX;
-      if (visual.kind === 'chain') {
+      if (visual.kind === 'reaction') {
+        const center = at(visual.points[0]!, 0.9);
+        this.combatEffects.emit({ kind: 'impact', at: time, duration: 420, from: center, to: center, color, critical: true });
+        this.combatEffects.emit({ kind: 'nova', at: time, duration: 460, from: center, to: center, color, radius });
+      } else if (visual.kind === 'arc') {
+        let previous = at(visual.points[0]!, 0.9);
+        visual.points.slice(1).forEach((point, index) => {
+          const to = at(point, 0.9);
+          this.combatEffects.emit({ kind: 'chain', at: time + index * 70, duration: 150, from: previous, to, color });
+          this.combatEffects.emit({ kind: 'impact', at: time + index * 70 + 120, duration: 320, from: previous, to, color });
+          previous = to;
+        });
+      } else if (visual.kind === 'zone') {
+        const center = at(visual.points[0]!, 0.15);
+        this.combatEffects.emit({ kind: 'nova', at: time, duration: 900, from: center, to: center, color, radius });
+      } else if (visual.kind === 'chain') {
         const from = { x: this.playerRoot.position.x, y: 1.05 + this.actorRoot.position.y, z: this.playerRoot.position.z };
         let previous = from;
         visual.points.slice(1).forEach((point, index) => {
@@ -4007,6 +4151,37 @@ export class Elaris3DRenderer {
         windup ?? 0,
       );
     }
+  }
+
+  /** Spell statuses on enemies: a tinted ring underfoot and icons overhead (spellStatusMarkers.ts). */
+  private syncStatusMarkers(time: number, reducedMotion: boolean): void {
+    const bodies: StatusBody[] = [];
+    for (const entry of spellStatusTargets(this.state)) {
+      if (entry.target === 'dummy') {
+        const dummy = practiceDummy(this.state, entry.id);
+        if (dummy) bodies.push({ x: dummy.x / TILE_SIZE, z: dummy.y / TILE_SIZE, top: PRACTICE_DUMMY_TOP_TILES, statuses: entry.statuses });
+        continue;
+      }
+      if (entry.target === 'raider') {
+        // Raider rigs crouch and lunge, so a measured box moves; their authored body top does not.
+        const visual = this.raiderVisuals.get(entry.id);
+        const raider = visual && this.state.raiders.find(candidate => candidate.id === entry.id);
+        if (visual && raider) bodies.push({ x: visual.x, z: visual.z, top: RAIDER_BODY[raider.kindId].top, statuses: entry.statuses });
+        continue;
+      }
+      const root = this.creatureRigs.get(entry.id)?.root;
+      if (!root) continue;
+      // Measured once per rig: creatures range from a Tuftle to a boar.
+      let top = root.userData.statusTop as number | undefined;
+      if (top === undefined) {
+        const box = new THREE.Box3();
+        root.traverse(child => { if ((child as THREE.Mesh).isMesh) box.expandByObject(child, true); });
+        top = Math.max(.4, (box.isEmpty() ? root.position.y + 1 : box.max.y) - root.position.y);
+        root.userData.statusTop = top;
+      }
+      bodies.push({ x: root.position.x, z: root.position.z, top, statuses: entry.statuses });
+    }
+    this.statusMarkers.update(bodies, time, reducedMotion);
   }
 
   private syncHollowShards(): void {
@@ -4115,7 +4290,7 @@ export class Elaris3DRenderer {
 
   /** Notes the player's latest strike point and starts a lunge when the battle companion's assist fires. */
   private trackCompanionAssist(time: number, playerAction: ThreePresentationState['playerAction']): void {
-    if (playerAction && playerAction.id !== this.lastStrikePoint?.id) {
+    if (playerAction && !playerAction.whiff && playerAction.id !== this.lastStrikePoint?.id) {
       this.lastStrikePoint = { id: playerAction.id, x: playerAction.x, y: playerAction.y, at: time - playerAction.progress * 600 };
     }
     const creatureId = detectCompanionAssist(this.state, this.companionAssistSeen);
@@ -4278,7 +4453,7 @@ export class Elaris3DRenderer {
       for (const hit of contacts.hits) {
         if (!hit.projectileKind || hit.damage <= 0) continue;
         const fire = hit.projectileKind === 'fireball';
-        const color = spellTint(this.state, hit.projectileKind, fire ? FIREBALL_COLOR : BOLT_COLOR);
+        const color = hit.masterwork ? MASTERWORKS[hit.masterwork].color : spellTint(this.state, hit.projectileKind, fire ? FIREBALL_COLOR : BOLT_COLOR);
         const to = { x: hit.x / TILE_SIZE, y: .8, z: hit.y / TILE_SIZE };
         this.combatEffects.emit({ kind:'impact', at:time, duration:fire ? 380 : 245,
           from:this.playerRoot.position, to, color, critical:hit.killed || !!hit.countered });
@@ -4300,7 +4475,8 @@ export class Elaris3DRenderer {
     const action=presentation?.playerAction;
     if(action&&action.id!==this.lastCombatActionId){
       this.lastCombatActionId=action.id;
-      if(!action.arrowTracked){
+      // A whiff hit nothing: the swing pose plays, but no slash, bolt or impact.
+      if(!action.arrowTracked&&!action.whiff){
         const from={x:this.playerRoot.position.x,y:1.05+this.actorRoot.position.y,z:this.playerRoot.position.z};
         const to={x:action.x/TILE_SIZE,y:1,z:action.y/TILE_SIZE};
         const start=time-action.progress*600;
@@ -4470,6 +4646,10 @@ export class Elaris3DRenderer {
     this.world.silverfall?.update(this.state, time / 1000, reducedMotion, this.firstPersonFrame);
     this.world.routeScenery?.update(this.state, time / 1000, reducedMotion, this.performanceMode);
     this.templePlaceholders.update(this.state,reducedMotion,this.firstPersonFrame);
+    if (dungeonForInstance(this.state.currentArea.key)) {
+      const vault = this.worldRoot.getObjectByName('underground.vault');
+      if (vault) vault.visible = this.firstPersonFrame;
+    }
     const activeTarget = presentation?.placement ? null : presentation?.target ?? null;
     // Height comes from the simulation (jumps, stairs, roofs and Levitation's hover).
     const elevation = presentation?.playerElevation ?? (this.state.player.elevation ?? 0) / 1000;
@@ -4625,7 +4805,15 @@ export class Elaris3DRenderer {
         THREE.MathUtils.degToRad(firstPersonView.look.yawDegrees),
         0,
       );
-      if (!thirdPerson) this.firstPersonHands.update(firstPersonHandsFrame(this.state, presentation));
+      if (!thirdPerson) {
+        const onFoot = !riding && !boating && !levitating;
+        this.firstPersonHands.update(firstPersonHandsFrame(this.state, presentation), {
+          deltaSeconds, yaw: this.firstPersonCamera.rotation.y,
+          speed: onFoot ? playerFrame.speed ?? 0 : 0, phase: playerFrame.phase ?? 0,
+          sprinting: presentation?.sprinting === true,
+          airborne: onFoot && presentation?.grounded === false,
+        });
+      }
     }
     // Batched neighbour trees thin out between the camera and the player.
     batchedTreeCutaway.player.value.set(player.x, groundHeight + 1, player.z);
@@ -4634,6 +4822,7 @@ export class Elaris3DRenderer {
     else batchedTreeCutaway.camera.value.copy(this.camera.position);
     this.lightPool.update(this.scene, player);
     this.placementRangeRing.visible = placementActive;
+    this.challengeRing.update(questChallengeRing(this.state));
     if (placementActive) this.placementRangeRing.position.set(player.x, 0.035, player.z);
     const batch = presentation?.batchPlacements ?? [];
     this.updatePlacementGhost(batch.length ? null : presentation?.placement ?? null);
@@ -4655,6 +4844,7 @@ export class Elaris3DRenderer {
     const insideRoom = this.updateTownRooms(player, firstPerson,
       activeTarget?.kind === 'town-hotspot' ? activeTarget.id : null, time, deltaSeconds, reducedMotion, thirdPerson);
     this.syncRaiders(time, deltaSeconds, reducedMotion);
+    this.syncStatusMarkers(time, reducedMotion);
     this.syncHollowShards();
     if (this.state.currentArea.key === SOUTHWATCH_VAULT.instance.key) {
       const lane = this.worldRoot.getObjectByName('dungeon.breaker-warning');
@@ -4697,7 +4887,6 @@ export class Elaris3DRenderer {
     const waystone = this.world.waystone;
     if (waystone) animateWaystoneMonument(waystone, time, reducedMotion);
     this.vegetation?.update(player.x, player.z, this.performanceMode ? 0 : firstPerson ? 2 : 1);
-    this.contactShadows.update(this.state, this.workerRoot.children, pose, this.creatureRigs.values());
     updateTreeWind(time, reducedMotion);
     updateUnderstory(time, reducedMotion);
     surfaceMotion.update(time, reducedMotion, player.x, player.z,
@@ -4712,7 +4901,9 @@ export class Elaris3DRenderer {
     // sky and water together, including instant reduced-motion transitions.
     this.updateDangerOverlay(time, deltaSeconds, reducedMotion);
     this.updateAtmosphere(time, reducedMotion);
-    if (firstPerson && !thirdPerson) this.firstPersonHands.lightFrom(this.hemisphere, this.sun, this.firstPersonCamera);
+    if (firstPerson && !thirdPerson) {
+      this.firstPersonHands.lightFrom(this.hemisphere, this.sun, this.firstPersonCamera, this.roomLight);
+    }
     if (firstPerson && this.scene.fog instanceof THREE.Fog) {
       // Pulled in so the edge of the loaded area is never visible; a denser
       // danger fog still wins. The clear colour already equals the fog's.
@@ -4729,12 +4920,17 @@ export class Elaris3DRenderer {
       ? this.poisonVisualStrength() : 0;
     this.poisonMist.update(mistStrength, player, PLAYER_Y + elevation, this.activeCamera(), reducedMotion ? 0 : time / 1000);
     this.updatePurifierProtection(time, presentation);
+    this.harvestDebris.update(deltaSeconds, reducedMotion);
     this.updateParticles(deltaSeconds);
     this.finish.focus.x = player.x; this.finish.focus.z = player.z;
     this.dressWorldRelief();
     this.shadowCadence.tick(time);
     const camera = this.activeCamera();
     camera.updateMatrixWorld();
+    this.world.townsfolk?.update(time, camera, player, this.state,
+      this.compactCrowd,
+      this.performanceMode, reducedMotion, !!insideRoom);
+    this.contactShadows.update(this.state, this.workerRoot.children, pose, this.creatureRigs.values(), this.world.townsfolk?.instances);
     this.world.terrainVisibility.update(camera, this.world.origin);
     this.shownNeighbour?.terrainVisibility.update(camera, this.shownNeighbour.origin);
     this.finish.render();
@@ -5036,12 +5232,15 @@ export class Elaris3DRenderer {
     snapSunToTexels(this.sun, this.cameraTarget, this.lightOffset);
     if (this.state.templeInstance || inCave) {
       const airTemple = this.state.templeInstance?.templeId === 'air';
-      const chamberSky = new THREE.Color(inCave ? 0x101b23 : airTemple ? 0x283449 : 0x263a30);
+      const element = this.state.templeInstance?.templeId;
+      const chamberSky = new THREE.Color(inCave ? 0x101b23 : airTemple ? 0x283449
+        : element === 'fire' ? 0x48251e : element === 'water' ? 0x143448 : 0x1c322d);
       this.scene.background=chamberSky;
       if(this.scene.fog instanceof THREE.Fog) {
-        this.scene.fog.color.copy(chamberSky);this.scene.fog.near=18;this.scene.fog.far=78;
+        this.scene.fog.color.copy(chamberSky);this.scene.fog.near=airTemple ? 18 : 9;this.scene.fog.far=airTemple ? 78 : 54;
       }
-      this.hemisphere.color.setHex(airTemple ? 0xd9e4fa : 0xc9d8b5);this.hemisphere.groundColor.setHex(airTemple ? 0x3a4054 : 0x384b3d);
+      this.hemisphere.color.setHex(airTemple ? 0xd9e4fa : element === 'fire' ? 0xffccb1
+        : element === 'water' || inCave ? 0xb6def5 : 0xc9d8b5);this.hemisphere.groundColor.setHex(airTemple ? 0x3a4054 : 0x384b3d);
       this.hemisphere.intensity=1.25;this.sun.intensity=.65;this.fill.intensity=.45;
       this.sun.color.setHex(airTemple ? 0xf2e8d6 : 0xf0d6a3);this.renderer.toneMappingExposure=1.15*AGX_EXPOSURE_SCALE;
     }

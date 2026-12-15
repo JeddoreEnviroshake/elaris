@@ -384,7 +384,8 @@ describe('migrateToCurrent', () => {
       health: 0, healthRegen: 0, stamina: 0, staminaRegen: 0, mana: 0, manaRegen: 0, magic: 0,
     });
     expect(migrated.state.gameBalance.characterDefaults).toMatchObject({
-      hpRegenBaseHundredths: 0, staminaRegenBaseHundredths: 500, manaRegenBaseHundredths: 200,
+      // v146 gives health its out-of-combat trickle where the base was zero.
+      hpRegenBaseHundredths: 50, staminaRegenBaseHundredths: 500, manaRegenBaseHundredths: 200,
     });
   });
 

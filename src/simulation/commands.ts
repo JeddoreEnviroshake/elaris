@@ -1,4 +1,5 @@
-import { advanceMagic, galeDashing, isLevitating, spellBalance } from './magicStatus';
+import { advanceQuestChallenge, failQuestChallenge } from './questChallenges';
+import { advanceMagic, galeDashing, inCombat, isLevitating, spellBalance } from './magicStatus';
 import { GALE } from '../content/spells';
 import { advanceNpcCombat } from './npcCombat';
 import { reconcileCodexDiscoveries } from './codex';
@@ -9,7 +10,7 @@ import { expireBlueprintDrops } from './carriedBlueprints';
 import { advanceDeathCacheExpiry } from './deathCache';
 import { advanceGardenBeds } from './gardenBeds';
 import { advanceWoodlotPlanters } from './woodlotPlanters';
-import { canSprint, movementSpeed, recoverPlayer, sprintResumeStamina, sprintStaminaPerSecond } from './characterProgression';
+import { canSprint, HEALTH_TRICKLE_DELAY_TICKS, movementSpeed, recoverPlayer, sprintResumeStamina, sprintStaminaPerSecond, STAMINA_RECOVERY_DELAY_TICKS } from './characterProgression';
 import { describeArea, enterAdjacentArea } from './areas';
 import { resolveTownMovement } from './town';
 import { advanceFurnaces } from './processing';
@@ -25,6 +26,7 @@ import { advanceRaid, advanceRoamers, type AbsentBaseRaidReport } from './raids'
 import { advanceWildCreatures } from './creatureCombat';
 import { advancePlayerArrows } from './playerArrows';
 import { advanceSpellField } from './spellAreas';
+import { advanceSpellTriggers } from './spellTriggers';
 import { terrainAllows, terrainAtWithBuildings } from './landscape';
 import { canTravelToWorldArea } from '../content/world';
 import { discoverNearbyRegionalLandmark } from './regionalProgress';
@@ -114,6 +116,12 @@ export interface GridMovementState {
   grounded: boolean;
   /** Last spot the player stood on safely; a jump that lands in water returns here. */
   lastSafe: { areaKey: string; x: number; y: number; elevation: number } | null;
+  /**
+   * Recovery bookkeeping, runtime only: the vitals seen at the last recovery
+   * check and the ticks stamina was last spent and health last lost. Any drop
+   * counts, whatever caused it, so a new cost or hazard needs no wiring here.
+   */
+  recovery?: { stamina: number; hp: number; staminaSpentTick: number; hurtTick: number };
 }
 
 /** Ask for a jump; it fires on the next tick the player is (or was just) on solid footing. */
@@ -224,6 +232,8 @@ export function stepMovement(
   onFishing?: (event: FishingEvent) => void,
 ): boolean {
   if (state.pendingRespawn) {
+    // Being defeated ends a running challenge; it can be retried from its board.
+    failQuestChallenge(state, 'defeated');
     state.playerArrowFlight = null;
     resetGridMovement(movement);
     return false;
@@ -232,6 +242,7 @@ export function stepMovement(
   const magicChanged = advanceMagic(state);
   const arrowsChanged = advancePlayerArrows(state);
   const spellsChanged = advanceSpellField(state);
+  const triggersChanged = advanceSpellTriggers(state);
   const openingChanged = advanceOpeningFog(state);
   const protectionExpired = state.respawnProtectionUntilTick !== null
     && state.tick >= state.respawnProtectionUntilTick;
@@ -273,7 +284,9 @@ export function stepMovement(
     onPlayerDefeated?.(hostileDefeat);
     return true;
   }
-  const raidChanged = magicChanged || arrowsChanged || spellsChanged || openingChanged || storm.changed || raid.changed || roamers.changed || creatures.changed || residents.changed;
+  // After the hostiles move, so a raider that just fell counts this tick.
+  const challengeChanged = advanceQuestChallenge(state);
+  const raidChanged = challengeChanged || magicChanged || arrowsChanged || spellsChanged || triggersChanged || openingChanged || storm.changed || raid.changed || roamers.changed || creatures.changed || residents.changed;
   const workerChanged = advanceTuftleWork(state);
   // Work passives run after production and after the hostiles have moved, so a
   // Masonmole repairs the wall a raider just hit rather than the one it is
@@ -304,7 +317,17 @@ export function stepMovement(
   if (movement.winded && state.player.stamina >= sprintResumeStamina(state)) movement.winded = false;
   if (wantsSprint && !movement.winded && !canSprint(state)) movement.winded = true;
   const sprinting = wantsSprint && !movement.winded;
-  const recoveryChanged = recoverPlayer(state, sprinting);
+  const recovery = movement.recovery ??= {
+    stamina: state.player.stamina, hp: state.player.hp, staminaSpentTick: -Infinity, hurtTick: -Infinity,
+  };
+  if (state.player.stamina < recovery.stamina) recovery.staminaSpentTick = state.tick;
+  if (state.player.hp < recovery.hp) recovery.hurtTick = state.tick;
+  const travelling = movement.moving || cardinalDirection(intent) !== null;
+  const recoveryChanged = recoverPlayer(state, {
+    stamina: sprinting || state.tick - recovery.staminaSpentTick < STAMINA_RECOVERY_DELAY_TICKS ? 'spending'
+      : travelling ? 'moving' : 'still',
+    outOfCombat: !inCombat(state) && state.tick - recovery.hurtTick >= HEALTH_TRICKLE_DELAY_TICKS,
+  });
   const staminaBeforeSprint = state.player.stamina;
   if (sprinting) {
     movement.sprintTicks += 1;
@@ -316,6 +339,8 @@ export function stepMovement(
     movement.sprintTicks = 0;
   }
   const sprintSpent = state.player.stamina !== staminaBeforeSprint;
+  recovery.stamina = state.player.stamina;
+  recovery.hp = state.player.hp;
 
   if (intent.continuous) movement.slow = intent.slow;
   // Mid-Gale the dash carries the player; their own steps and any wind or current wait.

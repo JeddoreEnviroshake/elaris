@@ -18,7 +18,8 @@ import {
 import type { TempleWaterFloor } from '../content/templeParts';
 import { saveCurrentArea, restoreVisitedArea } from './areas';
 import { hasElarisFallen, isCivicRebuilt } from './elarisFall';
-import { equippedTool } from './gameplayCommands';
+import { strikeReachPx } from './strike';
+import { equippedTool, repairBrokenToolOnUse } from './gameplayCommands';
 import { reconcileResourceStacks } from './inventoryStacks';
 import { CORNERSTONE_REWARDS } from '../content/civicBuild';
 import { grantCornerstone } from './civicBuild';
@@ -50,7 +51,13 @@ import type { TemplePlatform } from '../content/templeElevation';
  * so movement, collision and the renderer's terrain pass need no special case;
  * its moving pieces are TempleInstanceState.parts.
  */
-export interface TempleResult { ok: boolean; message: string }
+export interface TempleResult {
+  ok: boolean;
+  message: string;
+  barrierHit?: { id: string; material: 'stone' | 'tree' | 'plant'; done: boolean };
+}
+
+interface BarrierAim { x: number; y: number; minDot: number }
 
 /** Shown once on load to saves that had every spell before v105. */
 export const MAGIC_FADE_NOTICE = 'The elemental magic has faded. Lyra believes the old temples can restore it.';
@@ -1033,7 +1040,7 @@ function toolKind(state: GameState): string | null {
 const TOOL_NAMES = { pick: 'pick', axe: 'axe', sickle: 'sickle' } as const;
 
 /** The temple thing the context button acts on, nearest first. */
-export function nearbyTempleInteraction(state: GameState): TempleInteraction | null {
+export function nearbyTempleInteraction(state: GameState, aim?: BarrierAim): TempleInteraction | null {
   if (state.pendingRespawn) return null;
   const exterior = templeForOverworldArea(state.currentArea.key);
   if (exterior && !state.templeInstance) {
@@ -1050,6 +1057,18 @@ export function nearbyTempleInteraction(state: GameState): TempleInteraction | n
   const consider = (def: TemplePartDefinition, label: string, hint: string, reach = INTERACTION_RANGE_PX) => {
     const rect = partTiles(def);
     const distance = distanceToRect(state.player.x, state.player.y, rect);
+    if (aim && barrierTool(def)) {
+      if (distance > reach) return;
+      // Check each occupied tile so aiming at either end of a wide wall works.
+      let aimed = false;
+      for (let i = 0; i < rect.w; i++) for (let j = 0; j < rect.h; j++) {
+        const dx = px(rect.x + i) - state.player.x;
+        const dy = px(rect.y + j) - state.player.y;
+        const d = Math.hypot(dx, dy);
+        if (d <= reach && dx * aim.x + dy * aim.y >= d * aim.minDot) aimed = true;
+      }
+      if (!aimed) return;
+    }
     if (distance > reach || (best && best.distance <= distance)) return;
     best = { partId: def.id, label, hint, x: (rect.x + rect.w / 2) * TILE_SIZE, y: (rect.y + rect.h / 2) * TILE_SIZE, distance };
   };
@@ -1062,10 +1081,11 @@ export function nearbyTempleInteraction(state: GameState): TempleInteraction | n
         if (barrierClear(part)) break;
         const tool = barrierTool(def)!;
         const thick = def.kind === 'bramble' && def.thick;
+        const required = tool === 'axe' ? 'an axe' : 'a ' + TOOL_NAMES[tool];
         const verb = def.kind === 'cracked-wall' ? 'Break' : def.kind === 'root-barrier' ? 'Chop' : 'Cut';
         const name = def.label ?? (def.kind === 'cracked-wall' ? 'cracked wall' : def.kind === 'root-barrier' ? 'root barrier' : 'bramble');
         consider(def, thick ? `${name} · too thick to cut` : `${verb} the ${name.toLowerCase()}`,
-          thick ? 'Only fire will clear this' : `Needs a ${TOOL_NAMES[tool]} · ${toolKind(state) === tool ? 'E' : `equip a ${TOOL_NAMES[tool]}`}`, INTERACTION_RANGE_PX * .8);
+          thick ? 'Only fire will clear this' : toolKind(state) === tool ? `${verb} \u00b7 E` : `Equip ${required}`, strikeReachPx(state));
         break;
       }
       case 'pressure-plate': {
@@ -1090,8 +1110,8 @@ export function nearbyTempleInteraction(state: GameState): TempleInteraction | n
   return interaction;
 }
 
-export function performTempleInteraction(state: GameState): TempleResult {
-  const interaction = nearbyTempleInteraction(state);
+export function performTempleInteraction(state: GameState, aim?: BarrierAim): TempleResult {
+  const interaction = nearbyTempleInteraction(state, aim);
   if (!interaction) return { ok: false, message: 'Nothing here to use.' };
   if (interaction.partId.startsWith('door:')) return enterTemple(state, interaction.partId.slice(5) as TempleId);
   const active = activeLayout(state)!;
@@ -1109,17 +1129,24 @@ export function performTempleInteraction(state: GameState): TempleResult {
       return { ok: true, message: `Attuned at the ${def.label ?? 'shrine'}. Your MP is full; you will wake here if you fall.` };
     case 'cracked-wall': case 'root-barrier': case 'bramble': {
       if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
+      const held = equippedTool(state);
+      if (held && toolKind(state) === barrierTool(def) && !(def.kind === 'bramble' && def.thick)) {
+        const repair = repairBrokenToolOnUse(state, held);
+        if (repair) return repair;
+      }
       const strike = strikeBarrier(def, part, toolKind(state));
       if (!strike.ok) return { ok: false, message: strike.reason === 'too-thick' ? 'Too thick for a sickle. This would burn.'
-        : strike.reason === 'wrong-tool' ? `Equip a ${TOOL_NAMES[barrierTool(def)!]} to clear this.` : 'Already clear.' };
+        : strike.reason === 'wrong-tool' ? `Equip ${def.kind === 'root-barrier' ? 'an axe' : 'a ' + TOOL_NAMES[barrierTool(def)!]} to clear this.` : 'Already clear.' };
       const tool = equippedTool(state)!;
       const definition = gameToolDefinition(state, tool.definitionId);
       state.actionCooldownUntilTick = state.tick + definition.actionTicks;
       tool.durability = Math.max(0, tool.durability - Math.max(1, definition.wearPerHit));
-      if (tool.durability === 0) state.equippedToolId = null;
-      if (!strike.done) return { ok: true, message: `${strike.hitsLeft} more ${strike.hitsLeft === 1 ? 'swing' : 'swings'}` };
-      if (def.kind === 'cracked-wall' && def.floodsFog) return { ok: true, message: 'The pale wall gives way, and fog pours out into the corridor beyond.' };
-      return { ok: true, message: def.kind === 'cracked-wall' ? 'The wall crumbles.' : def.kind === 'root-barrier' ? 'The roots fall away.' : 'The bramble is cleared.' };
+      // Keep the tool equipped through its last swing, as gathering does.
+      const barrierHit = { id: def.id, done: strike.done,
+        material: def.kind === 'cracked-wall' ? 'stone' : def.kind === 'root-barrier' ? 'tree' : 'plant' } as const;
+      if (!strike.done) return { ok: true, barrierHit, message: `${strike.hitsLeft} more ${strike.hitsLeft === 1 ? 'swing' : 'swings'}` };
+      if (def.kind === 'cracked-wall' && def.floodsFog) return { ok: true, barrierHit, message: 'The pale wall gives way, and fog pours out into the corridor beyond.' };
+      return { ok: true, barrierHit, message: def.kind === 'cracked-wall' ? 'The wall crumbles.' : def.kind === 'root-barrier' ? 'The roots fall away.' : 'The bramble is cleared.' };
     }
     case 'pressure-plate': {
       const holder = holdingCompanion(state, instance);

@@ -73,6 +73,8 @@ export const THEME_BLUEPRINT_POOLS: Readonly<Partial<Record<AreaThemeId, readonl
     'wooden-sickle', 'stone-sickle', 'garden-bed',
     // Hunters keep quiet: the glyph that never wakes a creature.
     'quiet-glyph',
+    // Modifiers for holding a beast off: shove it back, leave ground it hates, or a trap on its trail.
+    'knockback-rune', 'linger-rune', 'air-rune', 'mine-rune',
   ),
   // Mountain is masonry and metal: the two hardest tiers and the yards that
   // process them.
@@ -80,12 +82,15 @@ export const THEME_BLUEPRINT_POOLS: Readonly<Partial<Record<AreaThemeId, readonl
     tier('stone-'), tier('metal-'), tier('iron-'), 'furnace', 'cart-dock',
     // Fire magic lives in the hard country.
     'flame-nova-scroll', 'ward-glyph',
+    'fire-rune', 'burst-rune', 'pierce-rune', 'earth-rune',
   ),
   // Marsh is the reward at the end of the worst commute in the game — the only
   // routine source of the variant tools.
   marsh: pool(
     tier('reinforced-'), tier('masterwork-'), 'air-purifier', 'water',
     'wood-bridge', 'stone-bridge', 'rowboat',
+    // Cold water and standing mist.
+    'frost-rune', 'linger-rune', 'water-rune',
   ),
 };
 
@@ -100,6 +105,8 @@ export const RAIDER_BLUEPRINT_POOL: readonly string[] = pool(
   'reinforced-sword', 'reinforced-bow', 'masterwork-sword', 'masterwork-bow',
   // Raiders carry the fire spells they burn the world with.
   'flame-nova-scroll', 'meteor-scroll', 'blood-glyph', 'ward-glyph',
+  // Raiders fight fast and wide.
+  'fork-rune', 'rapid-rune', 'stun-rune', 'fire-rune', 'cluster-rune',
 );
 
 /**
@@ -111,6 +118,9 @@ export const STORM_CACHE_BLUEPRINT_POOL: readonly string[] = pool(
   'turret', 'stone-yard', 'cart-dock', 'barn', 'rowboat', 'field-cache', 'stone-bridge',
   // The storm is arcane: its caches hold lightning and falling fire.
   'chain-lightning-scroll', 'meteor-scroll', 'siphon-glyph', 'reach-glyph',
+  'storm-rune', 'chain-rune', 'ricochet-rune',
+  // A storm repeats itself and hands one strike to the next: Echo and Carry.
+  'echo-rune', 'carry-rune',
 );
 
 /**
@@ -121,6 +131,7 @@ export const SITE_BLUEPRINT_POOL: readonly string[] = pool(
   'workbench', 'furnace', 'cart-dock', 'warehouse', 'logistics-hub', 'stone-yard',
   'field-cache', 'turret', 'air-purifier', tier('reinforced-'),
   'chain-lightning-scroll', 'reach-glyph', 'siphon-glyph',
+  'pierce-rune', 'frost-rune', 'rapid-rune', 'ricochet-rune', 'stun-rune', 'mine-rune',
 );
 
 /**

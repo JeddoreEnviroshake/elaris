@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openApp, reloadApp, waitForDebugHandles } from './app';
-import { openMenuTab } from './menu';
+import { openAdmin, openMenuTab } from './menu';
 import { readSavedState, releaseSaveWriter } from './save';
 import { INVENTORY_SLOTS } from '../../src/config/balance';
 import { createInitialState, type GameState } from '../../src/simulation/state';
@@ -46,7 +46,7 @@ test('searches a strongbox, equips its find, wears all 18 designs and preserves 
   await expect(gear.locator(`[data-equipment-slot="${definition.slot}"]`)).toContainText(definition.name);
   await page.keyboard.press('Escape');
   await expect.poll(() => page.evaluate(slot => (globalThis as any).__renderer3d.playerRig.root.userData.equipment?.[slot], definition.slot)).toBe(found);
-  await openMenuTab(page, 'Character');
+  await openMenuTab(page, 'Equipment');
   await expect(gear.locator(`[data-equipment-slot="${definition.slot}"]`)).toContainText(definition.name);
   await page.screenshot({ path: info.outputPath('cache-find-equipped.png') });
 
@@ -55,7 +55,7 @@ test('searches a strongbox, equips its find, wears all 18 designs and preserves 
     const scene = (globalThis as any).__game.scene.getScene('world'), state = scene.state;
     for (const item of definitions) if (!state.equipment.some((owned: any) => owned.definitionId === item.id)) state.equipment.push({ instanceId: `equipment-${state.nextEntityId++}`, definitionId: item.id });
     scene.onCriticalChanged(); scene.refreshHudNow();
-  }, EQUIPMENT);
+  }, EQUIPMENT.filter(item => !item.crafted));
   for (const style of ['armour', 'scout', 'arcane'] as const) {
     for (const slot of EQUIPMENT_SLOTS) {
       const item = EQUIPMENT.find(item => item.style === style && item.slot === slot)!;
@@ -72,7 +72,7 @@ test('searches a strongbox, equips its find, wears all 18 designs and preserves 
     const gloves = EQUIPMENT.find(item => item.style === style && item.slot === 'gloves')!.id;
     await expect.poll(() => page.evaluate(() => (globalThis as any).__renderer3d.firstPersonHands.root.userData.equipment?.gloves)).toBe(gloves);
     await page.screenshot({ path: info.outputPath(`${style}-first-person-gloves.png`) });
-    await view(page, 'overhead'); await openMenuTab(page, 'Character');
+    await view(page, 'overhead'); await openMenuTab(page, 'Equipment');
   }
   await gear.locator('[data-equipment-slot="cloak"]').click();
   await page.evaluate(async capacity => {
@@ -91,7 +91,7 @@ test('searches a strongbox, equips its find, wears all 18 designs and preserves 
   });
   await expect(action).toHaveText('Pick up Starwoven Cloak'); await action.click();
   await expect.poll(() => page.evaluate(() => (globalThis as any).__game.scene.getScene('world').state.equipmentDrops.length)).toBe(0);
-  await openMenuTab(page, 'Character'); await gear.locator('[data-equipment-slot="cloak"]').click();
+  await openMenuTab(page, 'Equipment'); await gear.locator('[data-equipment-slot="cloak"]').click();
   await gear.getByRole('button', { name: 'Equip Starwoven Cloak', exact: true }).click();
   const before = await page.evaluate(() => {
     const s = (globalThis as any).__game.scene.getScene('world').state;
@@ -101,7 +101,7 @@ test('searches a strongbox, equips its find, wears all 18 designs and preserves 
   const saved = await readSavedState(page) as unknown as GameState;
   expect(saved.equippedEquipment).toEqual(before.equipped);
   expect([saved.player.maxHp, saved.player.maxMana, saved.player.maxStamina]).toEqual([before.maxHp, before.maxMana, before.maxStamina]);
-  await openMenuTab(page, 'Character'); await expect(gear.locator('[data-equipment-totals]')).toContainText('Equipment bonuses');
+  await openMenuTab(page, 'Equipment'); await expect(gear.locator('[data-equipment-totals]')).toContainText('Equipment bonuses');
   await expect(gear.getByRole('button', { name: 'Remove Arcanist’s Circlet', exact: true })).toBeVisible();
   await gear.getByRole('button', { name: 'Remove Arcanist’s Circlet', exact: true }).click();
   await expect(gear.locator('[data-equipment-slot="head"]')).toContainText('Empty');
@@ -132,7 +132,83 @@ test('renders the three complete outfits for visual review', async ({ page }, in
       Object.assign(label.style,{ position:'absolute', top:'79%', left:`${index*32 + 2}%`, width:'32%', textAlign:'center',font:'600 22px Georgia, serif' }); host.append(label);
     }
     renderer.render(scene,camera);
-  }, EQUIPMENT);
+  }, EQUIPMENT.filter(item => !item.crafted));
   await expect(page.locator('#equipment-gallery')).toBeVisible();
   await page.screenshot({ path: info.outputPath('three-complete-outfits.png') });
+});
+
+test('crafts a cloth piece on the Bag\'s Equipment tab and wears it', async ({ page }, info) => {
+  test.setTimeout(120000);
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await openApp(page, '', 45000); await waitForDebugHandles(page);
+  await page.evaluate(() => {
+    const scene = (globalThis as any).__game.scene.getScene('world');
+    scene.state.inventory.fiber = 12; scene.onCriticalChanged(); scene.refreshHudNow();
+  });
+  const banner = page.getByTestId('quest-complete-banner'); if (await banner.isVisible()) await banner.click();
+  await openMenuTab(page, 'Bag');
+  const menu = page.getByRole('dialog', { name: 'Game menu', exact: true });
+  const subtabs = await menu.locator('[data-menu-tab]:visible > span:not([data-tab-badge])').allTextContents();
+  expect(subtabs.map(text => text.trim()).filter(Boolean)).toEqual(['Items', 'Equipment', 'Stats']);
+  await openMenuTab(page, 'Equipment');
+  const craft = page.getByRole('group', { name: 'Craft equipment' });
+  await expect(craft.locator('[data-equipment-recipe]')).toHaveCount(6);
+  await expect(craft.locator('[data-equipment-recipe="cloth-tunic"]')).toContainText('12/10 fiber');
+  await expect(craft.getByRole('button', { name: 'Craft Cloth Hood', exact: true })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('equipment-tab.png') });
+  await craft.getByRole('button', { name: 'Craft Cloth Tunic', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (globalThis as any).__game.scene.getScene('world').state.equipment.map((item: any) => item.definitionId))).toEqual(['cloth-tunic']);
+  await expect(craft.locator('[data-equipment-recipe="cloth-tunic"]')).toContainText('2/10 fiber');
+  await expect(craft.getByRole('button', { name: 'Craft Cloth Tunic', exact: true })).toBeDisabled();
+  const gear = page.locator('[aria-label="Equipment"]');
+  await gear.locator('[data-equipment-slot="chest"]').click();
+  await gear.getByRole('button', { name: 'Equip Cloth Tunic', exact: true }).click();
+  await expect(gear.locator('[data-equipment-slot="chest"]')).toContainText('Cloth Tunic');
+  await page.screenshot({ path: info.outputPath('equipment-crafted.png') });
+  await openMenuTab(page, 'Stats');
+  await expect(page.locator('[aria-label="Character stats"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Admin Global Values lists every equipment piece and glyph, and tuned bonuses reach the Equipment tab', async ({ page }, info) => {
+  test.setTimeout(120000);
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await openApp(page, '', 45000); await waitForDebugHandles(page);
+  const banner = page.getByTestId('quest-complete-banner'); if (await banner.isVisible()) await banner.click();
+  await openAdmin(page);
+  const admin = page.getByRole('dialog', { name: 'Admin stat editor' });
+  await admin.getByRole('tab', { name: 'Global Values' }).click();
+  await expect(admin.locator('[data-admin-equipment]')).toHaveCount(EQUIPMENT.length);
+  await expect(admin.locator('[data-admin-glyph]')).toHaveCount(5);
+  const hood = admin.locator('[data-admin-equipment="cloth-hood"]');
+  await hood.locator('summary').click();
+  await expect(hood.getByLabel('Physical protection', { exact: true })).toHaveValue('1');
+  await expect(hood.getByLabel('Fiber', { exact: true })).toHaveValue('6');
+  const ward = admin.locator('[data-admin-glyph="ward"]');
+  await ward.locator('summary').click();
+  await expect(ward.getByLabel('Shield (ticks)', { exact: true })).toHaveValue('30');
+  await ward.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('admin-glyphs.png') });
+  await hood.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('admin-equipment.png') });
+  await admin.getByRole('button', { name: 'Close', exact: true }).click();
+
+  // Publishing needs a Firebase sign-in, so apply the tuned document the way a loaded revision lands.
+  await page.evaluate(async () => {
+    const scene = (globalThis as any).__game.scene.getScene('world');
+    const path = '/src/simulation/admin.ts';
+    const admin = await import(/* @vite-ignore */ path);
+    const balance = structuredClone(scene.state.gameBalance);
+    balance.equipment['cloth-hood'].bonuses.armour = 3; balance.equipment['cloth-hood'].bonuses.maxMana = 7;
+    balance.equipment['cloth-hood'].craftCost.fiber = 2;
+    if (!admin.applyGameBalance(scene.state, balance).ok) throw new Error('balance rejected');
+    scene.state.inventory.fiber = 2; scene.refreshHudNow();
+  });
+  await openMenuTab(page, 'Equipment');
+  const recipe = page.locator('[data-equipment-recipe="cloth-hood"]');
+  await expect(recipe).toContainText('+3 Physical protection · +7 Maximum mana');
+  await expect(recipe).toContainText('2/2 fiber');
+  await recipe.getByRole('button', { name: 'Craft Cloth Hood' }).click();
+  await expect.poll(() => page.evaluate(() => (globalThis as any).__game.scene.getScene('world').state.inventory.fiber)).toBe(0);
+  expect(errors).toEqual([]);
 });

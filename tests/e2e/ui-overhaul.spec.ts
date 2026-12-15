@@ -1,5 +1,6 @@
 import {expect,test} from '@playwright/test';
 import {openApp,waitForDebugHandles} from './app';
+import { openMenuTab } from './menu';
 
 for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',width:390,height:844},{name:'landscape',width:844,height:390}]){
   test(`journal fits ${viewport.name} and keeps every section reachable`,async({page})=>{
@@ -11,8 +12,8 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',wid
     await expect(page.locator('[data-rail-button][aria-label="Admin"]')).toBeHidden();
     const rect=await menu.boundingBox();expect(rect!.x).toBeGreaterThanOrEqual(0);expect(rect!.y).toBeGreaterThanOrEqual(0);
     expect(rect!.x+rect!.width).toBeLessThanOrEqual(viewport.width);expect(rect!.y+rect!.height).toBeLessThanOrEqual(viewport.height);
-    for(const name of ['Bag','Craft','Build','Blueprints','Quests','Creatures','Character']){
-      const tab=menu.getByRole('tab',{name,exact:true});await tab.click();await expect(tab).toHaveAttribute('aria-selected','true');
+    for(const name of ['Bag','Craft','Build','Blueprints','Quests','Creatures','Stats']){
+      const tab=await openMenuTab(page,name);await expect(tab).toHaveAttribute('aria-selected','true');
       const content=page.locator(`#${await tab.getAttribute('aria-controls')}`);await expect(content).toBeVisible();
       expect(await content.evaluate(element=>element.scrollWidth<=element.clientWidth+1)).toBe(true);
     }
@@ -26,7 +27,7 @@ test('journal keyboard navigation, focus containment, and item cards remain usab
   await page.getByRole('button',{name:'Menu',exact:true}).click();
   const menu=page.getByRole('dialog',{name:'Game menu',exact:true});
   await expect(menu.getByRole('tab',{name:'Bag',exact:true})).toBeFocused();
-  await page.keyboard.press('ArrowDown');await expect(menu.getByRole('tab',{name:'Craft',exact:true})).toBeFocused();
+  await page.keyboard.press('ArrowDown');await expect(menu.getByRole('tab',{name:'Make',exact:true})).toBeFocused();
   await page.keyboard.press('Home');await expect(menu.getByRole('tab',{name:'Bag',exact:true})).toBeFocused();
   await menu.locator('.elaris-inventory-slot[data-item-kind=resource]').first().click();
   const card=menu.locator('.elaris-item-backdrop');await expect(card).toBeVisible();
@@ -39,14 +40,14 @@ test('journal keyboard navigation, focus containment, and item cards remain usab
 test('portraits load locally and reduced-motion navigation stays still',async({page})=>{
   await page.emulateMedia({reducedMotion:'reduce',contrast:'more'});await openApp(page,'render=3d');await waitForDebugHandles(page);
   await page.getByRole('button',{name:'Menu',exact:true}).click();
-  const menu=page.getByRole('dialog',{name:'Game menu',exact:true});await menu.getByRole('tab',{name:'Character',exact:true}).click();
+  const menu=page.getByRole('dialog',{name:'Game menu',exact:true});await openMenuTab(page,'Stats');
   const portrait=menu.locator('.elaris-portrait');await expect(portrait).toBeVisible();
   const image=await portrait.evaluate(async element=>{
     const url=getComputedStyle(element).backgroundImage.match(/url\("?([^"\)]+)/)![1]!;
     const bitmap=new Image();bitmap.src=url;await bitmap.decode();return {width:bitmap.naturalWidth,height:bitmap.naturalHeight};
   });
   expect(image).toEqual({width:1280,height:512});
-  const duration=await menu.getByRole('tab',{name:'Character',exact:true}).evaluate(element=>getComputedStyle(element).transitionDuration);
+  const duration=await menu.getByRole('tab',{name:'Stats',exact:true}).evaluate(element=>getComputedStyle(element).transitionDuration);
   expect(duration.split(',').every(value=>parseFloat(value)<=.001)).toBe(true);
 });
 

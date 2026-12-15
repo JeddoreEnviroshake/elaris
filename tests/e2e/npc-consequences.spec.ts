@@ -3,6 +3,7 @@ import { openApp, reloadApp, waitForDebugHandles } from './app';
 import { readSavedState, releaseSaveWriter } from './save';
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { createOpeningChapter } from '../../src/content/onboarding';
+import { openMenuTab } from './menu';
 
 async function position(page: Page, x: number, y: number) {
   await page.evaluate(({ x, y }) => {
@@ -119,7 +120,7 @@ test('a real NPC fight persists, angers survivors, and lets the Elaris ghost fin
   await expect(dialogue.getByRole('button')).toHaveCount(1); await expect(dialogue).toContainText('smithing stays closed');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.getByRole('tab', { name: 'Rebuild Elaris', exact: true }).click();
+  await openMenuTab(page, 'Rebuild Elaris');
   const guide = page.locator('[aria-label="Rebuilding Elaris"]');
   await guide.getByRole('button', { name: 'Mara', exact: true }).click();
   await expect(guide).toContainText('her story is complete');

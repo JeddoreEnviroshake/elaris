@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createInitialState } from '../../src/simulation/state';
+import { openMenuTab } from './menu';
 
 const menu = (page: Page) => page.getByRole('main', { name: 'World menu' });
 async function createWorld(page: Page, name: string): Promise<void> {
@@ -9,9 +10,14 @@ async function createWorld(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
   await expect(menu(page)).toBeHidden();
 }
+/** Save and Quit to Menu live on the Settings page. */
+async function clickQuitToMenu(page: Page): Promise<void> {
+  await openMenuTab(page, 'Settings');
+  await page.getByRole('button', { name: 'Quit to Menu', exact: true }).click();
+}
 async function quit(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.getByRole('button', { name: 'Quit to Menu', exact: true }).click();
+  await clickQuitToMenu(page);
   await expect(menu(page)).toBeVisible();
   await expect(page.locator('#elaris-three-canvas')).toHaveCount(0);
 }
@@ -55,7 +61,7 @@ test('menu creates, switches and resumes independent worlds offline', async ({ p
   await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Wood stack, 37', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Quit to Menu', exact: true }).click();
+  await clickQuitToMenu(page);
   await expect(menu(page)).toBeVisible();
   await createWorld(page, 'Offline camp');
   await quit(page);
@@ -87,7 +93,7 @@ test('adopts existing progress as the first world and preserves its original bac
   await expect(resume).toHaveCount(1); await resume.click();
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Wood stack, 23', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Quit to Menu', exact: true }).click(); await expect(menu(page)).toBeVisible();
+  await clickQuitToMenu(page); await expect(menu(page)).toBeVisible();
   const backup = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('elaris:default'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     const result = await new Promise<unknown>((resolve, reject) => { const request = db.transaction('snapshots').objectStore('snapshots').get('preMigrationBackup'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); }); db.close(); return result;
@@ -108,12 +114,12 @@ test('blocks a duplicate writer while allowing another world in a second window'
   await createWorld(second, 'Two');
   await second.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.bringToFront();
-  await page.getByRole('button', { name: 'Quit to Menu', exact: true }).click(); await expect(menu(page)).toBeVisible();
+  await clickQuitToMenu(page); await expect(menu(page)).toBeVisible();
   await expect(menu(page).getByRole('button', { name: /^Continue / })).toHaveCount(2);
   await menu(page).getByRole('button', { name: 'Continue Two', exact: true }).click();
   await expect(menu(page).getByRole('alert')).toContainText('another window');
   await second.bringToFront();
-  await second.getByRole('button', { name: 'Quit to Menu', exact: true }).click(); await expect(menu(second)).toBeVisible();
+  await clickQuitToMenu(second); await expect(menu(second)).toBeVisible();
   await page.bringToFront(); await menu(page).getByRole('button', { name: 'Continue Two', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
   await quit(page);

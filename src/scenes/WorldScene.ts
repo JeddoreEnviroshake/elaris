@@ -1,8 +1,16 @@
 import { castSelectedMagic } from '../simulation/magicAbilities';
 import { commissionTitle, isCommissionReady } from '../simulation/commissions';
-import { boltBalance, isLevitating, magicAbility, selectedMagic, selectMagic } from '../simulation/magicStatus';
-import { takeSpellHits } from '../simulation/spellAreas';
-import { spellCustomName, takeMasteryRankUps } from '../simulation/spellMastery';
+import { boltBalance, isLevitating, magicAbility, castingMagic, drawnWand, selectMagic } from '../simulation/magicStatus';
+import { takeSpellHits, takeSpellReactions } from '../simulation/spellAreas';
+import { SPELL_REACTIONS } from '../content/spellReactions';
+import { PracticeReadout } from '../presentation/practiceReadout';
+import { spellStatusesOn } from '../simulation/spellStatus';
+import { MASTERWORKS, masterworkFor, masterworkSummary } from '../content/masterworks';
+import { takeMasterworkDiscoveries } from '../simulation/grimoire';
+import { cycleWand, takeWandEvents } from '../simulation/wands';
+import { comboModifiers, type PacketSpell } from '../simulation/spellPacket';
+import { spellCustomName, spellTint, takeMasteryRankUps } from '../simulation/spellMastery';
+import { CAST_COLORS } from '../content/spells';
 import { RANK_NUMERALS } from '../content/spellPaths';
 import { LabStepSmoother } from '../three/movementLabMotion';
 import { MILLIBLOCKS } from '../simulation/verticalMovement';
@@ -27,7 +35,7 @@ import {
 } from '../simulation/commands';
 import { FixedStepLoop } from '../simulation/fixedStep';
 import { buildableById, FACILITY_INTERACTION_RANGE_PX, attackFacedWall, collectNearestGroundDrop, depositEquipmentInFieldCache, withdrawEquipmentFromFieldCache, depositResourceStackInFieldCache, depositToolInFieldCache, dropResourceStack, selectCompanionAbility, setBattleCompanion, setCreatureRole, craftTool, craftRowboat, equipBareHands, equippedBow, equipTool, gatherNearest, isStructureDamaged, structureHp, structureMaxHp, nearestFacedWall, repairStructure, nearestLiveNode, nearestUsableFacility, nearestWildCreature, repairTool, dropTool, splitResourceStack, withdrawFromFieldCache, withdrawResourceStackFromFieldCache, withdrawToolFromFieldCache, removeBuilding, rowboatActionLabel, toggleRowboat, type CommandResult } from '../simulation/gameplayCommands';
-import { craftArrows, craftClothMask, craftReinforcedSnare, craftTamingSnare } from '../simulation/supplyCrafting';
+import { craftArrows, craftClothMask, craftEquipment, craftReinforcedSnare, craftTamingSnare } from '../simulation/supplyCrafting';
 import { isEating, tameChance } from '../simulation/tameChance';
 import { useHotbarItem } from '../simulation/hotbarItems';
 import { autoTargetArrowAim, fireDirectionalArrow, autoTargetLightningAim, takePlayerArrowHits } from '../simulation/playerArrows';
@@ -46,7 +54,11 @@ import {
 import { strikeReachPx } from '../simulation/strike';
 import { gatherResource } from '../simulation/gameplayCommands';
 import { createInitialState } from '../simulation/state';
-import { claimQuestReward, reconcileQuestProgress } from '../simulation/progression';
+import { activeQuest, claimQuestReward, questViews, reconcileQuestProgress } from '../simulation/progression';
+import { dismissQuestChallengeResult, questChallengeView, returnToQuestChallengeStart, startQuestChallenge } from '../simulation/questChallenges';
+import { QuestChallengePanel } from '../ui/questChallengePanel';
+import { usingMouseAndKeyboard } from '../ui/inputModality';
+import { questIdForChallenge } from '../content/quests';
 import { spendAttributePoint, spendAttributePoints } from '../simulation/characterProgression';
 import { buildingCenterPx, effectiveBuildingDimensions } from '../simulation/buildingGeometry';
 import { BuildModeController } from './buildMode';
@@ -55,9 +67,11 @@ import type { PlaceResult } from './buildPlacement';
 import { BuildMenu } from '../ui/buildMenu';
 import { GameplayHud } from '../ui/gameplayHud';
 import { Hotbar, HOTBAR_SLOTS } from '../ui/hotbar';
+import { isTypingTarget } from '../ui/typingGuard';
 import { equipEquipment, unequipEquipment, dropEquipment, nearestEquipmentDrop, recoverEquipmentDrop } from '../simulation/equipment';
 import { equipmentDefinition } from '../content/equipment';
-import { InventoryPanel } from '../ui/inventoryPanel';
+import { InventoryPanel, type MenuTabId } from '../ui/inventoryPanel';
+import { captureMouseNow, mouseCursorFreed, type MouseButtonIntent } from '../three/mouseLook';
 import { BlueprintsPanel } from '../ui/blueprintsPanel';
 import {
   draftBlueprintFromParchment, dropCarriedBlueprint, registerCarriedBlueprint, scrapCarriedBlueprint,
@@ -88,7 +102,7 @@ import { claimShelterSupplies, moveShelterPlan } from '../simulation/openingShel
 import { isOpeningTuftle } from '../content/onboarding';
 import { beginOpeningTrust, nameOpeningCompanion, nearbyOpeningTuftle } from '../simulation/onboarding';
 
-import { TILE_SIZE } from '../config/platform';
+import { TILE_SIZE, WORLD_TILES } from '../config/platform';
 
 import { regionalIdentityForLandmark } from '../content/regions';
 
@@ -145,6 +159,10 @@ import { roomUpgradeIds, upgradeBuildingBatch, upgradeBuildingMaterial } from '.
 import { scrapTool, temperTool } from '../simulation/economy';
 import { compassMarks, compassPips } from '../presentation/compass';
 import { compassTargets } from '../presentation/siteViews';
+import { trackedQuestCompassTarget, trackedQuestSpot, withTrackedQuest, type TrackedQuestSpot } from '../presentation/questCompass';
+import { pinQuest, pinnedQuest } from '../ui/questPin';
+import { BOARD_CLOSE, BOARD_PIN_PREFIX, NELL_FINISH, nellView, survivorBoardView } from '../presentation/ruinsArrival';
+import { ruinsArrivalStep } from '../simulation/ruinsArrival';
 import {
   beginSiteSearch, containerLabelFor, currentSiteProgress, liveAreaSites, nearestSearchableContainer,
   siteSearchProgress, type SiteSearchResult,
@@ -322,6 +340,10 @@ export class WorldScene extends Phaser.Scene {
   private firstPersonHud: FirstPersonHud | null = null;
   /** First-person bearing strip for discovered sites, the cache and the bed. */
   private compassStrip: CompassStrip | null = null;
+  private questChallengePanel: QuestChallengePanel | null = null;
+  /** The tracked quest's destination, re-resolved at most every TRACKED_QUEST_REFRESH_MS. */
+  private trackedQuest: TrackedQuestSpot | null = null;
+  private trackedQuestResolvedAt = Number.NEGATIVE_INFINITY;
   /** Commissions already announced as ready; null until the first look after load. */
   private readyCommissionKeys: Set<string> | null = null;
   /** Search progress, at the crosshair or over the character. */
@@ -344,18 +366,36 @@ export class WorldScene extends Phaser.Scene {
   private queuedStep: { x: number; y: number; expiresAt: number } | null = null;
   private actionKey: Phaser.Input.Keyboard.Key | null = null;
   private jumpKey: Phaser.Input.Keyboard.Key | null = null;
+  /** Captured mouse buttons held down (desktop): left acts like E, right like the spell button. */
+  private mouseActionHeld = false;
+  private heldBarrierId: string | null = null;
+  private mouseMagicHeld = false;
   /** Space jumps; while a placement ghost is up it still confirms the placement. */
   private readonly onJumpShortcut = (): void => {
     if (this.buildMode?.placing) { this.onActionShortcut(); return; }
     this.requestJump();
   };
+  /**
+   * Desktop action (E, captured left click). In Delete or Upgrade mode it is
+   * that mode's commit, as the thumb button is; the touch context button never
+   * comes through here, so a tap that gathers can still never demolish.
+   */
   private readonly onActionShortcut = (): void => {
-    if (!this.state.pendingRespawn && !this.interiorSession.ownsOverlayInput) this.performInteractAction();
+    if (this.state.pendingRespawn || this.interiorSession.ownsOverlayInput) return;
+    if (this.buildMode?.deleteMode && this.buildMenu.isBuildMode && !this.openingPanel.isOpen
+      && this.interiorSession.allowsWorldInteraction) {
+      if (this.buildMode.upgradeMode) this.upgradeSelectedPart(false);
+      else this.deleteSelectedBuilding();
+      return;
+    }
+    this.performInteractAction();
   };
   private craftKey: Phaser.Input.Keyboard.Key | null = null;
   private buildKey: Phaser.Input.Keyboard.Key | null = null;
   private inventoryKey: Phaser.Input.Keyboard.Key | null = null;
   private cameraViewKey: Phaser.Input.Keyboard.Key | null = null;
+  /** Tab: tools ⇄ magic hotbar page. */
+  private hotbarPageKey: Phaser.Input.Keyboard.Key | null = null;
   private runeKeys: Phaser.Input.Keyboard.Key[] = [];
   private readonly runeShortcutHandlers = Array.from({ length: 4 }, (_, index) =>
     () => { if (!this.state.pendingRespawn && !this.interiorSession.ownsOverlayInput && this.interiorSession.allowsWorldInteraction) this.hotbar.selectRuneKey(index); });
@@ -370,6 +410,10 @@ export class WorldScene extends Phaser.Scene {
   private cancelKey: Phaser.Input.Keyboard.Key | null = null;
   private confirmKey: Phaser.Input.Keyboard.Key | null = null;
   private rotateKey: Phaser.Input.Keyboard.Key | null = null;
+  /** Q leaves build mode, like Cancel and a captured right click. */
+  private buildCancelKey: Phaser.Input.Keyboard.Key | null = null;
+  /** Z undoes the latest placement while a ghost is out. */
+  private undoKey: Phaser.Input.Keyboard.Key | null = null;
   private hud!: GameplayHud;
   private buildMenu!: BuildMenu;
   private buildMode!: BuildModeController;
@@ -394,6 +438,8 @@ export class WorldScene extends Phaser.Scene {
   /** Red screen-edge pulse on a real hit; stands in for screen shake. */
   private readonly hurtVignette = new HurtVignette();
   private npcDialogue!: NpcDialogue;
+  /** Nell and the survivor board on the first return to the ruins (presentation/ruinsArrival.ts). */
+  private ruinsDialogue!: NpcDialogue;
   private npcBark!: NpcBark;
   private adminPanel!: AdminPanel;
 
@@ -429,10 +475,12 @@ export class WorldScene extends Phaser.Scene {
 
   private gatheringUntil = 0;
   private gatheringKind: ResourceNodeState['kind'] | null = null;
-  private playerActionVisual:{kind:StrikeStyle;startedAt:number;x:number;y:number;arrowTracked:boolean}|null=null;
+  private playerActionVisual:{kind:StrikeStyle;startedAt:number;x:number;y:number;arrowTracked:boolean;whiff?:boolean;castColor?:number}|null=null;
   /** The last snare throw, replayed by the renderer as an arc and a wrap or burst. */
   private tameThrowVisual:{id:number;outcome:'tamed'|'missed';x:number;y:number}|null=null;
   private projectileHits: ThreePresentationState['projectileHits'];
+  /** Practice dummies: what the current build did to them, shown over the hit line. */
+  private readonly practiceReadout = new PracticeReadout();
   /** Last non-zero movement direction; the aim for a hotbar snare with no lock. */
   private lastAim: { x: number; y: number } = { x: 0, y: 1 };
   /** Whether lastAim comes from real movement yet; before that the sim facing stands in. */
@@ -477,12 +525,14 @@ export class WorldScene extends Phaser.Scene {
       gatherKind: this.time.now < this.gatheringUntil ? this.gatheringKind : null,
       gatherProgress: Math.max(0,Math.min(1,1-(this.gatheringUntil-this.time.now)/280)),
       playerAction:this.playerActionVisual&&this.time.now-this.playerActionVisual.startedAt<600
-        ?{id:this.playerActionVisual.startedAt,arrowTracked:this.playerActionVisual.arrowTracked,kind:this.playerActionVisual.kind,progress:Math.max(0,(this.time.now-this.playerActionVisual.startedAt)/600),x:this.playerActionVisual.x,y:this.playerActionVisual.y}:null,
+        ?{id:this.playerActionVisual.startedAt,arrowTracked:this.playerActionVisual.arrowTracked,kind:this.playerActionVisual.kind,progress:Math.max(0,(this.time.now-this.playerActionVisual.startedAt)/600),x:this.playerActionVisual.x,y:this.playerActionVisual.y,whiff:this.playerActionVisual.whiff===true,castColor:this.playerActionVisual.castColor}:null,
       tameThrow: this.tameThrowVisual && this.time.now - this.tameThrowVisual.id < 1200 ? this.tameThrowVisual : null,
       ...(this.projectileHits && this.time.now - this.projectileHits.at < 350 ? { projectileHits: this.projectileHits } : {}),
       gatherAssistance: this.gatherAssistance && this.time.now - this.gatherAssistance.startedAt < 900
         ? { ...this.gatherAssistance, progress: Math.max(0, (this.time.now - this.gatherAssistance.startedAt) / 900) } : null,
       prefersReducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      sprinting: this.intent.sprint === true && !this.gridMovement.winded,
+      grounded: this.gridMovement.grounded,
       playerElevation: this.transitioningArea ? (this.state.player.elevation ?? 0) / MILLIBLOCKS : this.renderElevation,
     };
   }
@@ -653,6 +703,7 @@ export class WorldScene extends Phaser.Scene {
       onUnloadTurretAmmo: (turretId, amount) => this.performTurretAmmo(unloadTurretAmmo(this.state, turretId, amount)),
     }, !this.hideRaiderNameplates);
     this.compassStrip?.attachToHud(this.hud.navigationHost);
+    this.questChallengePanel?.attachToHud(this.hud.navigationHost);
     this.buildMode = new BuildModeController(this.state, {
       onBatchPreview: (preview) => this.buildMenu?.setBatchPreview(preview),
       onValidity: (check) => this.buildMenu.setValidity(check),
@@ -677,6 +728,9 @@ export class WorldScene extends Phaser.Scene {
       onStartPlacing: (id) => {
         this.inventoryPanel.close();
         this.buildMode.startPlacing(id);
+        // Picking a part is a click, so the world can take the mouse back at
+        // once: the ghost follows the crosshair with no extra click.
+        this.recaptureMouseForBuild();
       },
       onConfirm: () => this.buildMode.confirm(!firstPersonView.active),
       onRotate: () => this.buildMode.toggleRotation(),
@@ -687,6 +741,7 @@ export class WorldScene extends Phaser.Scene {
         this.inventoryPanel.close();
         this.buildingItemMenu.close();
         this.buildMode.startDeleting();
+        this.recaptureMouseForBuild();
       },
       onDeleteConfirm: () => this.deleteSelectedBuilding(),
       onDeletingCancelled: () => this.buildMode.stopDeleting(),
@@ -694,6 +749,7 @@ export class WorldScene extends Phaser.Scene {
         this.inventoryPanel.close();
         this.buildingItemMenu.close();
         this.buildMode.startDeleting('upgrade');
+        this.recaptureMouseForBuild();
       },
       onUpgradeConfirm: () => this.upgradeSelectedPart(false),
       onUpgradeRoomConfirm: () => this.upgradeSelectedPart(true),
@@ -702,6 +758,14 @@ export class WorldScene extends Phaser.Scene {
       },
     });
     this.hotbar = new Hotbar(parent, this.state, {
+      onCycleWand: () => {
+        if (this.state.pendingRespawn || !this.interiorSession.allowsWorldInteraction) return;
+        const result = cycleWand(this.state);
+        this.hud.showFeedback(result.message, result.ok);
+        if (!result.ok) return;
+        this.onCriticalChanged();
+        this.refreshHudNow();
+      },
       onSelectMagic: (ability) => {
         if (this.state.pendingRespawn || !this.interiorSession.allowsWorldInteraction) return;
         // Elemental temples: locked runes explain where they are earned instead of selecting.
@@ -721,6 +785,7 @@ export class WorldScene extends Phaser.Scene {
     });
     this.inventoryPanel = new InventoryPanel(parent, this.state, {
       onEquipEquipment: id => this.performToolCommand(() => equipEquipment(this.state, id), true),
+      onCraftEquipment: id => this.performToolCommand(() => craftEquipment(this.state, id), true),
       onUnequipEquipment: slot => this.performToolCommand(() => unequipEquipment(this.state, slot), true),
       onDropEquipment: id => this.performToolCommand(() => dropEquipment(this.state, id), true),
       onEquipTool: (toolId) => this.performToolCommand(() => equipTool(this.state, toolId), false),
@@ -829,6 +894,10 @@ export class WorldScene extends Phaser.Scene {
       onChoice: (choiceId) => this.performDialogueChoice(choiceId),
       onClose: () => this.closeNpcDialogue(),
     });
+    this.ruinsDialogue = new NpcDialogue(parent, {
+      onChoice: (choiceId) => this.performRuinsChoice(choiceId),
+      onClose: () => this.ruinsDialogue.close(),
+    });
     this.npcBark = new NpcBark(parent);
     this.npcServiceOverlay = new NpcServiceOverlay(parent, this.state, (_result) => {
       const mode = this.interiorSession.mode;
@@ -842,6 +911,8 @@ export class WorldScene extends Phaser.Scene {
       this.refreshHudNow();
     });
     this.showAreaSplash(parent);
+    const ruinsLine = this.ruinsArrivalLine();
+    if (ruinsLine) this.hud.showFeedback(ruinsLine, true, 6000);
     this.templeObjective = new TempleObjectivePanel(parent);
     this.adventureObjective = new TempleObjectivePanel(parent, 'adventure');
     // Elemental temples: the one-time notice for saves whose extra spells were reset.
@@ -969,6 +1040,8 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const inputBlocked = this.state.pendingRespawn || this.openingPanel.isOpen || this.adminPanel.open || this.navigator.largeMapOpen;
+    // A captured mouse lets go the moment a panel needs the cursor.
+    if (document.pointerLockElement && !this.mouseCaptureAllowed()) document.exitPointerLock();
     this.updateFirstPersonMode(deltaMs, Boolean(inputBlocked));
     this.intent = inputBlocked
       ? NO_MOVE
@@ -1013,11 +1086,32 @@ export class WorldScene extends Phaser.Scene {
       if (downs) this.onCriticalChanged();
       this.refreshHudNow();
     }
-    // Spell mastery: a rank reached is a choice waiting at a workbench; say so once, over any hit line, and save it.
+    // Reactions (spell-modifiers-plan.md, Phase 4): name what went off, over the hit line.
+    const reactions = takeSpellReactions(this.state);
+    if (reactions.length) {
+      this.hud.showFeedback(`${[...new Set(reactions.map(event => SPELL_REACTIONS[event.reaction].label))].join(' · ')}!`, true, 1_800);
+      this.refreshHudNow();
+    }
+    // Practice dummies: one running line of hits, damage, damage per second, statuses and reactions, over all of that.
+    const practice = this.practiceReadout.record(this.time.now,
+      [...arrowHits, ...spellHits].filter(hit => hit.kind === 'dummy'), id => spellStatusesOn(this.state, 'dummy', id),
+      reactions.filter(event => event.target === 'dummy').map(event => SPELL_REACTIONS[event.reaction].label));
+    if (practice) this.hud.showFeedback(practice, true, 3_500);
+    // Spell mastery: a rank reached opens a modifier slot; say so once, over any hit line, and save it.
     const rankUps = takeMasteryRankUps(this.state);
     if (rankUps.length) {
       const last = rankUps[rankUps.length - 1]!;
-      this.hud.showFeedback(`${magicAbility(last.spell).label} reached Rank ${RANK_NUMERALS[last.rank - 1]} · choose its path in the spellbook at a Workbench`, true);
+      this.hud.showFeedback(`${magicAbility(last.spell).label} reached Rank ${RANK_NUMERALS[last.rank - 1]} · a new modifier slot is open in the Magic tab`, true);
+      this.onCriticalChanged();
+    }
+    // Wands (a raider's drop, one crumbling), then a Masterwork found, which matters most.
+    const wandEvents = takeWandEvents(this.state);
+    if (wandEvents.length) { this.hud.showFeedback(wandEvents.join(' · '), true, 3_500); this.onCriticalChanged(); }
+    const masterworks = takeMasterworkDiscoveries(this.state);
+    if (masterworks.length) {
+      const found = masterworks[masterworks.length - 1]!;
+      this.soundEffects.play('blueprint');
+      this.hud.showFeedback(`Masterwork found: ${MASTERWORKS[found].label} · ${masterworkSummary(this.state.gameBalance.masterworks, found)}`, true, 5_000);
       this.onCriticalChanged();
     }
     // Elemental temples: say what changed (a door opens, a sigil fades) after any hit message, so the outcome wins and keep the chamber goal on screen.
@@ -1028,7 +1122,8 @@ export class WorldScene extends Phaser.Scene {
     this.hurtVignette.observe(this.state.player.hp, this.state.player.maxHp, this.state.pendingRespawn !== null);
     this.soundEffects.observe(this.state, {
       indoors: this.interiorAudio.getSnapshot().activeSoundscape !== null,
-      strike: this.playerActionVisual ? { id: this.playerActionVisual.startedAt, kind: this.playerActionVisual.kind } : null,
+      // A whiff swings silently: the strike sounds are impacts, and nothing was hit.
+      strike: this.playerActionVisual && !this.playerActionVisual.whiff ? { id: this.playerActionVisual.startedAt, kind: this.playerActionVisual.kind } : null,
     });
     if (this.state.currentArea.key !== areaKeyBeforeMovement) {
       if (this.seamlessArea(this.state.currentArea.key)) this.continueAcrossBorder();
@@ -1048,7 +1143,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.interiorSession.allowsWorldInteraction
       && (this.state.player.x !== poseBefore.x || this.state.player.y !== poseBefore.y)) this.onMoved();
     if (!inputBlocked) {
-      if (selectedMagic(this.state) === 'lightning' && this.hud.magicPressed && this.state.player.mana >= boltBalance(this.state).manaCost) this.performMagicAttack();
+      if (castingMagic(this.state) === 'lightning' && (this.hud.magicPressed || this.mouseMagicHeld) && this.state.player.mana >= boltBalance(this.state).manaCost) this.performMagicAttack();
       this.updateSustainedFire();
     }
 
@@ -1450,6 +1545,22 @@ export class WorldScene extends Phaser.Scene {
     this.refreshHudNow();
   }
 
+  /**
+   * The pinned quest, or the journey's Up next quest, as a world spot. Building
+   * quest views walks every quest, so it runs twice a second, not every frame;
+   * the per-frame work is only the bearing from the player.
+   */
+  private resolveTrackedQuest(): TrackedQuestSpot | null {
+    const now = performance.now();
+    if (now - this.trackedQuestResolvedAt >= WorldScene.TRACKED_QUEST_REFRESH_MS) {
+      this.trackedQuestResolvedAt = now;
+      this.trackedQuest = trackedQuestSpot(pinnedQuest(this.state) ?? activeQuest(this.state));
+    }
+    return this.trackedQuest;
+  }
+
+  private static readonly TRACKED_QUEST_REFRESH_MS = 500;
+
   /** Compass strip and search ring; both are placed straight from state, no easing. */
   private updateSiteHud(): void {
     const firstPerson = firstPersonView.active;
@@ -1457,12 +1568,15 @@ export class WorldScene extends Phaser.Scene {
       if (firstPerson) {
         // Unrounded, so the strip turns exactly with the view rather than in whole-degree steps.
         const heading = ((-firstPersonView.look.yawDegrees % 360) + 360) % 360;
-        this.compassStrip.update(true, compassMarks(heading), compassPips(this.state.player, heading, compassTargets(this.state), TILE_SIZE));
+        const tracked = trackedQuestCompassTarget(this.resolveTrackedQuest(), this.state.currentArea.key, TILE_SIZE, WORLD_TILES);
+        const targets = withTrackedQuest(compassTargets(this.state), tracked, TILE_SIZE);
+        this.compassStrip.update(true, compassMarks(heading), compassPips(this.state.player, heading, targets, TILE_SIZE));
       } else {
         this.compassStrip.update(false, [], []);
       }
     }
     this.searchRing?.update(siteSearchProgress(this.state), firstPerson);
+    this.questChallengePanel?.update(questChallengeView(this.state));
   }
 
   /** The action button in first person: act on the crosshair target exactly as a tap on it would. */
@@ -1637,6 +1751,7 @@ export class WorldScene extends Phaser.Scene {
         const target = nearestRaiderInRange(this.state, strikeReachPx(this.state));
         if (target) this.hud.showFeedback(swing.message, true);
         else if (result.message !== NO_SHOT_TARGET_MESSAGE) this.hud.showFeedback(result.message, true);
+        this.whiffSwing();
         return;
       }
     }
@@ -1666,12 +1781,17 @@ export class WorldScene extends Phaser.Scene {
    * stays one swing per press.
    */
   private updateSustainedFire(): void {
-    if (!this.actionInputHeld()) return;
+    if (!this.actionInputHeld()) { this.heldBarrierId = null; return; }
     if (!this.interiorSession.allowsWorldInteraction) return;
     if (this.buildMenu.isBuildMode || this.interiorSession.ownsOverlayInput) return;
     // Repeating before the cooldown clears would replace the hit message with
     // "Not ready yet" on every frame and nothing else.
     if (this.state.tick < this.state.actionCooldownUntilTick) return;
+    if (this.heldBarrierId) {
+      if (this.nearbyUndergroundAction()?.partId === this.heldBarrierId) this.performUndergroundAction();
+      else this.heldBarrierId = null;
+      return;
+    }
     if (firstPersonView.active && this.crosshairTarget?.kind === 'resource' && !equippedBow(this.state)) {
       this.performContextAction(this.crosshairTarget.id);
       return;
@@ -1737,15 +1857,99 @@ export class WorldScene extends Phaser.Scene {
     if (this.canJump()) requestSimulationJump(this.gridMovement);
   }
 
-  /** Action held on any input: the thumb button or E. */
+  /** Action held on any input: the thumb button, E, or a captured left mouse button. */
   private actionInputHeld(): boolean {
-    return this.hud.actionPressed || this.actionKey?.isDown === true;
+    return this.hud.actionPressed || this.actionKey?.isDown === true || this.mouseActionHeld;
+  }
+
+  /**
+   * Desktop mouse capture is for walking the world in first person only: any
+   * panel, dialogue, map or the respawn screen needs the cursor back.
+   */
+  mouseCaptureAllowed(): boolean {
+    return firstPersonView.active && !this.state.pendingRespawn && !this.transitioningArea
+      && !this.openingPanel.isOpen && !this.adminPanel.open && !this.navigator.largeMapOpen
+      && !this.inventoryPanel.open && !this.npcServiceOverlay.isOpen && !this.respawnPanel.open
+      && !this.npcDialogue.isOpen && !this.ruinsDialogue.isOpen && !this.buildingItemMenu.isOpen && !this.hotbar.spellbook.isOpen
+      && !(this.questChallengePanel?.cardOpen ?? false)
+      // Storage, workbench, furnace and every other facility panel are clicked with the mouse.
+      && this.hud.getOpenFacilityId() === null
+      && this.interiorSession.allowsWorldInteraction && !this.interiorSession.ownsOverlayInput;
+  }
+
+  /**
+   * A captured mouse button: left is the action (E), right is the selected
+   * spell. In build mode left places at the crosshair (through the action, as
+   * E does) and right leaves build mode, exactly like Cancel and Q.
+   */
+  handleMouseButton(intent: MouseButtonIntent): void {
+    if (intent === 'secondary-down' && this.buildMenu.isBuildMode) {
+      this.buildMenu.close();
+      return;
+    }
+    switch (intent) {
+      case 'primary-down':
+        this.mouseActionHeld = true;
+        // Mid-fight on the line, the action is the held reel, exactly as holding E.
+        if (this.state.fishing.session?.stage === 'fight') setReeling(this.state, true);
+        else this.onActionShortcut();
+        return;
+      case 'primary-up':
+        this.mouseActionHeld = false;
+        if (this.state.fishing.session?.stage === 'fight') setReeling(this.state, false);
+        return;
+      case 'secondary-down':
+        this.mouseMagicHeld = true;
+        if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.performMagicAttack();
+        return;
+      case 'secondary-up':
+        this.mouseMagicHeld = false;
+        return;
+      default:
+        return;
+    }
+  }
+
+  /**
+   * The browser takes the mouse back on Esc without telling the page about the
+   * key, so a lost capture while building, with nothing else claiming the
+   * cursor, is that Esc: leave build mode in the same press.
+   */
+  handleMouseCaptureChange(captured: boolean): void {
+    if (captured || !this.buildMenu.isBuildMode || mouseCursorFreed()) return;
+    if (!document.hasFocus() || !this.mouseCaptureAllowed()) return;
+    this.buildMenu.close();
+  }
+
+  private recaptureMouseForBuild(): void {
+    if (usingMouseAndKeyboard()) captureMouseNow();
   }
 
   /** Snapshot the held weapon's visual style before a hit can break it. */
   private heldStrikeVisualStyle(): StrikeStyle {
     const tool = this.state.tools.find(tool => tool.instanceId === this.state.equippedToolId);
     return tool && gameToolDefinition(this.state, tool.definitionId).kind === 'staff' ? 'magic' : 'melee';
+  }
+
+  /**
+   * Swing the held tool at nothing. A press that finds nothing it can hurt —
+   * empty air, a node the tool cannot work, a target out of reach — still
+   * plays the swing, so the button always answers with motion. Presentation
+   * only: no sim command, no cooldown, no impact effect — just a whoosh. It never cuts
+   * into a swing already playing, and a bow or rod has its own presses.
+   */
+  private whiffSwing(): void {
+    if (this.playerActionVisual && this.time.now - this.playerActionVisual.startedAt < 600) return;
+    if (this.state.tick < this.state.actionCooldownUntilTick) return;
+    if (this.state.pendingRespawn || this.state.player.hp <= 0) return;
+    if (equippedBow(this.state) || equippedRod(this.state)) return;
+    const forward = this.aimForward();
+    const facing = this.bodyFacing();
+    const direction = forward.x === 0 && forward.y === 0 ? facing : forward;
+    const reach = strikeReachPx(this.state);
+    this.playerActionVisual = { kind: this.heldStrikeVisualStyle(), startedAt: this.time.now,
+      x: this.state.player.x + direction.x * reach, y: this.state.player.y + direction.y * reach, arrowTracked: false, whiff: true };
+    this.soundEffects.play('swing-whiff');
   }
 
   /** Float a damage number and refresh the health bar for a struck raider. */
@@ -1812,6 +2016,7 @@ export class WorldScene extends Phaser.Scene {
       this.buildKey = kb.addKey(K.B);
       this.inventoryKey = kb.addKey(K.I);
       this.cameraViewKey = kb.addKey(K.V);
+      this.hotbarPageKey = kb.addKey(K.TAB, false);
       const digits = [K.ONE, K.TWO, K.THREE, K.FOUR, K.FIVE];
       this.hotbarKeys = digits.slice(0, HOTBAR_SLOTS).map((code) => kb.addKey(code));
       this.runeKeys = [K.SIX, K.SEVEN, K.EIGHT, K.NINE].map(code => kb.addKey(code));
@@ -1820,6 +2025,23 @@ export class WorldScene extends Phaser.Scene {
       this.cancelKey = kb.addKey(K.ESC);
       this.confirmKey = kb.addKey(K.ENTER);
       this.rotateKey = kb.addKey(K.R);
+      this.buildCancelKey = kb.addKey(K.Q);
+      this.undoKey = kb.addKey(K.Z);
+      // Desktop panel keys: Map, Journal, Magic (spellbook), Companions, and a snare throw.
+      this.panelKeys = [
+        [kb.addKey(K.M), this.onMapShortcut],
+        [kb.addKey(K.J), this.onJournalShortcut],
+        [kb.addKey(K.K), this.onMagicShortcut],
+        [kb.addKey(K.P), this.onCompanionsShortcut],
+        [kb.addKey(K.F), this.onSnareShortcut],
+        [kb.addKey(K.G), this.onClaimRewardShortcut],
+        [kb.addKey(K.X), this.onWandShortcut],
+      ];
+      for (const [key, handler] of this.panelKeys) key.on('down', handler);
+      // Phaser keeps its key queue until the next frame and replays all of it on
+      // every new key event, so on a slow frame one press could fire a shortcut
+      // twice (open, then close again). Clear it once this scene has read it.
+      this.input.manager.events.on(Phaser.Input.Events.MANAGER_PROCESS, this.clearProcessedKeys);
 
       // Shortcuts are event-driven so a quick tap cannot begin and end
       // between two render frames. Movement stays polled.
@@ -1829,9 +2051,12 @@ export class WorldScene extends Phaser.Scene {
       this.buildKey.on('down', this.onBuildShortcut);
       this.inventoryKey.on('down', this.onInventoryShortcut);
       this.cameraViewKey.on('down', this.onCameraViewShortcut);
+      this.hotbarPageKey.on('down', this.onHotbarPageShortcut);
       this.cancelKey.on('down', this.onCancelShortcut);
       this.confirmKey.on('down', this.onConfirmShortcut);
       this.rotateKey.on('down', this.onRotateShortcut);
+      this.buildCancelKey.on('down', this.onBuildCancelShortcut);
+      this.undoKey.on('down', this.onUndoShortcut);
       this.hotbarKeys.forEach((key, slot) => key.on('down', this.hotbarShortcutHandlers[slot]!));
       this.bareHandsKey.on('down', this.onBareHandsShortcut);
     }
@@ -1858,6 +2083,14 @@ export class WorldScene extends Phaser.Scene {
     });
     this.compassStrip?.destroy();
     this.compassStrip = new CompassStrip(parent);
+    this.questChallengePanel?.destroy();
+    this.questChallengePanel = new QuestChallengePanel(parent, this.state, {
+      begin: (id) => this.beginQuestChallenge(id),
+      retry: () => this.retryQuestChallenge(),
+      dismiss: () => { if (dismissQuestChallengeResult(this.state)) this.onCriticalChanged(); },
+    });
+    this.questChallengePanel.mountCard(parent);
+    if (this.hud) this.questChallengePanel.attachToHud(this.hud.navigationHost);
     this.searchRing?.destroy();
     this.searchRing = new SearchProgressRing(parent);
     this.firstPersonHud?.destroy();
@@ -1930,7 +2163,8 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     // Delete is deliberately not on the context button: demolishing is only
-    // ever the Delete control, never the same press that gathers.
+    // ever the Delete control (or, on desktop, E/left click while Delete mode
+    // is on — see onActionShortcut), never the same press that gathers.
     if (this.buildMenu.isBuildMode) return;
     // Elemental temples: walk-up temple actions come before the bow and the crosshair.
     if (this.nearbyUndergroundAction()) { this.performUndergroundAction(); return; }
@@ -2086,6 +2320,7 @@ export class WorldScene extends Phaser.Scene {
     // still labelled with that raider, and the two must agree.
     if (!resourceId && this.stickyTarget?.kind === 'raider' && this.state.raiders.some((raider) => raider.id === this.stickyTarget!.id)) {
       this.hud.showFeedback('Too far to shoot — move closer', false);
+      this.whiffSwing();
       return;
     }
     // A creature the player deliberately locked keeps the button, in range or
@@ -2163,6 +2398,10 @@ export class WorldScene extends Phaser.Scene {
 
     let result: CommandResult;
     let wallStruck = false;
+    // Set when the press was a swing that could not land: a node the tool
+    // cannot work, a wall it cannot dent, or nothing in reach at all.
+    let whiffed = false;
+    let emptyAir = false;
     if (bed && bedReady) {
       result = harvestGardenBed(this.state, bed.id);
       if (result.ok) {
@@ -2179,8 +2418,8 @@ export class WorldScene extends Phaser.Scene {
       result = resourceId ? gatherResource(this.state, resourceId) : gatherNearest(this.state);
       if (result.ok) {
         this.stickyTarget = { kind: 'resource', id: result.targetId ?? node.id };
-        this.soundEffects.resourceHit(node.kind);
-      }
+        this.playGatherHit(node.kind);
+      } else whiffed = result.message !== 'Not ready yet';
     } else {
       result = collectNearestGroundDrop(this.state);
       if (!result.ok && !result.targetId) {
@@ -2192,6 +2431,7 @@ export class WorldScene extends Phaser.Scene {
           result = attackFacedWall(this.state, wall.id);
           wallStruck = result.ok && result.depleted !== true;
           if (result.ok) this.onWallDamaged(wall, result.depleted === true);
+          else whiffed = result.message !== 'Not ready yet';
         } else {
           result = bed
             ? { ok: false, message: describeGardenBed(this.state, bed).message, targetId: bed.id }
@@ -2200,6 +2440,8 @@ export class WorldScene extends Phaser.Scene {
               : rowboatActionLabel(this.state)
                 ? toggleRowboat(this.state)
                 : { ...result, message: 'Move closer to a resource' };
+          emptyAir = !bed && !planter && !rowboatActionLabel(this.state);
+          whiffed = emptyAir;
         }
       }
     }
@@ -2209,14 +2451,13 @@ export class WorldScene extends Phaser.Scene {
     // play with hit/cooldown messages such as "Not ready yet" while striking.
     const blockedGather = !result.ok && result.message !== 'Not ready yet';
     const collected = result.ok && this.reportResourceCollection(inventoryBefore);
-    if (!collected && (blockedGather || (!wallStruck && !(node && !bedReady && !planterReady)))) this.hud.showFeedback(result.message, result.ok);
+    // A swing into empty air is its own answer; a toast on every such press
+    // (and every frame of a held button) would only be noise.
+    if (whiffed) this.whiffSwing();
+    if (!collected && !emptyAir && (blockedGather || (!wallStruck && !(node && !bedReady && !planterReady)))) this.hud.showFeedback(result.message, result.ok);
     if (result.ok) {
       if (result.critical) this.onCriticalChanged();
       else this.onMoved();
-      if (node && !bedReady && result.targetId) {
-        this.gatheringKind = node.kind;
-        this.gatheringUntil = this.time.now + 280;
-      }
       this.syncGroundDrops();
     }
     if (result.gatherAssistance && node) {
@@ -2257,10 +2498,46 @@ export class WorldScene extends Phaser.Scene {
    */
   private performRestorationWalkUp(): void {
     const offer = restorationWalkUp(this.state);
+    // Nell and the survivor board talk first; their last choice does the step.
+    const arrival = offer && typeof offer.action === 'object' && 'ruins' in offer.action ? ruinsArrivalStep(this.state) : null;
+    if (arrival?.id === 'nell') { this.ruinsDialogue.open(nellView(0)); return; }
+    if (arrival?.id === 'board') { this.ruinsDialogue.open(survivorBoardView(this.state)); return; }
+    if (offer?.challengeId) {
+      if (!offer.ready) { this.hud.showFeedback(offer.detail, true); return; }
+      const quest = questViews(this.state).find((view) => view.id === questIdForChallenge(offer.challengeId!));
+      this.questChallengePanel?.showIntro(offer.challengeId, quest?.reward ?? null);
+      return;
+    }
     if (!offer?.ready) { this.inventoryPanel.openTab('restoration'); return; }
     const result = this.completeRestorationAction(offer.action);
-    this.hud.showFeedback(result.message, result.ok);
+    // A clue in the ruins is something to read, not a blink.
+    this.hud.showFeedback(result.message, result.ok, arrival && result.ok ? 7000 : undefined);
     this.refreshHudNow();
+  }
+
+  private beginQuestChallenge(id: string): void {
+    const result = startQuestChallenge(this.state, id);
+    this.hud.showFeedback(result.message, result.ok);
+    if (result.ok) {
+      this.simulationVisualsDirty = true;
+      this.onCriticalChanged();
+    }
+    this.refreshHudNow();
+  }
+
+  /** "Retry from the start": back at the board, and its intro opens again. */
+  private retryQuestChallenge(): void {
+    const id = this.state.questChallenges.lastResult?.id;
+    const result = returnToQuestChallengeStart(this.state);
+    if (!result.ok) { this.hud.showFeedback(result.message, false); return; }
+    this.snapRenderPoseToState();
+    this.simulationVisualsDirty = true;
+    this.onCriticalChanged();
+    this.refreshHudNow();
+    if (id) {
+      const quest = questViews(this.state).find((view) => view.id === questIdForChallenge(id));
+      this.questChallengePanel?.showIntro(id, quest?.reward ?? null);
+    }
   }
 
   private completeRestorationAction(action: RestorationAction) {
@@ -2431,6 +2708,22 @@ export class WorldScene extends Phaser.Scene {
     });
   }
 
+  /** Said on arriving in Elaris while Nell is still waiting to be found. */
+  private ruinsArrivalLine(): string | null {
+    return this.state.currentArea.key === '0,0' && ruinsArrivalStep(this.state)?.id === 'nell'
+      ? `${areaDisplayName(this.state)}. A survivor is waiting inside the west gate, X 64, Y 84.` : null;
+  }
+
+  private performRuinsChoice(choiceId: string): void {
+    if (choiceId.startsWith('nell-page-')) { this.ruinsDialogue.update(nellView(Number(choiceId.slice('nell-page-'.length)))); return; }
+    this.ruinsDialogue.close();
+    if (choiceId !== NELL_FINISH && choiceId !== BOARD_CLOSE && !choiceId.startsWith(BOARD_PIN_PREFIX)) return;
+    const result = this.completeRestorationAction({ ruins: this.state.ruinsArrival.step });
+    if (result.ok && choiceId.startsWith(BOARD_PIN_PREFIX)) pinQuest(choiceId.slice(BOARD_PIN_PREFIX.length));
+    this.hud.showFeedback(result.message, result.ok, result.ok ? 7000 : undefined);
+    this.refreshHudNow();
+  }
+
   private closeNpcDialogue(): void {
     if (this.interiorSession.mode.kind !== 'dialogue') return;
     this.npcDialogue.close();
@@ -2471,7 +2764,7 @@ export class WorldScene extends Phaser.Scene {
       this.spawnFloatingText(result.x!, result.y!, `−${result.damage}${result.killed ? ' · Down!' : ''}`);
       if (result.killed) this.simulationVisualsDirty = true;
       this.onCriticalChanged();
-    }
+    } else this.whiffSwing();
     if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, result.ok);
     this.refreshHudNow();
   }
@@ -2581,6 +2874,7 @@ export class WorldScene extends Phaser.Scene {
           : nearestCreatureInRange(this.state, strikeReachPx(this.state)) !== null;
         if (inReach) this.hud.showFeedback(swing.message, true);
         else if (result.message !== NO_SHOT_CREATURE_MESSAGE) this.hud.showFeedback(result.message, true);
+        this.whiffSwing();
         return;
       }
     }
@@ -2592,7 +2886,10 @@ export class WorldScene extends Phaser.Scene {
       || this.buildMenu.isBuildMode || this.interiorSession.ownsOverlayInput
       || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
     const range = boltBalance(this.state).rangePx;
-    const aim = this.projectileAim(range, selectedMagic(this.state) === 'fireball' ? 'fireball' : 'lightning',
+    const spell = castingMagic(this.state);
+    // Read before the cast: a wand's last charge takes it off the belt.
+    const masterwork = masterworkFor(spell, drawnWand(this.state)?.modifiers ?? comboModifiers(this.state, spell as PacketSpell));
+    const aim = this.projectileAim(range, spell === 'fireball' ? 'fireball' : 'lightning',
       (forward, pitch, selected) => autoTargetLightningAim(this.state, forward, pitch, selected));
     const result = castSelectedMagic(this.state, aim.direction, aim.pitchDegrees, aim.lock);
     if (!result.ok) {
@@ -2600,6 +2897,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     this.playerActionVisual = { kind: 'magic', startedAt: this.time.now,
+      castColor: masterwork ? MASTERWORKS[masterwork].color : spell === 'gale' ? CAST_COLORS.gale : spellTint(this.state, spell, CAST_COLORS[spell]),
       x: this.state.player.x + aim.direction.x * range,
       y: this.state.player.y + aim.direction.y * range, arrowTracked: true };
     this.onCriticalChanged();
@@ -2835,7 +3133,7 @@ export class WorldScene extends Phaser.Scene {
     if (result.ok) {
       this.buildMode.syncPlaced();
       this.syncGroundDrops();
-      if (critical) this.onCriticalChanged();
+      if (critical || result.critical) this.onCriticalChanged();
       else this.onMoved();
     }
     this.refreshHudNow();
@@ -2924,7 +3222,9 @@ export class WorldScene extends Phaser.Scene {
     const elarisHadFallen = this.state.restoration.fallenAtTick !== null;
     if (reconcileQuestProgress(this.state)) {
       if (!elarisHadFallen && this.state.restoration.fallenAtTick !== null) {
-        this.hud.showFeedback('Elaris has fallen. The Ward flared, the Hollow forced the north gate, and the residents scattered.', false, 7000);
+        this.hud.showFeedback(this.state.currentArea.key === '0,0'
+          ? 'Elaris has fallen. The Ward flared and the Hollow broke in. Nell is waiting inside the west gate, X 64, Y 84.'
+          : 'Smoke is rising over Elaris. Go back and see what happened: Nell is waiting inside the west gate.', false, 7000);
       }
       if (openingStatus !== this.state.onboarding.status || wildCount !== this.state.wildCreatures.length) this.syncWildCreatures();
       for (const node of this.state.resourceNodes) {
@@ -3150,7 +3450,7 @@ export class WorldScene extends Phaser.Scene {
       && this.stickyTarget?.kind !== 'creature' && this.stickyTarget?.kind !== 'raider' && this.stickyTarget?.kind !== 'resource') {
       const worksite = nearbyRestorationWorksite(this.state)!;
       const offer = restorationWalkUp(this.state);
-      this.hud.setContextActionOverride(offer?.ready ? offer.label : 'Rebuild Elaris',
+      this.hud.setContextActionOverride(offer?.ready || offer?.challengeId ? offer.label : 'Rebuild Elaris',
         offer ? `${offer.detail} · E` : `${worksite.label} · E`);
       this.presentationTarget = { kind: 'restoration', id: 'resident-worksite', x: (worksite.tileX + .5) * TILE_SIZE, y: (worksite.tileY + .5) * TILE_SIZE, label: worksite.label };
       return;
@@ -3360,8 +3660,20 @@ export class WorldScene extends Phaser.Scene {
     return screenToCameraWorldIntent(intent, yaw);
   }
 
+  private playGatherHit(kind: ResourceNodeState['kind']): void {
+    this.playerActionVisual = null;
+    this.gatheringKind = kind;
+    this.gatheringUntil = this.time.now + 280;
+    this.soundEffects.resourceHit(kind);
+  }
+
+  private barrierAim() {
+    const forward = firstPersonView.active ? this.aimForward() : this.bodyFacing();
+    return { ...forward, minDot: Math.cos(CROSSHAIR_CONE_DEGREES * Math.PI / 180) };
+  }
+
   private nearbyUndergroundAction() {
-    return nearbyDungeonInteraction(this.state) ?? nearbyTempleInteraction(this.state);
+    return nearbyDungeonInteraction(this.state) ?? nearbyTempleInteraction(this.state, this.barrierAim());
   }
 
   private performUndergroundAction(): void {
@@ -3369,8 +3681,15 @@ export class WorldScene extends Phaser.Scene {
     const areaBefore = this.state.currentArea.key;
     const action = nearbyDungeonInteraction(this.state);
     const inventoryBefore = action?.kind === 'treasure' ? { ...this.state.inventory } : null;
-    const result = action
-      ? performDungeonInteraction(this.state) : performTempleInteraction(this.state);
+    const templeResult = action ? null : performTempleInteraction(this.state, this.barrierAim());
+    const result = templeResult ?? performDungeonInteraction(this.state);
+    const hit = templeResult?.barrierHit;
+    if (hit) {
+      this.playGatherHit(hit.material);
+      this.heldBarrierId = hit.done ? null : hit.id;
+    } else if (result.message !== 'Not ready yet') {
+      this.heldBarrierId = null;
+    }
     this.hud.showFeedback(result.message, result.ok, action?.kind === 'evidence' && result.ok ? 10_000 : undefined);
     if (result.ok) {
       if (inventoryBefore) {
@@ -3408,7 +3727,7 @@ export class WorldScene extends Phaser.Scene {
     this.hud.closeFacility();
     this.onTransitionStarted();
     this.rebuildAreaWorld();
-    this.hud.showFeedback(areaDisplayName(this.state), true);
+    this.hud.showFeedback(this.ruinsArrivalLine() ?? areaDisplayName(this.state), true, this.ruinsArrivalLine() ? 6000 : undefined);
     if (this.transitionSaveTimer !== null) clearTimeout(this.transitionSaveTimer);
     this.transitionSaveTimer = setTimeout(() => {
       this.transitionSaveTimer = null;
@@ -3548,9 +3867,53 @@ export class WorldScene extends Phaser.Scene {
 
   private onCraftShortcut = (): void => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggleTab('craft'); };
   private onBuildShortcut = (): void => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggleTab('build'); };
+  private panelKeys: [Phaser.Input.Keyboard.Key, () => void][] = [];
+  private readonly clearProcessedKeys = (): void => {
+    // `queue` is internal to Phaser's KeyboardManager (cleared by its postUpdate).
+    const keyboard = this.input.manager.keyboard as unknown as { queue: KeyboardEvent[] } | null;
+    if (keyboard) keyboard.queue = [];
+  };
+  private openMenuShortcut(tab: MenuTabId): void {
+    if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggleTab(tab);
+  }
+  private readonly onJournalShortcut = (): void => this.openMenuShortcut('quests');
+  /** G collects the reward on the quest banner, so a captured mouse never needs to click it. */
+  private readonly onClaimRewardShortcut = (): void => {
+    if (!this.state.pendingRespawn) this.hud.claimShownQuestReward();
+  };
+  /** X draws the next wand, then puts it away. */
+  private readonly onWandShortcut = (): void => {
+    if (!this.state.pendingRespawn && !this.interiorSession.ownsOverlayInput && this.interiorSession.allowsWorldInteraction) this.hotbar.cycleWand();
+  };
+  private readonly onMagicShortcut = (): void => this.openMenuShortcut('magic');
+  private readonly onCompanionsShortcut = (): void => this.openMenuShortcut('creatures');
+  private onMapShortcut = (): void => {
+    if (!this.state.pendingRespawn && !this.openingPanel.isOpen && this.interiorSession.allowsWorldInteraction) this.navigator.toggleWorldMap();
+  };
+  /** F throws a snare: the one on the hotbar if any, else the first one carried. */
+  private onSnareShortcut = (): void => {
+    if (this.state.pendingRespawn || !this.interiorSession.allowsWorldInteraction || this.interiorSession.ownsOverlayInput) return;
+    const snares = ['taming-snare', 'reinforced-snare'] as const satisfies readonly ResourceId[];
+    const carried = snares.filter(snare => (this.state.inventory[snare] ?? 0) > 0);
+    const pick = carried.find(snare => this.hotbar.isItemAssigned(snare)) ?? carried[0];
+    if (pick) this.performHotbarItem(pick);
+    else this.hud.showFeedback('No snare carried · craft one in Make', false);
+  };
   private onInventoryShortcut = (): void => { if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggle(); };
   /** V swaps first and third person; it is presentation only, so it works anywhere. */
   private onCameraViewShortcut = (): void => { firstPersonView.toggleThirdPerson(); };
+  /**
+   * Tab swaps the hotbar between tools and magic. Bound without capture so Tab
+   * still walks focus through menus, dialogs and text fields; it acts (and
+   * only then eats the browser's focus move) when focus is outside those.
+   */
+  private onHotbarPageShortcut = (_key: Phaser.Input.Keyboard.Key, event?: KeyboardEvent): void => {
+    if (this.state.pendingRespawn || this.interiorSession.ownsOverlayInput || !this.interiorSession.allowsWorldInteraction) return;
+    const focused = document.activeElement;
+    if (isTypingTarget(focused) || focused?.closest('[aria-modal="true"], dialog')) return;
+    event?.preventDefault();
+    this.hotbar.togglePage();
+  };
   private onConfirmShortcut = (): void => {
     if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction && this.buildMode.placing) this.buildMode.confirm(!firstPersonView.active);
   };
@@ -3558,6 +3921,12 @@ export class WorldScene extends Phaser.Scene {
     if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction && this.buildMode.placing) {
       this.buildMode.toggleRotation();
     }
+  };
+  private onUndoShortcut = (): void => {
+    if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction && this.buildMode.placing) this.buildMode.undoLastPlacement();
+  };
+  private onBuildCancelShortcut = (): void => {
+    if (this.buildMenu.isBuildMode && !this.interiorSession.ownsOverlayInput) this.buildMenu.close();
   };
   private onCancelShortcut = (): void => {
     if (this.openingPanel.isOpen) { this.openingPanel.close(); return; }
@@ -3588,6 +3957,8 @@ export class WorldScene extends Phaser.Scene {
     this.firstPersonHud = null;
     this.compassStrip?.destroy();
     this.compassStrip = null;
+    this.questChallengePanel?.destroy();
+    this.questChallengePanel = null;
     this.searchRing?.destroy();
     this.searchRing = null;
     firstPersonView.active = false;
@@ -3614,14 +3985,20 @@ export class WorldScene extends Phaser.Scene {
     this.areaSplash?.remove();
     this.areaSplash = null;
     this.actionKey?.off('down', this.onActionShortcut);
+    for (const [key, handler] of this.panelKeys) key.off('down', handler);
+    this.panelKeys = [];
+    this.input.manager?.events.off(Phaser.Input.Events.MANAGER_PROCESS, this.clearProcessedKeys);
     this.jumpKey?.off('down', this.onJumpShortcut);
     this.craftKey?.off('down', this.onCraftShortcut);
     this.buildKey?.off('down', this.onBuildShortcut);
     this.inventoryKey?.off('down', this.onInventoryShortcut);
     this.cameraViewKey?.off('down', this.onCameraViewShortcut);
+    this.hotbarPageKey?.off('down', this.onHotbarPageShortcut);
     this.cancelKey?.off('down', this.onCancelShortcut);
     this.confirmKey?.off('down', this.onConfirmShortcut);
     this.rotateKey?.off('down', this.onRotateShortcut);
+    this.buildCancelKey?.off('down', this.onBuildCancelShortcut);
+    this.undoKey?.off('down', this.onUndoShortcut);
     this.bareHandsKey?.off('down', this.onBareHandsShortcut);
     // A restart triggered from a DOM button (Admin's Reset Game) can reach
     // shutdown after the camera manager is already down; the throw used to abort
@@ -3642,6 +4019,7 @@ export class WorldScene extends Phaser.Scene {
     this.fishingPanel.destroy();
     this.npcServiceOverlay.destroy();
     this.npcDialogue.destroy();
+    this.ruinsDialogue.destroy();
     this.npcBark.destroy();
     this.adminPanel.destroy();
     this.resourceNodesById.clear();

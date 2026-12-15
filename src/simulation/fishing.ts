@@ -18,7 +18,7 @@ import { gameToolDefinition } from '../config/balance';
 import { fishDefinition, fishForWater, type FishPattern } from '../content/fish';
 import { coordinateHash } from './biomes';
 import { foldedRoll } from './blueprintFinds';
-import { addGroundDrop, equippedTool, tryAddResource, type CommandResult } from './gameplayCommands';
+import { addGroundDrop, equippedTool, repairBrokenToolOnUse, tryAddResource, type CommandResult } from './gameplayCommands';
 import { terrainAtWithBuildings } from './landscape';
 import type { FishId, FishingSession, GameState, ToolInstance } from './state';
 
@@ -153,7 +153,6 @@ function fishingBlockedReason(state: GameState): string | null {
   if (state.pendingRespawn) return 'Not now';
   const rod = equippedRod(state);
   if (!rod) return 'Equip a rod to fish';
-  if (rod.durability <= 0) return 'Your rod needs repairing';
   return null;
 }
 
@@ -162,6 +161,10 @@ export function castLine(state: GameState, aimX: number, aimY: number): CommandR
   if (state.fishing.session) return { ok: false, message: 'Your line is already out' };
   const blocked = fishingBlockedReason(state);
   if (blocked) return { ok: false, message: blocked };
+  // A broken rod is mended from the bag when it can be, and the cast waits for
+  // the next tap; otherwise the answer lists what the repair still needs.
+  const rodRepair = repairBrokenToolOnUse(state, equippedRod(state)!);
+  if (rodRepair) return rodRepair;
   if (!Number.isFinite(aimX) || !Number.isFinite(aimY)) return { ok: false, message: 'Aim at the water' };
   const target = castTarget(state, Math.round(aimX), Math.round(aimY));
   if (!target) return { ok: false, message: 'Face the water to cast' };

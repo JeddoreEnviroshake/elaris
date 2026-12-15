@@ -15,6 +15,11 @@ import { CREATURE_DEFINITIONS, creatureDefinition, type CreatureDefinition } fro
 import { DRIFTER_OPEN_TICKS, DRIFTER_WINDUP_TICKS, RAIDER_DEFINITIONS, raiderDefinition, type RaiderDefinition } from '../content/raiders';
 import { FISH_DEFINITIONS, FISH_IDS } from '../content/fish';
 import { createDefaultSpellBalance } from '../content/spells';
+import { createDefaultEquipmentBalance } from '../content/equipment';
+import { createDefaultGlyphBalance } from '../content/glyphs';
+import { createDefaultModifierBalance } from '../content/spellModifiers';
+import { createDefaultMasterworkBalance } from '../content/masterworks';
+import { createDefaultWandBalance } from '../content/wands';
 import { TOWN_SUPPLY_DEFINITIONS, TOWN_SUPPLY_IDS } from '../content/townSupplies';
 import { ELARIS_CAMERA_DEFAULT_TENTHS } from '../three/cameraControls';
 import {
@@ -830,7 +835,7 @@ export function createDefaultGameBalance(): GameBalanceState {
       startingStamina: 100,
       startingMana: 30,
       startingAttributePoints: 0,
-      hpRegenBaseHundredths: 0,
+      hpRegenBaseHundredths: HEALTH_TRICKLE_HUNDREDTHS,
       staminaRegenBaseHundredths: 5 * 100,
       manaRegenBaseHundredths: 2 * 100,
       walkSpeed: PLAYER_SPEED_PX_PER_S,
@@ -876,6 +881,11 @@ export function createDefaultGameBalance(): GameBalanceState {
       damageByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 1])) as Record<StrikeTarget, number>,
       damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number> },
     spells: createDefaultSpellBalance(),
+    equipment: createDefaultEquipmentBalance(),
+    glyphs: createDefaultGlyphBalance(),
+    modifiers: createDefaultModifierBalance(),
+    masterworks: createDefaultMasterworkBalance(),
+    wands: createDefaultWandBalance(),
     objects: structuredClone(RESOURCE_BALANCE),
     tools,
     raiders: Object.fromEntries(RAIDER_DEFINITIONS.map((definition) => [definition.kindId, {
@@ -966,6 +976,17 @@ export const OUTLANDS_BALANCE: Readonly<EditableOutlandsBalance> = {
 };
 
 /** Translate the old default timing in saved and published balance values. */
+/**
+ * The small out-of-combat health trickle (0.5 HP/s) that replaced the retired
+ * Health Regeneration attribute. Combat and the 10 s after any hit pause it.
+ */
+export const HEALTH_TRICKLE_HUNDREDTHS = 50;
+
+/** Balance published or saved before the trickle had no base health regen at all. */
+export function upgradeHealthTrickle(defaults: GameBalanceState['characterDefaults']): void {
+  if (defaults.hpRegenBaseHundredths === 0) defaults.hpRegenBaseHundredths = HEALTH_TRICKLE_HUNDREDTHS;
+}
+
 export function upgradeDrifterTiming(drifter: GameBalanceState['raiders']['drifter']): void {
   if (drifter.windupTicks === 30 && drifter.attackCooldownTicks > DRIFTER_WINDUP_TICKS) {
     drifter.windupTicks = DRIFTER_WINDUP_TICKS;

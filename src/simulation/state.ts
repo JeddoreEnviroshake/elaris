@@ -5,6 +5,8 @@ import type { AreaTier } from '../config/areaGates';
 import { WORLD_PX } from '../config/platform';
 import type { NpcId } from '../content/npcs';
 import type { AreaSpellId } from '../content/spells';
+import type { EquipmentBalance } from '../content/equipment';
+import type { GlyphBalance } from '../content/glyphs';
 import { blueprintsGrantedAtLevel } from '../content/blueprintGates';
 import { fishRecord } from '../content/fish';
 import { townSupplyRecord, type TownSupplyId } from '../content/townSupplies';
@@ -1064,6 +1066,16 @@ export interface GameBalanceState {
   };
   /** Every spell other than Bolt (which keeps `lightning` above). */
   spells: EditableSpellBalance;
+  /** Every equipment piece's bonuses (and crafted pieces' costs), keyed by definition id. */
+  equipment: EquipmentBalance;
+  /** Glyph and echo numbers plus glyph costs. */
+  glyphs: GlyphBalance;
+  /** Every core spell modifier's numbers and the MP it adds (spell-modifiers-plan.md). */
+  modifiers: import('../content/spellModifiers').ModifierBalance;
+  /** Each Masterwork's bonus (content/masterworks.ts). */
+  masterworks: import('../content/masterworks').MasterworkBalance;
+  /** Wand charges and how often wands turn up (content/wands.ts). */
+  wands: import('../content/wands').WandBalance;
   objects: Record<ResourceNodeKind, EditableResourceBalance>;
   tools: Record<ToolDefinitionId, EditableToolBalance>;
   raiders: Record<RaiderKindId, EditableRaiderBalance>;
@@ -1255,6 +1267,8 @@ export interface ToolInstance {
   powerRank: number;
   speedRank: number;
   durabilityRank: number;
+  /** Bows only: Isolde's Draw ranks, each adding arrow damage. Absent means 0. */
+  drawRank?: number;
 }
 
 export type BuildingDefinitionId =
@@ -1279,7 +1293,9 @@ export type BuildingDefinitionId =
   | 'stone-yard' | 'cart-dock'
   | 'warehouse' | 'logistics-hub'
   // Defence facilities, used by the danger-minute raid.
-  | 'war-table' | 'turret';
+  | 'war-table' | 'turret'
+  // A spell target that never falls (practiceDummies.ts).
+  | 'practice-dummy';
 
 export type ProcessingRecipeId = 'iron-ingot';
 
@@ -1494,12 +1510,13 @@ export interface BlueprintProgress {
  * The single serializable authoritative game state. Resource HP, inventory,
  * tools, and cooldowns live here so gathering is deterministic and reload-safe.
  */
-/** One spell's mastery: uses toward the next rank, and the path chosen at each rank reached. */
+/** One spell's mastery: uses toward the next rank, and the modifiers slotted in it. */
 export interface SpellMasteryState {
   uses: number;
+  /** Retired mastery paths (spell-modifiers-plan.md): always empty since save 150. */
   paths: number[];
-  /** Socketed glyphs, at most one per rank-up (Phase 3b). */
-  glyphs?: import('../content/glyphs').GlyphId[];
+  /** Slotted modifiers, at most one per rank (spell-modifiers-plan.md, Phase 3). */
+  modifiers?: import('../content/spellModifiers').SpellModifierId[];
   /** Signature tint for the spell's rings and arcs; absent is the spell's own colour. */
   tint?: import('../content/glyphs').SignatureTintId;
   /** The player's own name for the spell; absent is its book name. */
@@ -1597,6 +1614,10 @@ export interface GameState {
   commissions: CommissionsState;
   /** Rod fishing: the cast counter, any active session and the fish journal. */
   fishing: FishingState;
+  /** Timed quest challenges: the one running, those won, and the last result card. */
+  questChallenges: import('./questChallenges').QuestChallengeState;
+  /** The first walk through the Ruins of Elaris (simulation/ruinsArrival.ts). */
+  ruinsArrival: import('./ruinsArrival').RuinsArrivalState;
   /** Single fixed-point Phase 1 currency. One integer unit is one coin. */
   coins: number;
   /** Lifetime units sold, used by economy objectives and diagnostics. */
@@ -1653,6 +1674,16 @@ export interface GameState {
   spellMastery: Partial<Record<import('./magicStatus').MagicAbility, SpellMasteryState>>;
   /** Crafted glyphs not socketed into any spell, by glyph (Phase 3b). */
   glyphStash: Partial<Record<import('../content/glyphs').GlyphId, number>>;
+  /** Modifiers learned for good, in SPELL_MODIFIER_IDS order (spell-modifiers-plan.md). */
+  learnedModifiers: import('../content/spellModifiers').SpellModifierId[];
+  /** Every combo cast, and the Masterworks found (grimoire.ts). */
+  grimoire: import('./grimoire').GrimoireState;
+  /** The wand belt, at most MAX_WANDS, oldest first (wands.ts). */
+  wands: import('../content/wands').SpellWand[];
+  /** The wand in hand; null casts the selected rune. */
+  drawnWandId: string | null;
+  /** Wands ever found; decides what the next one holds. */
+  wandsFound: number;
   /** Burns, stuns and ground spells mid-telegraph in the current area; null before the first area spell. */
   spellField: import('./spellStatus').SpellFieldState | null;
   /** Per-player temple progress and Lyra's temple chapter (durable). */
@@ -1704,6 +1735,8 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     codex: { resources: [], creatures: [] },
     onboarding: createOpeningChapter(seed),
     restoration: createRestorationState(),
+    questChallenges: { active: null, won: [], lastResult: null },
+    ruinsArrival: { step: 0 },
     civic: createCivicProgressState(),
     townServices: createTownServicesState(),
     seed,
@@ -1780,6 +1813,11 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     equippedMagic: [],
     spellMastery: {},
     glyphStash: {},
+    learnedModifiers: [],
+    grimoire: { combos: {}, masterworks: [] },
+    wands: [],
+    drawnWandId: null,
+    wandsFound: 0,
     spellField: null,
     elementalTemples: createElementalTempleState(),
     templeInstance: null,

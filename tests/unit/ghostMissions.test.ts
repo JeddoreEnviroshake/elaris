@@ -83,6 +83,7 @@ describe('personal missions from the ghosts in Elaris', () => {
       expect(marker.failed).toBe(false); expect(marker.mapAreaKey).toBe(step.target.areaKey);
       expect(restorationWaypoints(state)).toContainEqual(step.target);
       if (step.challenge) state.questProgress.companionWins.tuftle += 1;
+      if (step.trial) state.questChallenges.won.push(step.trial);
       if (step.id === 'return') completeCivic(state, chapter.buildingId);
       if (step.conversation) {
         const dialogue = new NpcDialogueController(); const view = dialogue.start(state, chapter.npcId);

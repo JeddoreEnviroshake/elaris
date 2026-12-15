@@ -214,6 +214,15 @@ export function createConstructionModel(id:BuildingDefinitionId,active=false):TH
     if(hub)for(const side of [-1,1])for(const end of [-1,1]) {
       box([x+side*.67,.32,z+end*.67],[.15,.43,.15],C.wood);s.sphere([x+side*.67,.56,z+end*.67],[.08,.08,.08],0x94b6a0);
     }
+  } else if(id==='practice-dummy') {
+    // A straw-wrapped post on a stone foot, with a crossbar for arms and a sack head.
+    box([0,.06,0],[.62,.12,.62],0x899486);
+    s.add(new THREE.CylinderGeometry(.07,.09,1.70,8),C.wood,[0,.92,0]);
+    s.add(new THREE.CylinderGeometry(.23,.20,.78,10),0xc9b273,[0,1.06,0]);
+    for(let i=0;i<4;i++)s.ring([0,.74+i*.2,0],.235,.018,i%2?0x8b5a3c:C.cream);
+    box([0,1.34,0],[.92,.08,.08],C.wood);
+    s.sphere([0,1.66,0],[.2,.21,.19],0xd8c79a);
+    box([0,1.68,.18],[.16,.03,.02],0x5a4632);
   } else if(id==='turret') {
     s.boards([0,.14,0],.82,.82,4,C.wood,.20);
     s.add(new THREE.CylinderGeometry(.27,.35,.24,10),C.stone,[0,.35,0]);

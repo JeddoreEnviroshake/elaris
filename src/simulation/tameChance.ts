@@ -42,6 +42,7 @@ import { reconcileResourceStacks } from './inventoryStacks';
 import { activeSnare } from './supplyCrafting';
 import type { CommandResult } from './gameplayCommands';
 import type { GameState, ResourceId, WildCreatureState } from './state';
+import { spendSpellMark } from './spellStatus';
 
 export type TameChancePartId = 'base' | 'hp' | 'stagger' | 'fed' | 'unnoticed' | 'pity' | 'luck';
 
@@ -62,7 +63,7 @@ export interface TameThrowResult extends CommandResult {
 }
 
 export const TAME_PART_LABELS: Readonly<Record<TameChancePartId, string>> = {
-  base: 'Base', hp: 'Worn down', stagger: 'Staggered', fed: 'Fed', unnoticed: 'Unnoticed', pity: 'Persistence', luck: 'Luck',
+  base: 'Base', hp: 'Worn down', stagger: 'Staggered', fed: 'Fed', unnoticed: 'Unnoticed', pity: 'Persistence', luck: 'Gear',
 };
 
 export function isStaggered(state: GameState, wild: WildCreatureState): boolean {
@@ -114,10 +115,11 @@ export function tameChance(state: GameState, wild: WildCreatureState, snareItemI
  * cannot be skipped by a damage source that forgot about it. A hit also ends a
  * meal — food is not worth standing still for while being struck.
  */
-export function damageWildCreature(state: GameState, wild: WildCreatureState, damage: number): { staggered: boolean } {
+export function damageWildCreature(state: GameState, wild: WildCreatureState, damage: number, spendsMark = true): { staggered: boolean } {
   const boss = dungeonBossFor(state.currentArea.key, wild.id);
   if (boss && !inDungeonBossArena(boss, state.player.y)) return { staggered: false };
-  wild.hp = Math.max(0, wild.hp - damage);
+  // A spell Mark makes the next hit from any source land harder (spellStatus.ts).
+  wild.hp = Math.max(0, wild.hp - (spendsMark ? spendSpellMark(state, 'creature', wild.id, damage) : damage));
   if (wild.eatingUntilTick) wild.eatingUntilTick = 0;
   if (boss || wild.hp === 0 || wild.staggerSpent) return { staggered: false };
   if (wild.hp * 10_000 > wild.maxHp * TAME_STAGGER_HP_BPS) return { staggered: false };

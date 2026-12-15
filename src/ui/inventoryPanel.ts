@@ -12,6 +12,7 @@ import { createUiIcon, setUiIcon, type UiIconName } from './icons';
 import { characterPortrait } from './portraits';
 import { createGraphicsControl } from './graphicsControl';
 import { createSoundControl } from './soundControl';
+import { setKeyHint } from './inputModality';
 
 export interface InventoryPanelActions extends EquipmentPanelActions {
   /** A tool cell was tapped; equipping stays explicit. */
@@ -43,7 +44,7 @@ export interface InventoryPanelActions extends EquipmentPanelActions {
   onSaveNow?: () => Promise<string>;
 }
 
-export type MenuTabId = 'settings' | 'codex' | 'bag' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration' | 'magic';
+export type MenuTabId = 'settings' | 'codex' | 'bag' | 'equipment' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration' | 'magic' | 'grimoire';
 
 interface MenuTab {
   label:string;
@@ -53,18 +54,52 @@ interface MenuTab {
   onActivate: (() => void) | undefined;
 }
 
-const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'build', 'blueprints', 'magic', 'quests', 'restoration', 'creatures', 'codex', 'character', 'shelter', 'paddock', 'supply-run', 'garden', 'settings'];
 const TAB_ART:Record<MenuTabId,{icon:UiIconName;description:string}>={
-  settings:{icon:'gear',description:'Graphics & device preferences'},
+  settings:{icon:'gear',description:'Save, sound & graphics'},
   codex:{icon:'quest',description:'Discoveries, uses & creature foods'},
   restoration:{icon:'shelter',description:'Bring the people of Elaris home'},
-  magic:{icon:'staff',description:'Spells, ranks, paths & glyphs'},
-  bag:{icon:'bag',description:'Equipment & supplies'},craft:{icon:'craft',description:'Tools, equipment & supplies'},build:{icon:'build',description:'Structures, furniture & workstations'},
+  magic:{icon:'staff',description:'Spells, ranks & modifiers'},
+  grimoire:{icon:'quest',description:'Masterworks & every combo you have cast'},
+  bag:{icon:'bag',description:'Equipment & supplies'},equipment:{icon:'crest',description:'Wear, compare & craft gear'},craft:{icon:'craft',description:'Tools, equipment & supplies'},build:{icon:'build',description:'Structures, furniture & workstations'},
   blueprints:{icon:'blueprint',description:'Your collected knowledge'},quests:{icon:'quest',description:'Stories worth following'},
   creatures:{icon:'creature',description:'Wild hearts, shared paths'},character:{icon:'character',description:'Grow into your journey'},
   shelter:{icon:'shelter',description:'A place to weather the fog'},paddock:{icon:'creature',description:'A home for your companions'},
   'supply-run':{icon:'compass',description:'Beyond the town gates'},garden:{icon:'garden',description:'A little care takes root'},
 };
+export type MenuGroupId = 'bag' | 'make' | 'magic' | 'journal' | 'companions' | 'settings';
+
+interface MenuGroup {
+  id: MenuGroupId;
+  label: string;
+  icon: UiIconName;
+  description: string;
+  /** Sections in the order their sub-tabs appear; the first is the default. */
+  sections: readonly MenuTabId[];
+}
+
+/**
+ * The sidebar shows six groups instead of fifteen tabs. A group with more
+ * than one section shows its sections as a row of sub-tabs above the page.
+ */
+export const MENU_GROUPS: readonly MenuGroup[] = [
+  { id: 'bag', label: 'Bag', icon: 'bag', description: 'Items, gear & stats', sections: ['bag', 'equipment', 'character'] },
+  { id: 'make', label: 'Make', icon: 'craft', description: 'Craft, build & blueprints', sections: ['craft', 'build', 'blueprints'] },
+  { id: 'magic', label: 'Magic', icon: 'staff', description: 'Spells, ranks & modifiers', sections: ['magic', 'grimoire'] },
+  { id: 'journal', label: 'Journal', icon: 'quest', description: 'Quests, Elaris & discoveries', sections: ['quests', 'restoration', 'codex', 'shelter', 'supply-run', 'garden'] },
+  { id: 'companions', label: 'Companions', icon: 'creature', description: 'Creatures & paddock', sections: ['creatures', 'paddock'] },
+  { id: 'settings', label: 'Settings', icon: 'gear', description: 'Save, sound & graphics', sections: ['settings'] },
+];
+
+const GROUP_OF = new Map<MenuTabId, MenuGroup>(MENU_GROUPS.flatMap((group) => group.sections.map((section) => [section, group] as const)));
+
+/** Sub-tab labels that would otherwise repeat their group's name. */
+const SECTION_LABELS: Partial<Record<MenuTabId, string>> = { bag: 'Items', magic: 'Spells' };
+
+interface MenuGroupView {
+  button: HTMLButtonElement;
+  badge: HTMLSpanElement;
+}
+
 const RESOURCE_ART:Partial<Record<ResourceId,UiIconName>>={wood:'wood',stone:'stone',fiber:'fiber',berry:'berry',
   'iron-ore':'ore','iron-ingot':'ingot',arrow:'arrow','taming-snare':'snare','reinforced-snare':'snare','cloth-mask':'mask',
   'draft-parchment':'blueprint'};
@@ -85,6 +120,50 @@ function paintBadge(badge: HTMLSpanElement, count: number): void {
   badge.textContent = count > 9 ? '9+' : String(count);
 }
 
+/** Desktop controls, listed in Settings. Keep in step with WorldScene.setupInput and three/mouseLook.ts. */
+export const KEYBOARD_REFERENCE: readonly (readonly [string, string])[] = [
+  ['Click the world', 'Capture the mouse to look around · Esc lets go'],
+  ['Left click', 'Act, like E (hold to keep going)'],
+  ['Right click', 'Cast the selected spell'],
+  ['Middle click', 'Lock onto what is under the crosshair'],
+  ['Hold Alt', 'Free the cursor to click the screen · let go to look again'],
+  ['Scroll wheel', 'Zoom · out of first person into third, back in to return'],
+  ['W A S D / arrows', 'Move · Shift toggles sprint · Space jumps'],
+  ['E', 'Act on what is ahead'],
+  ['1–5 · 0', 'Hotbar slots · bare hands'],
+  ['6–9', 'Spell runes'],
+  ['X', 'Draw the next wand · after the last one, put it away'],
+  ['Tab', 'Switch the hotbar between tools and magic'],
+  ['F', 'Throw a snare'],
+  ['G', 'Collect a finished quest\u2019s reward'],
+  ['V', 'Switch first / third person'],
+  ['I · C · B', 'Bag · Make'],
+  ['M', 'World map'],
+  ['J', 'Journal'],
+  ['K', 'Magic'],
+  ['P', 'Companions'],
+  ['Left click · R · Z', 'Building: place at the crosshair · rotate · undo'],
+  ['Q · Right click · Esc', 'Building: leave build mode'],
+];
+
+function keyboardReference(): HTMLElement[] {
+  const heading = document.createElement('h2');
+  heading.textContent = 'Keyboard & mouse';
+  const list = document.createElement('dl');
+  list.dataset.keyboardReference = '';
+  Object.assign(list.style, { display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 14px', maxWidth: '520px', margin: '0' });
+  for (const [keys, action] of KEYBOARD_REFERENCE) {
+    const term = document.createElement('dt');
+    term.textContent = keys;
+    Object.assign(term.style, { fontWeight: '700', whiteSpace: 'nowrap' });
+    const detail = document.createElement('dd');
+    detail.textContent = action;
+    detail.style.margin = '0';
+    list.append(term, detail);
+  }
+  return [heading, list];
+}
+
 /**
  * Shared gameplay menu: a Menu toggle plus a centered, tabbed panel whose Bag
  * tab contains the slot grid mirroring the
@@ -103,6 +182,12 @@ export class InventoryPanel {
   private readonly tabs: HTMLDivElement;
   private readonly bagContent: HTMLDivElement;
   private readonly tabViews = new Map<MenuTabId, MenuTab>();
+  private readonly groupViews = new Map<MenuGroupId, MenuGroupView>();
+  /** The section each group reopens to: the one the player last used there. */
+  private readonly groupSection = new Map<MenuGroupId, MenuTabId>();
+  /** Holds the sub-tab row and every section page, in the menu's body area. */
+  private readonly body: HTMLDivElement;
+  private readonly subnav: HTMLDivElement;
   /** Things waiting on the player per tab; the Menu button shows their sum. */
   private readonly badgeCounts = new Map<MenuTabId, number>();
   private readonly menuBadge: HTMLSpanElement;
@@ -111,7 +196,6 @@ export class InventoryPanel {
   private readonly headerActions: HTMLDivElement;
   private readonly identityLevel:HTMLSpanElement;
   private readonly identityCoins:HTMLSpanElement;
-  private readonly location:HTMLSpanElement;
   private activeTab: MenuTabId = 'bag';
   /** The tap that closes the menu must never land on the Menu toggle beneath it and reopen it. */
   private toggleBlockedUntil = 0;
@@ -133,6 +217,7 @@ export class InventoryPanel {
     this.menuButton = railButton('bag', 'Menu', () => this.toggle());
     this.menuButton.style.bottom = RAIL_BOTTOMS.menu;
     this.menuButton.dataset.gameplayMenuButton = '';
+    setKeyHint(this.menuButton, 'I');
     this.menuBadge = attentionBadge();
     this.menuBadge.dataset.menuBadge = '';
     this.menuButton.append(this.menuBadge);
@@ -225,12 +310,9 @@ export class InventoryPanel {
     bagCopy.append(bagTitle,bagHint);this.slotCount.className='elaris-bag-capacity';bagSummary.append(bagCopy,this.slotCount);
 
     this.bagContent.append(bagSummary,this.grid);
-    const footer=div({});footer.className='elaris-menu-footer';
-    const motto=document.createElement('span');motto.className='elaris-menu-location';this.location=document.createElement('span');
-    motto.append(createUiIcon('compass',14),this.location);
-    const hint=document.createElement('span');hint.className='elaris-menu-key-hint';hint.textContent='Arrow keys · Browse     Esc · Return';
-    footer.append(motto,hint);
-    const footerActions=div({display:'flex',alignItems:'center',gap:'8px'});
+    // Save and Quit live at the top of the Settings page so every page gets the full height.
+    const gameActions=div({display:'flex',flexWrap:'wrap',alignItems:'center',gap:'8px',marginBottom:'18px'});
+    gameActions.dataset.menuGameActions='';
     if (this.actions.onSaveNow) {
       const save = uiButton('Save', () => {
         if (save.disabled) return;
@@ -241,24 +323,38 @@ export class InventoryPanel {
         });
       });
       save.dataset.menuSave = '';
-      footerActions.append(save);
+      gameActions.append(save);
     }
     if (this.actions.onQuitToMenu) {
       const quit = uiButton('Quit to Menu', () => { void this.actions.onQuitToMenu?.(); });
-      footerActions.append(quit);
+      gameActions.append(quit);
     }
-    if (footerActions.childElementCount) hint.replaceWith(footerActions);
-    this.panel.append(header, this.tabs, this.bagContent,footer);
+    this.subnav = div({});
+    this.subnav.className = 'elaris-menu-subnav';
+    this.subnav.setAttribute('role', 'tablist');
+    this.subnav.setAttribute('aria-label', 'Pages');
+    this.subnav.setAttribute('aria-orientation', 'horizontal');
+    this.body = div({});
+    this.body.className = 'elaris-menu-body';
+    this.body.append(this.subnav, this.bagContent);
+    this.panel.append(header, this.tabs, this.body);
     this.root.append(this.menuButton,this.backdrop,this.panel);
     parent.appendChild(this.root);
     this.registerTab('bag', 'Bag', this.bagContent, () => this.refresh());
+    this.registerTab('equipment', 'Equipment', this.equipmentPanel.root, () => this.equipmentPanel.refresh());
     const settings = div({});
     const graphicsHeading = document.createElement('h2'); graphicsHeading.textContent = 'Graphics';
     const graphicsHint = document.createElement('p');
     graphicsHint.textContent = 'Automatic chooses Performance when software rendering is detected. Choose Performance on slower computers for a softer world image, simpler effects and up to 30 FPS. Interface text, controls and gameplay stay the same.';
     Object.assign(graphicsHint.style, { lineHeight: '1.6', maxWidth: '520px' });
     const soundHeading = document.createElement('h2'); soundHeading.textContent = 'Sound';
+    if (gameActions.childElementCount) {
+      const gameHeading = document.createElement('h2'); gameHeading.textContent = 'Game';
+      settings.append(gameHeading, gameActions);
+    }
     settings.append(soundHeading, createSoundControl(), graphicsHeading, createGraphicsControl(), graphicsHint);
+    // Keyboard and mouse reference; phones never see a keyboard, so only fine pointers get it.
+    if (window.matchMedia?.('(pointer: fine)').matches) settings.append(...keyboardReference());
     this.registerTab('settings', 'Settings', settings);
   }
 
@@ -297,19 +393,15 @@ export class InventoryPanel {
 
   /** Add one of the existing gameplay panels to the shared menu popup. */
   registerTab(id: MenuTabId, label: string, content: HTMLElement, onActivate?: () => void): void {
-    if (id === 'character') content.prepend(this.equipmentPanel.root);
-    const button = uiButton(label, () => this.openTab(id));
+    const group = GROUP_OF.get(id)!;
+    this.ensureGroup(group);
+    const subLabel = SECTION_LABELS[id] ?? label;
+    const button = uiButton(subLabel, () => this.openTab(id));
     button.dataset.menuTab=id;
-    const copy=div({});copy.className='elaris-menu-nav-copy';
-    const name=document.createElement('span');name.textContent=label;
-    const detail=document.createElement('small');detail.textContent=TAB_ART[id].description;detail.setAttribute('aria-hidden','true');
-    copy.append(name,detail);
+    button.classList.add('elaris-menu-subtab');
+    const name=document.createElement('span');name.textContent=subLabel;
     const badge=attentionBadge();badge.dataset.tabBadge=id;
-    button.replaceChildren(createUiIcon(TAB_ART[id].icon,22),copy,badge);
-    Object.assign(button.style, {
-      flex: '0 0 auto', minWidth: '64px', minHeight: '42px', padding: '6px 8px', fontSize: '12px',
-      background: 'rgba(30,48,37,0.94)',
-    });
+    button.replaceChildren(createUiIcon(TAB_ART[id].icon,16),name,badge);
     button.setAttribute('role', 'tab');
     button.id=`game-menu-${id}-tab`;button.tabIndex=-1;
     content.setAttribute('role', 'tabpanel');
@@ -332,14 +424,47 @@ export class InventoryPanel {
     content.style.touchAction = 'pan-y';
     content.style.setProperty('-webkit-overflow-scrolling', 'touch');
     content.style.display = 'none';
-    if (content.parentElement !== this.panel) this.panel.appendChild(content);
-    this.tabs.appendChild(button);
+    if (content.parentElement !== this.body) this.body.appendChild(content);
     this.tabViews.set(id, { label,button,badge, content, onActivate });
     this.paintTabBadge(id);
-    for (const tabId of TAB_ORDER) {
+    for (const g of MENU_GROUPS) for (const tabId of g.sections) {
       const tab = this.tabViews.get(tabId);
-      if (tab) this.tabs.appendChild(tab.button);
+      if (tab) this.subnav.appendChild(tab.button);
     }
+  }
+
+  /** The sidebar button for a group, created when its first section registers. */
+  private ensureGroup(group: MenuGroup): void {
+    if (this.groupViews.has(group.id)) return;
+    const button = uiButton(group.label, () => this.openTab(this.groupSection.get(group.id) ?? this.firstSection(group)));
+    button.dataset.menuGroup = group.id;
+    const copy=div({});copy.className='elaris-menu-nav-copy';
+    const name=document.createElement('span');name.textContent=group.label;
+    const detail=document.createElement('small');detail.textContent=group.description;detail.setAttribute('aria-hidden','true');
+    copy.append(name,detail);
+    const badge=attentionBadge();badge.dataset.groupBadge=group.id;
+    button.replaceChildren(createUiIcon(group.icon,22),copy,badge);
+    Object.assign(button.style, {
+      flex: '0 0 auto', minWidth: '64px', minHeight: '42px', padding: '6px 8px', fontSize: '12px',
+      background: 'rgba(30,48,37,0.94)',
+    });
+    button.setAttribute('role', 'tab');
+    button.id = `game-menu-group-${group.id}`;
+    button.tabIndex = -1;
+    button.setAttribute('aria-selected', 'false');
+    this.groupViews.set(group.id, { button, badge });
+    for (const g of MENU_GROUPS) {
+      const view = this.groupViews.get(g.id);
+      if (view) this.tabs.appendChild(view.button);
+    }
+  }
+
+  private firstSection(group: MenuGroup): MenuTabId {
+    return group.sections.find((id) => this.tabViews.has(id)) ?? group.sections[0]!;
+  }
+
+  private registeredSections(group: MenuGroup): MenuTabId[] {
+    return group.sections.filter((id) => this.tabViews.has(id));
   }
 
   /**
@@ -367,6 +492,14 @@ export class InventoryPanel {
     paintBadge(tab.badge, count);
     if (count > 0) tab.button.setAttribute('aria-description', `${count} waiting`);
     else tab.button.removeAttribute('aria-description');
+    const group = GROUP_OF.get(id)!;
+    const view = this.groupViews.get(group.id);
+    if (!view) return;
+    let groupCount = 0;
+    for (const section of group.sections) groupCount += this.badgeCounts.get(section) ?? 0;
+    paintBadge(view.badge, groupCount);
+    if (groupCount > 0) view.button.setAttribute('aria-description', `${groupCount} waiting`);
+    else view.button.removeAttribute('aria-description');
   }
 
   /** Open the popup directly to a tab; calling it for the active open tab toggles it closed. */
@@ -384,22 +517,45 @@ export class InventoryPanel {
     this.panel.style.display = 'grid';this.backdrop.style.display='block';
     document.documentElement.classList.add('elaris-journal-open');
     this.menuButton.setAttribute('aria-expanded', 'true');
-    this.heading.textContent = next.label;
+    const group = GROUP_OF.get(id)!;
+    this.groupSection.set(group.id, id);
+    const sections = this.registeredSections(group);
+    const multi = sections.length > 1;
+    this.heading.textContent = multi ? group.label : next.label;
     this.subtitle.textContent=TAB_ART[id].description;
     this.refreshIdentity();
     this.slotCount.style.display = id === 'bag' ? '' : 'none';
+    for (const [groupId, view] of this.groupViews) {
+      const selected = groupId === group.id;
+      view.button.setAttribute('aria-selected', selected ? 'true' : 'false');
+      view.button.tabIndex = selected ? 0 : -1;
+      view.button.style.background = selected ? '#2f6b43' : 'rgba(30,48,37,0.94)';
+      view.button.style.borderColor = selected ? '#ffe08a' : 'rgba(255,255,255,0.16)';
+      const target = this.tabViews.get(this.groupSection.get(groupId) ?? this.firstSection(MENU_GROUPS.find((g) => g.id === groupId)!));
+      if (target) view.button.setAttribute('aria-controls', target.content.id);
+    }
+    this.subnav.hidden = !multi;
     for (const [tabId, tab] of this.tabViews) {
       const selected = tabId === id;
       tab.content.style.display = selected ? 'block' : 'none';
+      tab.button.hidden = GROUP_OF.get(tabId) !== group;
       tab.button.setAttribute('aria-selected', selected ? 'true' : 'false');
-      tab.button.tabIndex=selected?0:-1;
-      tab.button.style.background = selected ? '#2f6b43' : 'rgba(30,48,37,0.94)';
-      tab.button.style.borderColor = selected ? '#ffe08a' : 'rgba(255,255,255,0.16)';
+      tab.button.tabIndex=selected && multi?0:-1;
     }
-    next.button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    const groupButton = this.groupViews.get(group.id)!.button;
+    groupButton.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (multi) next.button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     this.equipmentPanel.refresh();
     next.onActivate?.();
-    if(!wasOpen)next.button.focus({preventScroll:true});
+    if(!wasOpen)groupButton.focus({preventScroll:true});
+  }
+
+  /** The tab that should hold focus for the open section: its sub-tab, or its group when it stands alone. */
+  private focusTarget(): HTMLButtonElement | undefined {
+    const tab = this.tabViews.get(this.activeTab);
+    if (tab && !this.subnav.hidden) return tab.button;
+    const group = GROUP_OF.get(this.activeTab);
+    return group ? this.groupViews.get(group.id)?.button : undefined;
   }
 
   private readonly updateNavOrientation=():void=>{
@@ -414,10 +570,19 @@ export class InventoryPanel {
     }
     if(event.target instanceof HTMLElement&&event.target.closest('[role="tab"]')&&['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key)){
       event.preventDefault();event.stopPropagation();
-      const ids=TAB_ORDER.filter(id=>this.tabViews.has(id)),index=ids.indexOf(this.activeTab);
       const step=event.key==='ArrowDown'||event.key==='ArrowRight'?1:-1;
-      const id=ids[event.key==='Home'?0:event.key==='End'?ids.length-1:(index+step+ids.length)%ids.length]!;
-      this.openTab(id);this.tabViews.get(id)!.button.focus({preventScroll:true});return;
+      const pick=<T,>(items:readonly T[],index:number):T=>items[event.key==='Home'?0:event.key==='End'?items.length-1:(index+step+items.length)%items.length]!;
+      if(this.subnav.contains(event.target)){
+        // Within a group's sub-tabs, arrows move between that group's pages.
+        const ids=this.registeredSections(GROUP_OF.get(this.activeTab)!);
+        const id=pick(ids,ids.indexOf(this.activeTab));
+        this.openTab(id);this.tabViews.get(id)!.button.focus({preventScroll:true});return;
+      }
+      const groups=MENU_GROUPS.filter(group=>this.groupViews.has(group.id));
+      const current=GROUP_OF.get(this.activeTab)!;
+      const group=pick(groups,groups.indexOf(current));
+      this.openTab(this.groupSection.get(group.id)??this.firstSection(group));
+      this.groupViews.get(group.id)!.button.focus({preventScroll:true});return;
     }
     if(event.key==='Tab'){
       const container=this.actionOverlay??this.panel;
@@ -431,10 +596,8 @@ export class InventoryPanel {
 
   private refreshIdentity():void {
     const level=`Level ${this.state.player.level}`,coins=`Gold ${this.state.coins.toLocaleString('en-US')}`;
-    const location=`${this.state.currentArea.name} · ${Math.floor(this.state.player.x/16)}, ${Math.floor(this.state.player.y/16)}`;
     if(this.identityLevel.textContent!==level)this.identityLevel.textContent=level;
     if(this.identityCoins.textContent!==coins)this.identityCoins.textContent=coins;
-    if(this.location.textContent!==location)this.location.textContent=location;
   }
 
   /** Rebuild the grid from state; cheap at INVENTORY_SLOTS cells. */
@@ -484,7 +647,7 @@ export class InventoryPanel {
         const name = div({ fontSize: '12px', fontWeight: '600' }); name.textContent = definition.name;
         const hint = div({ fontSize: '10px', opacity: '0.8' }); hint.textContent = `${EQUIPMENT_SLOT_LABELS[definition.slot]} · Compare / equip`;
         cell.append(icon, name, hint);
-        cell.addEventListener('click', () => { this.equipmentPanel.selectItem(entry.item); this.openTab('character'); });
+        cell.addEventListener('click', () => { this.equipmentPanel.selectItem(entry.item); this.openTab('equipment'); });
       } else if (entry.kind === 'blueprint') {
         // Unregistered, so it reads as cargo rather than as knowledge: the
         // name is plain, and the cell says what it is still waiting for.
@@ -766,7 +929,7 @@ export class InventoryPanel {
     const hadOverlay=this.actionOverlay!==null;
     this.actionOverlay?.remove();
     this.actionOverlay = null;
-    if(hadOverlay)this.tabViews.get(this.activeTab)?.button.focus({preventScroll:true});
+    if(hadOverlay)this.focusTarget()?.focus({preventScroll:true});
   }
 
   destroy(): void {

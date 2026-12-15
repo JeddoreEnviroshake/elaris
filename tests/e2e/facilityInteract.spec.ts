@@ -2,6 +2,7 @@ import { releaseSaveWriter } from './save';
 import { expect, test } from '@playwright/test';
 import { openApp, reloadApp } from './app';
 import { tapCanvasCenter } from './interact';
+import { openMenuTab } from './menu';
 
 /**
  * Click-to-use facility interaction: clicking a placed workbench opens a focused
@@ -58,7 +59,7 @@ test('clicking an in-range workbench opens its recipe panel', async ({ page }) =
   await reloadApp(page);
 
   await page.getByRole('button', { name: 'Menu' }).click();
-  await page.getByRole('tab', { name: 'Craft', exact: true }).click();
+  await openMenuTab(page, 'Craft');
   await expect(page.getByText(/Best enclosed area: .*Workbench target: Shelter \(8 tiles\)/)).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
 

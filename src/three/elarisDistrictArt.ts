@@ -111,10 +111,28 @@ export function addDistrictArt(root: THREE.Group, state: GameState): void {
     box(x,.99,z-2.13,.85,1.92,.08,oak);
     art.ellipsoid([x+.27,1,z-2.2],[.07,.07,.07],brass);
   }
+  function terrace(x:number,z:number) {
+    pot(x,.4,z,.11,.17,.8,wood);
+    pot(x,.86,z,.78,.78,.13,oak);
+    for (const side of [-1,1]) {
+      box(x+side*.96,.44,z,.39,.13,1.26,oak);
+      for (const end of [-1,1]) box(x+side*.96,.21,z+end*.45,.21,.43,.18,wood);
+      pot(x+side*.41,.95,z,.2,.18,.044,limestone);
+      pot(x+side*.27,1.04,z+.32,.09,.08,.21,brass);
+    }
+    pot(x,1.05,z,.09,.14,.26,slate);
+    art.ellipsoid([x,1.2,z],[.16,.14,.16],0xe39a49);
+  }
   for (const lot of ELARIS_LOTS) {
     if (!lotAvailable(state,lot)) continue;
     const {x,z} = lot;
-    if (lot.kind === 'fountain') fountain(x,z);
+    if (lot.kind === 'terrace') {
+      if (living.has(lot.district)) terrace(x,z);
+      else {
+        box(x,.21,z,2.7,.42,1.35,slate);
+        box(x-.4,.48,z,.32,.22,1.65,wood,.22);
+      }
+    } else if (lot.kind === 'fountain') fountain(x,z);
     else if (lot.kind === 'stall') stall(x,z,x<93 ? 0xa53738 : 0x247a7e);
     else cottage(x,z,x<86 ? 0x915039 : 0x486478);
   }

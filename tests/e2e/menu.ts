@@ -16,11 +16,31 @@ export async function openAdmin(page: Page): Promise<void> {
  * clicking an Unlock button that no longer exists.
  */
 
-/** Tabs only exist while the menu is up, so open it only when they are hidden. */
-export async function openMenuTab(page: Page, tab: string): Promise<void> {
-  const tabButton = page.getByRole('tab', { name: tab, exact: true });
-  if (!(await tabButton.isVisible())) await page.getByRole('button', { name: 'Menu' }).click();
+/**
+ * The sidebar holds six groups; pages inside a group are sub-tabs that only
+ * show while their group is open. Maps a page's tab name to its group.
+ */
+const MENU_GROUP_OF: Record<string, string> = {
+  Items: 'Bag', Equipment: 'Bag', Stats: 'Bag',
+  Craft: 'Make', Build: 'Make', Blueprints: 'Make',
+  Quests: 'Journal', 'Rebuild Elaris': 'Journal', Codex: 'Journal', Shelter: 'Journal', 'Supply Run': 'Journal', Garden: 'Journal',
+  Spells: 'Magic', Grimoire: 'Magic',
+  Creatures: 'Companions', Paddock: 'Companions',
+};
+
+/**
+ * Open the Menu if needed, open the page's group, then the page itself.
+ * Works for group names (Bag, Make, Magic, Journal, Companions, Settings)
+ * and page names (Craft, Quests, Stats...). Returns the selected tab.
+ */
+export async function openMenuTab(page: Page, tab: string): Promise<Locator> {
+  const menu = page.getByRole('dialog', { name: 'Game menu', exact: true });
+  if (!(await menu.isVisible())) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  const tabButton = menu.getByRole('tab', { name: tab, exact: true });
+  const group = MENU_GROUP_OF[tab];
+  if (group && !(await tabButton.isVisible())) await menu.getByRole('tab', { name: group, exact: true }).click();
   await tabButton.click();
+  return tabButton;
 }
 
 /** The structure palette in the Build tab. */

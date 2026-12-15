@@ -542,6 +542,47 @@ describe('sprint and stamina', () => {
     for (let tick = 0; tick < 120; tick += 1) stepMovement(state, hold(0, 0, { sprint: true }), 16, movement);
     expect(state.player.stamina).toBeGreaterThan(40);
   });
+
+  it('recovers stamina three times faster standing still than walking', () => {
+    const still = createInitialState(SEED);
+    const walking = createInitialState(SEED);
+    moveToOpenGround(still);
+    moveToOpenGround(walking);
+    still.player.stamina = 40;
+    walking.player.stamina = 40;
+    const regen = staminaRegeneration(walking);
+    run(still, NO_MOVE, 120);
+    run(walking, hold(1, 0), 120);
+    expect(walking.player.stamina - 40).toBe(2 * regen);
+    expect(still.player.stamina - 40).toBe(3 * 2 * regen);
+  });
+
+  it('waits a full second after stamina is spent before recovering any', () => {
+    const state = createInitialState(SEED);
+    const movement = createGridMovementState();
+    moveToOpenGround(state);
+    state.player.stamina = 40;
+    run(state, NO_MOVE, 30, movement);
+    state.player.stamina = 30; // a swing paid for, mid-second
+    run(state, NO_MOVE, 31, movement);
+    // The recovery pulse that lands 31 ticks after the swing is skipped.
+    expect(state.player.stamina).toBe(30);
+    run(state, NO_MOVE, 60, movement);
+    expect(state.player.stamina).toBeGreaterThan(30);
+  });
+
+  it('trickles health back only after ten seconds without a hit', () => {
+    const state = createInitialState(SEED);
+    const movement = createGridMovementState();
+    moveToOpenGround(state);
+    state.player.hp = 60;
+    run(state, NO_MOVE, 1, movement);
+    state.player.hp = 50; // a hit
+    run(state, NO_MOVE, 9 * 60, movement);
+    expect(state.player.hp).toBe(50);
+    run(state, NO_MOVE, 4 * 60, movement);
+    expect(state.player.hp).toBeGreaterThan(50);
+  });
 });
 
 describe('step housekeeping', () => {

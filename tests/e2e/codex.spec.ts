@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { openApp, waitForDebugHandles } from './app';
 import type { GameState, ResourceId } from '../../src/simulation/state';
+import { openMenuTab } from './menu';
 
 type Debug = { __game: { scene: { getScene(key: string): {
   state: GameState; stickyTarget: {kind:'creature'; id:string} | null;
@@ -48,7 +49,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844}]) {
     await page.screenshot({path:`output/codex-hud-${viewport.width}.png`});
     await page.evaluate(()=>(globalThis as unknown as Debug).__game.scene.getScene('world').state.inventory['scrap-iron']=0);
     await page.getByRole('button',{name:'Menu',exact:true}).click();
-    await page.getByRole('tab',{name:'Codex',exact:true}).click();
+    await openMenuTab(page,'Codex');
     const codex=page.locator('[aria-label="Discovery Codex"]');
     await expect(codex.locator('[data-codex-entry="scrap-iron"]')).toContainText('tempering');
     await expect(codex.locator('[data-codex-entry="ancient-alloy"]')).toHaveCount(0);

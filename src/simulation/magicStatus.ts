@@ -3,6 +3,8 @@ import { createDefaultSpellBalance } from '../content/spells';
 import { survivalSchedule } from './survivalCycle';
 import { applyBoltPaths, applySpellPaths, recordSpellUse } from './spellMastery';
 import { GALE, SPELL_SCROLL_FOR } from '../content/spells';
+import { knowsModifier, learnModifier, slotModifier } from './spellModifierSlots';
+import { packetManaCost } from './spellPacket';
 
 export type MagicElement = 'arcane' | 'earth' | 'fire' | 'water' | 'air';
 
@@ -40,7 +42,8 @@ const seconds = (ticks: number): string => `${Math.round(ticks / 6) / 10}`;
 export function magicDescription(state: GameState, id: MagicAbility): string {
   const spells = spellBalance(state);
   switch (id) {
-    case 'lightning': return `Bolt · hold to repeat · ${boltBalance(state).manaCost} MP`;
+    // Bolt and the area spells quote what they cost with their modifiers (spell-modifiers-plan.md).
+    case 'lightning': return `Bolt · hold to repeat · ${packetManaCost(state, 'lightning')} MP`;
     case 'fireball': {
       const perMana = spells.fireball.damagePerManaBps / 10_000;
       return `Spend all current MP · deal ${perMana === 1 ? 'that much' : `${perMana}× that much`} damage on impact`;
@@ -55,16 +58,16 @@ export function magicDescription(state: GameState, id: MagicAbility): string {
     case 'chain-lightning': {
       const spell = spells.area['chain-lightning'];
       const hops = Math.max(0, spell.maxTargets - 1);
-      return `Arcs from the first enemy hit to up to ${hops} more nearby${spell.stunTicks > 0 ? ' · stuns briefly' : ''} · ${spell.manaCost} MP`;
+      return `Arcs from the first enemy hit to up to ${hops} more nearby${spell.stunTicks > 0 ? ' · stuns briefly' : ''} · ${packetManaCost(state, 'chain-lightning')} MP`;
     }
     case 'flame-nova': {
       const spell = spells.area['flame-nova'];
-      return `Burst of fire around you${spell.burnDamage > 0 && spell.burnPulses > 0 ? ' · sets nearby enemies burning' : ''} · ${spell.manaCost} MP`;
+      return `Burst of fire around you${spell.burnDamage > 0 && spell.burnPulses > 0 ? ' · sets nearby enemies burning' : ''} · ${packetManaCost(state, 'flame-nova')} MP`;
     }
     case 'meteor': {
       const spell = spells.area.meteor;
       const burn = spell.burnDamage > 0 && spell.burnPulses > 0 ? ' and burning' : '';
-      return `Call a meteor where you aim · lands after ${seconds(spell.delayTicks)}s · heavy damage${burn} · ${spell.manaCost} MP`;
+      return `Call a meteor where you aim · lands after ${seconds(spell.delayTicks)}s · heavy damage${burn} · ${packetManaCost(state, 'meteor')} MP`;
     }
   }
 }
@@ -95,11 +98,21 @@ export function runeKeyForMagic(state: GameState, ability: MagicAbility): number
   const index = equippedMagic(state).indexOf(ability);
   return index < 0 ? null : index;
 }
+/** The wand in hand, or null (wands.ts). */
+export function drawnWand(state: GameState): import('../content/wands').SpellWand | null {
+  return state.drawnWandId === null ? null : state.wands.find(wand => wand.id === state.drawnWandId) ?? null;
+}
+/** What the magic button casts now: the drawn wand's spell, else the selected rune. */
+export function castingMagic(state: GameState): MagicAbility {
+  return drawnWand(state)?.spell ?? selectedMagic(state);
+}
 export function selectMagic(state: GameState, ability: MagicAbility): { ok: boolean; message: string } {
   if (!isMagicUnlocked(state, ability)) {
     return { ok: false, message: `${magicAbility(ability).label} is locked · ${MAGIC_UNLOCK_SOURCE[ability] ?? 'not yet earned'}` };
   }
   state.selectedMagic = ability;
+  // Choosing a rune puts a drawn wand away.
+  state.drawnWandId = null;
   return { ok: true, message: `${magicAbility(ability).label} selected` };
 }
 
@@ -149,6 +162,7 @@ export function unequipMagic(state: GameState, ability: MagicAbility): { ok: boo
 
 /** Idempotent: a replayed temple reward never duplicates the rune. A free bar slot takes it at once. */
 export function unlockMagic(state: GameState, ability: MagicAbility): boolean {
+  if (ability === 'chain-lightning') return teachChainLightning(state);
   if (isMagicUnlocked(state, ability)) return false;
   const order = MAGIC_ABILITY_IDS;
   state.unlockedMagic = [...state.unlockedMagic, ability].sort((a, b) => order.indexOf(a) - order.indexOf(b));
@@ -158,6 +172,25 @@ export function unlockMagic(state: GameState, ability: MagicAbility): boolean {
   const loadout = equippedMagic(state);
   if (loadout.length < MAGIC_LOADOUT_SLOTS) state.equippedMagic = [...loadout, ability];
   return true;
+}
+/**
+ * Chain Lightning is retired as a spell of its own (spell-modifiers-plan.md):
+ * every way of learning it (Vaela, its scroll, an Admin grant) teaches Bolt
+ * plus the Chain and Storm modifiers and slots them into Bolt where there is
+ * room, so it plays as it did. Returns whether anything new was learned.
+ */
+function teachChainLightning(state: GameState): boolean {
+  const scroll = SPELL_SCROLL_FOR['chain-lightning'];
+  if (scroll && !state.unlockedItemIds.includes(scroll)) state.unlockedItemIds.push(scroll);
+  const bolt = unlockMagic(state, 'lightning');
+  const chain = learnModifier(state, 'chain'), storm = learnModifier(state, 'storm');
+  if (chain) slotModifier(state, 'lightning', 'chain');
+  if (storm) slotModifier(state, 'lightning', 'storm');
+  return bolt || chain || storm;
+}
+/** Whether a spell's teaching is already known; Chain Lightning lives on as Bolt's Chain and Storm. */
+export function spellTaught(state: GameState, ability: MagicAbility): boolean {
+  return ability === 'chain-lightning' ? knowsModifier(state, 'chain') && knowsModifier(state, 'storm') : isMagicUnlocked(state, ability);
 }
 export function isLevitating(state: GameState): boolean {
   return !state.pendingRespawn && (state.levitationPaidUntilTick ?? 0) > state.tick;

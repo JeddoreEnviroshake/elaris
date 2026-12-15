@@ -14,9 +14,11 @@ import {
   TAMING_SNARE_TIER_BPS,
 } from '../config/balance';
 import { blueprintLockedReason } from './blueprintKnowledge';
-import { canAddResourceAfterCost, tryAddResource, type CommandResult } from './gameplayCommands';
+import { canAddResourceAfterCost, tryAddResource, usedInventorySlotsAfterCost, type CommandResult } from './gameplayCommands';
+import { EQUIPMENT_RECIPES, equipmentDefinition } from '../content/equipment';
+import { equipmentCraftCost } from './equipment';
 import type { GameState, ResourceId } from './state';
-import { grantXp } from './characterProgression';
+import { grantXp, inventoryCapacity } from './characterProgression';
 import { recordCraft } from './questTracking';
 import { reconcileResourceStacks } from './inventoryStacks';
 
@@ -102,6 +104,26 @@ export function craftClothMask(state: GameState): CommandResult {
   recordCraft(state, 'cloth-mask');
   grantXp(state, 8);
   return { ok: true, message: 'Crafted Cloth Mask' };
+}
+
+/**
+ * Crafted equipment (the Bag's Equipment tab). Made by hand anywhere, like the
+ * mask; the piece goes to the Bag as a spare, never straight onto the body, so
+ * the player compares it against what they wear before choosing.
+ */
+export function craftEquipment(state: GameState, equipmentId: string): CommandResult {
+  const recipe = EQUIPMENT_RECIPES.find(candidate => candidate.equipmentId === equipmentId);
+  if (!recipe) return { ok: false, message: 'Unknown equipment recipe' };
+  if (state.pendingRespawn) return { ok: false, message: 'Recover before crafting' };
+  const cost = equipmentCraftCost(state, equipmentId)!;
+  const shortfall = craftShortfall(state, cost);
+  if (shortfall) return { ok: false, message: shortfall };
+  // One transaction: the fiber leaving may free the slot the new piece needs.
+  if (usedInventorySlotsAfterCost(state, cost) + 1 > inventoryCapacity(state)) return { ok: false, message: 'Bag is full' };
+  spendCraftCost(state, cost);
+  state.equipment.push({ instanceId: `equipment-${state.nextEntityId++}`, definitionId: equipmentId });
+  grantXp(state, recipe.xp);
+  return { ok: true, message: `Crafted ${equipmentDefinition(equipmentId).name}`, critical: true };
 }
 
 /**

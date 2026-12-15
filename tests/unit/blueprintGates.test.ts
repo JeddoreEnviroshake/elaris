@@ -23,7 +23,7 @@ describe('blueprint level gates', () => {
     ]);
     expect(blueprintsGrantedAtLevel(2)).toEqual(['cloth-mask', 'air-purifier']);
     expect(blueprintsGrantedAtLevel(4)).toEqual([
-      'wooden-sword', 'field-cache', 'workbench', 'bow', 'arrow',
+      'wooden-sword', 'field-cache', 'workbench', 'bow', 'arrow', 'practice-dummy',
     ]);
     expect(blueprintsGrantedAtLevel(5)).toEqual([]);
     expect(blueprintsGrantedAtLevel(7)).toEqual(['bed', 'taming-snare']);

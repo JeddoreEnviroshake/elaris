@@ -275,7 +275,7 @@ const BASE_INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'lyra-service', kind: 'service', label: 'Browse magic wares and training', npcId: 'lyra-apprentice', service: 'magic-shop', x: 3.5, y: 2.75 },
-      { id: 'inspect-staff', kind: 'examine', label: 'Inspect Magic Staff', text: 'A glimpse of your future: the Magic Staff costs 3,000 coins. Magic training and Arcane Study develop your power as you adventure.', x: 5.0, y: 4.3 },
+      { id: 'inspect-staff', kind: 'examine', label: 'Inspect Magic Staff', text: 'A glimpse of your future: the Magic Staff costs 3,000 coins. Arcane Study develops your power as you adventure.', x: 5.0, y: 4.3 },
     ],
     npcSpawns: [{ npcId: 'lyra-apprentice', activity: 'arcane-study', x: 3.5, y: 1.45, facing: 'down' }],
     patrons: [],

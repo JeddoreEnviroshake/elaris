@@ -14,6 +14,7 @@ import { partUpgradeBatchCost, partUpgradeBlockedReason, partUpgradeCost, roomUp
 import { canAffordCost } from './costs';
 import { AREA_TIERS } from '../config/areaGates';
 import { RAIL_BOTTOMS, div, railButton, uiButton, wireDisclosure } from './controls';
+import { setKeyHint } from './inputModality';
 import { stockedCostText } from './costs';
 import type { BatchPreview } from '../scenes/buildMode';
 
@@ -127,6 +128,7 @@ const UTILITY_FACILITY_IDS = new Set<BuildableId>([
   'woodlot-planter',
   'war-table',
   'turret',
+  'practice-dummy',
 ]);
 
 function paletteCategory(def: (typeof BUILDABLES)[number]): PaletteCategory {
@@ -191,6 +193,7 @@ export class BuildMenu {
 
     this.buildButton = railButton('build', 'Build', () => this.toggle());
     this.buildButton.style.bottom = RAIL_BOTTOMS.build;
+    setKeyHint(this.buildButton, 'B');
 
     this.palette = div({
       position: 'absolute',
@@ -385,11 +388,22 @@ export class BuildMenu {
     thumbButton(this.rotateButton, 58, '42px', '100px');
     thumbButton(cancel, 58, '120px', '18px');
     thumbButton(this.undoButton, 58, '120px', '100px');
+    // Desktop: left click places at the crosshair, R rotates, Q or right click cancels.
+    setKeyHint(this.placeButton, 'LMB');
+    // Delete and Upgrade commit on E or a captured left click, as Place does.
+    setKeyHint(this.deleteButton, 'LMB');
+    setKeyHint(this.upgradeButton, 'LMB');
+    setKeyHint(this.rotateButton, 'R');
+    setKeyHint(this.undoButton, 'Z');
+    setKeyHint(cancel, 'Q');
+    cancel.title = 'Leave build mode (Q or right click)';
     this.buttonCluster.append(this.undoButton, this.rotateButton, cancel, this.placeButton, this.deleteButton, this.upgradeButton, this.upgradeRoomButton);
 
     this.modeToolbar = div({ position: 'absolute', top: 'calc(env(safe-area-inset-top) + 8px)', right: 'calc(env(safe-area-inset-right) + 8px)', display: 'none', gap: '8px', pointerEvents: 'auto' });
     this.modeToolbar.setAttribute('aria-label', 'Build Mode controls');
-    this.modeToolbar.append(uiButton('Choose Parts', () => this.openPalette()), uiButton('Exit Build Mode', () => this.close()));
+    const exitButton = uiButton('Exit Build Mode', () => this.close());
+    setKeyHint(exitButton, 'Q');
+    this.modeToolbar.append(uiButton('Choose Parts', () => this.openPalette()), exitButton);
     this.root.append(this.modeToolbar);
     this.root.append(this.buildButton, this.palette, this.actionBar, this.buttonCluster);
     parent.appendChild(this.root);

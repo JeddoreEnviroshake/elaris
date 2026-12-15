@@ -19,6 +19,7 @@ import { coordinateHash } from './biomes';
 import { foldedRoll, resolveBlueprintFind } from './blueprintFinds';
 import { effectiveBuildingDimensions } from './buildingGeometry';
 import { tryCarryBlueprint } from './carriedBlueprints';
+import { grantWand, wandsTurnUp } from './wands';
 import { creditCoins } from './coins';
 import { spawnLevel } from './enemyLevels';
 import { addGroundDrop, tryAddResource, type CommandResult } from './gameplayCommands';
@@ -315,6 +316,8 @@ export interface SiteContainerLoot {
   /** The [0,1) roll the blueprint is picked with, so the pick is as stable as the rest. */
   readonly blueprintRoll: number;
   readonly equipmentId: string | null;
+  /** A strongbox's [0,1) roll for a wand, against `gameBalance.wands.strongboxBps`; 1 (never) for a crate. */
+  readonly wandRoll: number;
 }
 
 function stableKeyHash(key: string): number {
@@ -339,7 +342,7 @@ export function siteContainerLoot(
 ): SiteContainerLoot {
   const site = siteById(worldSeed, siteId);
   const container = site?.containers[containerIndex];
-  if (!site || !container) return { resources: [], coins: 0, carriesBlueprint: false, blueprintRoll: 0, equipmentId: null };
+  if (!site || !container) return { resources: [], coins: 0, carriesBlueprint: false, blueprintRoll: 0, equipmentId: null, wandRoll: 1 };
   const kind = siteKind(site.kind);
   const keyHash = stableKeyHash(siteId);
   const roll = (salt: number, draw: number): number => foldedRoll(coordinateHash(
@@ -398,10 +401,11 @@ export function siteContainerLoot(
     const rareChance = ring >= 3 ? 0.30 : ring >= 2 ? 0.15 : 0.05;
     const commonChance = ring >= 3 ? 0.25 : ring >= 2 ? 0.45 : 0.70;
     const quality: EquipmentDefinition['quality'] = qualityRoll < rareChance ? 'rare' : qualityRoll < rareChance + commonChance ? 'common' : 'uncommon';
-    const pool = EQUIPMENT.filter(item => item.quality === quality && !item.templeRelic);
+    const pool = EQUIPMENT.filter(item => item.quality === quality && !item.templeRelic && !item.crafted);
     equipmentId = pool[Math.min(pool.length - 1, Math.floor(roll(0x4745_4152, 2) * pool.length))]!.id;
   }
-  return { resources: [...totals.entries()], coins, carriesBlueprint, blueprintRoll: roll(0x5449_4552, 0), equipmentId };
+  return { resources: [...totals.entries()], coins, carriesBlueprint, blueprintRoll: roll(0x5449_4552, 0), equipmentId,
+    wandRoll: container.strongbox ? roll(0x5741_4e44, 0) : 1 };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -573,6 +577,8 @@ function completeSearch(state: GameState, site: ReturnType<typeof currentAreaSit
   if (loot.coins > 0) parts.push(`${loot.coins} coins`);
   if (blueprintId && !blueprintSpilled) parts.push('a blueprint');
   if (loot.equipmentId && !equipmentSpilled) parts.push(EQUIPMENT.find(item => item.id === loot.equipmentId)!.name);
+  // A wand hangs on the belt, so a full Bag never costs one.
+  if (wandsTurnUp(state) && loot.wandRoll * 10_000 < state.gameBalance.wands.strongboxBps) parts.push(grantWand(state));
   const found = parts.length > 0 ? parts.join(', ') : 'nothing you could carry';
   const spillNote = spilled.length > 0 || blueprintSpilled || equipmentSpilled ? ' · bag full, some left on the ground' : '';
   return {
