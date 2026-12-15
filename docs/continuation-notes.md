@@ -1,6 +1,18 @@
 # Elaris development checkpoint
 
-## Spell cores + modifiers, Phase 6: finding combos — December 15, 2026 (not deployed)
+## Deploy: spell modifiers Phases 1–6 + all pending work — December 15, 2026 (deployed)
+
+Deployed to Hosting on 2026-12-15 as `index-B_l4z50Q.js` (SHA-256
+`DC78AE5EF3F44D47C3A729A17E2DB28E02D2F45F7A22423DFACCC9CDF0B584FD`); the
+live entry matches dist and sw.js precaches it. Hosting only, whole working
+tree, committed as `6165dd0` (not pushed). **Save schema 150 / content 120**,
+up from the live 145: the first deploy with the 146–150 migrations, so saves
+opened in it cannot go back to an older build. Every section below marked
+deployed December 14–15 shipped with it or before it. 2,200 unit tests, the
+build and the magic e2e set passed first. Phone check pending; choose
+**Save & update**.
+
+## Spell cores + modifiers, Phase 6: finding combos — December 15, 2026 (deployed)
 
 [spell-modifiers-plan.md](../spell-modifiers-plan.md) "Phase 6 as built".
 - **Grimoire**: a Magic sub-tab with every combo cast, its count and best hit, and Use.
@@ -13,9 +25,9 @@
 
 2,200 unit tests and the build pass; the magic e2e set passes 13/13
 (`tmp/modifier-shot/config.ts`). Still save 150 / content 120 (unreleased).
-All six phases are built and nothing is committed or deployed. Next: the user's play test.
+All six phases are built and deployed. Next: the user's phone play test.
 
-## Spell cores + modifiers, Phase 5: triggers — December 15, 2026 (not deployed)
+## Spell cores + modifiers, Phase 5: triggers — December 15, 2026 (deployed)
 
 [spell-modifiers-plan.md](../spell-modifiers-plan.md) "Phase 5 as built". Four new modifiers:
 - **Cluster**: bomblets where the spell ends.
@@ -28,7 +40,7 @@ It is advanced after `advanceSpellField` in commands.ts.
 2,177 unit tests and the build pass; the magic e2e set passes 9/9. Still save 150 (unreleased).
 Next: Phase 6 (Grimoire, Masterworks, wands).
 
-## Spell cores + modifiers, Phase 4: reactions — December 15, 2026 (not deployed)
+## Spell cores + modifiers, Phase 4: reactions — December 15, 2026 (deployed)
 
 [spell-modifiers-plan.md](../spell-modifiers-plan.md) "Phase 4 as built".
 - Earth (stagger), Water (soak) and Air (gust) are element modifiers.
@@ -41,7 +53,7 @@ Next: Phase 6 (Grimoire, Masterworks, wands).
 
 Next: Phase 5 (Carry, Echo, Mine, Cluster).
 
-## Spell cores + modifiers, Phase 3: modifiers + editor — December 15, 2026 (not deployed)
+## Spell cores + modifiers, Phase 3: modifiers + editor — December 15, 2026 (deployed)
 
 [spell-modifiers-plan.md](../spell-modifiers-plan.md) "Phase 3 as built". Save schema 150 /
 content 120. The modifiers and the editor are in play:
@@ -59,7 +71,7 @@ Spell Modifiers tunes every modifier number and its extra MP (`gameBalance.modif
 added to the same unreleased save 150). 2,158 unit tests and the build pass, and
 e2e `practice-dummy.spec.ts` passes. Next: Phase 4 (reactions + the other infusions).
 
-## Spell cores + modifiers, Phase 2: statuses — December 15, 2026 (not deployed)
+## Spell cores + modifiers, Phase 2: statuses — December 15, 2026 (deployed)
 
 [spell-modifiers-plan.md](../spell-modifiers-plan.md) "Phase 2 as built". Enemies can now
 carry root, chill, knockback/pull, soak, shock, mark and weaken alongside burn and stun:
@@ -70,7 +82,7 @@ pass; screenshots `tmp/status-shot/dev-chrome.png` / `dev-mobile-chrome.png`. Ne
 Phase 3 (Chain, Fork, Pierce, Ricochet, Stun, Knockback, Burst, Linger, Fire, Frost,
 Storm, Rapid + the spell editor + migration of paths and glyphs).
 
-## Spell cores + modifiers, Phase 1: cast packet engine — December 15, 2026 (not deployed)
+## Spell cores + modifiers, Phase 1: cast packet engine — December 15, 2026 (deployed)
 
 Plan: [spell-modifiers-plan.md](../spell-modifiers-plan.md) (user decisions: modifiers
 swap anywhere, even in combat; learned once; slots by rank 1/2/3; paths retired). Phase 1
@@ -80,7 +92,7 @@ pipeline and the 12-hit / 8-emission budget exist and are tested, but no modifie
 learnable yet. 2,135 unit tests + typecheck pass. Next: Phase 2 (chill, root, knockback,
 pull, soak, shock, mark, weaken).
 
-## Tunable equipment + glyphs in Admin → Global Values — December 14, 2026 (not deployed)
+## Tunable equipment + glyphs in Admin → Global Values — December 14, 2026 (deployed)
 
 Save schema 149 / content 119 (v148→v149 adds the tables; it follows codex's v147→v148
 Ruins step). 2,124 unit tests + typecheck pass; e2e equipment.spec "Admin Global Values…"
@@ -99,7 +111,7 @@ and "crafts a cloth piece…" pass on dev-chrome + dev-mobile-chrome. Not publis
   temple relic / quality). Old published documents fill from defaults
   (`fillMissingBalanceFields`); validation is in `admin.ts` and the save validator.
 
-## First return to the Ruins of Elaris — December 14, 2026 (not deployed)
+## First return to the Ruins of Elaris — December 14, 2026 (deployed)
 
 Save schema 148 / content 118. 2,115 unit tests + typecheck pass; new e2e
 `tests/e2e/ruinsArrival.spec.ts` passes on the GPU config. Not phone-tested.
@@ -125,7 +137,7 @@ Save schema 148 / content 118. 2,115 unit tests + typecheck pass; new e2e
 - e2e: 7 tests in `restoration.spec.ts` fail before this change: they still expect a
   "Rebuild Elaris" button where the one-tap walk-up now names the action.
 
-## Bag: Equipment tab + crafted cloth gear — December 14, 2026 (not deployed)
+## Bag: Equipment tab + crafted cloth gear — December 14, 2026 (deployed)
 
 Save schema 147 / content 117 (v146→v147 is a meta-only step). 2,102 unit tests + typecheck pass.
 
@@ -142,7 +154,7 @@ Save schema 147 / content 117 (v146→v147 is a meta-only step). 2,102 unit test
   strongbox test there fails at the full-bag pick-up step: the fixture Bag is already over
   20 slots before its fillers run (same item set as HEAD; not from this change).
 
-## Ark-style character stats — December 14, 2026 (not deployed)
+## Ark-style character stats — December 14, 2026 (deployed)
 
 Save schema 146 / content 116. 2,097 unit tests + typecheck pass. Not played in the game yet.
 
@@ -165,7 +177,7 @@ Save schema 146 / content 116. 2,097 unit tests + typecheck pass. Not played in 
   +3 arrow damage each, stored as optional `ToolInstance.drawRank` (absent = 0, no
   migration) and read by `rangedDamageBonus` for the bow in hand.
 
-## Recorded footsteps (Fantozzi, CC0) — December 14, 2026 (not deployed)
+## Recorded footsteps (Fantozzi, CC0) — December 14, 2026 (deployed)
 
 - Grass and stone footsteps now play Fantozzi's 12 recorded single steps
   (`public/audio/fantozzi/`, credited in `public/audio/CREDITS.md`); sand
