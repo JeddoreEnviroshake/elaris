@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { forestModel } from './forest';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { modelAsset, type ModelAssetKey } from './assetRegistry';
 
@@ -216,6 +217,12 @@ export class ModelLibrary {
   private source(key: ModelAssetKey): Promise<THREE.Group> {
     const cached = this.sources.get(key);
     if (cached) return cached;
+    const forest = forestModel(key);
+    if (forest) {
+      const source = Promise.resolve(forest);
+      this.sources.set(key, source);
+      return source;
+    }
     const asset = modelAsset(key);
     const pending = this.loader.loadAsync(asset.path).then((gltf) => {
       // These curated kits embed identical named maps in many GLBs. Retain one

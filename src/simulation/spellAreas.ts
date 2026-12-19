@@ -19,7 +19,7 @@ import { dungeonBossFor, dungeonPathClear } from '../content/dungeons';
 import type { GameState } from './state';
 import { noteComboHit } from './grimoire';
 import type { MasterworkId } from '../content/masterworks';
-import { leavesCreatureCalm, healCaster, recordSpellUse, siphonMana } from './spellMastery';
+import { leavesCreatureCalm, healCaster, recordSpellDamage, siphonMana } from './spellMastery';
 import {
   SPELL_PACKET_BUDGET, areaSpellDefinition, packetPayload, scaledPacketDamage,
   type CastResult, type PacketEffect, type PacketPayload, type PacketSpell, type SpellElement, type SpellPacket,
@@ -162,14 +162,15 @@ function ensureField(state: GameState): SpellFieldState {
 }
 
 /**
- * Apply spell damage to one body. A direct hit that lands counts toward the
- * spell's mastery, and toward the best hit of the `combo` that dealt it
+ * Apply spell damage to one body. A direct hit that lands earns the spell
+ * XP, and counts and toward the best hit of the `combo` that dealt it
  * (burns and reactions belong to none).
  */
 function strike(state: GameState, spell: PacketSpell, target: SpellTarget, damage: number, burn = false, combo?: string): void {
   const removed = strikeBody(state, spell, target, damage, burn);
   if (combo !== undefined) noteComboHit(state, combo, target.kind === 'dummy' ? damage : removed);
-  if (removed > 0 && !burn) recordSpellUse(state, spell);
+  // A burn is nobody's in particular (every one is credited to Flame Nova), so it earns no XP.
+  if (!burn) recordSpellDamage(state, spell, removed, !stillAlive(state, target));
   // Siphon glyph: a defeat pays mana back.
   if (removed > 0 && !stillAlive(state, target)) siphonMana(state, spell);
 }

@@ -13,8 +13,7 @@ test('Bag displays carried weight, capacity, and total stack weights', async ({ 
 
 test('Admin exposes Weight Limit and all item weights', async ({ page }) => {
   await openApp(page);
-  await openAdmin(page);
-  await page.getByRole('tab', { name: 'Global Values' }).click();
+  await openAdmin(page, 'Balance');
 
   await expect(page.getByLabel('Weight Limit')).toHaveValue('100');
   await expect(page.getByLabel('Taming Snare Weight')).toHaveValue('1');

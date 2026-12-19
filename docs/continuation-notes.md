@@ -1,5 +1,185 @@
 # Elaris development checkpoint
 
+## December 18, 2026 — Elaris visuals complete locally, The Hollow next
+
+**Resume here.** The regular [local game](http://localhost:5173/) defaults to all the visual passes below. Refresh an existing tab. The user is testing locally. Keep work on port 5173, preserve the current working tree (including untracked source, assets and scripts) and leave Firebase Hosting and remote Git untouched. The older deployment entries below describe earlier builds. A local build has since regenerated `dist`.
+
+### First steps for The Hollow
+
+1. Read the [rebuilding plan](../elaris-rebuilding-plan.md#the-hollow-and-elarium) and [Elaris study log](west-gate-study.md). The Hollow are an enemy family encountered across multiple areas. Start with [the four-enemy practice raid](http://localhost:5173/?hollowRaid=1), [its setup](../src/simulation/hollowRaidPlaytest.ts), [raider rigs](../src/three/raiderRigs.ts), `src/three/raidArrows.ts` and `Elaris3DRenderer.ts`. The practice world uses area 1,0, a fixed roster, cover and a 75-second raid. Ordinary raids need a separate check.
+2. **Capture the existing visuals and timings before editing the renderer.** Adapt the harness below to save a separate Hollow baseline, screenshots and raw results. The current scripts only cover Elaris. Match camera, simulation tick, enemy count, attack phase, lighting and effects. Include each creature close up, emergence, movement, attacks, all four together and a traversal. Inspect the connected quest locations in Glowstone Cave, Southwatch Vault and Rimegate Bastion when choosing environment views.
+3. Preserve the low digging Scavenger, long-limbed flanking Stalker, towering Breaker with a stone fist and Spitter's swelling throat before a wall-blockable Elarium shard. Check attack readability with nameplates hidden. Check the shared drifter rig for unintended changes. Improve anatomy, materials, motion and surroundings in measurable stages. Reuse shared finishes and geometry where appropriate. Keep combat timing, collision, AI, quests, saves and world generation intact.
+4. Keep the gradual rebuilding of Elaris through resident questlines. Each returning resident restores their own building and service independently of level. Respect deaths, displacement, ruins, district projects and the Ward. Recheck Elaris after shared renderer changes, including before the fall, Nell at the ruins and Mara's restored forge.
+
+### What changed in Elaris
+
+Paths here are under `src/three/`. Each linked comparison is a local artifact in ignored `tmp/`. Keep these files in this workspace. The [study log](west-gate-study.md) records per-view measurements and limitations.
+
+- **[West gate prototype](http://localhost:5173/tmp/gate/index.html) and [second pass](http://localhost:5173/tmp/gate-v2/index.html).** Approach from X 54, Y 85 facing east. The bridge, hinged gates, trim, forge and planting gained scanned wood and stone, shared textures, dressed arch, slate roof, crest, ivy, rushes and bridge hardware. See `gateStudy.ts`, `gateArchitecture.ts`, `gatePlanting.ts`, `gateSurfaces.ts` and [asset credits](../src/three/gateMaterials/README.md). The six maps are bundled for offline use.
+- **[First-person hands](http://localhost:5173/tmp/hands/index.html).** `handAnatomy.ts`, `handSurfaces.ts`, `firstPersonModels.ts` and `firstPersonHands.ts` cover bare hands, Iron, Slagforged, Salvager, Cloth and Spellwoven gear. Open and gripping poses use sculpted fingers, nails, leather, cloth and articulated plate finishes batched by surface ID. Four draw calls in both versions. Combined open/grip triangles fell from 10,288 to 8,604 for Iron and 10,440 to 9,472 for bare hands. This comparison measures geometry and shows in-game poses.
+- **[Water, terrain and daylight](http://localhost:5173/tmp/landscape/index.html).** `riverLandscape.ts` uses moving normals and depth masking to approximate sky and bank reflections. Ground uses [Poly Haven scans](../src/three/riverMaterials/README.md) with normal maps in Quality. Check shoreline transitions, outdoor light and poison fog together.
+- **[Trees, grass, rocks and understory](http://localhost:5173/tmp/forest/index.html).** `forest.ts`, `groveTree.ts` and `woodlandUnderstory.ts` use original 512 px vegetation maps from `scripts/forest-maps.mjs` and gate scans for granite. Shared fern, tuft and stone models can affect other areas. Grove triangles fell from 467,288 to 366,352. Resource placements and harvested states remain intact.
+- **[Town architecture](http://localhost:5173/tmp/town/index.html).** `townFinishes.ts`, `elarisTownArt.ts`, `elarisDistrictArt.ts`, `timberFrame.ts` and `settlementCraft.ts` add joinery, surface relief and district details. Joined meshes use a second UV set for gate scans. Performance mode skips extra normal and roughness work. Lamps, planters and the carved Ward follow existing project states.
+- **[Residents and street crowds](http://localhost:5173/tmp/people/index.html).** `residentFaces.ts`, `playerModel.ts`, `characterRigs.ts`, `playerAnimation.ts` and `townRooms.ts` add sculpted faces, eyes, hair, skin, tailored coats, pleats, cuffs, glances and idle gestures. Nell also uses the resident treatment after the fall. `pedestrians.ts` and `townsfolk.ts` use a separate instanced crowd with distance-driven strides, joint motion and blinking. Faces retain some stylization. Verify both the crowd and indoor materials on the plain URL. A preview once worked while the default path missed the finishes.
+
+### Repeatable desktop benchmark
+
+Use [gate-study.mjs](../scripts/gate-study.mjs) for capture and [gate-report.mjs](../scripts/gate-report.mjs) for the interactive comparison. With Vite running on port 5173, this PowerShell example repeats the resident study. Archive prior outputs first if needed. A rerun overwrites the selected study and includes any later changes to shared systems.
+
+```powershell
+$env:GATE_URL = 'http://localhost:5173/'
+$env:GATE_BASELINE = 'people'
+Remove-Item Env:QUICK -ErrorAction SilentlyContinue
+node scripts/gate-study.mjs
+if ($LASTEXITCODE -eq 0) { node scripts/gate-report.mjs }
+Remove-Item Env:GATE_BASELINE, Env:GATE_URL
+```
+
+Other selectors are `town`, `forest`, `landscape`, or `v1` (requires local `tmp/gate-v2/baseline.ts`). Unset selects the original gate against today's default. Set `GATE_URL` explicitly for the gate runs because they otherwise use port 5196. Development fallbacks are `?gateDemo=0`, `?landscape=0`, `?forest=0`, `?townArt=0` and `?people=0`. Each isolates one pass. Hands have a separate comparison. No Hollow selector exists yet.
+
+- Use GPU-enabled Playwright Chromium with disposable browser storage per pass. Record actual GPU, render resolution, mode and seed. Reference machine was an RTX 5080 Laptop GPU at 1440 × 900, Quality, seed 924273. Elaris uses local balance and admin controls, waits for scene readiness and stages states in memory. Scripted routes move the camera and player directly. These checks do not exercise normal quest progression or navigation.
+- Run **before → after → after → before**, 180 animation-frame intervals per view per pass. Six views give 2,160 intervals per version, seven give 2,520. QUICK is a 30-interval smoke check only. Avoid edits and competing workloads during capture. Verify the intended materials and geometry loaded, check shader errors and discard interrupted passes.
+- Save matching PNGs, raw `results.json` and slider report `index.html`. Report FPS from mean frame interval, p95 frame interval, counts above 25 ms, longest stalls, draw calls, triangles and texture counts. Collect asynchronous WebGL 2 elapsed-time queries around rendering, discard disjoint queries and report GPU median, p95 and sample count. Inspect each pass and scene for outliers. Keep unavailable timings explicit.
+
+| Historical comparison | FPS before → after | Key observation |
+|---|---:|---|
+| Original → gate prototype, crossing only | 59.95 → 59.95 | Textures 105 → 121 |
+| Prototype → second gate | 59.95 → 59.59 | Textures 121 → 111, 13 slow intervals after |
+| River, terrain and daylight | 59.95 → 59.95 | GPU median 3.11 → 3.10 ms |
+| Grove | 59.95 → 59.95 | GPU median rose 0.25 ms |
+| Town architecture | 59.81 → 59.67 | GPU median 1.37 → 3.00 ms varied widely by pass. One 100.1 ms stall at the magic shop |
+| Residents | 59.78 → 59.81 | GPU median 0.81 → 0.93 ms, p95 4.12 → 4.15 ms. All five upgraded slow frames occurred at Bram in one pass |
+
+These are separate comparisons with different views. The 60 Hz cap masks GPU cost. Physical phone performance and actual VRAM use remain unmeasured. The final resident build succeeded with a large bundle warning. All 91 targeted unit tests and three desktop browser tests passed, including a 390 px viewport check. Plain localhost loaded the resident shaders and moving heads in Quality and Performance without observed shader errors. Repeat both modes for The Hollow.
+
+## Menu rework, Phase 3: search and filters on the player's menu pages — December 18, 2026 (deployed, not committed)
+
+Deployed to Hosting on 2026-12-18 as `index-CYtq18_0.js` (SHA-256
+`155D048E6FD93DAAD71595227259E727922A6D05C030D96C025A44A4805FF607`); the live entry matches dist and
+sw.js precaches it. Hosting only, whole working tree. Save 152 / content 122, unchanged. Phone check
+pending; choose **Save & update**.
+
+Bag (Items), Craft, Build, Blueprints and Spells each have a search box and filter chips at the top of the page,
+sticky while scrolling. Every word typed must match, in any order; Escape clears a typed search first, then closes
+the menu; × clears it too. "Nothing here matches “…”" shows when nothing is left.
+
+- Chips: Bag — Materials, Tools, Gear, Blueprints. Craft — Can make, Tools, Supplies, Your tools. Build — Can build
+  plus each category. Blueprints — Known, Undiscovered, By hand, At a workbench, Structures, From the shop.
+  Spells — Learned, On rune bar, Wands, Modifiers, Learned modifiers.
+- Shared code: `src/ui/menuSearch.ts` (`MenuSearchBar`). A page marks entries `data-menu-search` (extra keywords),
+  headings `data-menu-search-heading` (hide when nothing under them shows) and help text
+  `data-menu-search-help` (hidden while narrowing), then calls `apply()` after each redraw. The bar only adds the
+  `elaris-menu-filtered` class, never shows anything the page hid. Styles at the end of `src/ui/hudLayout.css`.
+- **Never reveals the undiscovered:** an entry matches only its visible text, accessible name and the page's
+  keywords. Undiscovered blueprint tiles get no keywords and no station, so "storage box", "iron", "workbench"
+  or a station chip never find them; only "????", "undiscovered" or the Undiscovered chip do. Locked spells and
+  unlearned modifiers were already listed by name, so searching them reveals nothing new.
+- Tests: `tests/unit/menuSearch.test.ts` (matching, chips, empty note, Escape, Blueprints masking, Bag chips) and
+  `tests/e2e/menuSearch.spec.ts` (all five pages; phone 390×844 and sideways 844×390 fit).
+- Known e2e failures unchanged and unrelated: craftCosts, facilityInteract, building "placing hides the thumb
+  controls…" (all listed as pre-existing below).
+
+Next: Phase 4, linked item pages (where found, what it makes, who buys it).
+
+## Admin menu, Phase 2: Character and Balance tabs — December 18, 2026 (deployed, not committed)
+
+Deployed with Phase 1 to Hosting on 2026-12-18 as `index-ozfwzyML.js` (SHA-256
+`7A7060138CA5FDA7187179C17DBE48200327442850A57CAAF80B221F8741594F`); the live entry matches
+dist and sw.js precaches it. Hosting only, whole working tree. Save 152 / content 122, unchanged.
+Phone check pending; choose **Save & update**.
+
+Admin tabs are now **Give**, **Character** and **Balance** (were Local Values / Global Values).
+- **Balance**: a category sidebar (Stats & levels, Spells & magic, Tools & combat, Gear, Creatures,
+  Danger & raids, World, Blueprint finds, Camera) beside one category at a time. Spells & magic holds
+  Bolt, Spells, Modifiers, Masterworks, Spell levels, Wands and Glyphs. On a phone held upright the
+  sidebar becomes a chip row.
+- **Changed only** toggle; each changed value shows `old → new` with its own Reset, and the sidebar
+  counts changes per category. Search and changed-only look across every category at once.
+- **Review & Publish (N)** opens a review list of every change (category, card, old → new, Reset).
+  Its **Publish N changes** keeps the old validation, Firebase sign-in and revision check. The sign-in
+  form now lives on the review page; Balance itself shows a one-line Firebase status.
+- **Character**: Quick presets (Max everything, Refill, Learn all spells, Spells to level 10, Learn all
+  modifiers, Learn all blueprints, 999 of every item, Empty the bag), Travel & world (Start Raid Now,
+  teleport to Elaris or any authored area), then the old fields. Presets and teleport act at once and
+  are carried into the staged draft like Give (`carryIntoDraft` in `simulation/adminGive.ts`).
+  Footer button: **Push Character**.
+- Code: `ui/adminPanel.ts` (render through a read-tracking proxy so each field knows its draft path;
+  `refreshChanges`, `renderBalance`, `renderReview`), `simulation/adminPresets.ts`, CSS at the end of
+  `ui/hudLayout.css`. WorldScene's admin callback now takes the previous area key and runs the normal
+  area transition after a teleport.
+- A new number/select field is tracked automatically if its value argument reads the draft directly.
+  A custom row still needs `data-admin-field`; a custom tracked value calls `track(...)`.
+- e2e helper: `openAdmin(page, 'Balance', 'Danger & raids')`; `adminCategory(page, name)` switches category.
+- Tests: `tests/unit/adminBalance.test.ts`, `tests/unit/adminPresets.test.ts`, `tests/e2e/adminBalance.spec.ts`
+  (desktop, phone and sideways screenshots). Balance renders in about 40 ms in Chrome.
+- Not covered: `three-mode.spec.ts` (camera sliders) still cannot load; it was updated for the new tabs
+  but not run. `equipment.spec.ts` "searches a strongbox…" fails at a reload (`__game` undefined), unrelated to Admin.
+
+Next phases: 3) search and filters on the player's pages (built, above); 4) linked item pages.
+
+## Admin menu, Phase 1: Give tab and search — December 18, 2026 (deployed with Phase 2, not committed)
+
+Admin opens on **Give**: a searchable icon grid of items, coins, tools, gear, recipes, spells, spell levels,
+modifiers and wands. One tap changes the running character, with no Push. It has ×1 to ×1,000, Take away,
+categories, favourites and recents. The same search box filters Local and Global Values.
+- `simulation/adminGive.ts` grants; `ui/adminGivePanel.ts` is the grid; `ui/adminSearch.ts` filters the value editors.
+- A grant is also carried into the staged Local Values draft, so a later Push cannot undo it.
+- New number, select and checkbox fields are searchable automatically; a custom row needs `data-admin-field`.
+- Balance data, publishing and the save schema are unchanged.
+
+Phases 2 and 3 are built (above). Remaining: 4) linked item pages (where found, what it makes, who buys it).
+
+`three-mode.spec.ts` cannot load in Playwright: it imports the untracked `gateSurfaces.ts`, which uses `import.meta.glob`.
+
+## Graphics pass deploy; resident faces switched off — December 18, 2026 (deployed, not committed)
+
+Deployed to Hosting on 2026-12-18 as `index-DQ3IjHk7.js` (SHA-256
+`E62A4726F4C458B46E6E42B069248566C05838218DD15195CFD632BDF107FB2E`). Hosting only,
+whole working tree. It replaced `index-Cxw9CCf2.js` (same day, 15:38, not noted at the time).
+Save 152 / content 122, unchanged. Includes the west entrance, hands, river, forest and
+town finishes ([west-gate-study.md](west-gate-study.md)). Phone check pending; choose **Save & update**.
+
+- **Unfinished: new resident faces.** `src/three/residentFaces.ts` has the portrait heads, but
+  `finishResident(root)` was never written, which broke the build and the town rooms.
+  `peopleLook` is now off in the game; `?people=1` turns the heads on in the dev server only.
+  To finish: write it or drop it (see the TODO in `characterRigs.ts`), check the faces, then turn `peopleLook` on.
+- 2,236 unit tests and the build pass; 20 of 23 targeted browser tests pass. The three failures are stale
+  tests in `first-person-polish.spec.ts`: two click the removed "First person" button, and one expects the
+  west gate to use the old fence model. A separate check opened and closed all three town gates.
+
+## Spell levels — December 15, 2026 (deployed, not committed)
+
+Deployed to Hosting on 2026-12-15 as `index-BnNxkcv7.js` (SHA-256
+`7EBE6EDE8A6B937D29629404E598A7327192B9ECCCC3EAD7CA1D07A4D0500C63`); the live
+entry matches dist and sw.js precaches it. Hosting only, whole working tree.
+Save 152 is now live, so later save fields need a new schema version. Phone
+check pending; choose **Save & update**.
+
+[spell-modifiers-plan.md](../spell-modifiers-plan.md) "Spell levels".
+- Every spell except Gale earns its own XP and climbs from level 1 to 10. Levels replace ranks.
+- +10% base damage a level; Shield lasts 5% longer, Levitation floats 3% higher. MP never changes.
+- Modifier slots 2 and 3 open at levels 3 and 6.
+- The cast button and spellbook show XP bars. A level-up has its own banner, a jingle and a ring.
+- Tunable in Admin → Global Values → Spell levels.
+- **Save 152 / content 122.** Old ranks become levels with no slot lost.
+
+## Magic damage pass and flat MP — December 15, 2026 (deployed, not committed)
+
+Deployed to Hosting on 2026-12-15 as `index-CjEgGVDL.js` (SHA-256
+`7B61709F0A75DB70F53D7F99FF50B8A47F0453D79D07E4C99B19D2AF6D406720`); the live
+entry matches dist and sw.js precaches it. Hosting only, whole working tree.
+Save 151 went live with it. Phone
+check pending; choose **Save & update**.
+
+[spell-modifiers-plan.md](../spell-modifiers-plan.md) "Magic damage pass".
+- Bolt 8, Flame Nova 14, Meteor 35. Fireball deals 2 per MP plus gear and staff to enemies; temples unchanged.
+- Modifiers never change MP. Echo, Linger and Cluster recover slower; Carry's spell lands at 40% and is never Fireball.
+- **Save 151 / content 121.** The migration also repairs worlds stamped 150 before that version was finished.
+- Unit tests and the build pass; the magic e2e set passes (`tmp/modifier-shot/damage.config.ts`).
+  `lightning.spec.ts` had a stale expectation from the retired Magic stat, now corrected.
+
+Next: path choices (step 3), after the user's play test.
+
 ## Deploy: spell modifiers Phases 1–6 + all pending work — December 15, 2026 (deployed)
 
 Deployed to Hosting on 2026-12-15 as `index-B_l4z50Q.js` (SHA-256

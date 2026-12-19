@@ -1,7 +1,7 @@
 import type { EditableSpellBalance, GameState } from './state';
 import { createDefaultSpellBalance } from '../content/spells';
 import { survivalSchedule } from './survivalCycle';
-import { applyBoltPaths, applySpellPaths, recordSpellUse } from './spellMastery';
+import { applyBoltPaths, applySpellPaths, grantSpellXp, spellLevelBalance } from './spellMastery';
 import { GALE, SPELL_SCROLL_FOR } from '../content/spells';
 import { knowsModifier, learnModifier, slotModifier } from './spellModifierSlots';
 import { packetManaCost } from './spellPacket';
@@ -42,11 +42,10 @@ const seconds = (ticks: number): string => `${Math.round(ticks / 6) / 10}`;
 export function magicDescription(state: GameState, id: MagicAbility): string {
   const spells = spellBalance(state);
   switch (id) {
-    // Bolt and the area spells quote what they cost with their modifiers (spell-modifiers-plan.md).
     case 'lightning': return `Bolt · hold to repeat · ${packetManaCost(state, 'lightning')} MP`;
     case 'fireball': {
-      const perMana = spells.fireball.damagePerManaBps / 10_000;
-      return `Spend all current MP · deal ${perMana === 1 ? 'that much' : `${perMana}× that much`} damage on impact`;
+      const perMana = spells.fireball.damagePerManaBps * spells.fireball.enemyDamageBps / 100_000_000;
+      return `Spend all current MP · deal ${perMana === 1 ? 'that much' : `${perMana}× that much`} damage to an enemy, plus gear and staff`;
     }
     case 'levitation': {
       const blocks = spells.levitation.liftMilliblocks / 1000;
@@ -235,8 +234,8 @@ export function advanceMagic(state: GameState): boolean {
   if (state.pendingRespawn || state.player.mana < payment.mana) state.levitationPaidUntilTick = 0;
   else {
     state.player.mana -= payment.mana;
-    // Levitation masters by time aloft: one use per whole second crossed.
-    if (Math.floor(state.tick / 60) !== Math.floor((state.tick - payment.ticks) / 60)) recordSpellUse(state, 'levitation');
+    // Levitation earns XP by time aloft, once per whole second crossed.
+    if (Math.floor(state.tick / 60) !== Math.floor((state.tick - payment.ticks) / 60)) grantSpellXp(state, 'levitation', spellLevelBalance(state).xpPerSecondAloft);
     state.levitationPaidUntilTick = state.tick + payment.ticks;
   }
   return true;

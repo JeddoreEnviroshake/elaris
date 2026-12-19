@@ -1,4 +1,5 @@
 import { isElarisWaystonePlaza } from '../content/townDefences';
+import { hollowLandscape } from './hollowStage';
 import * as THREE from 'three';
 import { isRoadPosition } from '../content/roads';
 import { terrainAt } from '../simulation/landscape';
@@ -8,6 +9,7 @@ import { artNoise } from './visualNoise';
 import { effectiveBuildingDimensions } from '../simulation/buildingGeometry';
 import { REGIONAL_ART } from './regionalPalette';
 import { surfaceMotion } from './surfaceMotion';
+import { forestLook, meadowGrass } from './forest';
 
 const breezeTime = { value: 0 };
 export function updateUnderstory(time: number, reducedMotion: boolean): void {
@@ -55,9 +57,7 @@ export function regionalCoverPlacements(state:GameState,cellX:number,cellZ:numbe
   return result;
 }
 
-export function buildGroundCover(parent:THREE.Group,state:GameState,placements:readonly THREE.Vector3[],name:string):void {
-  if (!placements.length) return;
-  const grove = name === 'grove.wind-swept-understory';
+function bladeGeometry(state:GameState, grove:boolean) {
   const profile=REGIONAL_ART[state.currentArea.theme];
   const positions: number[] = [], colors: number[] = [];
   const bottom = new THREE.Color(profile.grass[0]), tip = new THREE.Color(profile.grass[1]), color = new THREE.Color();
@@ -86,16 +86,24 @@ export function buildGroundCover(parent:THREE.Group,state:GameState,placements:r
     for (let i = 0; i < normal.count; i++) normal.setXYZ(i, normal.getX(i) * .35, .94, normal.getZ(i) * .35);
     geometry.normalizeNormals();
   }
-  geometry.computeBoundingSphere();geometry.boundingSphere!.radius+=.22;
+  return geometry;
+}
+
+export function buildGroundCover(parent:THREE.Group,state:GameState,placements:readonly THREE.Vector3[],name:string):void {
+  if (!placements.length) return;
+  const grove = name === 'grove.wind-swept-understory';
+  const meadow = forestLook && (state.currentArea.theme === 'elaris' || (hollowLandscape && state.currentArea.key==='1,0'));
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1,
     emissive: 0x547547, emissiveIntensity: .08 });
+  const geometry = meadow ? meadowGrass(material) : bladeGeometry(state,grove);
+  geometry.computeBoundingSphere();geometry.boundingSphere!.radius+=.22;
   material.onBeforeCompile = shader => {
     shader.uniforms.uUnderstoryTime = breezeTime;
     shader.uniforms.uBrush = surfaceMotion.grass;
     shader.uniforms.uGrassTrail = surfaceMotion.trail;
     // Both faces represent the same sunlit tuft. Three normally reverses
     // back faces, which would turn the painted sky normals toward the soil.
-    if (grove) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
+    if (grove || meadow) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
       THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
     // Keep the projection hook intact for TerrainRelief, then bend the tips
     // in world space. The roots follow the exact same surface as the ground.
@@ -113,6 +121,7 @@ export function buildGroundCover(parent:THREE.Group,state:GameState,placements:r
   material.customProgramCacheKey = () => grove ? 'grove-understory-v4' : 'woodland-understory-v3';
   const mesh = new THREE.InstancedMesh(geometry, material, placements.length), transform = new THREE.Object3D();
   mesh.name = name; mesh.receiveShadow = true;
+  mesh.userData.sharedModelTextures = meadow;
   const tint = new THREE.Color();
   placements.forEach((position, i) => {
     // Tie each plant to its world position, independent of streaming order.

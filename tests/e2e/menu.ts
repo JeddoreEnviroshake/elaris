@@ -2,11 +2,27 @@ import { reloadApp } from './app';
 import type { Locator, Page } from '@playwright/test';
 import { releaseSaveWriter } from './save';
 
-/** Admin lives in the Menu header and opens its own focused editor. */
-export async function openAdmin(page: Page): Promise<void> {
+/**
+ * Admin lives in the Menu header. It opens on Give; most specs want Character
+ * (this character's values) or Balance (published values), which shows one
+ * sidebar category at a time — pass `category` to pick it.
+ */
+export async function openAdmin(
+  page: Page,
+  tab: 'Give' | 'Character' | 'Balance' = 'Character',
+  category?: 'Stats & levels' | 'Spells & magic' | 'Tools & combat' | 'Gear' | 'Creatures' | 'Danger & raids' | 'World' | 'Blueprint finds' | 'Camera',
+): Promise<void> {
   const admin = page.getByRole('button', { name: 'Admin', exact: true });
   if (!(await admin.isVisible())) await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await admin.click();
+  const dialog = page.getByRole('dialog', { name: 'Admin stat editor' });
+  await dialog.getByRole('tab', { name: tab, exact: true }).click();
+  if (category) await adminCategory(page, category);
+}
+
+/** Pick a Balance sidebar category. */
+export async function adminCategory(page: Page, category: string): Promise<void> {
+  await page.getByRole('navigation', { name: 'Balance categories' }).getByRole('button', { name: category, exact: true }).click();
 }
 
 /**

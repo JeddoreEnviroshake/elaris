@@ -2,7 +2,8 @@ import { buildSpellPacket, packetManaCost, type PacketSpell } from '../simulatio
 import { equipmentDefinition } from '../content/equipment';
 import { commissionBoardOffers } from '../presentation/commissionBoard';
 import { NpcServiceActions } from './npcServiceActions';
-import { spellCustomName } from '../simulation/spellMastery';
+import { spellCustomName, spellLevel, spellLevelProgress } from '../simulation/spellMastery';
+import { isMasterySpell } from '../content/spellPaths';
 import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, castingMagic, drawnWand, isLevitating, magicShieldActive, levitationPayment, magicDescription, spellBalance } from '../simulation/magicStatus';
 import { GALE, isAreaSpell } from '../content/spells';
 import { areaSpellDefinition } from '../simulation/spellAreas';
@@ -41,6 +42,7 @@ import type { AttributeId, BasicResourceId, BuildingDefinitionId, BuildingState,
 import { buildableById, type ResourceAmounts } from '../content/buildingParts';
 import { canAffordCost, stockedCostText, useCostLabel } from './costs';
 import { RAIL_BOTTOMS, div, paletteCard, paletteSection, railButton, uiButton, wireDisclosure } from './controls';
+import { MenuSearchBar } from './menuSearch';
 import { ProgressionGuide } from './progressionGuide';
 import { QuestCelebration } from './questCelebration';
 import { BlueprintCelebration } from './blueprintCelebration';
@@ -310,6 +312,11 @@ export class GameplayHud {
   private readonly arrowsButton: HTMLButtonElement;
   private readonly clothMaskButton: HTMLButtonElement;
   private readonly magicCost: HTMLSpanElement;
+  /** The selected spell's XP toward its next level, along the cast button. */
+  private readonly magicXp: HTMLDivElement;
+  private magicXpShown = '';
+  private readonly spellLevelBanner: HTMLDivElement;
+  private spellLevelTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly magicButton: HTMLButtonElement;
   private magicHeld = false;
   private readonly actionButton: HTMLButtonElement;
@@ -391,6 +398,8 @@ export class GameplayHud {
   private readonly craftEmpty: HTMLDivElement;
   private readonly toolsSection: HTMLDivElement;
   private readonly toolsList: HTMLDivElement;
+  /** Search and chips over the Craft page: recipes, supplies and the tools you carry. */
+  private readonly craftSearch: MenuSearchBar;
   /** Reflows the build palette the Build tab hosts; set by mountBuildSection. */
   private buildSectionOpened: (() => void) | null = null;
   private readonly feedback: HTMLDivElement;
@@ -663,7 +672,7 @@ export class GameplayHud {
     this.magicButton.dataset.magicAttack = '';
     setKeyHint(this.magicButton, 'RMB');
     this.magicButton.setAttribute('aria-label', 'Cast Bolt');
-    this.magicButton.title = 'Bolt · 2 MP · 1 damage · short range · hold to repeat';
+    this.magicButton.title = 'Bolt · hold to repeat';
     this.magicButton.addEventListener('pointerdown', () => { this.magicHeld = true; });
     for (const event of ['pointerup', 'pointercancel', 'pointerleave', 'blur'] as const) {
       this.magicButton.addEventListener(event, () => { this.magicHeld = false; });
@@ -677,6 +686,11 @@ export class GameplayHud {
     this.magicCost = document.createElement('small');
     this.magicCost.style.display = 'block';
     this.magicButton.append(this.magicCost);
+    this.magicXp = div({ position: 'absolute', left: '17px', right: '17px', bottom: '8px', height: '4px', borderRadius: '2px',
+      overflow: 'hidden', background: 'rgba(0,0,0,.45)', pointerEvents: 'none' });
+    this.magicXp.dataset.magicXp = '';
+    this.magicXp.appendChild(div({ height: '100%', width: '0%', background: '#8fc1ff' }));
+    this.magicButton.append(this.magicXp);
 
     this.craftButton = railButton('craft', 'Craft', () => this.toggleCraft());
     this.craftButton.style.bottom = RAIL_BOTTOMS.craft;
@@ -875,10 +889,20 @@ export class GameplayHud {
     this.craftEmpty = div({ marginTop: '8px', fontSize: '12px', opacity: '0.72', display: 'none' });
     this.craftEmpty.textContent = 'No tool blueprints yet — level up or find one in the field.';
     const recipe = div({ marginTop: '2px', lineHeight: '1.4' });
-    this.craftPanel.append(heading, this.craftEmpty);
+    const craftKind = (id: string) => (entry: HTMLElement) => entry.dataset.craftKind === id;
+    this.craftSearch = new MenuSearchBar('Craft', () => this.craftPanel, [
+      { id: 'ready', label: 'Can make', test: (entry) => entry instanceof HTMLButtonElement && !entry.disabled },
+      { id: 'recipes', label: 'Tools', test: craftKind('recipe') },
+      { id: 'supplies', label: 'Supplies', test: craftKind('supply') },
+      { id: 'owned', label: 'Your tools', test: craftKind('owned') },
+    ]);
+    this.craftEmpty.dataset.menuSearchHelp = '';
+    this.craftPanel.append(heading, this.craftSearch.element, this.craftEmpty);
     for (const definition of CRAFTABLE_TOOL_DEFINITIONS) {
       if (WORKBENCH_TOOL_IDS.includes(definition.definitionId)) continue;
       const recipeButton = paletteCard(uiButton('', () => actions.onCraftTool(definition.definitionId)));
+      recipeButton.dataset.craftKind = 'recipe';
+      recipeButton.dataset.menuSearch = `tool recipe ${definition.kind}`;
       this.recipeButtons.set(definition.definitionId, recipeButton);
       recipe.appendChild(recipeButton);
     }
@@ -896,9 +920,14 @@ export class GameplayHud {
     this.clothMaskButton = paletteCard(uiButton('', () => actions.onCraftClothMask()));
     this.clothMaskButton.setAttribute('aria-label', 'Craft Cloth Mask');
     recipe.appendChild(this.clothMaskButton);
+    for (const supply of [this.snareButton, this.reinforcedSnareButton, this.arrowsButton, this.clothMaskButton]) {
+      supply.dataset.craftKind = 'supply';
+      supply.dataset.menuSearch = 'supply consumable';
+    }
     this.toolsList = div({ marginTop: '2px' });
     this.toolsSection = paletteSection('Your tools');
-    this.craftPanel.append(recipe, this.toolsSection, this.toolsList);
+    this.toolsSection.dataset.menuSearchHeading = '';
+    this.craftPanel.append(recipe, this.toolsSection, this.toolsList, this.craftSearch.emptyNote);
 
     // Facilities are opened by clicking the Storage Box, Workbench, or Furnace
     // itself (see WorldScene.performWorldAction) rather than a proximity button,
@@ -1058,6 +1087,15 @@ export class GameplayHud {
       lineHeight: '1.35',
       textAlign: 'center',
     });
+    // A level-up has its own banner: in a fight the hit line replaces the ordinary one several times a second.
+    this.spellLevelBanner = div({
+      position: 'absolute', left: '50%', top: '34%', transform: 'translateX(-50%)', width: 'max-content', maxWidth: '86vw',
+      padding: '8px 14px', borderRadius: '10px', border: '1px solid rgba(255,224,138,.75)', background: 'rgba(9,20,14,.92)',
+      color: '#ffe08a', font: '800 16px system-ui, sans-serif', lineHeight: '1.35', textAlign: 'center',
+      opacity: '0', transition: 'opacity .2s', pointerEvents: 'none',
+    });
+    this.spellLevelBanner.dataset.spellLevelUp = '';
+    this.spellLevelBanner.setAttribute('role', 'status');
     this.feedback.setAttribute('role', 'status');
     this.feedback.setAttribute('aria-live', 'polite');
     this.gatherFeedback = div({
@@ -1081,7 +1119,7 @@ export class GameplayHud {
       this.blueprintClaim, this.xpBar, this.tameBar,
       this.healthBar, this.staminaBar, this.manaBar, this.resourceFlash,
     );
-    this.root.append(this.navigationHeader, this.statusStack, this.target, this.actionButton, this.magicButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
+    this.root.append(this.navigationHeader, this.statusStack, this.target, this.actionButton, this.magicButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback, this.spellLevelBanner);
     this.feedback.dataset.buildFeedback = '';
     this.resourceFlash.dataset.buildFeedback = '';
     this.root.append(this.gatherFeedback);
@@ -2098,13 +2136,13 @@ export class GameplayHud {
     // Spell signature: the player's own name for the spell, if they gave it one.
     this.magicButton.firstChild!.textContent = `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : (wand ? null : spellCustomName(this.state, ability.id)) ?? ability.label}`;
     this.magicButton.setAttribute('aria-label', ability.id === 'lightning' ? 'Cast Bolt' : `${ability.id === 'levitation' && levitating ? 'End' : 'Cast'} ${ability.label}`);
+    this.refreshMagicXp(ability.id);
     const area = isAreaSpell(ability.id) ? areaSpellDefinition(this.state, ability.id) : null;
     const tunedSpells = spellBalance(this.state);
-    // Bolt and the area spells cost what their slotted modifiers add (spell-modifiers-plan.md).
     const packetCost = ability.id === 'lightning' || area ? wand ? buildSpellPacket(this.state, wand.spell).manaCost : packetManaCost(this.state, ability.id as PacketSpell) : 0;
     this.magicCost.textContent = wand ? `${packetCost} MP · ${wand.charges} left` : ability.id === 'lightning' ? `${packetCost} MP`
       : area ? `${packetCost} MP`
-      : ability.id === 'fireball' ? `${this.state.player.mana} MP / DMG`
+      : ability.id === 'fireball' ? `${this.state.player.mana} MP`
       : ability.id === 'levitation' ? `${levitating ? 'Active · ' : ''}${tunedSpells.levitation.manaPerSecond} MP/s`
       : ability.id === 'gale' ? `${GALE.manaCost} MP`
       : shielded ? `${Math.ceil(((this.state.magicShieldUntilTick ?? 0) - this.state.tick) / 60)}s left` : `${tunedSpells.shield.manaCost} MP`;
@@ -2201,6 +2239,7 @@ export class GameplayHud {
         background: 'rgba(255,255,255,0.045)', opacity: '0.68', fontSize: '12px',
       });
       empty.textContent = 'Craft a tool and it will appear here for equipping. Repair it from its card in the Bag.';
+      empty.dataset.menuSearchHelp = '';
       this.toolsList.appendChild(empty);
     }
     for (const tool of this.state.tools) {
@@ -2224,8 +2263,11 @@ export class GameplayHud {
       // Repair moved to the tool's card in the Bag, where the tool itself is:
       // this list is now only the loadout question, "which one am I holding?"
       row.append(label, equip);
+      row.dataset.craftKind = 'owned';
+      row.dataset.menuSearch = `tool ${definition.kind}`;
       this.toolsList.appendChild(row);
     }
+    if (this.craftPanel.style.display !== 'none') this.craftSearch.apply();
   }
 
   toggleCraft(): void {
@@ -2588,6 +2630,31 @@ export class GameplayHud {
     }, durationMs);
   }
 
+  /** A spell reached a new level: the headline and what it brought. */
+  showSpellLevelUp({ title, detail }: { title: string; detail: string }): void {
+    if (this.spellLevelTimer) clearTimeout(this.spellLevelTimer);
+    const line = div({ font: '600 13px system-ui, sans-serif', color: '#e8f0ea' });
+    line.textContent = detail;
+    this.spellLevelBanner.replaceChildren(title, ...(detail ? [line] : []));
+    this.spellLevelBanner.style.opacity = '1';
+    this.spellLevelTimer = setTimeout(() => { this.spellLevelBanner.style.opacity = '0'; this.spellLevelTimer = null; }, 4_000);
+  }
+
+  /** The cast button's XP bar; touches the page only when the number shown changes. */
+  private refreshMagicXp(id: string): void {
+    const known = isMasterySpell(id) && isMagicUnlocked(this.state, id);
+    const progress = known ? spellLevelProgress(this.state, id) : null;
+    const percent = !known ? null : progress ? Math.floor(progress.into / progress.needed * 100) : 100;
+    const shown = percent === null ? '' : `${id}:${spellLevel(this.state, id)}:${percent}`;
+    if (shown === this.magicXpShown) return;
+    this.magicXpShown = shown;
+    this.magicXp.style.display = percent === null ? 'none' : 'block';
+    this.magicXp.dataset.magicXp = shown;
+    const fill = this.magicXp.firstElementChild as HTMLElement;
+    fill.style.width = `${percent ?? 0}%`;
+    fill.style.background = known && !progress ? '#ffd24a' : '#8fc1ff';
+  }
+
   /** Amount collected and the resulting Bag total, beneath the active bars. */
   showResourceCollection(gains: readonly { resource: ResourceId; amount: number; total: number }[]): void {
     if (gains.length === 0) return;
@@ -2723,6 +2790,7 @@ export class GameplayHud {
   destroy(): void {
     this.actionHeld = false;
     this.magicHeld = false;
+    if (this.spellLevelTimer) clearTimeout(this.spellLevelTimer);
     if (this.feedbackTimer) clearTimeout(this.feedbackTimer);
     if (this.gatherFeedbackTimer) clearTimeout(this.gatherFeedbackTimer);
     if (this.resourceFlashTimer) clearTimeout(this.resourceFlashTimer);

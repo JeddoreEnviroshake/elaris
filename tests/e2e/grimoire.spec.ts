@@ -37,7 +37,7 @@ async function start(page: Page): Promise<string[]> {
     s.equippedMagic = ['lightning', 'meteor'];
     s.selectedMagic = 'lightning';
     s.wildCreatures = []; s.raiders = [];
-    s.spellMastery = { lightning: { uses: 40, paths: [], modifiers: ['chain', 'storm'] } };
+    s.spellMastery = { lightning: { xp: 300, paths: [], modifiers: ['chain', 'storm'] } };
     s.learnedModifiers = ['chain', 'storm', 'stun'];
   });
   return errors;
@@ -141,11 +141,11 @@ test('the wand rune fits a phone, held sideways too', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('Admin tunes Masterworks and wands', async ({ page }) => {
+test('Admin tunes Masterworks, wands and spell levels', async ({ page }) => {
   const errors = await start(page);
-  await openAdmin(page);
-  await page.getByRole('tab', { name: /Global Values/ }).or(page.getByRole('button', { name: /Global Values/ })).first().click();
+  await openAdmin(page, 'Balance', 'Spells & magic');
   await expect(page.locator('[data-admin-masterworks]')).toContainText('Tempest · Extra jumps');
   await expect(page.locator('[data-admin-wands]')).toContainText('Strongbox chance (%)');
+  await expect(page.locator('[data-admin-spell-levels]')).toContainText('Base damage per level (%)');
   expect(errors).toEqual([]);
 });

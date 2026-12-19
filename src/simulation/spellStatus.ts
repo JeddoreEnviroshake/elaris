@@ -93,6 +93,8 @@ export interface SpellMine {
   untilTick: number;
   /** The combo it was laid with, so changing slots never changes a mine already laid; absent on older saves. */
   combo?: string;
+  /** Laid by a carried spell: Carry's share of the damage it goes off at. */
+  damageBps?: number;
 }
 
 /** Linger: a patch of ground that strikes again on a pulse (spell-modifiers-plan.md, Phase 3). */

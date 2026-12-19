@@ -4,7 +4,7 @@ import type { PlayerRigPalette } from './characterRigs';
 import type { NpcId, NpcDefinition } from '../content/npcs';
 import type { Sculpt } from './characterSculpt';
 
-const styles: Record<NpcId, [number, 'bun'|'bob'|'braid'|'beard'|'crop'|'hat']> = {
+export const styles: Record<NpcId, [number, 'bun'|'bob'|'braid'|'beard'|'crop'|'hat']> = {
   'mara-smith': [0x823820,'bun'], 'orin-stockkeeper': [0x594836,'beard'],
   'tavi-trader': [0x382529,'bob'], 'elowen-caretaker': [0xded8c9,'bun'],
   'garrick-armourer': [0x493931,'beard'], 'lyra-apprentice': [0x4b3245,'braid'],

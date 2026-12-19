@@ -12,9 +12,8 @@ import type { GameState } from './state';
 /**
  * Wands (spell-modifiers-plan.md, Phase 6): found in strongboxes, storm caches
  * and on raiders. Each holds a spell with two modifiers and a few charges, so
- * a player can try modifiers before owning them: no spell, rank or modifier
- * needs to be known. A cast costs the spell's own MP; the modifiers' extra MP
- * is free. They hang on a belt of MAX_WANDS, outside the Bag, and survive a
+ * a player can try modifiers before owning them: no spell, level or modifier
+ * needs to be known. A cast costs the spell's own MP. They hang on a belt of MAX_WANDS, outside the Bag, and survive a
  * defeat.
  */
 

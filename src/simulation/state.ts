@@ -1076,6 +1076,8 @@ export interface GameBalanceState {
   masterworks: import('../content/masterworks').MasterworkBalance;
   /** Wand charges and how often wands turn up (content/wands.ts). */
   wands: import('../content/wands').WandBalance;
+  /** What a spell level adds and how XP is earned (content/spellLevels.ts). */
+  spellLevels: import('../content/spellLevels').SpellLevelBalance;
   objects: Record<ResourceNodeKind, EditableResourceBalance>;
   tools: Record<ToolDefinitionId, EditableToolBalance>;
   raiders: Record<RaiderKindId, EditableRaiderBalance>;
@@ -1121,6 +1123,11 @@ export interface EditableSpellBalance {
     speedPxPerSecond: number;
     /** Damage per MP spent, in basis points: 10,000 = 1 damage per MP. */
     damagePerManaBps: number;
+    /**
+     * Multiplier on that figure against living enemies only, before gear and
+     * staff: temple seals and cores keep reading the plain per-MP figure.
+     */
+    enemyDamageBps: number;
   };
   levitation: {
     /** Whole MP drained per second while floating; 0 floats for free. */
@@ -1512,10 +1519,11 @@ export interface BlueprintProgress {
  */
 /** One spell's mastery: uses toward the next rank, and the modifiers slotted in it. */
 export interface SpellMasteryState {
-  uses: number;
+  /** XP earned by this spell; its level comes from it (content/spellLevels.ts). */
+  xp: number;
   /** Retired mastery paths (spell-modifiers-plan.md): always empty since save 150. */
   paths: number[];
-  /** Slotted modifiers, at most one per rank (spell-modifiers-plan.md, Phase 3). */
+  /** Slotted modifiers, at most one per slot its level opens (spell-modifiers-plan.md, Phase 3). */
   modifiers?: import('../content/spellModifiers').SpellModifierId[];
   /** Signature tint for the spell's rings and arcs; absent is the spell's own colour. */
   tint?: import('../content/glyphs').SignatureTintId;

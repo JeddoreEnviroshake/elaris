@@ -5,6 +5,7 @@ import { buildWarden } from './playerModel';
 import { createSculptedCreature } from './creatureModels';
 import { Sculpt, surface, type SculptDetail } from './characterSculpt';
 import { WardenAnimator } from './playerAnimation';
+import { finishResident } from './residentFaces';
 import type { AnimationFrame } from './animationMotion';
 import type { ResourceNodeKind, SpeciesId } from '../simulation/state';
 
@@ -32,6 +33,7 @@ export interface PlayerRig {
 }
 
 export interface PlayerRigPalette {
+  readonly townPortrait?: boolean;
   readonly accent?: number;
   readonly resident?: import('../content/npcs').NpcId;
   readonly cloth?: number;
@@ -175,6 +177,7 @@ export function createPlayerRig(palette: PlayerRigPalette = {},detail:SculptDeta
   const warden=buildWarden(palette,detail);
   const {root,torso,head,leftArm,rightArm,leftLeg,rightLeg}=warden;
   const animator=new WardenAnimator(warden);
+  if (root.userData.townPortrait) finishResident(root);
 
   const toolHand = new THREE.Group();
   toolHand.name = 'tool-hand';

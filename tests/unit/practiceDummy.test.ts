@@ -10,7 +10,8 @@ import { boltBalance, unlockMagic } from '../../src/simulation/magicStatus';
 import { advancePlayerArrows, playerArrows, takePlayerArrowHits } from '../../src/simulation/playerArrows';
 import { practiceDummies } from '../../src/simulation/practiceDummies';
 import { advanceSpellField, takeSpellHits } from '../../src/simulation/spellAreas';
-import { recordSpellUse } from '../../src/simulation/spellMastery';
+import { grantSpellXp } from '../../src/simulation/spellMastery';
+import { SPELL_LEVEL_XP, SPELL_SLOT_LEVELS } from '../../src/content/spellLevels';
 import { learnModifier, slotModifier } from '../../src/simulation/spellModifierSlots';
 import { hasSpellStatus } from '../../src/simulation/spellStatus';
 import { createInitialState, type GameState } from '../../src/simulation/state';
@@ -33,7 +34,7 @@ function dummy(state: GameState, id: string, dx: number, dy = 0): string {
 
 function equip(state: GameState, spell: keyof typeof SPELL_MASTERY, ...modifiers: Parameters<typeof learnModifier>[1][]): void {
   unlockMagic(state, spell);
-  recordSpellUse(state, spell, SPELL_MASTERY[spell].rankUses[1]);
+  grantSpellXp(state, spell, SPELL_LEVEL_XP[SPELL_SLOT_LEVELS[1]! - 1]!);
   for (const modifier of modifiers) { learnModifier(state, modifier); expect(slotModifier(state, spell, modifier).ok).toBe(true); }
   state.selectedMagic = spell;
 }
@@ -53,7 +54,7 @@ describe('practice dummies', () => {
     const state = world();
     equip(state, 'lightning', 'storm', 'stun');
     const id = dummy(state, 'd', 2);
-    const uses = state.spellMastery.lightning!.uses;
+    const xp = state.spellMastery.lightning!.xp;
     expect(castSelectedMagic(state, aim).ok).toBe(true);
     fly(state, 20);
     const hits = takePlayerArrowHits(state).filter(hit => hit.kind === 'dummy');
@@ -62,7 +63,7 @@ describe('practice dummies', () => {
     expect(hits[0]!.killed).toBe(false);
     expect(hasSpellStatus(state, 'dummy', id, 'stun')).toBe(true);
     expect(hasSpellStatus(state, 'dummy', id, 'shock')).toBe(true);
-    expect(state.spellMastery.lightning!.uses).toBe(uses);
+    expect(state.spellMastery.lightning!.xp).toBe(xp);
     expect(practiceDummies(state).some(entry => entry.id === id)).toBe(true);
   });
 
@@ -77,7 +78,7 @@ describe('practice dummies', () => {
     expect(new Set(hits.map(hit => hit.id))).toEqual(new Set([near, side]));
     expect(hasSpellStatus(state, 'dummy', near, 'shove')).toBe(false);
     expect(hasSpellStatus(state, 'dummy', near, 'stun')).toBe(true);
-    expect(state.spellMastery['flame-nova']!.uses).toBe(SPELL_MASTERY['flame-nova'].rankUses[1]);
+    expect(state.spellMastery['flame-nova']!.xp).toBe(SPELL_LEVEL_XP[SPELL_SLOT_LEVELS[1] - 1]);
 
     const chained = world();
     equip(chained, 'lightning', 'chain');
@@ -91,14 +92,13 @@ describe('practice dummies', () => {
 });
 
 describe('modifier numbers in Admin → Global Values', () => {
-  it('a retuned Fork casts more Bolts and asks the retuned MP', () => {
+  it('a retuned Fork casts more Bolts for the same MP', () => {
     const state = world();
     equip(state, 'lightning', 'fork');
     state.gameBalance.modifiers.fork.count = 5;
-    state.gameBalance.modifiers.fork.manaBps = 10_000;
     expect(castSelectedMagic(state, aim).ok).toBe(true);
     expect(playerArrows(state)).toHaveLength(5);
-    expect(state.player.mana).toBe(60 - boltBalance(state).manaCost * 2);
+    expect(state.player.mana).toBe(60 - boltBalance(state).manaCost);
   });
 
   it('refuses numbers a modifier cannot act on', () => {

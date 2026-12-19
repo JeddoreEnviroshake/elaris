@@ -8,7 +8,8 @@ import { castSelectedMagic } from '../../src/simulation/magicAbilities';
 import { unlockMagic } from '../../src/simulation/magicStatus';
 import { advancePlayerArrows } from '../../src/simulation/playerArrows';
 import { advanceSpellField } from '../../src/simulation/spellAreas';
-import { recordSpellUse } from '../../src/simulation/spellMastery';
+import { grantSpellXp } from '../../src/simulation/spellMastery';
+import { SPELL_LEVEL_XP, SPELL_SLOT_LEVELS } from '../../src/content/spellLevels';
 import { learnModifier, slotModifier } from '../../src/simulation/spellModifierSlots';
 import { buildSpellPacket, packetManaCost, preparePacket } from '../../src/simulation/spellPacket';
 import { advanceSpellTriggers } from '../../src/simulation/spellTriggers';
@@ -29,7 +30,7 @@ function drifter(id: string, x: number, y = 600, hp = 5_000): RaiderState {
 
 function equip(state: GameState, spell: keyof typeof SPELL_MASTERY, ...modifiers: Parameters<typeof learnModifier>[1][]): void {
   unlockMagic(state, spell);
-  recordSpellUse(state, spell, SPELL_MASTERY[spell].rankUses[1]);
+  grantSpellXp(state, spell, SPELL_LEVEL_XP[SPELL_SLOT_LEVELS[1]! - 1]!);
   for (const modifier of modifiers) { learnModifier(state, modifier); expect(slotModifier(state, spell, modifier).ok).toBe(true); }
   state.selectedMagic = spell;
 }
@@ -117,18 +118,17 @@ describe('Cluster', () => {
 });
 
 describe('Carry', () => {
-  it('casts the next rune-bar spell where the carrier lands, paying for both up front', () => {
+  it('casts the next rune-bar spell where the carrier lands, for the carrier’s MP alone', () => {
     const state = world();
     equip(state, 'flame-nova');
     equip(state, 'lightning', 'carry');
     state.equippedMagic = ['lightning', 'flame-nova'];
     const boltOnly = preparePacket(state, buildSpellPacket(state, 'lightning'), new Set(['carry'])).manaCost;
-    const novaOnly = packetManaCost(state, 'flame-nova');
-    expect(packetManaCost(state, 'lightning')).toBe(boltOnly + novaOnly);
+    expect(packetManaCost(state, 'lightning')).toBe(boltOnly);
     // Out of the bolt's 3-tile reach, one tile past its target: only the carried Nova reaches it.
     state.raiders.push(drifter('hit', 600 + TILE_SIZE * 2), drifter('beyond', 600 + TILE_SIZE * 3 + 4));
     expect(castSelectedMagic(state, aim).ok).toBe(true);
-    expect(state.player.mana).toBe(200 - boltOnly - novaOnly);
+    expect(state.player.mana).toBe(200 - boltOnly);
     fly(state, 30);
     expect(taken(state, 'beyond')).toBeGreaterThan(0);
   });

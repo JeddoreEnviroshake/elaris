@@ -259,9 +259,9 @@ describe('Bolt', () => {
     fireLightningBolt(state, { x: 1, y: 0 });
     expect(first.hp).toBe(100);
     run(state, 10);
-    expect(first.hp).toBe(99); expect(second.hp).toBe(100);
+    expect(first.hp).toBe(92); expect(second.hp).toBe(100);
     expect(state.tools[0]!.durability).toBe(120);
-    expect(takePlayerArrowHits(state)).toEqual([expect.objectContaining({ damage: 1, projectileKind: 'lightning' })]);
+    expect(takePlayerArrowHits(state)).toEqual([expect.objectContaining({ damage: 8, projectileKind: 'lightning' })]);
   });
 
   it('expires at three tiles without the bow gravity or overrun, and uses its own aiming range', () => {
@@ -281,7 +281,7 @@ describe('Bolt', () => {
     const saved = migrateToCurrent(JSON.parse(JSON.stringify(portable(state)))).save.state;
     expect(saved.playerArrowFlight!.arrows[0]!.kind).toBe('lightning');
     run(saved, 8);
-    expect(saved.wildCreatures[0]!.hp).toBe(hp - 1);
+    expect(saved.wildCreatures[0]!.hp).toBe(hp - 8);
     expect(saved.wildCreatures[0]!.aggroUntilTick).toBeGreaterThan(saved.tick);
     expect(() => canonicalizeGameState(saved)).not.toThrow();
   });
@@ -371,12 +371,12 @@ it('a disabled lightning target relationship passes through to an enabled target
   const tree = { id: 'disabled-tree', kind: 'tree' as const, x: 616, y: 600, hp: 10, maxHp: 10, respawnAtTick: null };
   state.resourceNodes = [tree]; const enemy = raider(state, 36);
   fireLightningBolt(state, { x: 1, y: 0 }); run(state, 8);
-  expect(tree.hp).toBe(10); expect(enemy.hp).toBe(99);
+  expect(tree.hp).toBe(10); expect(enemy.hp).toBe(92);
 });
 
 
 describe('damage progression and target multipliers', () => {
-  it.each([[10_000, 1], [15_000, 2], [20_000, 2], [2_500, 1], [0, 0]])(
+  it.each([[10_000, 8], [15_000, 12], [20_000, 16], [2_500, 2], [0, 0]])(
     'scales lightning by %i bps', (multiplier, expected) => {
       const state = world();
       state.gameBalance.lightning.damageMultiplierBpsByTarget.raider = multiplier;
@@ -392,7 +392,7 @@ describe('damage progression and target multipliers', () => {
     state.equippedToolId = 'staff';
     for (const target of ['tree', 'structure', 'creature'] as const) {
       state.gameBalance.lightning.damageMultiplierBpsByTarget[target] = 20_000;
-      expect(lightningDamage(state, target)).toBe(38);
+      expect(lightningDamage(state, target)).toBe(target === 'creature' ? 52 : 38);
     }
     state.tools[1]!.durability = 0;
     expect(lightningDamage(state, 'tree')).toBe(2);

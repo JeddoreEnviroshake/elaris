@@ -17,6 +17,7 @@ import { EQUIPMENT, EQUIPMENT_BONUS_KEYS, EQUIPMENT_BONUS_LABELS, EQUIPMENT_CRAF
 import { GLYPHS, GLYPH_IDS } from '../content/glyphs';
 import { MASTERWORKS, MASTERWORK_IDS } from '../content/masterworks';
 import { MAX_WAND_CHARGES, WAND_BALANCE_KEYS, WAND_CHARGE_KEYS } from '../content/wands';
+import { SPELL_LEVEL_BALANCE_KEYS } from '../content/spellLevels';
 import { CORE_MODIFIERS, CORE_MODIFIER_IDS, MODIFIER_NUMBERS, MODIFIER_POSITIVE_KEYS } from '../content/spellModifiers';
 import { MAGIC_ABILITY_IDS, MAGIC_LOADOUT_SLOTS, type MagicAbility } from './magicStatus';
 import type { GameBalanceState, GameState, InventoryState, PlayerState, WildCreatureState } from './state';
@@ -539,7 +540,7 @@ function validateModifierBalance(modifiers: GameBalanceState['modifiers'] | unde
   for (const id of CORE_MODIFIER_IDS) {
     const tuning = modifiers[id] as Record<string, number> | undefined;
     if (!tuning) return `${CORE_MODIFIERS[id].label} values are missing`;
-    for (const key of [...Object.keys(MODIFIER_NUMBERS[id]), 'manaBps']) {
+    for (const key of Object.keys(MODIFIER_NUMBERS[id])) {
       if (!nonNegativeInteger(tuning[key]!)) return `${CORE_MODIFIERS[id].label} ${key} must be a non-negative whole number`;
     }
     for (const key of MODIFIER_POSITIVE_KEYS[id]) {
@@ -558,6 +559,10 @@ function validateMasterworkAndWandBalance(balance: GameBalanceState): string | n
   for (const key of WAND_BALANCE_KEYS) if (!nonNegativeInteger(balance.wands[key])) return `Wand ${key} must be a non-negative whole number`;
   for (const key of WAND_CHARGE_KEYS) {
     if (!positiveInteger(balance.wands[key]) || balance.wands[key] > MAX_WAND_CHARGES) return `Wand ${key} must be 1 to ${MAX_WAND_CHARGES}`;
+  }
+  if (!balance.spellLevels) return 'Spell level values are missing';
+  for (const key of SPELL_LEVEL_BALANCE_KEYS) {
+    if (!nonNegativeInteger(balance.spellLevels[key])) return `Spell level ${key} must be a non-negative whole number`;
   }
   return null;
 }
@@ -595,6 +600,7 @@ function validateSpellBalance(spells: GameBalanceState['spells'] | undefined): s
     if (!positiveInteger(fireball[key])) return `Fireball ${key} must be positive`;
   }
   if (!nonNegativeInteger(fireball.damagePerManaBps)) return 'Fireball damage per MP must be non-negative';
+  if (!nonNegativeInteger(fireball.enemyDamageBps)) return 'Fireball enemy damage must be non-negative';
   if (!nonNegativeInteger(levitation.manaPerSecond) || levitation.manaPerSecond > 60) return 'Levitation MP per second must be 0 to 60';
   if (!positiveInteger(levitation.liftMilliblocks)) return 'Levitation height must be positive';
   if (!positiveInteger(levitation.cooldownTicks)) return 'Levitation cooldown must be positive';

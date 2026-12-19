@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { dressOak, forestLook, oakSprays } from './forest';
 import { Sculpt, surface, type Point } from './characterSculpt';
 
 /** A broken crown made of shallow leaf fans. Each fan has a shaded lower
  * skirt, a sunlit crest and folded sprays sharing the same opaque material. */
 export function oakFan(crown: Sculpt, center: Point, phase: number, size: number, detailed: boolean): void {
   const [x, y, z] = center;
+  if (forestLook) return oakSprays(crown,center,phase,size,detailed);
   const geometry = new THREE.IcosahedronGeometry(1, 1);
   const pos = geometry.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
@@ -52,6 +54,8 @@ export function createGroveTree(variant: number): THREE.Group {
     for (const side of [-1,1]) {
       const bx = x + Math.cos(phase + side * 1.1) * .78;
       const bz = z + Math.sin(phase + side * 1.1) * .78;
+      if (forestLook) bark.tube([[x*.75,y-.36,z*.72],[x,y,z],[bx,y-.32+side*.16,bz]],
+        [.057,.041,.009],0x66513d,4,4);
       oakFan(leaves, [bx,y-.32+side*.16,bz], phase+side, .68, true);
     }
   }
@@ -60,10 +64,11 @@ export function createGroveTree(variant: number): THREE.Group {
     bark.tube([[x*.12,.47,z*.12],[x*.38,.12,z*.38],[x*.79,-.02,z*.79]],
       [.13,.085,.005], 0x55422e, 5, 5);
   }
-  bark.finish(root, 'grove.oak-bark', .98);
+  const trunk = bark.finish(root, 'grove.oak-bark', .98);
   const crown = leaves.finish(root, 'grove.oak-crown', .96);
   (crown.material as THREE.MeshStandardMaterial).emissive.setHex(0x486737);
   (crown.material as THREE.MeshStandardMaterial).emissiveIntensity = .12;
+  if (forestLook) dressOak(trunk,crown);
   root.rotation.y = variant * Math.PI * 2;
   root.scale.set(.86+variant*.21, .96+Math.sin(variant*7)*.13, .86+variant*.21);
   return root;

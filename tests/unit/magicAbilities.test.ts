@@ -30,7 +30,7 @@ describe('selectable magic', () => {
     expect(castSelectedMagic(state, aim).ok).toBe(true);
     expect(playerArrows(state)[0]?.kind).toBe('lightning');
   });
-  it('snapshots all current MP as fireball damage and consumes it once', () => {
+  it('snapshots all current MP, deals twice that to an enemy, and consumes it once', () => {
     const state = world(); state.selectedMagic = 'fireball';
     state.raiders.push({ id: 'target', kindId: 'drifter', x: 648, y: 600, hp: 100, maxHp: 100, level: 1, targetBuildingId: null, nextAttackTick: 0 });
     expect(castSelectedMagic(state, aim).ok).toBe(true);
@@ -38,7 +38,7 @@ describe('selectable magic', () => {
     state.player.mana = 3;
     expect(castSelectedMagic(state, aim).ok).toBe(false);
     for (let i = 0; i < 60; i++) { state.tick++; advancePlayerArrows(state); }
-    expect(state.raiders[0]!.hp).toBe(80);
+    expect(state.raiders[0]!.hp).toBe(60);
     expect(state.player.mana).toBe(3);
   });
   it('does not spend MP on an invalid fireball direction', () => {

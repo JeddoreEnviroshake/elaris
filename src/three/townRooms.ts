@@ -91,6 +91,7 @@ export class TownRoom {
   private embers: { points: THREE.Points; bases: THREE.Vector3[]; rise: number } | null = null;
   private readonly motionTracker = new MotionTracker();
   private playerInside = false;
+  private lastPoseTime=0;
   /** Whether furniture currently casts sun shadows; null until first applied. */
   private furnitureShadows: boolean | null = null;
   private shadowRefreshCountdown = 0;
@@ -141,6 +142,8 @@ export class TownRoom {
     const { timeMs, reducedMotion } = frame;
     const focused = this.interior?.hotspots.find((hotspot) => hotspot.id === frame.focusedHotspotId) ?? null;
 
+    const deltaSeconds=Math.min(.1,Math.max(0,(timeMs-this.lastPoseTime)/1000));
+    this.lastPoseTime=timeMs;
     for (const visual of this.npcVisuals) {
       const hostile = frame.hostileNpcIds?.includes(visual.npcId) ?? false;
       const acknowledged = focused?.kind === 'service' && focused.npcId === visual.npcId;
@@ -150,12 +153,18 @@ export class TownRoom {
           : ['hammering', 'armour-drill', 'coaching'].includes(visual.activity) ? 'gather' : 'idle'
         : 'idle';
       const defense = Math.hypot(localX - visual.rig.root.position.x, localZ - visual.rig.root.position.z) <= 2.5 ? 'melee' : 'throw';
-      visual.rig.animate(timeMs, hostile && this.playerInside ? defense : acknowledged ? 'idle' : motion, reducedMotion);
+      const local=visual.rig.root.userData.townPortrait;
+      const phase=local ? visual.rig.root.position.x*431+visual.rig.root.position.z*617 : 0;
+      const dx=localX-visual.rig.root.position.x, dz=localZ-visual.rig.root.position.z;
+      const angle=Math.atan2(dx,dz)-visual.rig.root.rotation.y;
+      const glance=Math.sin(angle)*.44*(1-THREE.MathUtils.smoothstep(Math.hypot(dx,dz),1.6,4));
+      visual.rig.animate(timeMs+phase, hostile && this.playerInside ? defense : acknowledged ? 'idle' : motion,
+        reducedMotion,local?{deltaSeconds,glance}:undefined);
       if (visual.ghost) visual.rig.root.position.y = reducedMotion ? .12 : .12 + Math.sin(timeMs * .0011) * .06;
       const desired = acknowledged || hostile
         ? Math.atan2(localX - visual.rig.root.position.x, localZ - visual.rig.root.position.z)
         : visual.baseRotation;
-      visual.rig.root.rotation.y = reducedMotion ? desired : turnTowards(visual.rig.root.rotation.y, desired, 1 / 30);
+      visual.rig.root.rotation.y = reducedMotion ? desired : turnTowards(visual.rig.root.rotation.y, desired, local?deltaSeconds:1/30);
       // Names are read from inside the room; through a wall they would float
       // over the roof of a building nobody is looking into.
       visual.label.visible = !frame.firstPerson && (this.playerInside || this.shell.kind === 'ring');
@@ -311,11 +320,11 @@ export class TownRoom {
     }
     yield;
     for (const [index, patron] of this.interior.patrons.entries()) {
-      const rig = createPlayerRig({ cloth: index % 2 ? 0x54796d : 0x805346, leather: 0x3f3128, skin: 0xb9825e, boot: 0x241c18, cloak: 0x3d4c42 }, 'compact');
+      const rig = createPlayerRig({ townPortrait:this.building.areaKey==='0,0', cloth: index % 2 ? 0x54796d : 0x805346, leather: 0x3f3128, skin: 0xb9825e, boot: 0x241c18, cloak: 0x3d4c42 }, 'compact');
       rig.root.name = `interior-patron:${index}`;
       rig.root.position.set(patron.x, 0.06, patron.y);
       rig.root.rotation.y = facingRotation(patron.facing);
-      rig.root.scale.setScalar(0.88);
+      rig.root.scale.multiplyScalar(0.88);
       this.root.add(rig.root);
       this.patrons.push(rig);
     }
@@ -401,7 +410,7 @@ export class TownRoom {
 
   private addNpc(npcId: NpcId, activity: InteriorNpcActivity, x: number, z: number, facing: Facing, ghost = false): void {
     const npc = npcDefinition(npcId);
-    const rig = createPlayerRig(residentPalette(npc));
+    const rig = createPlayerRig({...residentPalette(npc),townPortrait:this.building.areaKey==='0,0'});
     rig.root.name = `interior-${ghost ? 'ghost' : 'npc'}:${npcId}`;
     rig.root.position.set(x, 0.06, z);
     const rotation = facingRotation(facing);

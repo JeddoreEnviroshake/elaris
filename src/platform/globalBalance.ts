@@ -8,7 +8,7 @@ import {
   type DocumentSnapshot,
 } from 'firebase/firestore';
 import { validateGameBalance } from '../simulation/admin';
-import { createDefaultGameBalance, upgradeDrifterTiming, upgradeHealthTrickle } from '../config/balance';
+import { createDefaultGameBalance, upgradeDrifterTiming, upgradeHealthTrickle, upgradeSpellDamage } from '../config/balance';
 import { CONTENT_VERSION } from '../config/versions';
 import type { GameBalanceState } from '../simulation/state';
 import { firebaseIsConfigured, getFirebaseServices } from './firebase';
@@ -17,6 +17,7 @@ const LOAD_TIMEOUT_MS = 5_000;
 const GLOBAL_BALANCE_PATH = ['gameConfig', 'globalBalance'] as const;
 const DRIFTER_TIMING_CONTENT_VERSION = 107;
 const HEALTH_TRICKLE_CONTENT_VERSION = 116;
+const SPELL_DAMAGE_CONTENT_VERSION = 121;
 
 export type GlobalBalanceSource = 'firebase' | 'firebase-cache' | 'local-fallback';
 
@@ -115,7 +116,7 @@ export class GlobalBalanceService {
       const snapshot = await transaction.get(reference);
       const currentRevision = snapshot.exists() ? readRevision(snapshot.data()) : 0;
       if (currentRevision !== expectedRevision) {
-        throw new Error(`Firebase is at revision ${currentRevision}; reload Global Values before overwriting it`);
+        throw new Error(`Firebase is at revision ${currentRevision}; use Reload from Firebase on the Balance tab before overwriting it`);
       }
       const revision = currentRevision + 1;
       transaction.set(reference, {
@@ -193,6 +194,9 @@ export function fillMissingBalanceFields(stored: unknown): GameBalanceState {
   }
   if (typeof storedVersion !== 'number' || storedVersion < HEALTH_TRICKLE_CONTENT_VERSION) {
     upgradeHealthTrickle(values.characterDefaults);
+  }
+  if (typeof storedVersion !== 'number' || storedVersion < SPELL_DAMAGE_CONTENT_VERSION) {
+    upgradeSpellDamage(values);
   }
   return values;
 }

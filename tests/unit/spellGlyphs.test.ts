@@ -11,7 +11,8 @@ import { registerCarriedBlueprint, tryCarryBlueprint } from '../../src/simulatio
 import { castSelectedMagic } from '../../src/simulation/magicAbilities';
 import { boltBalance, unlockMagic } from '../../src/simulation/magicStatus';
 import { knowsGlyph, setSpellName, setSpellTint, signatureTintUnlocked } from '../../src/simulation/spellGlyphs';
-import { leavesCreatureCalm, recordSpellUse, spellMastery, spellTint } from '../../src/simulation/spellMastery';
+import { leavesCreatureCalm, grantSpellXp, spellMastery, spellTint } from '../../src/simulation/spellMastery';
+import { SPELL_LEVEL_XP, SPELL_SLOT_LEVELS } from '../../src/content/spellLevels';
 import { learnModifier, slotModifier, unslotModifier } from '../../src/simulation/spellModifierSlots';
 import type { GlyphId } from '../../src/content/glyphs';
 import { takeSpellHits } from '../../src/simulation/spellAreas';
@@ -30,7 +31,7 @@ function raider(id: string, x: number, y: number, hp = 500): RaiderState {
   return { id, kindId: 'scavenger', x, y, hp, maxHp: hp, level: 1, targetBuildingId: null, nextAttackTick: 0 };
 }
 function rankUp(state: GameState, spell: keyof typeof SPELL_MASTERY, rank: 2 | 3): void {
-  recordSpellUse(state, spell, SPELL_MASTERY[spell].rankUses[rank - 2]);
+  grantSpellXp(state, spell, SPELL_LEVEL_XP[SPELL_SLOT_LEVELS[rank - 2]! - 1]!);
 }
 /** Glyphs are modifiers now: learned once, slotted anywhere. */
 function slotGlyph(state: GameState, spell: keyof typeof SPELL_MASTERY, glyph: GlyphId): { ok: boolean; message: string } {
@@ -65,7 +66,7 @@ describe('glyphs as modifiers', () => {
     expect(slotModifier(state, 'shield', 'reach').ok).toBe(false);
     expect(unslotModifier(state, 'meteor', 'reach').ok).toBe(true);
     // Mastery uses keep counting without dropping the slotted glyph.
-    recordSpellUse(state, 'meteor', 1);
+    grantSpellXp(state, 'meteor', 1);
     expect(spellMastery(state, 'meteor').modifiers).toEqual(['siphon']);
   });
 
@@ -132,8 +133,8 @@ describe('signatures', () => {
     const portable = (s: unknown, version = SAVE_SCHEMA_VERSION) => ({
       meta: { saveVersion: version, worldGenVersion: WORLD_GEN_VERSION, contentVersion: CONTENT_VERSION, appVersion: APP_VERSION, savedAt: 0 }, state: s });
     expect(migrateToCurrent(portable(state)).save.state).toEqual(state);
-    expect(() => migrateToCurrent(portable({ ...state, spellMastery: { meteor: { uses: 40, paths: [], modifiers: ['reach', 'reach'] } } }))).toThrow();
-    expect(() => migrateToCurrent(portable({ ...state, spellMastery: { meteor: { uses: 40, paths: [], modifiers: ['fire', 'frost'] } } }))).toThrow();
+    expect(() => migrateToCurrent(portable({ ...state, spellMastery: { meteor: { xp: 300, paths: [], modifiers: ['reach', 'reach'] } } }))).toThrow();
+    expect(() => migrateToCurrent(portable({ ...state, spellMastery: { meteor: { xp: 300, paths: [], modifiers: ['fire', 'frost'] } } }))).toThrow();
     expect(() => migrateToCurrent(portable({ ...state, learnedModifiers: ['nonsense'] }))).toThrow();
     expect(() => migrateToCurrent(portable({ ...state, glyphStash: { reach: 0 } }))).toThrow();
     const old = world() as unknown as Record<string, unknown>;
@@ -146,7 +147,7 @@ describe('colour echoes', () => {
   function tinted(spell: keyof typeof SPELL_MASTERY, tint: 'verdant' | 'ember' | 'frost' | 'storm' | 'gilded'): GameState {
     const state = world();
     unlockMagic(state, spell);
-    state.spellMastery[spell] = { uses: 0, paths: [], tint };
+    state.spellMastery[spell] = { xp: 0, paths: [], tint };
     state.selectedMagic = spell;
     return state;
   }

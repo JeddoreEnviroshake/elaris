@@ -14,7 +14,7 @@ import type { GameState } from './state';
  * Trigger modifiers (spell-modifiers-plan.md, Phase 5): Echo, Mine and Carry.
  *
  * All three end the same way: a spell cast from a point that is not the
- * player, for no MP (the player paid when the first spell went off). That
+ * player, for no MP (a carried spell lands at Carry's share of its damage). That
  * cast runs through the ordinary launchers with the player's position briefly
  * moved to the point, so a triggered spell behaves exactly like a cast one.
  *
@@ -36,8 +36,8 @@ function packetFor(state: GameState, spell: PacketSpell, without?: ReadonlySet<C
 }
 
 /** A Fireball's hit from the MP it is about to spend; null for spells with a fixed hit. */
-function perManaHp(state: GameState, packet: SpellPacket, mana = state.player.mana): number | undefined {
-  return packet.damage.kind === 'per-mana' ? Math.max(1, Math.floor(Math.max(1, mana) * packet.damage.bps / 10_000)) : undefined;
+function perManaHp(state: GameState, packet: SpellPacket): number | undefined {
+  return packet.damage.kind === 'per-mana' ? Math.max(1, Math.floor(Math.max(1, state.player.mana) * packet.damage.bps / 10_000)) : undefined;
 }
 
 function field(state: GameState): SpellFieldState {
@@ -54,28 +54,20 @@ const thousandths = (aim: { x: number; y: number }) => {
  * Cast any damage spell with its modifiers: the one entry Bolt, Fireball,
  * Nova and Meteor share. Mine lays the spell instead of casting it; Echo
  * books the same cast again; Carry's spell rides the payload (spellAreas.ts).
- * `wand`: a wand's modifiers instead of the spell's own slots, at the spell's
- * own MP (wands.ts). Every cast that goes off is filed in the Grimoire.
+ * `wand`: a wand's modifiers instead of the spell's own slots (wands.ts). Every cast that goes off is filed in the Grimoire.
  */
 export function castPacketSpell(state: GameState, spell: PacketSpell, aim: { x: number; y: number }, pitchDegrees = 0,
   lock?: { kind: string; id: string } | null, wand?: readonly SpellModifierId[]): CastResult {
-  const modified = packetFor(state, spell, undefined, wand);
-  const packet = wand ? { ...modified, manaCost: buildSpellPacket(state, spell).manaCost } : modified;
+  const packet = packetFor(state, spell, undefined, wand);
   return castWithPacket(state, packet, prepared => castIntoGrimoire(state, prepared.combo, prepared.masterwork, () => {
-    let ready = prepared;
-    // A carried Fireball's hit comes from what is left after the carrier's own MP.
-    if (ready.carry?.spell === 'fireball') {
-      const carrierCost = packetFor(state, spell, CARRIED_DROPS).manaCost;
-      ready = { ...ready, carry: { ...ready.carry, hp: perManaHp(state, packetFor(state, 'fireball', CARRIED_DROPS), state.player.mana - carrierCost)! } };
-    }
-    const hp = perManaHp(state, ready);
-    const result = ready.mine ? layMine(state, ready, aim, pitchDegrees, hp) : launchPacket(state, ready, aim, pitchDegrees, lock);
-    if (result.ok && ready.echo) {
+    const hp = perManaHp(state, prepared);
+    const result = prepared.mine ? layMine(state, prepared, aim, pitchDegrees, hp) : launchPacket(state, prepared, aim, pitchDegrees, lock);
+    if (result.ok && prepared.echo) {
       const casts = field(state).casts ?? [];
       const direction = thousandths(aim);
       if (casts.length < 16) casts.push({ id: ++field(state).nextId, from: 'echo', spell, ...(hp !== undefined ? { hp } : {}),
-        atTick: state.tick + Math.max(1, ready.echo.delayTicks), x: Math.round(state.player.x), y: Math.round(state.player.y),
-        aimX: direction.x, aimY: direction.y, pitch: Math.round(Math.max(-60, Math.min(60, pitchDegrees))), combo: ready.combo });
+        atTick: state.tick + Math.max(1, prepared.echo.delayTicks), x: Math.round(state.player.x), y: Math.round(state.player.y),
+        aimX: direction.x, aimY: direction.y, pitch: Math.round(Math.max(-60, Math.min(60, pitchDegrees))), combo: prepared.combo });
       field(state).casts = casts;
     }
     return result;
@@ -91,7 +83,7 @@ function launchPacket(state: GameState, packet: SpellPacket, aim: { x: number; y
 
 /** Mine: where a Meteor would land, else one tile ahead of the caster. A new mine replaces the oldest of MAX_SPELL_MINES. */
 function layMine(state: GameState, packet: SpellPacket, aim: { x: number; y: number }, pitchDegrees: number, hp: number | undefined,
-  at?: { x: number; y: number }): CastResult {
+  at?: { x: number; y: number }, damageBps?: number): CastResult {
   const mine = packet.mine!;
   const length = Math.hypot(aim.x, aim.y);
   if (!at && (!Number.isFinite(length) || length === 0)) return { ok: false, message: 'Choose a direction to cast' };
@@ -104,7 +96,8 @@ function layMine(state: GameState, packet: SpellPacket, aim: { x: number; y: num
   const mines = spellField.mines ?? [];
   while (mines.length >= MAX_SPELL_MINES) mines.shift();
   mines.push({ id: ++spellField.nextId, spell: packet.spell, ...(hp !== undefined ? { hp } : {}), x: clamp(point.x), y: clamp(point.y),
-    radiusPx: mine.triggerPx, armTick: state.tick + mine.armTicks, untilTick: state.tick + mine.lifeTicks, combo: packet.combo });
+    radiusPx: mine.triggerPx, armTick: state.tick + mine.armTicks, untilTick: state.tick + mine.lifeTicks, combo: packet.combo,
+    ...(damageBps !== undefined ? { damageBps } : {}) });
   spellField.mines = mines;
   pushVisual(state, { spell: packet.spell, kind: 'zone', points: [{ x: clamp(point.x), y: clamp(point.y) }], radiusPx: mine.triggerPx, element: packet.element,
     ...(packet.masterwork ? { masterwork: packet.masterwork } : {}) });
@@ -127,7 +120,7 @@ function castFrom<T>(state: GameState, x: number, y: number, keepElevation: bool
 
 /** A booked Echo or Carry, or a tripped mine, going off. Free: it was paid for. */
 function launchDeferred(state: GameState, cast: Pick<SpellDeferredCast, 'from' | 'spell' | 'hp' | 'x' | 'y' | 'aimX' | 'aimY' | 'pitch' | 'skip' | 'combo'>
-  | (Omit<SpellDeferredCast, 'from' | 'id' | 'atTick'> & { from: 'mine' })): void {
+  | (Omit<SpellDeferredCast, 'from' | 'id' | 'atTick'> & { from: 'mine'; damageBps?: number })): void {
   if (cast.from === 'echo' && state.pendingRespawn) return;
   let packet = packetFor(state, cast.spell, cast.from === 'echo' ? ECHO_DROPS : cast.from === 'carry' ? CARRIED_DROPS : MINE_DROPS,
     cast.combo !== undefined ? parseCombo(cast.combo)?.modifiers : undefined);
@@ -135,8 +128,11 @@ function launchDeferred(state: GameState, cast: Pick<SpellDeferredCast, 'from' |
     packet = { ...packet, spendsAllMana: false, damage: { kind: 'flat', hp: cast.hp ?? perManaHp(state, packet)! } };
   }
   if (cast.from !== 'echo') packet = { ...packet, delayTicks: Math.min(packet.delayTicks, TRIGGERED_FALL_TICKS) };
+  // Carry's price: the carried spell lands at a share of its damage, and keeps that share if it lays a trap.
+  const share = cast.from === 'carry' ? state.gameBalance.modifiers.carry.damageBps : 'damageBps' in cast ? cast.damageBps : undefined;
+  if (share !== undefined) packet = { ...packet, damageBps: Math.max(1, Math.floor(packet.damageBps * share / 10_000)) };
   // A carried spell that still carries a trap is laid where it was carried to.
-  if (packet.mine) { layMine(state, packet, { x: cast.aimX, y: cast.aimY }, 0, cast.hp, { x: cast.x, y: cast.y }); return; }
+  if (packet.mine) { layMine(state, packet, { x: cast.aimX, y: cast.aimY }, 0, cast.hp, { x: cast.x, y: cast.y }, share); return; }
   const aim = { x: cast.aimX / 1000, y: cast.aimY / 1000 };
   castFrom(state, cast.x, cast.y, cast.from === 'echo', () =>
     launchPacket(state, packet, aim, cast.pitch, null, cast.from === 'echo' ? undefined : { x: cast.x, y: cast.y }, cast.skip));
@@ -176,7 +172,8 @@ export function advanceSpellTriggers(state: GameState): boolean {
       const dx = toward.x - mine.x, dy = toward.y - mine.y, length = Math.hypot(dx, dy);
       const aim = length > 0 ? { x: Math.round(dx / length * 1000), y: Math.round(dy / length * 1000) } : { x: 0, y: 1000 };
       launchDeferred(state, { from: 'mine', spell: mine.spell, ...(mine.hp !== undefined ? { hp: mine.hp } : {}),
-        x: mine.x, y: mine.y, aimX: aim.x, aimY: aim.y, pitch: 0, ...(mine.combo !== undefined ? { combo: mine.combo } : {}) });
+        x: mine.x, y: mine.y, aimX: aim.x, aimY: aim.y, pitch: 0, ...(mine.combo !== undefined ? { combo: mine.combo } : {}),
+        ...(mine.damageBps !== undefined ? { damageBps: mine.damageBps } : {}) });
     }
   }
   return changed;

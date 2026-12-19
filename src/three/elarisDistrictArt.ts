@@ -5,6 +5,7 @@ import { hasElarisFallen, isElarisCoreRebuilt, isTownBuildingStanding } from '..
 import { lotAvailable } from '../simulation/elarisLots';
 import type { GameState } from '../simulation/state';
 import { Sculpt } from './characterSculpt';
+import { finishTownMesh, townArt } from './townFinishes';
 
 const wood = 0x593729, oak = 0xa3673d, limestone = 0xc9b99c, slate = 0x59616b;
 const brass = 0xd89a43, leaves = 0x477244;
@@ -30,10 +31,49 @@ export function addDistrictArt(root: THREE.Group, state: GameState): void {
     lit = true;
     pot(x,2.7,z,.06,.32,.24,slate);
     pot(x,2.87,z,.04,.08,.14,brass);
+    if (townArt) {
+      pot(x,.37,z,.113,.19,.12,0x423f36);
+      for (const y of [.47,1.85,1.94]) pot(x,y,z,.107,.107,.043,brass);
+      for (const y of [2.177,2.59]) pot(x,y,z,.214,.214,.038,0x302d29);
+      for (let i=0;i<6;i++) {
+        const angle=i*Math.PI/3;
+        box(x+.182*Math.sin(angle),2.38,z+.182*Math.cos(angle),.032,.43,.032,0x362e26);
+      }
+      pot(x,2.98,z,.006,.052,.126,brass);
+    }
   }
   function flowers(x:number,z:number,color:number) {
     box(x,.17,z,1.7,.34,.52,oak);
     box(x,.35,z,1.8,.09,.6,wood);
+    if (townArt) {
+      box(x,.4,z,1.67,.034,.49,0x372716);
+      for(const end of [-1,1]) {
+        for(const side of [-1,1]) {
+          box(x+end*.69,.18,z+side*.265,.059,.34,.022,0x423931);
+          for(const y of [.08,.26]) box(x+end*.69,y,z+side*.282,.027,.027,.015,brass);
+        }
+        box(x,.115,z+end*.261,1.7,.014,.006,wood);
+      }
+      // Folded leaves and small flower clusters in the district draw.
+      for(let i=0;i<32;i++) {
+        const a=i*2.4, dx=x+(i%11-5)*.142, dz=z+.13*Math.sin(a);
+        const h=.62+.12*Math.cos(i*7.4);
+        for (const side of [-1,1]) {
+          const leaf=new THREE.PlaneGeometry(.153,.36,1,2);
+          const p=leaf.getAttribute('position');
+          for (const j of [0,1,4,5]) p.setX(j,p.getX(j)*.09);
+          p.setZ(0,.09); p.setZ(1,.09); leaf.computeVertexNormals();
+          art.add(leaf,i%3?leaves:0x738e42,[dx,.508,dz],[1,1,1],[Math.sin(a)*.54,a,side*.64]);
+        }
+        for (let j=0;j<5;j++) {
+          const b=j*1.257;
+          art.add(new THREE.CircleGeometry(.036,5),i%3?color:0xffe5a1,
+            [dx+.033*Math.sin(b),h,dz+.033*Math.cos(b)],[1,1,1],[-1.18,b,0]);
+        }
+        art.add(new THREE.OctahedronGeometry(.025),brass,[dx,h+.009,dz]);
+      }
+      return;
+    }
     for (let i=0;i<5;i++) {
       const dx=x+(i-2)*.32;
       art.ellipsoid([dx,.47,z],[.26,.24,.29],leaves);
@@ -149,6 +189,6 @@ export function addDistrictArt(root: THREE.Group, state: GameState): void {
     art.add(new THREE.OctahedronGeometry(.47),0xab87df,[96.5+i*.43,.56,81],
       [.58,i===0 ? 2.35 : 1.36,.58],[0,0,-i*.34]);
   }
-  art.finish(root,'elaris.districts');
+  finishTownMesh(art.finish(root,'elaris.districts'),'street');
   if (lit) glow.finish(root,'elaris.lanterns',.55,0xffac42).castShadow=false;
 }

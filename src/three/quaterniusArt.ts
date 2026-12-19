@@ -1,6 +1,7 @@
 import { isElarisWaystonePlaza } from '../content/townDefences';
 import { areaFrame } from './areaFrame';
 import { surfaceMotion } from './surfaceMotion';
+import { riverLook, riverShader, waterOptics } from './riverLandscape';
 import * as THREE from 'three';
 import { isRoadPosition } from '../content/roads';
 import type { TownBuildingDefinition } from '../content/townBuildings';
@@ -476,6 +477,7 @@ export function styledWaterMaterial(color: number, opacity: number, depthMask?: 
   if(mask){mask.minFilter=mask.magFilter=THREE.LinearFilter;mask.needsUpdate=true;material.userData.ownedTextures=[mask];}
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uStyledWaterTime = waterTime;
+    if (riverLook) waterOptics(shader, !!mask);
     shader.uniforms.uHullWake = surfaceMotion.wake;
     shader.uniforms.uBobberRings = surfaceMotion.rings;
     shader.uniforms.uWaterSky = waterSky;
@@ -495,6 +497,7 @@ export function styledWaterMaterial(color: number, opacity: number, depthMask?: 
       uniform vec4 uHullWake; uniform vec4 uBobberRings;
       uniform vec3 uWaterSky; uniform float uStyledWaterTime;\n${shader.fragmentShader}`
       .replace('#include <color_fragment>', `#include <color_fragment>
+        ${riverLook ? riverShader(!!mask) : `
         // Crossed swells break up the long parallel rows of highlights.
         // Fade fine crests at grazing angles to avoid shimmer on the horizon.
         vec3 ray = normalize(vWaterRay);
@@ -515,6 +518,7 @@ export function styledWaterMaterial(color: number, opacity: number, depthMask?: 
         float glint = smoothstep(.971,1.,facing+.055*ripple*detail);
         diffuseColor.rgb += vec3(1.,.56,.21)*uWaterSun.w*trail*(.11+glint*glint);
         diffuseColor.rgb += uWaterSky*vec3(.55,.48,.39)*smoothstep(.72,.98,ripple)*detail;
+        `}
         // Use the rendered surface position, independent of regional UV offsets.
         vec2 contactXZ = vWaterRay.xz + cameraPosition.xz;
         float wakeSpeed2 = dot(uHullWake.zw,uHullWake.zw);
@@ -550,8 +554,8 @@ export function styledWaterMaterial(color: number, opacity: number, depthMask?: 
           diffuseColor.rgb=mix(uShallowColor,uDeepColor,smoothstep(.31,.91,depth));
           ${contoured ? 'float shore=1.-smoothstep(.025,.23,vInset); diffuseColor.a*=smoothstep(0.,.105,vInset);'
             : 'float shore=(1.-smoothstep(.32,.51,depth))*smoothstep(.08,.25,depth);'}
-          float foam=.59+.41*sin(vWaterWorld.x*4.3+vWaterWorld.y*3.7+depth*18.-uStyledWaterTime*.87);
-          diffuseColor.rgb=mix(diffuseColor.rgb,uFoamColor,shore*foam*.73);`);
+          ${riverLook ? '' : `float foam=.59+.41*sin(vWaterWorld.x*4.3+vWaterWorld.y*3.7+depth*18.-uStyledWaterTime*.87);
+          diffuseColor.rgb=mix(diffuseColor.rgb,uFoamColor,shore*foam*.73);`}`);
     }
     if (contoured) {
       shader.vertexShader = 'attribute float shoreInset; varying float vInset;\n' + shader.vertexShader
@@ -559,6 +563,6 @@ export function styledWaterMaterial(color: number, opacity: number, depthMask?: 
       shader.fragmentShader = 'varying float vInset;\n' + shader.fragmentShader;
     }
   };
-  material.customProgramCacheKey=()=>`quaternius-water-v6:${contoured}:${!!mask}`;
+  material.customProgramCacheKey=()=>`quaternius-water-v7:${contoured}:${!!mask}:${riverLook}`;
   return material;
 }

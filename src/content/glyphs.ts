@@ -177,7 +177,7 @@ export const SIGNATURE_TINTS: Readonly<Record<SignatureTintId, SignatureTint>> =
     echo: 'quiet' },
   storm: { id: 'storm', label: 'Storm', color: 0xc9a6ff, unlock: 'Defeat the Air Temple guardian',
     echo: 'reach' },
-  gilded: { id: 'gilded', label: 'Gilded', color: 0xffd24a, unlock: 'Bring any spell to Rank III',
+  gilded: { id: 'gilded', label: 'Gilded', color: 0xffd24a, unlock: 'Bring any spell to level 6',
     echo: 'siphon' },
 };
 export const SIGNATURE_TINT_IDS = Object.keys(SIGNATURE_TINTS) as SignatureTintId[];

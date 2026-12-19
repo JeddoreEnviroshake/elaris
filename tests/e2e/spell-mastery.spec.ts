@@ -39,7 +39,7 @@ test('the editor slots a modifier mid-fight, with no workbench, and the next Bol
     s.equippedMagic = ['lightning', 'meteor'];
     s.selectedMagic = 'lightning';
     s.wildCreatures = [];
-    s.spellMastery = { lightning: { uses: 40, paths: [] } };
+    s.spellMastery = { lightning: { xp: 300, paths: [] } };
     s.learnedModifiers = ['fork', 'storm', 'reach'];
     // An enemy close by: changing modifiers is allowed mid-fight.
     const point = place(12, 0);
@@ -51,7 +51,7 @@ test('the editor slots a modifier mid-fight, with no workbench, and the next Bol
   await page.locator('[data-spellbook-open]').click();
   const book = page.getByRole('dialog', { name: 'Spellbook' });
   const bolt = book.locator('[data-spellbook-spell="lightning"]');
-  await expect(bolt.locator('[data-spellbook-rank]')).toHaveText(/Rank II · 2 modifier slots · 40\/150 enemy hits to Rank III/);
+  await expect(bolt.locator('[data-spellbook-level]')).toContainText(/Level 3 · \+20% damage · hits for 10 · 2 modifier slots.*0\/350 XP to level 4 · slot 3 at level 6/);
   await bolt.locator('[data-spellbook-customise]').click();
   await expect(bolt.locator('[data-spellbook-empty-slot]')).toHaveCount(2);
   await bolt.locator('[data-spellbook-slot-modifier="fork"]').click();
@@ -83,7 +83,7 @@ test('a glyph slots like any modifier, and the spell takes a tint and a name', a
     s.equippedMagic = ['lightning', 'meteor'];
     s.selectedMagic = 'meteor';
     s.wildCreatures = []; s.raiders = [];
-    s.spellMastery = { meteor: { uses: 0, paths: [] } };
+    s.spellMastery = { meteor: { xp: 0, paths: [] } };
     s.learnedModifiers = ['reach'];
     s.elementalTemples.temples.fire.bossDefeated = true;
   });
@@ -119,7 +119,7 @@ test('the menu Magic tab lists every spell, every modifier and every colour', as
     s.unlockedMagic = ['lightning', 'meteor'];
     s.equippedMagic = ['lightning', 'meteor'];
     s.wildCreatures = []; s.raiders = [];
-    s.spellMastery = { meteor: { uses: 40, paths: [], modifiers: ['storm'] } };
+    s.spellMastery = { meteor: { xp: 300, paths: [], modifiers: ['storm'] } };
     s.learnedModifiers = ['storm', 'chain'];
   });
 
@@ -133,7 +133,7 @@ test('the menu Magic tab lists every spell, every modifier and every colour', as
   await expect(tab.locator('[data-magic-reaction]')).toHaveCount(7);
   await expect(tab.locator('[data-magic-modifier="chain"]')).toHaveAttribute('data-learned', 'true');
   await expect(tab.locator('[data-magic-modifier="fork"]')).toHaveAttribute('data-learned', 'false');
-  await expect(tab.locator('[data-magic-tint="gilded"]')).toContainText('Bring any spell to Rank III');
+  await expect(tab.locator('[data-magic-tint="gilded"]')).toContainText('Bring any spell to level 6');
   const meteor = tab.locator('[data-spellbook-spell="meteor"]');
   await expect(meteor.locator('[data-spellbook-modifiers]')).toContainText('Storm');
   await page.screenshot({ path: 'output/magic-tab.png' });
@@ -154,9 +154,9 @@ test('signature colours tint Bolt, Shield and Levitation, and the spellbook name
     s.wildCreatures = []; s.raiders = [];
     s.elementalTemples.temples.fire.bossDefeated = true;
     s.spellMastery = {
-      lightning: { uses: 150, paths: [], tint: 'gilded' },
-      shield: { uses: 0, paths: [], tint: 'ember' },
-      levitation: { uses: 0, paths: [], tint: 'verdant' },
+      lightning: { xp: 1_800, paths: [], tint: 'gilded' },
+      shield: { xp: 0, paths: [], tint: 'ember' },
+      levitation: { xp: 0, paths: [], tint: 'verdant' },
     };
   });
 
@@ -180,3 +180,38 @@ test('signature colours tint Bolt, Shield and Levitation, and the spellbook name
   await page.screenshot({ path: 'output/echo-levitation-verdant.png' });
   expect(errors).toEqual([]);
 });
+
+for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  test(`a Bolt that defeats an enemy levels up in the fight, with a banner and XP bars (${size.width}px)`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.setViewportSize(size);
+    await openApp(page, 'render=3d', 60_000);
+    await waitForDebugHandles(page);
+    await seed(page, (s, _tile, place) => {
+      s.player.mana = 60; s.player.maxMana = 60;
+      s.actionCooldownUntilTick = 0; s.equippedToolId = null;
+      s.unlockedMagic = ['lightning']; s.equippedMagic = ['lightning']; s.selectedMagic = 'lightning';
+      s.wildCreatures = [];
+      s.spellMastery = { lightning: { xp: 285, paths: [] } };
+      const point = place(2, 0);
+      s.raiders = [{ id: 'c', kindId: 'drifter', ...point, hp: 6, maxHp: 6, level: 1, targetBuildingId: null,
+        nextAttackTick: 1e9, roaming: true, homeX: point.x, homeY: point.y }];
+    });
+    await expect(page.locator('[data-magic-xp]')).toHaveAttribute('data-magic-xp', 'lightning:2:92');
+    await page.getByRole('button', { name: 'Cast Bolt' }).click();
+    const banner = page.locator('[data-spell-level-up]');
+    await expect(banner).toHaveCSS('opacity', '1');
+    await expect(banner).toContainText('Bolt reached level 3');
+    await expect(banner).toContainText('+20% damage · modifier slot 2 is open in the Magic tab');
+    await page.screenshot({ path: `output/spell-level-up-${size.width}.png` });
+    await expect(page.locator('[data-magic-xp]')).toHaveAttribute('data-magic-xp', 'lightning:3:0');
+    await page.locator('[data-hotbar-page-toggle]').click();
+    await page.locator('[data-spellbook-open]').click();
+    const bolt = page.getByRole('dialog', { name: 'Spellbook' }).locator('[data-spellbook-spell="lightning"]');
+    await expect(bolt.locator('[data-spellbook-level]')).toContainText('1/350 XP to level 4');
+    await page.screenshot({ path: `output/spell-level-book-${size.width}.png` });
+    expect(errors).toEqual([]);
+  });
+}

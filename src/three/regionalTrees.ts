@@ -1,4 +1,6 @@
+import { hollowLandscape } from './hollowStage';
 import * as THREE from 'three';
+import { dressOak, forestLook } from './forest';
 import type { AreaThemeId } from '../simulation/state';
 import { Sculpt, type Point } from './characterSculpt';
 import { oakFan } from './groveTree';
@@ -82,6 +84,7 @@ export class RegionalTrees {
         const mesh=new THREE.InstancedMesh(child.geometry,material,list.length);
         mesh.name=`${child.name}.batch`;mesh.castShadow=!far;mesh.receiveShadow=true;
         mesh.userData.sharedModelGeometry=true;
+        mesh.userData.sharedModelTextures=child.userData.sharedModelTextures;
         list.forEach((tree,index)=>{
           placement.position.set(tree.x,tree.y,tree.z);placement.rotation.set(0,tree.variation*Math.PI*2,0);
           placement.scale.setScalar(.92+tree.variation*.16);placement.updateMatrix();
@@ -179,7 +182,7 @@ function sculptRegionalTree(theme:AreaThemeId,variant:number):THREE.Group {
       [[-1.02,3.3,.15],[.94,3.55,-.15],[-.2,4.65,-.2],[-.6,4.05,-.85],[.6,4.3,.8],[-.6,3.85,.9],[.75,3.9,-.95]];
     centers.forEach(([x,y,z],i)=>{
       bark.tube([[0,1.65+i*.08,0],[x*.46,2.8,z*.5],[x,y-.15,z]],[.13,.075,.012],profile.bark[1],8,6);
-      if (theme === 'elaris') {
+      if (theme === 'elaris' || (hollowLandscape && theme==='meadow')) {
         const phase = i * 2.4 + variant;
         oakFan(crown, [x,y,z], phase, 1.19, false);
         oakFan(crown, [x + Math.cos(phase)*.72,y-.43,z + Math.sin(phase)*.72], phase+.9, .72, false);
@@ -205,10 +208,11 @@ function sculptRegionalTree(theme:AreaThemeId,variant:number):THREE.Group {
       }
     });
   }
-  bark.finish(root,'regional.tree-bark',.97);
+  const trunk=bark.finish(root,'regional.tree-bark',.97);
   const foliage=crown.finish(root,'regional.tree-foliage',.97);
   (foliage.material as THREE.MeshStandardMaterial).emissive.setHex(profile.foliage[1]);
   (foliage.material as THREE.MeshStandardMaterial).emissiveIntensity=.12;
+  if (forestLook && (theme==='elaris' || (hollowLandscape && theme==='meadow'))) dressOak(trunk,foliage);
   root.scale.set(1,height,1);root.userData.theme=theme;root.userData.treeStyle=profile.tree;
   return root;
 }

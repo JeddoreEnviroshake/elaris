@@ -4,6 +4,57 @@ Status — 2026-12-15: agreed (see Decisions). **Phases 1–5 built locally**,
 practice dummies and Admin modifier sliders included (not deployed, not
 committed). All six phases are built; the next step is the user's play test.
 
+### Magic damage pass (step 1 of "rewarding magic")
+
+Built and deployed 2026-12-15. User calls: magic did too little to
+the Hollow, and **a spell always costs its own MP, whatever is slotted**. This
+replaces every "Cost: +x% MP" and "costs both spells' MP" line below.
+
+| Spell | Before | Now (before gear and staff) |
+|---|---|---|
+| Bolt vs raiders and creatures | 1 | 8 (still 1 vs scenery and structures) |
+| Flame Nova | 8 | 14 |
+| Meteor | 20 | 35 |
+| Fireball vs living enemies | 1 per MP, no gear or staff | 2 per MP, plus gear and staff |
+
+- Fireball's multiplier is `spells.fireball.enemyDamageBps`. The projectile keeps
+  its plain per-MP figure, which temple seals and cores read, so temples play as before.
+- `manaBps` is gone. Slots are a modifier's price. Echo still recovers 50% slower;
+  Linger is now 25% slower and Cluster 30% slower.
+- Carry casts its spell free at 40% damage (`modifiers.carry.damageBps`) and waits
+  for the longer recovery. It never carries Fireball. A carried trap keeps the 40%.
+- Save 151 / content 121. `upgradeSpellDamage` raises only the old shipped numbers,
+  in saves and in published values; anything Admin had retuned stays.
+- Tests: `tests/unit/spellDamage.test.ts`.
+
+Next, after the user's play test (proposed, details not settled):
+- **Step 3, path choices at levels 4, 7 and 10:** pure upgrades, reset by a teacher
+  for coins. Paths make a spell stronger; modifiers change how it behaves.
+
+### Spell levels (step 2 of "rewarding magic")
+
+Built and deployed 2026-12-15. Wherever a line below says "rank", read "level":
+Rank II is level 3 and Rank III is level 6.
+
+- **XP per spell** (`content/spellLevels.ts`, `simulation/spellMastery.ts`). A level
+  starts at 0, 100, 300, 650, 1,150, 1,800, 2,700, 3,900, 5,400 and 7,500 XP.
+- **Earning it:** 1 XP for each HP the spell takes off a real enemy (never overkill)
+  and 10 for a defeat. Shield gives 25 when raised in combat, Levitation 5 a second.
+  Dummies, scenery, a companion's share and burning give none. Every burn is
+  credited to Flame Nova whoever lit it, so burn XP would go to the wrong spell.
+- **What a level adds:** 10% of base damage, rounded up, before gear and staff.
+  Shield lasts 5% longer and Levitation floats 3% higher. MP never changes. Fireball's
+  bonus is on its enemy damage only, so temple seals and cores play as before.
+- **Slots** open at levels 3 and 6. The Gilded colour unlocks at level 6.
+- **Gale** has no levels: it was never a mastery spell.
+- **Showing it:** an XP bar on the cast button and in the spellbook, with the level,
+  its bonus and the size of a hit. A level-up has its own banner because the hit line
+  replaces the ordinary toast several times a second.
+- `gameBalance.spellLevels` (Admin → Global Values → Spell levels) holds the shares and
+  XP rates. The XP each level needs stays in code.
+- Save 152 / content 122: uses become XP, keeping slots and the share of progress.
+- Tests: `tests/unit/spellLevels.test.ts`, `tests/e2e/spell-mastery.spec.ts`.
+
 ### Phase 6 as built: finding combos
 
 - **A cast keeps its modifiers.** Mine, Echo and Carry used to re-read the spell's

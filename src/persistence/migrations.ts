@@ -17,7 +17,7 @@ import type { PortableSave } from './types';
 import { SAVE_VERSION } from './types';
 import {
   BAG_ITEM_IDS, createDefaultGameBalance, DANGER_PHASE_SECONDS, HEALTH_TRICKLE_HUNDREDTHS, RESOURCE_BALANCE, RESOURCE_NODE_KINDS, RESOURCE_STACK_SIZE,
-  STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, WALL_MATERIAL_IDS, upgradeDrifterTiming,
+  STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, WALL_MATERIAL_IDS, upgradeDrifterTiming, upgradeSpellDamage,
 } from '../config/balance';
 import { DANGER_THREAT_IDS } from '../content/dangerThreats';
 import {
@@ -68,7 +68,9 @@ import {
   CORE_MODIFIER_IDS, ELEMENT_MODIFIERS, MAX_LINGER_ZONES, MAX_SPELL_MINES, MODIFIER_NUMBERS, MODIFIER_POSITIVE_KEYS, PATH_TO_MODIFIER, SPELL_MODIFIER_IDS, isSpellModifierId, modifierDefinition, type SpellModifierId,
 } from '../content/spellModifiers';
 import { SPELL_ELEMENTS } from '../simulation/spellPacket';
-import { SPELL_MAX_RANK } from '../content/spellPaths';
+import {
+  SPELL_LEVEL_BALANCE_KEYS, createDefaultSpellLevelBalance, levelForXp, slotsAtLevel, xpFromRankUses,
+} from '../content/spellLevels';
 import { HIGHLAND_TRIAL_AREA } from '../content/highlandFormations';
 import { isStillwaterCausewayArea, STILLWATER_CAUSEWAY } from '../content/stillwaterCauseway';
 import { SOUTHWATCH_BREAKER, SOUTHWATCH_VAULT } from '../content/dungeons';
@@ -85,6 +87,35 @@ import { createSouthwatchBreaker } from '../simulation/areas';
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Spell levels: uses toward three ranks become XP toward ten levels, keeping every slot
+  // and the share of progress made. The level numbers join Admin → Global Values.
+  151: raw => {
+    const state = asRecord(raw['state']);
+    const balance = asRecord(state['gameBalance']);
+    const spellMastery = Object.fromEntries(Object.entries(asRecord(state['spellMastery'])).map(([spell, entry]) => {
+      const { uses, ...rest } = asRecord(entry);
+      return [spell, isMasterySpell(spell) ? { ...rest, xp: xpFromRankUses(Number(uses ?? 0), SPELL_MASTERY[spell].rankUses) } : entry];
+    }));
+    return { ...raw, state: { ...state, spellMastery, gameBalance: { ...balance, spellLevels: createDefaultSpellLevelBalance() } },
+      meta: { ...asRecord(raw['meta']), saveVersion: 152, contentVersion: 122 } };
+  },
+  // Magic damage pass: Bolt, Flame Nova and Meteor hit harder, Fireball gains its enemy
+  // multiplier, and modifiers stop adding MP. Only the old shipped figures move.
+  // Save 150 grew while it was live, so whatever an early one lacks is filled here first.
+  150: raw => {
+    const completed = completeSave150(raw);
+    const state = asRecord(completed['state']);
+    const balance = structuredClone(asRecord(state['gameBalance']));
+    const spells = asRecord(balance['spells']);
+    const fireball = asRecord(spells['fireball']);
+    if (fireball['enemyDamageBps'] === undefined) fireball['enemyDamageBps'] = createDefaultGameBalance().spells.fireball.enemyDamageBps;
+    if (isRecord(asRecord(balance['lightning'])['damageByTarget']) && AREA_SPELL_IDS.every(id => isRecord(asRecord(spells['area'])[id]))) {
+      upgradeSpellDamage(balance as unknown as GameState['gameBalance']);
+    }
+    for (const tuning of Object.values(asRecord(balance['modifiers']))) if (isRecord(tuning)) delete tuning['manaBps'];
+    return { ...completed, state: { ...state, gameBalance: balance },
+      meta: { ...asRecord(completed['meta']), saveVersion: 151, contentVersion: 121 } };
+  },
   // Spell modifiers (spell-modifiers-plan.md, Phase 3): paths, glyphs and Chain Lightning become modifiers.
   // Their numbers join Admin → Global Values as `gameBalance.modifiers`, at the shipped values.
   // Phase 6 adds an empty Grimoire and wand belt, with the Masterwork and wand numbers.
@@ -2848,6 +2879,45 @@ export function migrateToCurrent(raw: unknown): MigrationResult {
   return { save: assertValidPortableSave(current), migrated };
 }
 
+/**
+ * Save 150 grew while it was in development: Phases 4-6 of the spell modifiers
+ * added fields after worlds had already been stamped 150, so step 149 never runs
+ * for them. Fills only what is absent, with the values that step gives, and
+ * returns the same object when nothing is. Present but invalid data is left for
+ * the validator to reject.
+ */
+function completeSave150(raw: Record<string, unknown>): Record<string, unknown> {
+  const state = raw['state'];
+  if (!isRecord(state) || !isRecord(state['gameBalance'])) return raw;
+  const balance = state['gameBalance'];
+  const missingState = absentFields(state, {
+    learnedModifiers: [], grimoire: { combos: {}, masterworks: [] }, wands: [], drawnWandId: null, wandsFound: 0,
+  });
+  const defaults = createDefaultGameBalance();
+  const missingBalance: Record<string, unknown> = {};
+  for (const key of ['modifiers', 'masterworks', 'wands'] as const) {
+    const saved = balance[key];
+    if (saved === undefined) { missingBalance[key] = defaults[key]; continue; }
+    if (!isRecord(saved)) continue;
+    const missing = absentFields(saved, { ...defaults[key] });
+    if (key === 'modifiers') {
+      for (const [id, numbers] of Object.entries(defaults.modifiers)) {
+        const tuning = saved[id];
+        if (!isRecord(tuning)) continue;
+        const absent = absentFields(tuning, numbers);
+        if (Object.keys(absent).length) missing[id] = { ...tuning, ...absent };
+      }
+    }
+    if (Object.keys(missing).length) missingBalance[key] = { ...saved, ...missing };
+  }
+  if (!Object.keys(missingState).length && !Object.keys(missingBalance).length) return raw;
+  return { ...raw, state: { ...state, ...missingState, gameBalance: { ...balance, ...missingBalance } } };
+}
+
+function absentFields(record: Record<string, unknown>, defaults: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(defaults).filter(([key]) => record[key] === undefined));
+}
+
 const FACINGS: ReadonlySet<string> = new Set<Facing>(['up', 'down', 'left', 'right']);
 const AREA_TIER_VALUES = new Set<number>([0, ...AREA_TIERS.map((tier) => tier.area)]);
 /** Ids validated field-by-field; kept beside the validator they gate. */
@@ -3726,7 +3796,7 @@ function validateGameBalance(raw: unknown): void {
   const spells = asRecord(balance['spells']);
   const fireball = asRecord(spells['fireball']);
   for (const key of ['cooldownTicks', 'rangePx', 'speedPxPerSecond']) requirePositiveInteger(fireball, key);
-  requireNonNegativeInteger(fireball, 'damagePerManaBps');
+  for (const key of ['damagePerManaBps', 'enemyDamageBps']) requireNonNegativeInteger(fireball, key);
   const levitation = asRecord(spells['levitation']);
   requireNonNegativeInteger(levitation, 'manaPerSecond');
   for (const key of ['liftMilliblocks', 'cooldownTicks']) requirePositiveInteger(levitation, key);
@@ -3765,12 +3835,13 @@ function validateGameBalance(raw: unknown): void {
   const modifierBalance = asRecord(balance['modifiers']);
   for (const id of CORE_MODIFIER_IDS) {
     const tuning = asRecord(modifierBalance[id]);
-    for (const key of [...Object.keys(MODIFIER_NUMBERS[id]), 'manaBps']) requireNonNegativeInteger(tuning, key);
+    for (const key of Object.keys(MODIFIER_NUMBERS[id])) requireNonNegativeInteger(tuning, key);
     for (const key of MODIFIER_POSITIVE_KEYS[id]) requirePositiveInteger(tuning, key);
   }
   for (const id of MASTERWORK_IDS) requireNonNegativeInteger(asRecord(balance['masterworks']), id);
   for (const key of WAND_BALANCE_KEYS) requireNonNegativeInteger(asRecord(balance['wands']), key);
   for (const key of WAND_CHARGE_KEYS) requirePositiveInteger(asRecord(balance['wands']), key);
+  for (const key of SPELL_LEVEL_BALANCE_KEYS) requireNonNegativeInteger(asRecord(balance['spellLevels']), key);
 
   const world = asRecord(balance['world']);
   for (const key of ['levelBandTiles', 'maxEnemyLevel']) requirePositiveInteger(world, key);
@@ -4488,7 +4559,8 @@ function validateSpellField(field: unknown): void {
       if (!isRecord(mine) || typeof mine['spell'] !== 'string' || !PACKET_SPELL_SET.has(mine['spell'])) throw new SaveValidationError('invalid spell mine');
       for (const key of ['id', 'x', 'y', 'armTick', 'untilTick']) requireNonNegativeInteger(mine, key);
       requirePositiveInteger(mine, 'radiusPx');
-      if (mine['hp'] !== undefined) requirePositiveInteger(mine, 'hp');
+      for (const key of ['hp', 'damageBps']) if (mine[key] !== undefined) requireNonNegativeInteger(mine, key);
+      if (mine['hp'] === 0) throw new SaveValidationError('invalid spell mine');
       validateComboField(mine);
     }
   }
@@ -4665,24 +4737,27 @@ function validatePacketPayload(raw: unknown): void {
   }
 }
 
-/** Per-spell uses and path picks; a pick must name a real option of a rank already reached. */
+/** Three: one to start and one at each slot level. */
+const MAX_SPELL_SLOTS = slotsAtLevel(Number.POSITIVE_INFINITY);
+
+/** Per-spell XP and path picks; a pick must name a real option of a slot already open. */
 function validateSpellMastery(raw: unknown): void {
   if (!isRecord(raw)) throw new SaveValidationError('invalid spell mastery');
   for (const [spell, entry] of Object.entries(raw)) {
     // Mastery outlives an Admin un-grant, so an entry need not name a spell still known.
     if (!isMasterySpell(spell) || !isRecord(entry)) throw new SaveValidationError('invalid spell mastery');
-    requireNonNegativeInteger(entry, 'uses');
+    requireNonNegativeInteger(entry, 'xp');
     const paths = entry['paths'];
     const definition = SPELL_MASTERY[spell];
-    const reached = Number(entry['uses']) >= definition.rankUses[1] ? 2 : Number(entry['uses']) >= definition.rankUses[0] ? 1 : 0;
+    const reached = slotsAtLevel(levelForXp(Number(entry['xp']))) - 1;
     if (!Array.isArray(paths) || paths.length > reached
       || paths.some((choice, index) => !Number.isInteger(choice) || choice < 0 || choice >= definition.ranks[index]!.length)) {
       throw new SaveValidationError('invalid spell paths');
     }
-    // Slotted modifiers: unique, known, at most one per rank and one element.
+    // Slotted modifiers: unique, known, at most one per slot and one element.
     if (entry['glyphs'] !== undefined) throw new SaveValidationError('invalid spell glyphs');
     const modifiers = entry['modifiers'];
-    if (modifiers !== undefined && (!Array.isArray(modifiers) || modifiers.length === 0 || modifiers.length > SPELL_MAX_RANK
+    if (modifiers !== undefined && (!Array.isArray(modifiers) || modifiers.length === 0 || modifiers.length > MAX_SPELL_SLOTS
       || modifiers.some(id => typeof id !== 'string' || !isSpellModifierId(id)) || new Set(modifiers).size !== modifiers.length
       || modifiers.filter(id => ELEMENT_MODIFIERS.has(id as SpellModifierId)).length > 1)) {
       throw new SaveValidationError('invalid spell modifiers');

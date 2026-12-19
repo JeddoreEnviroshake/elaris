@@ -1,48 +1,73 @@
 import {
-  MASTERY_SPELL_IDS, SPELL_MASTERY, SPELL_MAX_RANK, isMasterySpell,
+  MASTERY_SPELL_IDS, SPELL_MASTERY, isMasterySpell,
   type MasterySpellId, type SpellPathMods, type SpellPathOption,
 } from '../content/spellPaths';
+import {
+  SPELL_LEVEL_XP, SPELL_MAX_LEVEL, SPELL_MAX_XP, createDefaultSpellLevelBalance, levelForXp, slotsAtLevel, type SpellLevelBalance,
+} from '../content/spellLevels';
 import type { MagicAbility } from './magicStatus';
 import { ECHO_FITS, SIGNATURE_TINTS, createDefaultGlyphBalance, isGlyphId, type GlyphBalance, type GlyphId } from '../content/glyphs';
 import { TILE_SIZE } from '../config/platform';
 import type { EditableAreaSpellBalance, EditableSpellBalance, GameState, SpellMasteryState } from './state';
 
 /**
- * Spell mastery (magic-and-tools-plan.md, "Spell upgrades").
+ * Spell mastery: each spell's XP and level (content/spellLevels.ts), its
+ * modifier slots, colour and name.
  *
- * Use earns ranks; ranks earn choices. A rank adds nothing by itself: the
- * player spends it on a path at a workbench, and the path reshapes the spell.
- * `applySpellPaths` and `applyBoltPaths` are the only places paths touch
- * numbers, and every spell reads its balance through them, so the caster, the
- * rune bar and the spellbook can never disagree.
+ * A level raises the spell's base damage through `levelledDamage`, and Shield's
+ * time and Levitation's height through `applySpellPaths`. Every caster, the rune
+ * bar and the spellbook read their numbers through these, so they never disagree.
+ * The old paths (always empty since save 150) still fold here.
  */
 
 type BoltBalance = GameState['gameBalance']['lightning'];
 
-export interface MasteryRankUp { spell: MasterySpellId; rank: number }
+export interface SpellLevelUp { spell: MasterySpellId; level: number; newSlot: boolean }
 
-const rankUps = new WeakMap<GameState, MasteryRankUp[]>();
+const levelUps = new WeakMap<GameState, SpellLevelUp[]>();
 
-/** Ranks reached since the last read, for the "Rank II" toast. Presentation only. */
-export function takeMasteryRankUps(state: GameState): MasteryRankUp[] {
-  const events = rankUps.get(state) ?? [];
-  rankUps.delete(state);
+/** Levels reached since the last read, for the level-up moment. Presentation only. */
+export function takeSpellLevelUps(state: GameState): SpellLevelUp[] {
+  const events = levelUps.get(state) ?? [];
+  levelUps.delete(state);
   return events;
 }
 
+let shippedLevels: SpellLevelBalance | null = null;
+/** Live level numbers (Admin → Global Values → Spell levels). */
+export function spellLevelBalance(state: GameState): SpellLevelBalance {
+  return state.gameBalance.spellLevels ?? (shippedLevels ??= createDefaultSpellLevelBalance());
+}
+
 export function spellMastery(state: GameState, spell: MasterySpellId): SpellMasteryState {
-  return state.spellMastery?.[spell] ?? { uses: 0, paths: [] };
+  return state.spellMastery?.[spell] ?? { xp: 0, paths: [] };
 }
 
-/** I, II or III, from uses alone; a reached rank waits for its pick but still counts. */
-export function spellRank(state: GameState, spell: MasterySpellId): number {
-  const { uses } = spellMastery(state, spell);
-  const [second, third] = SPELL_MASTERY[spell].rankUses;
-  return 1 + (uses >= second ? 1 : 0) + (uses >= third ? 1 : 0);
+/** 1 to SPELL_MAX_LEVEL, from the spell's XP alone. */
+export function spellLevel(state: GameState, spell: string): number {
+  return isMasterySpell(spell) ? levelForXp(spellMastery(state, spell).xp) : 1;
+}
+/** Modifier slots the spell's level has opened: 1, 2 or 3. */
+export function spellSlots(state: GameState, spell: MasterySpellId): number {
+  return slotsAtLevel(spellLevel(state, spell));
+}
+/** XP into this level and what it needs, or null at the top level. */
+export function spellLevelProgress(state: GameState, spell: MasterySpellId): { into: number; needed: number } | null {
+  const level = spellLevel(state, spell);
+  if (level >= SPELL_MAX_LEVEL) return null;
+  const start = SPELL_LEVEL_XP[level - 1]!;
+  return { into: spellMastery(state, spell).xp - start, needed: SPELL_LEVEL_XP[level]! - start };
+}
+/**
+ * A base damage figure at the spell's level. Gear and staff bonuses are added
+ * after it. Rounded up, so a small base still grows on almost every level.
+ */
+export function levelledDamage(state: GameState, spell: string, base: number): number {
+  const level = base > 0 ? spellLevel(state, spell) : 1;
+  return level === 1 ? base : Math.ceil(base * (BPS + (level - 1) * spellLevelBalance(state).damagePerLevelBps) / BPS);
 }
 
-/** Ranks reached whose path has not been chosen yet. */
-/** Paths are retired (spell-modifiers-plan.md): a rank opens a modifier slot instead, so nothing is ever waiting. */
+/** Paths are retired (spell-modifiers-plan.md): a level opens a modifier slot instead, so nothing is ever waiting. */
 export function pendingPathPicks(_state: GameState, _spell: MasterySpellId): number {
   return 0;
 }
@@ -50,12 +75,6 @@ export function pendingPathPicks(_state: GameState, _spell: MasterySpellId): num
 /** Any earned spell waiting on a path pick, for the spellbook badge. */
 export function anyPendingPathPick(state: GameState): boolean {
   return state.unlockedMagic.some(id => isMasterySpell(id) && pendingPathPicks(state, id) > 0);
-}
-
-/** Uses needed for the next rank, or null at Rank III. */
-export function nextRankUses(state: GameState, spell: MasterySpellId): number | null {
-  const rank = spellRank(state, spell);
-  return rank >= SPELL_MAX_RANK ? null : SPELL_MASTERY[spell].rankUses[rank - 1]!;
 }
 
 /** The options a rank (2 or 3) offers. */
@@ -71,23 +90,30 @@ export function chosenPaths(state: GameState, spell: MasterySpellId): SpellPathO
 }
 
 /**
- * Count one use of a spell the player has earned. Uses stop counting at
- * Rank III, so the saved number stays small. Returns the rank just reached, or 0.
+ * Give a spell the player has earned some XP, stopping at the top level.
+ * Returns the level just reached, or 0.
  */
-export function recordSpellUse(state: GameState, spell: MagicAbility | MasterySpellId, amount = 1): number {
+export function grantSpellXp(state: GameState, spell: string, amount: number): number {
   if (!isMasterySpell(spell) || amount <= 0 || !state.unlockedMagic.includes(spell as MagicAbility)) return 0;
-  const cap = SPELL_MASTERY[spell].rankUses[1];
   const current = spellMastery(state, spell);
-  if (current.uses >= cap) return 0;
-  const before = spellRank(state, spell);
+  if (current.xp >= SPELL_MAX_XP) return 0;
+  const before = levelForXp(current.xp);
+  const xp = Math.min(SPELL_MAX_XP, current.xp + Math.floor(amount));
   state.spellMastery ??= {};
-  state.spellMastery[spell] = { ...current, uses: Math.min(cap, current.uses + Math.floor(amount)), paths: [...current.paths] };
-  const after = spellRank(state, spell);
-  if (after <= before) return 0;
-  const events = rankUps.get(state) ?? [];
-  rankUps.set(state, events);
-  events.push({ spell, rank: after });
-  return after;
+  state.spellMastery[spell] = { ...current, xp, paths: [...current.paths] };
+  const level = levelForXp(xp);
+  if (level <= before) return 0;
+  const events = levelUps.get(state) ?? [];
+  levelUps.set(state, events);
+  events.push({ spell, level, newSlot: slotsAtLevel(level) > slotsAtLevel(before) });
+  return level;
+}
+
+/** A damage spell took `damage` HP off a real enemy: XP for the HP, and a bonus when it fell. */
+export function recordSpellDamage(state: GameState, spell: string, damage: number, defeated: boolean): number {
+  if (damage <= 0) return 0;
+  const numbers = spellLevelBalance(state);
+  return grantSpellXp(state, spell, Math.floor(damage * numbers.xpPerDamageBps / BPS) + (defeated ? numbers.xpPerDefeat : 0));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -166,11 +192,21 @@ function anyPathChosen(state: GameState): boolean {
 }
 
 /**
- * The published spell balance with this player's paths folded in. With no
- * path picked it is the published object itself; otherwise a fresh fold, so
+ * The published spell balance with this player's paths and levels folded in.
+ * With none it is the published object itself; otherwise a fresh fold, so
  * an in-place Admin edit is never hidden behind a stale copy.
  */
 export function applySpellPaths(state: GameState, raw: EditableSpellBalance): EditableSpellBalance {
+  const value = foldPaths(state, raw);
+  const shield = spellLevel(state, 'shield') - 1, levitation = spellLevel(state, 'levitation') - 1;
+  if (!shield && !levitation) return value;
+  const numbers = spellLevelBalance(state);
+  return { ...value,
+    shield: { ...value.shield, durationTicks: positive(scale(value.shield.durationTicks, BPS + shield * numbers.shieldPerLevelBps)) },
+    levitation: { ...value.levitation, liftMilliblocks: positive(scale(value.levitation.liftMilliblocks, BPS + levitation * numbers.liftPerLevelBps)) } };
+}
+
+function foldPaths(state: GameState, raw: EditableSpellBalance): EditableSpellBalance {
   if (!anyPathChosen(state)) return raw;
   const fireball = combinedPathMods(state, 'fireball');
   const levitation = combinedPathMods(state, 'levitation');
@@ -182,6 +218,7 @@ export function applySpellPaths(state: GameState, raw: EditableSpellBalance): Ed
       speedPxPerSecond: positive(scale(raw.fireball.speedPxPerSecond, fireball.speedBps)),
       // Fireball paths only ever raise damage per MP (the Fire Temple is tuned to it).
       damagePerManaBps: Math.max(raw.fireball.damagePerManaBps, scale(raw.fireball.damagePerManaBps, fireball.damagePerManaBps)),
+      enemyDamageBps: raw.fireball.enemyDamageBps,
     },
     levitation: {
       manaPerSecond: raw.levitation.manaPerSecond > 0
@@ -236,13 +273,9 @@ export function shieldHealOnCast(state: GameState): number {
 /* Glyphs and signatures (Phase 3b)                                            */
 /* -------------------------------------------------------------------------- */
 
-/** Glyph slots open one per rank-up: 0 at Rank I, 1 at Rank II, 2 at Rank III. */
-export function glyphSlots(state: GameState, spell: MasterySpellId): number {
-  return spellRank(state, spell);
-}
-/** Glyphs act from the spell's modifier slots (spell-modifiers-plan.md); only slots its rank has opened count. */
+/** Glyphs act from the spell's modifier slots (spell-modifiers-plan.md); only slots its level has opened count. */
 export function spellGlyphs(state: GameState, spell: MasterySpellId): readonly GlyphId[] {
-  return (spellMastery(state, spell).modifiers ?? []).slice(0, spellRank(state, spell)).filter((id): id is GlyphId => isGlyphId(id));
+  return (spellMastery(state, spell).modifiers ?? []).slice(0, spellSlots(state, spell)).filter((id): id is GlyphId => isGlyphId(id));
 }
 export function hasGlyph(state: GameState, spell: string, glyph: GlyphId): boolean {
   return isMasterySpell(spell) && spellGlyphs(state, spell).includes(glyph);

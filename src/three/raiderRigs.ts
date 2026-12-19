@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dressRaider } from './hollowArt';
 import { rigLimb, rigMaterial, rigMesh, rigSphere } from './characterRigs';
 import type { RaiderKindId } from '../simulation/state';
 
@@ -324,6 +325,7 @@ function spitterRig(): RaiderRig {
   const jaws = [-1, 1].map(side => {
     const jaw = rigMesh(new THREE.DodecahedronGeometry(.22, 0), shell);
     jaw.position.set(side * .18, .32, .42);
+    jaw.name='spitter.jaw';
     jaw.scale.set(.65, 1, 1.25);
     body.add(jaw);
     return jaw;
@@ -361,6 +363,7 @@ function animated(
   glow: THREE.MeshStandardMaterial,
   pose: (timeMs: number, motion: RaiderMotion, still: number, progress: number) => void,
 ): RaiderRig {
+  const detail=dressRaider(kindId,root,joints,glow);
   return {
     root,
     kindId,
@@ -368,7 +371,9 @@ function animated(
     animate(timeMs, motion, reducedMotion, progress = 0) {
       const draw = motion === 'windup' ? Math.min(1, Math.max(0, progress)) : 0;
       glow.emissiveIntensity = EYE_GLOW_REST + (EYE_GLOW_IMPACT - EYE_GLOW_REST) * draw * draw;
+      if(detail && joints.head)joints.head.rotation.x=0;
       pose(timeMs, motion, reducedMotion ? 0 : 1, draw);
+      detail?.(timeMs,motion,reducedMotion?0:1,draw);
     },
   };
 }

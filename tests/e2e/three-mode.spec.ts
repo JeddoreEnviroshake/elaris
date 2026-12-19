@@ -191,8 +191,7 @@ test('Admin stages the camera tilt as a global value and previews it live', asyn
 
   // The angle is published balance now, so it is edited on the Global Values
   // tab rather than as a per-device preference above the tabs.
-  await openAdmin(page);
-  await page.getByRole('tab', { name: 'Global Values' }).click();
+  await openAdmin(page, 'Balance', 'Camera');
   const yaw = page.getByTestId('admin-camera-yaw');
   const pitch = page.getByTestId('admin-camera-pitch');
   await expect(yaw).toHaveValue('20');
@@ -207,8 +206,8 @@ test('Admin stages the camera tilt as a global value and previews it live', asyn
   expect(await publishedCamera()).toEqual({ yawTenths: 200, pitchTenths: 474 });
 
   // Dragging still clears the menu out of the way so the tilt is judged against
-  // the running world — now by hiding the rest of the Global Values list.
-  const startingValues = page.getByText('Character starting values');
+  // the running world — now by hiding the sidebar and the rest of Balance.
+  const startingValues = page.getByRole('navigation', { name: 'Balance categories' });
   await expect(startingValues).toBeVisible();
   await yaw.hover();
   await page.mouse.down();

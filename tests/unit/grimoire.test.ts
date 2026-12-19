@@ -17,7 +17,8 @@ import { containerContents, openNearestContainer } from '../../src/simulation/wo
 import { enterWorldArea } from '../../src/simulation/areas';
 import { liveAreaSites, siteContainerLoot } from '../../src/simulation/sites';
 import { advanceSpellField } from '../../src/simulation/spellAreas';
-import { recordSpellUse } from '../../src/simulation/spellMastery';
+import { grantSpellXp } from '../../src/simulation/spellMastery';
+import { SPELL_LEVEL_XP, SPELL_SLOT_LEVELS } from '../../src/content/spellLevels';
 import { learnModifier, slotCombo, slotModifier } from '../../src/simulation/spellModifierSlots';
 import { buildSpellPacket, preparePacket, type PacketSpell, type SpellPacket } from '../../src/simulation/spellPacket';
 import { advanceSpellTriggers } from '../../src/simulation/spellTriggers';
@@ -38,7 +39,7 @@ function drifter(id: string, x: number, y = 600, hp = 5_000): RaiderState {
 }
 function equip(state: GameState, spell: PacketSpell & keyof typeof SPELL_MASTERY, ...modifiers: Mods): void {
   unlockMagic(state, spell);
-  recordSpellUse(state, spell, SPELL_MASTERY[spell].rankUses[1]);
+  grantSpellXp(state, spell, SPELL_LEVEL_XP[SPELL_SLOT_LEVELS[1]! - 1]!);
   for (const modifier of modifiers) { learnModifier(state, modifier); expect(slotModifier(state, spell, modifier).ok).toBe(true); }
   state.selectedMagic = spell;
 }
@@ -220,13 +221,13 @@ describe('the Grimoire', () => {
     expect(state.grimoire.combos['meteor']).toEqual([1, 0]);
   });
 
-  it('Use slots a combo only when every modifier is learned and the rank allows it', () => {
+  it('Use slots a combo only when every modifier is learned and the level allows it', () => {
     const state = world();
     unlockMagic(state, 'lightning');
     expect(slotCombo(state, 'lightning', ['chain', 'storm']).message).toContain('Not learned yet: Chain, Storm');
     learnModifier(state, 'chain'); learnModifier(state, 'storm');
-    expect(slotCombo(state, 'lightning', ['chain', 'storm']).message).toContain('Rank II');
-    recordSpellUse(state, 'lightning', SPELL_MASTERY.lightning.rankUses[1]);
+    expect(slotCombo(state, 'lightning', ['chain', 'storm']).message).toContain('level 3');
+    grantSpellXp(state, 'lightning', SPELL_LEVEL_XP[SPELL_SLOT_LEVELS[1]! - 1]!);
     expect(slotCombo(state, 'lightning', ['chain', 'storm']).ok).toBe(true);
     expect(state.spellMastery.lightning!.modifiers).toEqual(['chain', 'storm']);
   });
@@ -253,7 +254,7 @@ describe('wands', () => {
     state.wandsFound = 1;
     expect(drawWand(state, 'wand-1').ok).toBe(true);
     const base = buildSpellPacket(state, 'lightning').manaCost;
-    expect(preparePacket(state, buildSpellPacket(state, 'lightning'), undefined, { modifiers: ['chain', 'storm'] }).manaCost).toBeGreaterThan(base);
+    expect(preparePacket(state, buildSpellPacket(state, 'lightning'), undefined, { modifiers: ['chain', 'storm'] }).manaCost).toBe(base);
     expect(castSelectedMagic(state, aim).ok).toBe(true);
     expect(state.player.mana).toBe(200 - base);
     expect(state.wands[0]!.charges).toBe(1);

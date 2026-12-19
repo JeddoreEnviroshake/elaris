@@ -9,7 +9,8 @@ import { castSelectedMagic } from '../../src/simulation/magicAbilities';
 import { unlockMagic } from '../../src/simulation/magicStatus';
 import { advancePlayerArrows } from '../../src/simulation/playerArrows';
 import { advanceSpellField, takeSpellReactions } from '../../src/simulation/spellAreas';
-import { recordSpellUse } from '../../src/simulation/spellMastery';
+import { grantSpellXp } from '../../src/simulation/spellMastery';
+import { SPELL_LEVEL_XP, SPELL_SLOT_LEVELS } from '../../src/content/spellLevels';
 import { learnModifier, slotModifier } from '../../src/simulation/spellModifierSlots';
 import {
   SPELL_STAGGER_DAMAGE_BPS, hasSpellStatus, spellMoveStep, spellWeakenedDamage, spendSpellMark, type SpellStatusKind,
@@ -31,7 +32,7 @@ function drifter(id: string, x: number, y = 600, hp = 500): RaiderState {
 
 function equip(state: GameState, spell: keyof typeof SPELL_MASTERY, ...modifiers: Parameters<typeof learnModifier>[1][]): void {
   unlockMagic(state, spell);
-  recordSpellUse(state, spell, SPELL_MASTERY[spell].rankUses[1]);
+  grantSpellXp(state, spell, SPELL_LEVEL_XP[SPELL_SLOT_LEVELS[1]! - 1]!);
   for (const modifier of modifiers) { learnModifier(state, modifier); expect(slotModifier(state, spell, modifier).ok).toBe(true); }
   state.selectedMagic = spell;
 }

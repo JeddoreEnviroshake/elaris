@@ -28,7 +28,7 @@ async function readyBolt(page: Page): Promise<void> {
     state.wildCreatures = []; state.raiders = [];
     state.unlockedMagic = ['lightning']; state.equippedMagic = ['lightning']; state.selectedMagic = 'lightning';
     state.learnedModifiers = ['storm', 'stun'];
-    state.spellMastery = { lightning: { uses: 40, paths: [], modifiers: ['storm', 'stun'] } };`);
+    state.spellMastery = { lightning: { xp: 300, paths: [], modifiers: ['storm', 'stun'] } };`);
 }
 
 test('an arena post and a built dummy take a modified Bolt and keep standing', async ({ page }) => {
@@ -113,7 +113,7 @@ test('a Bolt with Carry casts the next rune-bar spell, a Flame Nova, where it hi
   await seed(page, `
     state.unlockedMagic = ['lightning', 'flame-nova']; state.equippedMagic = ['lightning', 'flame-nova'];
     state.learnedModifiers = ['carry'];
-    state.spellMastery = { lightning: { uses: 40, paths: [], modifiers: ['carry'] }, 'flame-nova': { uses: 40, paths: [] } };
+    state.spellMastery = { lightning: { xp: 300, paths: [], modifiers: ['carry'] }, 'flame-nova': { xp: 300, paths: [] } };
     const f = scene.aimForward();
     const post = { x: (66 + 4.2) * tile, y: (98 + 3.2) * tile };
     state.player.x = Math.round(post.x - f.x * 2 * tile); state.player.y = Math.round(post.y - f.y * 2 * tile);
@@ -129,18 +129,19 @@ test('a Bolt with Carry casts the next rune-bar spell, a Flame Nova, where it hi
   expect(errors).toEqual([]);
 });
 
-test('Admin Global Values tunes every spell modifier', async ({ page }) => {
+test('Admin Balance tunes every spell modifier', async ({ page }) => {
   test.setTimeout(120_000);
   await openApp(page, '', 45_000); await waitForDebugHandles(page);
   const banner = page.getByTestId('quest-complete-banner'); if (await banner.isVisible()) await banner.click();
   await openAdmin(page);
   const admin = page.getByRole('dialog', { name: 'Admin stat editor' });
-  await admin.getByRole('tab', { name: 'Global Values' }).click();
+  await admin.getByRole('tab', { name: 'Balance' }).click();
+  await admin.getByRole('navigation', { name: 'Balance categories' }).getByRole('button', { name: 'Spells & magic', exact: true }).click();
   await expect(admin.locator('[data-admin-modifier]')).toHaveCount(19);
   const fork = admin.locator('[data-admin-modifier="fork"]');
   await fork.locator('summary').click();
   await expect(fork.getByLabel('Projectiles', { exact: true })).toHaveValue('3');
-  await expect(fork.getByLabel('Extra MP (%)', { exact: true })).toHaveValue('50');
+  await expect(fork.getByLabel('Damage each (%)', { exact: true })).toHaveValue('50');
   const chain = admin.locator('[data-admin-modifier="chain"]');
   await chain.locator('summary').click();
   await expect(chain.getByLabel('Jump reach (tiles)', { exact: true })).toHaveValue('3');

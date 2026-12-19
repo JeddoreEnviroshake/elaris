@@ -66,7 +66,7 @@ describe('glyph tuning (Global Values)', () => {
     const state = createInitialState(91);
     state.player.x = 600; state.player.y = 600; state.wildCreatures = []; state.raiders = []; state.resourceNodes = [];
     unlockMagic(state, 'flame-nova');
-    state.spellMastery['flame-nova'] = { uses: 0, paths: [], tint: 'ember' };
+    state.spellMastery['flame-nova'] = { xp: 0, paths: [], tint: 'ember' };
     state.selectedMagic = 'flame-nova';
     state.gameBalance.glyphs.blood.echoHpPerMp = 5;
     state.player.mana = 8; state.player.maxMana = 60; state.player.hp = 50;

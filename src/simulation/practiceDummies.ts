@@ -14,7 +14,7 @@ import type { GameState } from './state';
  *
  * A dummy takes every spell, arrow and status and shows the numbers, but it
  * never falls, never moves, never fights back, and never counts toward a
- * spell's rank, a quest or a bounty — practice teaches, it does not pay.
+ * spell's XP, a quest or a bounty — practice teaches, it does not pay.
  */
 
 export const PRACTICE_DUMMY_ID = 'practice-dummy';

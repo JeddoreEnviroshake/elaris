@@ -14,9 +14,15 @@ import { div, paletteSection, uiButton } from './controls';
 import { stockedCostText } from './costs';
 import { setUiIcon } from './icons';
 import type { InventoryPanel } from './inventoryPanel';
+import { MenuSearchBar } from './menuSearch';
 
 /** What every undiscovered blueprint is called, wherever it is shown. */
 export const UNKNOWN_BLUEPRINT_NAME = '????';
+
+/** Where-it-is-made chips on the Blueprints search. */
+const STATION_CHIPS: Readonly<Record<keyof typeof STATION_LABELS, string>> = {
+  hand: 'By hand', workbench: 'At a workbench', build: 'Structures', shop: 'From the shop',
+};
 
 /**
  * The catalog name for a blueprint id. Grants carry ids, and a grant for a
@@ -57,6 +63,12 @@ export class BlueprintsPanel {
   private revealed: readonly string[] = [];
   private selectedKey: string | null = null;
   private menu: InventoryPanel | null = null;
+  /**
+   * Search and chips. An undiscovered tile answers only to what it shows
+   * ("????", "Undiscovered"): no name, station or category keywords, so no
+   * search or chip can hint at what it is.
+   */
+  private readonly search: MenuSearchBar;
   /** Lets the scene save and toast when blueprints are collected. */
   onClaimed: ((revealed: readonly string[]) => void) | null = null;
 
@@ -111,11 +123,20 @@ export class BlueprintsPanel {
     // Polite, not assertive: the HUD's unlock banner is the alert, and this is
     // the same news sitting still on the tab for as long as it is wanted.
     this.revealNote.setAttribute('role', 'status');
-    header.append(this.points, this.claimBanner, this.revealNote, this.detail);
+    const atStation = (station: string) => (tile: HTMLElement) => tile.dataset.blueprintStation === station;
+    this.search = new MenuSearchBar('Blueprints', () => this.panel, [
+      { id: 'known', label: 'Known', test: (tile) => tile.dataset.known === 'true' },
+      { id: 'undiscovered', label: 'Undiscovered', test: (tile) => tile.dataset.known === 'false' },
+      // Chip words differ from the station names so they never read as the stations themselves.
+      ...Object.entries(STATION_CHIPS).map(([station, label]) => ({ id: station, label, test: atStation(station) })),
+    ]);
+    header.append(this.points, this.search.element, this.claimBanner, this.revealNote, this.detail);
     this.panel.appendChild(header);
 
     for (const group of blueprintGroups()) {
-      this.panel.appendChild(paletteSection(group.label));
+      const heading = paletteSection(group.label);
+      heading.dataset.menuSearchHeading = '';
+      this.panel.appendChild(heading);
       const grid = div({
         display: 'grid',
         // Square tiles that reflow: ~6 across on a wide panel, 3 on a phone.
@@ -126,6 +147,7 @@ export class BlueprintsPanel {
       for (const entry of group.entries) grid.appendChild(this.buildTile(entry));
       this.panel.appendChild(grid);
     }
+    this.panel.appendChild(this.search.emptyNote);
     this.select(BLUEPRINTS[0]!.key);
   }
 
@@ -206,6 +228,10 @@ export class BlueprintsPanel {
       const unlocked = isBlueprintUnlocked(this.state, entry);
       const selected = entry.key === this.selectedKey;
       tile.dataset.known=String(unlocked);
+      // Keywords and the station chip only for what the player knows.
+      tile.dataset.menuSearch = '';
+      if (unlocked) tile.dataset.blueprintStation = entry.station;
+      else delete tile.dataset.blueprintStation;
 
       const icon = tile.querySelector<HTMLElement>('[data-blueprint-icon]')!;
       setUiIcon(icon, unlocked ? entry.icon : 'blueprint', 18);
@@ -229,6 +255,8 @@ export class BlueprintsPanel {
           : 'Undiscovered blueprint',
       );
     }
+
+    this.search.apply();
 
     const entry = BLUEPRINTS.find((candidate) => candidate.key === this.selectedKey);
     if (!entry) return;

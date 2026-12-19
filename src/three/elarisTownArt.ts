@@ -5,6 +5,7 @@ import { townBuildingAtTile, type TownBuildingDefinition, type TownBuildingId } 
 import { isWithinTownSafeZoneWorldPosition } from '../content/townDefences';
 import { townBuildingShell } from '../content/interiors';
 import { Sculpt, type Point } from './characterSculpt';
+import { finishTownMesh, townArt } from './townFinishes';
 import type { QuaterniusArt } from './quaterniusArt';
 import { authoredWorldAreaByKey } from '../content/world';
 
@@ -100,7 +101,7 @@ function planter(s: Sculpt, x: number): void {
   }
 }
 
-function entranceProps(parent: THREE.Group, id: TownBuildingId, side: number): void {
+function entranceProps(parent: THREE.Group, id: TownBuildingId, side: number, elaris:boolean): void {
   const s = new Sculpt('compact');
   switch (id) {
     case 'weaponsmith':
@@ -141,7 +142,8 @@ function entranceProps(parent: THREE.Group, id: TownBuildingId, side: number): v
     }
     default: return;
   }
-  s.finish(parent, `entrance-props.${id}`);
+  const props=s.finish(parent, `entrance-props.${id}`);
+  if (elaris) finishTownMesh(props,'street');
 }
 
 /** Hand-drawn emblems remain crisp and independent of platform emoji fonts. */
@@ -273,14 +275,22 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
   // Metal corner studs ground the painted plaque in the building's materials.
   for (const x of [-.85, .85]) for (const y of [-.31, .31]) timber.ellipsoid([x, y, .075], [.025, .025, .018], BRASS);
   if (postMounted) box(timber, [0, -.98, -.06], [.12, 1.96, .12], WOOD);
-  timber.finish(sign, 'building-sign.frame');
+  if (elaris && townArt) {
+    for (const side of [-1,1]) {
+      box(timber,[0,side*.37,.078],[1.87,.047,.065],WOOD);
+      box(timber,[side*.911,0,.078],[.045,.72,.065],WOOD);
+      box(timber,[0,side*.353,.108],[1.82,.011,.012],BRASS);
+    }
+  }
+  const frameMesh=timber.finish(sign, 'building-sign.frame');
+  if (elaris) finishTownMesh(frameMesh,'oak');
   const texture = signTexture(building, ruined);
   const face = new THREE.Mesh(new THREE.PlaneGeometry(1.78, .70), new THREE.MeshStandardMaterial({
     map: texture, emissiveMap: texture, roughness: .9, emissive: 0xffffff, emissiveIntensity: .3,
   }));
   face.name = 'building-sign.lettering'; face.position.z = .065; sign.add(face);
   if (!ruined) {
-    entranceProps(root, building.id, frame.signSide);
+    entranceProps(root, building.id, frame.signSide, elaris);
     // The bench outside the Weaponsmith is the town's public workbench, drawn
     // (and made usable) at ELARIS_PUBLIC_WORKBENCH_TILE by the renderer.
   }

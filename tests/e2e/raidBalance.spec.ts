@@ -1,4 +1,4 @@
-import { openAdmin } from './menu';
+import { adminCategory, openAdmin } from './menu';
 import { expect, test, type Locator } from '@playwright/test';
 import { openApp } from './app';
 
@@ -28,8 +28,7 @@ async function expectWholeNumber(field: Locator): Promise<number> {
 
 test('Admin exposes raid timing, wave size, and exposure tuning', async ({ page }) => {
   await openApp(page);
-  await openAdmin(page);
-  await page.getByRole('tab', { name: 'Global Values' }).click();
+  await openAdmin(page, 'Balance', 'Danger & raids');
 
   // Every danger element carries its own length, and each one has to be reachable.
   await expectWholeNumber(page.getByLabel('Poison Fog phase (seconds)'));
@@ -53,8 +52,7 @@ test('Admin exposes raid timing, wave size, and exposure tuning', async ({ page 
 
 test('Admin exposes per-raider, defence, structure, and creature stats', async ({ page }) => {
   await openApp(page);
-  await openAdmin(page);
-  await page.getByRole('tab', { name: 'Global Values' }).click();
+  await openAdmin(page, 'Balance', 'Danger & raids');
 
   await page.getByText(/^Breaker ·/).click();
   const breaker = page.locator('details', { has: page.getByText(/^Breaker ·/) });
@@ -66,7 +64,7 @@ test('Admin exposes per-raider, defence, structure, and creature stats', async (
 
   for (const label of [
     'Turret damage', 'Turret cooldown (ticks)', 'Turret range (tiles)', 'Turret arrow capacity',
-    'Turret shots when away', 'Your shot damage', 'Your shot cooldown (ticks)', 'Your shot range (tiles)',
+    'Turret shots when away', 'Your shot damage', 'Your shot cooldown (ticks)',
     'Hollow detection range (tiles)',
   ]) await expectWholeNumber(page.getByLabel(label));
 
@@ -76,6 +74,7 @@ test('Admin exposes per-raider, defence, structure, and creature stats', async (
   await expectWholeNumber(page.getByLabel('Air Purifier HP'));
   await expectWholeNumber(page.getByLabel('Turret HP'));
 
+  await adminCategory(page, 'Creatures');
   await page.getByText(/^Snarlfox ·/).click();
   const snarlfox = page.locator('details', { has: page.getByText(/^Snarlfox ·/) });
   for (const label of [
@@ -85,6 +84,7 @@ test('Admin exposes per-raider, defence, structure, and creature stats', async (
 
   // The bands that decide what level a player meets where, and how thickly the
   // world is stocked, are dials like any other.
+  await adminCategory(page, 'World');
   for (const label of [
     'Tiles per level band', 'Levels per area ring', 'Maximum enemy level', 'Creatures per area',
   ]) await expectWholeNumber(page.getByLabel(label));

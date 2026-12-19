@@ -4,13 +4,14 @@ import { townBuildingShell } from '../content/interiors';
 import { elarisEntranceFrame } from './elarisTownArt';
 import { dressFrame, type FramePanel } from './timberFrame';
 import { Sculpt, surface, type Point } from './characterSculpt';
+import { townArt } from './townFinishes';
 
 const WOOD=0x675039, DARK=0x3b3b30, STONE=0x92977f, BRASS=0xc4ac70, LINEN=0xd8cfaa;
 const box=(s:Sculpt,at:Point,size:Point,color:number,rotation:Point=[0,0,0]):void=>{
   s.add(new THREE.BoxGeometry(...size),color,at,[1,1,1],rotation);
 };
 
-function awning(s:Sculpt,width:number,depth:number,height:number,a:number,b:number,x=0):void {
+function awning(s:Sculpt,width:number,depth:number,height:number,a:number,b:number,x=0,scalloped=false):void {
   for(let panel=0;panel<8;panel++) {
     const vertices:number[]=[],uv:number[]=[],indices:number[]=[];
     for(let row=0;row<=4;row++)for(let side=0;side<2;side++) {
@@ -20,7 +21,20 @@ function awning(s:Sculpt,width:number,depth:number,height:number,a:number,b:numb
       if(row<4&&side===0){const k=row*2;indices.push(k,k+2,k+1,k+1,k+2,k+3);}
     }
     s.add(surface(vertices,uv,indices),panel%2?a:b);
-    box(s,[x-width/2+(panel+.5)*width/8,height-.28,depth-.1],[width/8-.012,.13,.035],panel%2?a:b);
+    const mid=x-width/2+(panel+.5)*width/8;
+    if (!scalloped) box(s,[mid,height-.28,depth-.1],[width/8-.012,.13,.035],panel%2?a:b);
+    else {
+      const hem:number[]=[], tex:number[]=[], faces:number[]=[];
+      for (let j=0;j<=8;j++) {
+        const t=j/8, xx=mid+(t-.5)*width/8;
+        const drop=.085+.112*Math.sin(t*Math.PI);
+        hem.push(xx,height-.23,depth-.10,xx,height-.23-drop,depth-.086+.023*Math.sin(2*t*Math.PI));
+        tex.push(t,1,t,0);
+        const k=2*j;
+        if(j<8) faces.push(k,k+1,k+2,k+2,k+1,k+3);
+      }
+      s.add(surface(hem,tex,faces),panel%2?a:b);
+    }
   }
 }
 
@@ -74,7 +88,7 @@ export function buildSettlementCraft(parent:THREE.Group,building:TownBuildingDef
       hasStone=hasDetail=hasRoofStone=hasRoofDetail=true;break;
     }
     case 'tavern': {
-      awning(detail,5.5,1.03,2.39,0x53695a,LINEN);
+      awning(detail,5.5,1.03,2.39,0x53695a,LINEN,0,!!fitted && townArt);
       for(const side of [-1,1]) {
         timber.tube([[side*2.62,1.55,-.09],[side*2.62,2.05,.18],[side*2.62,2.32,.78]], [.085,.085,.06],WOOD,7,5);
         box(timber,[side*2.62,2.33,.42],[.11,.1,1.05],DARK);
@@ -86,8 +100,8 @@ export function buildSettlementCraft(parent:THREE.Group,building:TownBuildingDef
       hasWood=hasDetail=hasRoofStone=true;break;
     }
     case 'market': {
-      awning(detail,1.7,.95,2.24,0x697f5b,LINEN,-2.15);
-      awning(detail,1.7,.95,2.24,0x9b6553,LINEN,2.15);
+      awning(detail,1.7,.95,2.24,0x697f5b,LINEN,-2.15,!!fitted && townArt);
+      awning(detail,1.7,.95,2.24,0x9b6553,LINEN,2.15,!!fitted && townArt);
       for(const side of [-1,1]) {
         box(timber,[side*2.15,2.23,.33],[1.87,.1,.11],WOOD);
         for(const x of [-.63,.63])timber.tube([[side*2.15+x,1.66,-.08],[side*2.15+x,2.14,.73]], [.07,.05],WOOD,4,5);

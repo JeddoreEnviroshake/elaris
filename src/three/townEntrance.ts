@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { riverLook } from './riverLandscape';
 import { areaFrame } from './areaFrame';
 import { worldLight } from './pointLightPool';
 import { isRoadPosition } from '../content/roads';
@@ -15,6 +16,7 @@ import { QuaterniusArt, buildStyledSettlement, settlementModules, settlementWall
 import { batchArchitecture } from './architectureBatch';
 import { finishRoof } from './visualDirection';
 import { buildForgeCraft, buildMaraForgeEntrance, buildWoodlandGate } from './woodlandLandmarks';
+import { gateStudy, dressGateway, dressForge, buildOakDeck } from './gateStudy';
 import { elarisPublicWorkbenchCenterPx } from '../simulation/elarisWorkbench';
 import { isMaraForgeLit } from '../simulation/elarisFall';
 import { TILE_SIZE } from '../config/platform';
@@ -291,7 +293,7 @@ export class TownEntrance {
         for (const dz of [-1, 1]) if (!isBridge(x, z + dz)) rails.push({ x: x + .5, y: .1, z: z + .5 + dz * .49 });
       }
       if (isWater(x, z)) {
-        if (h > .72 && this.rippleBases.length < 64) this.rippleBases.push({ x: x + .5, y: .007, z: z + .5, rotation: h });
+        if (!riverLook && h > .72 && this.rippleBases.length < 64) this.rippleBases.push({ x: x + .5, y: .007, z: z + .5, rotation: h });
       }
       if (kind !== 'ground' || isRoadPosition('0,0', x + .5, z + .5, .6)) continue;
       if (![[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dz]) => isWater(x + dx!, z + dz!))) continue;
@@ -301,7 +303,8 @@ export class TownEntrance {
     void this.batch('entrance.pebble', pebbles);
     void this.batch('entrance.fern', reeds);
     // Source floor is 2m wide and .02m high: normalize to an exact 1m tile.
-    void this.batch('entrance.deck', deck, .0101);
+    if (gateStudy()) buildOakDeck(this.root, deck);
+    else void this.batch('entrance.deck', deck, .0101);
     void this.batch('entrance.railing', rails, .4);
     void this.batch('entrance.path-stone',approachStones,.06);
     this.ripples.count = this.rippleBases.length;
@@ -309,6 +312,7 @@ export class TownEntrance {
 
   private buildGate(): void {
     buildWoodlandGate(this.root);
+    if (gateStudy()) dressGateway(this.root);
   }
 
   /**
@@ -321,7 +325,9 @@ export class TownEntrance {
     if (ruined) {
       this.forgeGlow.userData.lit = false;
       this.smoke.visible = false;
-      return buildStyledSettlement(new QuaterniusArt(this.models, group), group, building, true);
+      const remains = await buildStyledSettlement(new QuaterniusArt(this.models, group), group, building, true);
+      if (gateStudy()) dressForge(group);
+      return remains;
     }
     const shell = townBuildingShell(building);
     const width = shell.right - shell.left, depth = shell.bottom - shell.top, wallHeight = settlementWallHeight(building);
@@ -362,6 +368,7 @@ export class TownEntrance {
     const bench = elarisPublicWorkbenchCenterPx();
     const craftMaterials = [...buildForgeCraft(group, depth, false, { panels, width }), ...buildMaraForgeEntrance(group, doorAlong, depth / 2,
       bench.x / TILE_SIZE - group.position.x, bench.y / TILE_SIZE - group.position.z, lit)];
+    if (gateStudy()) dressForge(group);
     const architecture = new THREE.Group(); architecture.name = 'architecture.shell'; group.add(architecture);
     for (const {key,height,fit,placements} of modules.values()) {
       if (placements.length === 1) {

@@ -53,6 +53,7 @@ export interface ThreePresentationState {
   readonly gathering: boolean;
   /** Retain the hit's resource even when depletion or a turn changes the target. */
   readonly gatherKind?: ResourceNodeKind | null;
+  readonly gatherId?: number;
   readonly gatherProgress?: number;
   readonly playerAction?:{readonly id:number;readonly arrowTracked:boolean;readonly kind:'melee'|'ranged'|'magic';readonly progress:number;readonly x:number;readonly y:number;readonly whiff?:boolean;readonly castColor?:number | undefined}|null;
   /** The latest snare throw: the renderer arcs a snare to (x, y), then wraps or bursts. */

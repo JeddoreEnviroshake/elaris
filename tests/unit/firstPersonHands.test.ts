@@ -131,7 +131,7 @@ describe('first-person hands and equipped tools', () => {
   it('gives each gathering tool its own follow-through and returns to the resting pose', () => {
     const model = rig();
     const paths = new Set<string>();
-    for (const tool of ['axe', 'pick', 'sickle', 'sword', 'hands'] as const) {
+    for (const tool of ['axe', 'pick', 'sickle', 'sword'] as const) {
       model.update(frame({ tool }));
       const rest = pose(model.right.root);
       const path = [];
@@ -143,37 +143,49 @@ describe('first-person hands and equipped tools', () => {
       expect(pose(model.right.root)).toEqual(rest);
       expect(pose(model.right.sleeve)).toEqual([0, 0, 0, 0, 0, 0, 1]);
     }
-    expect(paths.size).toBe(5);
+    expect(paths.size).toBe(4);
   });
 
-  it.each(['axe', 'sickle', 'sword', 'hands'] as const)('keeps the free hand relaxed during %s swings', tool => {
+  it.each(['melee', 'gather'] as const)('alternates one fist per unarmed %s action', motion => {
     const model = rig();
-    model.update(frame({ tool }));
-    const { root, sleeve, open, grip } = model.left;
-    const rest = [pose(root), pose(sleeve)];
-    for (const motion of ['melee', 'gather'] as const) {
-      if (motion === 'gather' && tool === 'hands') continue; // Both hands reach.
-      for (const progress of [0, .21, .36, .47, .62, .82, 1]) {
-        model.update(frame({ tool, motion, progress }));
-        expect([open.visible, grip.visible]).toEqual([true, false]);
-        expect([pose(root), pose(sleeve)]).toEqual(rest);
+    const idle = frame({ tool: 'hands' });
+    model.update(idle);
+    expect([model.left.root.visible, model.right.root.visible]).toEqual([false, false]);
+    for (const swingId of [1, 2, 3]) {
+      const left = swingId === 2;
+      for (const progress of [.1, .47, .65]) {
+        model.update({ ...idle, motion, progress, swingId });
+        expect([model.left.root.visible, model.right.root.visible]).toEqual([left, !left]);
+        const fist = left ? model.left : model.right;
+        expect(fist.grip.visible).toBe(true);
+        if (progress === .47) expect(fist.root.position.z).toBeLessThan(-.9);
       }
+      if (left) model.update(idle);
     }
   });
 
-  it('keeps the supporting grip on the pick and each sleeve attached throughout the action', () => {
+  it.each(['hands', 'axe', 'pick', 'sickle', 'sword', 'bow', 'rod', 'staff'] as const)('casts with the left hand while preserving %s', tool => {
+    const model = rig();
+    model.update(frame({ tool }));
+    expect(model.left.root.visible).toBe(false);
+    const rest = [pose(model.right.root), pose(model.right.sleeve)];
+    model.update(frame({ tool, motion: 'magic', progress: .47 }));
+    expect(model.left.root.visible && model.left.open.visible).toBe(true);
+    expect(model.left.root.position.z).toBeLessThan(-.9);
+    expect(model.right.root.visible).toBe(tool !== 'hands');
+    expect([pose(model.right.root), pose(model.right.sleeve)]).toEqual(rest);
+    model.update(frame({ tool }));
+    expect(model.left.root.visible).toBe(false);
+  });
+
+  it('keeps the pick in the right hand and the sleeve attached throughout the action', () => {
     const model = rig();
     for (const progress of [0, .21, .47, .60, .82, 1]) {
       model.update(frame({ tool: 'pick', motion: 'gather', progress }));
-      model.scene.updateMatrixWorld(true);
-      const support = model.left.root.localToWorld(new THREE.Vector3(0, 0, -.042));
-      const handle = model.right.root.localToWorld(new THREE.Vector3(0, -.14, -.042));
-      expect(handle.distanceTo(support)).toBeLessThan(1e-6);
-      expect(model.left.sleeve.quaternion.angleTo(new THREE.Quaternion())).toBeLessThan(.651);
-      for (const arm of [model.left, model.right]) {
-        const pivot = new THREE.Vector3(0, -.083, .017);
-        expect(arm.root.localToWorld(pivot.clone()).distanceTo(arm.sleeve.localToWorld(pivot))).toBeLessThan(1e-6);
-      }
+      expect(model.left.root.visible).toBe(false);
+      const arm = model.right;
+      const pivot = new THREE.Vector3(0, -.083, .017);
+      expect(arm.root.localToWorld(pivot.clone()).distanceTo(arm.sleeve.localToWorld(pivot))).toBeLessThan(1e-6);
     }
   });
 
@@ -259,6 +271,27 @@ describe('first-person hands and equipped tools', () => {
     expect(model.root.userData.tool).toBe('bow');
   });
 
+  it('keeps nails on exposed fingers and separates cloth, leather and plate finishes in both poses', () => {
+    const model = rig();
+    for (const [glovesId, expected] of [
+      [undefined, [1,2,3]], ['iron-gauntlets', [0,4,5]], ['slagforged-gauntlets', [0,4,5]],
+      ['cloth-gloves', [6]], ['salvager-gloves', [0]], ['spellwoven-wraps', [7]],
+    ] as const) {
+      model.update(frame(glovesId ? { glovesId } : {}));
+      for (const arm of [model.left, model.right]) for (const mesh of [arm.open,arm.grip]) {
+        const finish = mesh.geometry.getAttribute('handFinish');
+        expect([...new Set(finish.array)].sort()).toEqual(expected);
+        expect(finish.count).toBe(mesh.geometry.getAttribute('position').count);
+        let mixed = false;
+        for (let i=0;i<finish.count;i+=3) {
+          if (finish.getX(i)!==finish.getX(i+1) || finish.getX(i)!==finish.getX(i+2)) mixed=true;
+        }
+        expect(mixed).toBe(false);
+        expect(Number.isFinite(mesh.geometry.boundingSphere?.radius)).toBe(true);
+      }
+    }
+  });
+
   it('changes both glove poses only on equipment changes and restores the original hands', () => {
     const model = rig();
     const poses = [model.left.open, model.left.grip, model.right.open, model.right.grip];
@@ -295,10 +328,10 @@ describe('first-person hands and equipped tools', () => {
     expect(firstPersonHandsFrame(state, presentation()).tool).toBe('hands');
   });
 
-  it('selects bow, staff and bare-hand spells from the real combat presentation', () => {
+  it('keeps equipped tools from the real combat presentation', () => {
     const action = { id: 1, kind: 'magic' as const, progress: .3, x: 0, y: 0, arrowTracked: false };
     expect(firstPersonHandsFrame(equip('magic-staff'), presentation({ playerAction: action })).tool).toBe('staff');
-    expect(firstPersonHandsFrame(equip('iron-sword'), presentation({ playerAction: action })).tool).toBe('hands');
+    expect(firstPersonHandsFrame(equip('iron-sword'), presentation({ playerAction: action })).tool).toBe('sword');
     expect(firstPersonHandsFrame(equip('bow'), presentation({ playerAction: { ...action, kind: 'ranged' } })))
       .toMatchObject({ tool: 'bow', motion: 'ranged', progress: .3 });
   });
@@ -328,7 +361,9 @@ describe('first-person hands and equipped tools', () => {
     for (const tool of ['axe', 'pick', 'sickle', 'sword', 'rod', 'staff', 'bow'] as const) {
       model.update(frame({ tool }));
       model.scene.updateMatrixWorld();
-      const item = model.root.getObjectByName(`first-person.tool-${tool}`)!;
+      expect(model.right.root.visible).toBe(true);
+      expect(model.left.root.visible).toBe(false);
+      const item = model.right.root.getObjectByName(`first-person.tool-${tool}`)!;
       let extent = 0, clearance = Infinity;
       item.traverseVisible(child => {
         if (!(child instanceof THREE.Mesh)) return;
@@ -356,7 +391,8 @@ describe('first-person hands and equipped tools', () => {
     model.scene.traverseVisible(child => {
       if (child instanceof THREE.Mesh) triangles += (child.geometry.index?.count ?? child.geometry.getAttribute('position').count) / 3;
     });
-    expect(triangles).toBeGreaterThan(100);
+    if (tool === 'hands') expect(triangles).toBe(0);
+    else expect(triangles).toBeGreaterThan(100);
     expect(triangles).toBeLessThan(15_000);
   });
 
@@ -365,13 +401,14 @@ describe('first-person hands and equipped tools', () => {
     const tool = motion === 'ranged' ? 'bow' : motion === 'magic' ? 'staff' : 'axe';
     const camera = [...pose(model.camera), model.camera.fov];
     model.update(frame({ tool, motion, progress: 0 }));
-    const start = pose(model.right.root);
+    const wrist = motion === 'magic' ? model.left.root : model.right.root;
+    const start = pose(wrist);
     model.update(frame({ tool, motion, progress: .16 }));
-    expect(pose(model.right.root)).not.toEqual(start);
+    expect(pose(wrist)).not.toEqual(start);
     model.update(frame({ tool, motion, progress: .47 }));
     expect([...pose(model.camera), model.camera.fov]).toEqual(camera);
     model.update(frame({ tool, motion, progress: 1 }));
-    expect(pose(model.right.root)).toEqual(start);
+    expect(pose(wrist)).toEqual(start);
   });
 
   it('keeps action poses stable under reduced motion and clears tool visibility on unequip', () => {

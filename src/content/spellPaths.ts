@@ -63,9 +63,9 @@ export interface SpellPathOption {
 
 export interface SpellMasteryDefinition {
   readonly spell: MasterySpellId;
-  /** What counts as one point of use, shown in the spellbook. */
+  /** What earned a use, before spells had XP. */
   readonly useLabel: string;
-  /** Uses needed for Rank II and Rank III. */
+  /** Uses that made Rank II and Rank III; only save migrations read it now (content/spellLevels.ts). */
   readonly rankUses: readonly [number, number];
   /** Choices at Rank II, then Rank III. */
   readonly ranks: readonly [readonly SpellPathOption[], readonly SpellPathOption[]];

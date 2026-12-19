@@ -8,7 +8,7 @@ import { castPacketSpell } from './spellTriggers';
 import { spendWandCharge } from './wands';
 import { packetManaCost } from './spellPacket';
 import { GALE, isAreaSpell } from '../content/spells';
-import { glyphBalance, glyphPower, healCaster, recordSpellUse, shieldHealOnCast } from './spellMastery';
+import { glyphBalance, glyphPower, grantSpellXp, healCaster, shieldHealOnCast, spellLevelBalance } from './spellMastery';
 
 /** The MP one cast costs, for the spells Blood can pay for; null for the rest. */
 function castManaCost(state: GameState, ability: MagicAbility): number | null {
@@ -79,8 +79,8 @@ function castSpell(state: GameState, ability: MagicAbility, aim: { x: number; y:
   if (ability === 'shield') {
     state.magicShieldUntilTick = state.tick + spells.shield.durationTicks;
     healCaster(state, shieldHealOnCast(state));
-    // Shield masters by being raised when it matters.
-    if (inCombat(state)) recordSpellUse(state, 'shield');
+    // Shield earns XP by being raised when it matters.
+    if (inCombat(state)) grantSpellXp(state, 'shield', spellLevelBalance(state).xpPerShield);
   }
   else state.levitationPaidUntilTick = state.tick + levitationPayment(state).ticks;
   state.actionCooldownUntilTick = state.tick + (ability === 'shield' ? spells.shield.cooldownTicks : spells.levitation.cooldownTicks);
@@ -100,6 +100,5 @@ function castGale(state: GameState, aim: { x: number; y: number }): { ok: boolea
     // The step after the cast is the dash's first; the last lands on startTick + ticks.
     startTick: state.tick, untilTick: state.tick + GALE.ticks + 1 };
   state.actionCooldownUntilTick = state.tick + GALE.cooldownTicks;
-  recordSpellUse(state, 'gale');
   return { ok: true, message: 'Gale' };
 }

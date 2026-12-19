@@ -18,7 +18,7 @@ import { awardCreatureDefeat } from './creatureDefeat';
 import type { GameState, RaiderState } from './state';
 import { stunTempleAdd, templeAimAssist, templeProjectileHit } from './temples';
 import { boltBalance, castingMagic, isMagicUnlocked, spellBalance } from './magicStatus';
-import { leavesCreatureCalm, recordSpellUse, siphonMana } from './spellMastery';
+import { leavesCreatureCalm, levelledDamage, recordSpellDamage, siphonMana } from './spellMastery';
 import { packetPayload, scaledPacketDamage, type PacketPayload, type SpellPacket } from './spellPacket';
 import { castPacketSpell } from './spellTriggers';
 import { reactionsOnHit, resolvePacketEnd, resolvePacketHit, resolveReactions, spellBodyKey, spellTargetOf, startResolution, targetsInRadius } from './spellAreas';
@@ -226,7 +226,9 @@ export function autoTargetLightningAim(state: GameState, fallback: { x: number; 
 /** Base spell damage plus Magic and a usable staff, scaled for the target. */
 export function lightningDamage(state: GameState, target: StrikeTarget): number {
   const spell = boltBalance(state);
-  const base = spell.damageByTarget[target];
+  const shipped = spell.damageByTarget[target];
+  // Levels sharpen Bolt against living enemies; scenery and buildings take the plain figure.
+  const base = target === 'raider' || target === 'creature' ? levelledDamage(state, 'lightning', shipped) : shipped;
   return multipliedDamage(base > 0 ? base + magicDamageBonus(state) + magicStaffPowerBonus(state) : 0,
     spell.damageMultiplierBpsByTarget[target]);
 }
@@ -240,6 +242,16 @@ export function fireLightningBolt(state: GameState, aim: { x: number; y: number 
 /** Admin → Global Values → Spells → Fireball with the player's mastery paths folded in. */
 function fireballBalance(state: GameState): GameState['gameBalance']['spells']['fireball'] {
   return spellBalance(state).fireball;
+}
+
+/**
+ * What a Fireball worth `figure` (its MP spent × damage per MP, modifiers in)
+ * deals to a living enemy: `enemyDamageBps` of it at the spell's level, plus the gear and staff
+ * bonus at the cast's modifier multiplier.
+ */
+export function fireballEnemyDamage(state: GameState, figure: number, damageBps = 10_000): number {
+  return levelledDamage(state, 'fireball', multipliedDamage(figure, fireballBalance(state).enemyDamageBps))
+    + scaledHp(magicDamageBonus(state) + magicStaffPowerBonus(state), damageBps);
 }
 
 /** Fireball snapshots its damage before spending the player's entire mana pool. */
@@ -370,7 +382,9 @@ export function advancePlayerArrows(state: GameState): boolean {
     const before = arrow.distance / 1000;
     const magicProjectile = arrow.kind !== undefined;
     // Bolt reads its table on landing, with the cast's modifier multiplier; Fireball's figure was snapshot at the cast.
-    const spellDamage = (target: StrikeTarget) => arrow.kind === 'fireball' ? arrow.damage
+    // Against a living enemy a Fireball lands harder, with gear and staff; everything else takes the plain figure.
+    const spellDamage = (target: StrikeTarget) => arrow.kind === 'fireball'
+      ? target === 'raider' || target === 'creature' ? fireballEnemyDamage(state, arrow.damage, arrow.payload?.damageBps) : arrow.damage
       : arrow.payload ? scaledHp(lightningDamage(state, target), arrow.payload.damageBps) : lightningDamage(state, target);
     const spell = arrow.kind === 'fireball' ? 'fireball' as const : 'lightning' as const;
     /** Burst, Linger, Cluster and Carry where the projectile stops, whatever stopped it. */
@@ -401,7 +415,7 @@ export function advancePlayerArrows(state: GameState): boolean {
         if (entry !== null && (!hit || entry < hit.distance)) hit = { kind: 'structure', id: building.id, distance: entry };
       }
     }
-    const npcDamage = magicProjectile ? spellDamage('creature')
+    const npcDamage = magicProjectile ? arrow.kind === 'fireball' ? arrow.damage : spellDamage('creature')
       : multipliedDamage(arrow.damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget.creature);
     const residents = npcDamage > 0 ? livingNpcsInRoom(state, arrow.x / 1000, arrow.y / 1000) : [];
     for (const npc of residents) {
@@ -530,8 +544,8 @@ export function advancePlayerArrows(state: GameState): boolean {
       finishCompanionAttack(state, assist, entity.hp === 0);
       // The combo's best hit is its own: a companion's share is left out.
       if (magicProjectile) noteComboHit(state, arrow.payload?.combo ?? spell, Math.min(hp - entity.hp, dealt));
-      // Bolt and Fireball master by landing on real enemies.
-      if (magicProjectile && hp - entity.hp > 0) recordSpellUse(state, arrow.kind === 'fireball' ? 'fireball' : 'lightning');
+      // XP for the HP the spell itself took; a companion's share earns none.
+      if (magicProjectile) recordSpellDamage(state, spell, Math.min(hp - entity.hp, dealt), entity.hp === 0);
       if (magicProjectile && hp > 0 && entity.hp === 0) siphonMana(state, arrow.kind === 'fireball' ? 'fireball' : 'lightning');
       const hits = hitEvents.get(state) ?? [];
       hitEvents.set(state, hits);

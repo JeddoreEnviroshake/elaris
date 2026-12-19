@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { TownBuildingId } from '../content/townBuildings';
 import { SETTLEMENT_ROOFS } from './visualDirection';
 import { DOOR_HEIGHT } from '../simulation/wallStacking';
+import { townArt } from './townFinishes';
 import type { Sculpt, Point } from './characterSculpt';
 
 export interface FramePanel {
@@ -40,6 +41,16 @@ export function dressFrame(batch: Sculpt, panels: readonly FramePanel[], width: 
     batch.add(infill,enchanted ? 0x76608d : service === 'church' ? 0xb6c4bd : 0xd2ae7a,
       [-origin.x*c-dz*s,height,dz*c-origin.x*s],[1,1,1],[0,-origin.rotation,0]);
     beam(0,height+.07,face,[width+.31,.16,.25],trim);
+    if (townArt) {
+      // Stacked fascia with a recessed shadow line and projecting drip edge.
+      beam(0,height+.17,face+side*.106,[width+.36,.052,.10],0xb47c4c);
+      beam(0,height-.031,face+side*.085,[width+.28,.041,.114],0x422c21);
+      for (let i=-3;i<=3;i++) {
+        const x=i*width/8;
+        beam(x,height-.105,face,[.11,.12,.236],0x61412b);
+        beam(x,height-.17,face-side*.045,[.093,.08,.14],trim);
+      }
+    }
     beam(0,height+peak*.5,face+side*.045,[.14,peak,.13],oak);
     for (const slope of [-1,1]) {
       beam(slope*half*.5,height+peak*.5,face+side*.05,
@@ -75,7 +86,16 @@ export function dressFrame(batch: Sculpt, panels: readonly FramePanel[], width: 
     for (const end of [-1,1]) {
       const x = side*width/2, z = end*depth/2;
       beam(x,height/2,z,[.28,height,.28],oak);
-      beam(x,.32,z,[.36,.64,.36],0x70635a);
+      if (townArt) {
+        for (let row=0;row<3;row++) {
+          const w=row===0?.435:row===1?.37:.392;
+          beam(x,.107+row*.215,z,[w,.203,w],row===1?0x847c6c:0xa09a87);
+        }
+        for (const y of [.81,height-.42]) {
+          beam(x,y,z,[.305,.087,.305],0x3d3932);
+          beam(x,y,z+end*.156,[.038,.038,.018],brass,0,.785);
+        }
+      } else beam(x,.32,z,[.36,.64,.36],0x70635a);
       beam(x,.68,z,[.39,.09,.39],trim);
       beam(x,height-.27,z,[.35,.13,.35],trim);
       beam(x-side*.35,height-.5,z+end*.1,[.125,.98,.13],oak,0,side*.78);
@@ -99,6 +119,13 @@ export function dressFrame(batch: Sculpt, panels: readonly FramePanel[], width: 
     const span = Math.min(1.38, (panel.width ?? 1.4) * .94);
     const x = panel.x + Math.sin(yaw)*.13, z = panel.z + Math.cos(yaw)*.13;
     beam(x,height*.29,z,[span,.105,.29],oak,yaw);
+    if (townArt) {
+      beam(x,height*.29+.071,z,[span+.025,.045,.34],0xb4a084,yaw);
+      for (const side of [-1,1]) {
+        const d=side*span*.32;
+        beam(x+Math.cos(yaw)*d,height*.29-.12,z-Math.sin(yaw)*d,[.10,.14,.185],trim,yaw);
+      }
+    }
     beam(x,height*.29+.06,z,[span+.04,.04,.32],trim,yaw);
     beam(x,height*.79,z,[span,.105,.18],oak,yaw);
     beam(x,height*.81,z,[span+.14,.075,.37],trim,yaw);
@@ -116,6 +143,14 @@ export function dressFrame(batch: Sculpt, panels: readonly FramePanel[], width: 
         beam(x+Math.cos(yaw)*along+Math.sin(yaw)*out,y,z-Math.sin(yaw)*along+Math.cos(yaw)*out,
           [leaf,h,0],color,yaw);
       shutter(height*.545,.075,height*.415,accent);
+      if (townArt) {
+        for (const offset of [-.22,.22]) {
+          const d=along+offset*leaf;
+          beam(x+Math.cos(yaw)*d+Math.sin(yaw)*.078,height*.545,
+            z-Math.sin(yaw)*d+Math.cos(yaw)*.078,[.013,height*.41,0],0x3c3026,yaw);
+        }
+        for (const y of [.405,.675]) shutter(height*y,.092,.032,0x383431);
+      }
       for (const band of [.39,.70]) shutter(height*band,.083,.054,trim);
       beam(px+Math.sin(yaw)*.087,height*.70,pz+Math.cos(yaw)*.087,[.052,.052,0],brass,yaw,Math.PI/4);
     }

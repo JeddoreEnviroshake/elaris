@@ -44,7 +44,7 @@ test('area spells cast from the rune bar and spellbook', async ({ page }) => {
     s.equippedMagic = ['lightning', 'flame-nova', 'meteor'];
     s.selectedMagic = 'lightning';
     s.learnedModifiers = ['chain', 'storm'];
-    s.spellMastery = { lightning: { uses: 40, paths: [], modifiers: ['chain', 'storm'] } };
+    s.spellMastery = { lightning: { xp: 300, paths: [], modifiers: ['chain', 'storm'] } };
     s.wildCreatures = [];
     // Roamers posted where they stand: the raid sweep leaves them, and the town sanctuary keeps them still.
     // Drifters stand tall enough for a level Bolt; a Scavenger is knee-high.

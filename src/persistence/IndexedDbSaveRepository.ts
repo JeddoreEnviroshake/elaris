@@ -320,7 +320,9 @@ export class IndexedDbSaveRepository implements SaveRepository {
   private tryMigrate(raw: PortableSave): { save: PortableSave; migrated: boolean } | null {
     try {
       return migrateToCurrent(raw);
-    } catch {
+    } catch (error) {
+      // The player only sees "could not be read"; the reason is what fixes it.
+      console.error('Save snapshot rejected:', error);
       return null;
     }
   }

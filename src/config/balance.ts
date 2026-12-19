@@ -14,12 +14,13 @@ import type { BuildingMaterialId } from '../content/buildingParts';
 import { CREATURE_DEFINITIONS, creatureDefinition, type CreatureDefinition } from '../content/creatures';
 import { DRIFTER_OPEN_TICKS, DRIFTER_WINDUP_TICKS, RAIDER_DEFINITIONS, raiderDefinition, type RaiderDefinition } from '../content/raiders';
 import { FISH_DEFINITIONS, FISH_IDS } from '../content/fish';
-import { createDefaultSpellBalance } from '../content/spells';
+import { AREA_SPELLS, createDefaultSpellBalance } from '../content/spells';
 import { createDefaultEquipmentBalance } from '../content/equipment';
 import { createDefaultGlyphBalance } from '../content/glyphs';
 import { createDefaultModifierBalance } from '../content/spellModifiers';
 import { createDefaultMasterworkBalance } from '../content/masterworks';
 import { createDefaultWandBalance } from '../content/wands';
+import { createDefaultSpellLevelBalance } from '../content/spellLevels';
 import { TOWN_SUPPLY_DEFINITIONS, TOWN_SUPPLY_IDS } from '../content/townSupplies';
 import { ELARIS_CAMERA_DEFAULT_TENTHS } from '../three/cameraControls';
 import {
@@ -878,7 +879,7 @@ export function createDefaultGameBalance(): GameBalanceState {
     camera: { ...ELARIS_CAMERA_DEFAULT_TENTHS },
     hands: { actionTicks: HANDS_ACTION_TICKS, rangePx: INTERACTION_RANGE_PX, damageByTarget: handDamage, damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number> },
     lightning: { manaCost: 2, cooldownTicks: 15, rangePx: TILE_SIZE * 3, speedPxPerSecond: TILE_SIZE * 30,
-      damageByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 1])) as Record<StrikeTarget, number>,
+      damageByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, target === 'raider' || target === 'creature' ? BOLT_ENEMY_DAMAGE : 1])) as Record<StrikeTarget, number>,
       damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number> },
     spells: createDefaultSpellBalance(),
     equipment: createDefaultEquipmentBalance(),
@@ -886,6 +887,7 @@ export function createDefaultGameBalance(): GameBalanceState {
     modifiers: createDefaultModifierBalance(),
     masterworks: createDefaultMasterworkBalance(),
     wands: createDefaultWandBalance(),
+    spellLevels: createDefaultSpellLevelBalance(),
     objects: structuredClone(RESOURCE_BALANCE),
     tools,
     raiders: Object.fromEntries(RAIDER_DEFINITIONS.map((definition) => [definition.kindId, {
@@ -975,7 +977,6 @@ export const OUTLANDS_BALANCE: Readonly<EditableOutlandsBalance> = {
   dangerBonusRolls: 1,
 };
 
-/** Translate the old default timing in saved and published balance values. */
 /**
  * The small out-of-combat health trickle (0.5 HP/s) that replaced the retired
  * Health Regeneration attribute. Combat and the 10 s after any hit pause it.
@@ -985,6 +986,23 @@ export const HEALTH_TRICKLE_HUNDREDTHS = 50;
 /** Balance published or saved before the trickle had no base health regen at all. */
 export function upgradeHealthTrickle(defaults: GameBalanceState['characterDefaults']): void {
   if (defaults.hpRegenBaseHundredths === 0) defaults.hpRegenBaseHundredths = HEALTH_TRICKLE_HUNDREDTHS;
+}
+
+/** Bolt against raiders and creatures before gear and staff; it stays at 1 against scenery and structures. */
+export const BOLT_ENEMY_DAMAGE = 8;
+
+/**
+ * Balance saved or published before content 121 had spells that only a Magic
+ * Staff made worth casting. Raises the old shipped figures; a number Admin had
+ * already retuned is left as it was set.
+ */
+export function upgradeSpellDamage(balance: Pick<GameBalanceState, 'lightning' | 'spells'>): void {
+  const bolt = balance.lightning.damageByTarget;
+  if (bolt.raider === 1) bolt.raider = BOLT_ENEMY_DAMAGE;
+  if (bolt.creature === 1) bolt.creature = BOLT_ENEMY_DAMAGE;
+  const { 'flame-nova': nova, meteor } = balance.spells.area;
+  if (nova.baseDamage === 8) nova.baseDamage = AREA_SPELLS['flame-nova'].baseDamage;
+  if (meteor.baseDamage === 20) meteor.baseDamage = AREA_SPELLS.meteor.baseDamage;
 }
 
 export function upgradeDrifterTiming(drifter: GameBalanceState['raiders']['drifter']): void {

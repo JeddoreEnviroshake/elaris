@@ -5,6 +5,8 @@ import { isTownBuildingStanding } from '../simulation/elarisFall';
 import type { GameState } from '../simulation/state';
 import { effectiveBuildingDimensions } from '../simulation/buildingGeometry';
 import { Sculpt } from './characterSculpt';
+import { peopleLook } from './residentFaces';
+import { pedestrians } from './pedestrians';
 
 // All walks are straight, with a stop at either end. The final angle faces
 // the stall, conversation partner or district landmark during the stop.
@@ -106,7 +108,7 @@ function villagers() {
   mesh.setColorAt(0,new THREE.Color());
   mesh.frustumCulled=false;
   mesh.count=0;
-  return {mesh,pose};
+  return {mesh,pose,action:undefined};
 }
 
 function resident(walk:Walk, index:number) {
@@ -115,13 +117,14 @@ function resident(walk:Walk, index:number) {
   const heading=Math.atan2(bx-ax,bz-az);
   const travel=distance/speed, stop=2.4+.52*(index%4);
   return {walk,heading,face,travel,stop,phase:index*3.73,scale:.89+.045*(index%5),
+    tint:((index*7+4)%13)/12,stride:index*2.4,weight:0,
     color:new THREE.Color(color),x:ax,z:az,targetX:ax,targetZ:az,yaw:heading,aim:heading,
     distance:0,moving:false,visible:false};
 }
 
 export class Townsfolk {
   readonly budget=new CrowdBudget();
-  private readonly batch=villagers();
+  private readonly batch=peopleLook ? pedestrians(WALKS.length) : villagers();
   private readonly actors: ReturnType<typeof resident>[];
   private readonly view=new THREE.Frustum();
   private readonly projection=new THREE.Matrix4();
@@ -143,7 +146,7 @@ export class Townsfolk {
 
   update(time:number, camera:THREE.Camera, player:{x:number;z:number}, state:GameState,
     mobile:boolean, capped:boolean, reduced:boolean, indoors:boolean) {
-    const {mesh,pose}=this.batch;
+    const {mesh,pose,action}=this.batch;
     const ms=this.last ? time-this.last : 0;
     this.last=time;
     const limit=this.budget.step(ms,mobile,capped);
@@ -196,7 +199,8 @@ export class Townsfolk {
       if (mesh.count>=limit) { a.visible=false; continue; }
       sphere.center.set(a.x,.85,a.z);
       if (!this.view.intersectsSphere(sphere)) { a.visible=false; continue; }
-      a.x+=(a.targetX-a.x)*blend; a.z+=(a.targetZ-a.z)*blend;
+      const stepX=(a.targetX-a.x)*blend,stepZ=(a.targetZ-a.z)*blend;
+      a.x+=stepX; a.z+=stepZ;
       a.yaw+=Math.atan2(Math.sin(a.aim-a.yaw),Math.cos(a.aim-a.yaw))*Math.min(1,dt*9);
       if ((player.x-a.x)**2+(player.z-a.z)**2<.36) continue;
       const near=this.detail<(mobile?3:6) && a.distance<14*14;
@@ -204,7 +208,18 @@ export class Townsfolk {
       const i=mesh.count++, t=this.clock+a.phase;
       const swing=a.moving && !reduced ? Math.sin(t*6.5)*(near ? .44 : .19) : 0;
       const gesture=!a.moving && near && !reduced ? .65+.43*Math.sin(t*4) : 0;
-      pose.setXYZ(i,swing,near && !reduced ? .016*Math.sin(t*(a.moving?13:2.4)) : 0,gesture);
+      if (action) {
+        // A stride covers 1.16 metres. Fade the last step into a resting pose.
+        a.stride+=Math.hypot(stepX,stepZ)*Math.PI*2/(1.16*a.scale);
+        a.weight+=((a.moving?1:0)-a.weight)*Math.min(1,dt*10);
+        const walking=reduced?0:a.weight, idle=near&&!reduced?1-walking:0;
+        const wave=THREE.MathUtils.smoothstep(Math.sin(t*2.7),-.4,.9)*idle;
+        pose.setXYZ(i,Math.sin(a.stride)*.39*walking,
+          .015*Math.cos(2*a.stride)*walking+.006*Math.sin(t*2.3)*idle,wave*.96);
+        const gaze=THREE.MathUtils.clamp(Math.sin(a.aim-a.yaw)*.46+.115*Math.sin(t*1.82),-.5,.5);
+        action.setXYZW(i,-Math.cos(a.stride)*walking,near&&!reduced?gaze:0,
+          reduced?1:THREE.MathUtils.smoothstep(Math.abs(t%4.2-2),.009,.098),a.tint);
+      } else pose.setXYZ(i,swing,near && !reduced ? .016*Math.sin(t*(a.moving?13:2.4)) : 0,gesture);
       this.transform.position.set(a.x,0,a.z);
       this.transform.rotation.y=a.yaw;
       this.transform.scale.setScalar(a.scale);
@@ -214,6 +229,7 @@ export class Townsfolk {
     }
     if (mesh.count) {
       pose.needsUpdate=true;
+      if(action)action.needsUpdate=true;
       mesh.instanceColor!.needsUpdate=true;
       mesh.instanceMatrix.needsUpdate=true;
     }

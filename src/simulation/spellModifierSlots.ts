@@ -3,14 +3,15 @@ import {
 } from '../content/spellModifiers';
 import { isMasterySpell, type MasterySpellId } from '../content/spellPaths';
 import { isMagicUnlocked, magicAbility, type MagicAbility } from './magicStatus';
-import { spellMastery, spellRank } from './spellMastery';
+import { spellMastery, spellSlots } from './spellMastery';
+import { levelForSlot } from '../content/spellLevels';
 import type { GameState } from './state';
 
 /**
  * Learned modifiers and the slots they sit in (spell-modifiers-plan.md, Phase 3).
  *
- * A modifier is learned once and fits every spell it suits. A spell's rank
- * opens its slots: one at Rank I, two at Rank II, three at Rank III. Slots can
+ * A modifier is learned once and fits every spell it suits. A spell's level
+ * opens its slots: one to start, a second at level 3, a third at level 6. Slots can
  * be changed anywhere, even mid-fight: a change applies from the next cast
  * and never touches a recovery already running, so swapping is never a way
  * to skip a cooldown.
@@ -30,7 +31,7 @@ export function learnModifier(state: GameState, id: SpellModifierId): boolean {
 }
 
 export function modifierSlots(state: GameState, spell: MasterySpellId): number {
-  return spellRank(state, spell);
+  return spellSlots(state, spell);
 }
 
 export function slottedModifiers(state: GameState, spell: MasterySpellId): readonly SpellModifierId[] {
@@ -62,7 +63,7 @@ export function slotModifierBlockedReason(state: GameState, spell: MasterySpellI
     if (other) return `One element per spell · take out ${modifierDefinition(other).label} first`;
   }
   const slots = modifierSlots(state, spell);
-  if (slotted.length >= slots) return slots >= 3 ? 'Every slot is full' : `Every slot is full · Rank ${slots === 1 ? 'II' : 'III'} opens another`;
+  if (slotted.length >= slots) return slots >= 3 ? 'Every slot is full' : `Every slot is full · level ${levelForSlot(slots)} opens another`;
   return null;
 }
 
@@ -87,7 +88,7 @@ export function slotComboBlockedReason(state: GameState, spell: MasterySpellId, 
   if (!isMagicUnlocked(state, spell as MagicAbility)) return `${magicAbility(spell as MagicAbility).label} is not learned yet`;
   const unknown = modifiers.filter(id => !knowsModifier(state, id));
   if (unknown.length) return `Not learned yet: ${unknown.map(id => modifierDefinition(id).label).join(', ')}`;
-  return modifiers.length > modifierSlots(state, spell) ? `Needs Rank ${modifiers.length === 2 ? 'II' : 'III'}` : null;
+  return modifiers.length > modifierSlots(state, spell) ? `Needs level ${levelForSlot(modifiers.length - 1)}` : null;
 }
 
 /** Swap a spell's slots for a combo from the Grimoire. Anywhere, like any other change. */
@@ -104,8 +105,8 @@ export function hasModifier(state: GameState, spell: string, id: SpellModifierId
 }
 
 /**
- * Slots past the spell's rank (an Admin rank reset, say) stay set but do
- * nothing: only the first `rank` slotted modifiers act.
+ * Slots past the spell's level (an Admin reset, say) stay set but do
+ * nothing: only the first slotted modifiers act.
  */
 export function activeModifiers(state: GameState, spell: MasterySpellId): readonly SpellModifierId[] {
   return slottedModifiers(state, spell).slice(0, modifierSlots(state, spell));

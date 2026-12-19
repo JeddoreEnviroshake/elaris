@@ -5,8 +5,11 @@ import {
   loadoutLockedReason, magicDescription, unequipMagic, type MagicAbility, type MagicElement,
 } from '../simulation/magicStatus';
 import type { GameState } from '../simulation/state';
-import { RANK_NUMERALS, SPELL_MASTERY, isMasterySpell, type MasterySpellId } from '../content/spellPaths';
-import { nextRankUses, spellMastery, spellRank, glyphBalance } from '../simulation/spellMastery';
+import { isMasterySpell, type MasterySpellId } from '../content/spellPaths';
+import { SPELL_MAX_LEVEL, SPELL_SLOT_LEVELS, levelForSlot } from '../content/spellLevels';
+import { glyphBalance, spellLevel, spellLevelProgress, spellMastery } from '../simulation/spellMastery';
+import { XP_SOURCE, nextSlotText, spellLevelBonus } from '../presentation/spellLevelText';
+import { lightningDamage } from '../simulation/playerArrows';
 import {
   ECHO_FITS, GLYPHS, echoSummary, glyphSummary, isGlyphId, SIGNATURE_TINTS, SIGNATURE_TINT_IDS, SPELL_NAME_MAX, type SignatureTintId,
 } from '../content/glyphs';
@@ -22,8 +25,9 @@ import { MAX_WANDS } from '../content/wands';
 import { knowsMasterwork } from '../simulation/grimoire';
 import { breakWand, drawWand, putAwayWand, wandName } from '../simulation/wands';
 import { buildSpellPacket, comboModifiers, preparePacket, type PacketSpell, type SpellPacket } from '../simulation/spellPacket';
-import { areaSpellDamage } from '../simulation/spellAreas';
+import { areaSpellDamage, areaSpellDefinition } from '../simulation/spellAreas';
 import { SPELL_REACTIONS, SPELL_REACTION_IDS } from '../content/spellReactions';
+import { MenuSearchBar } from './menuSearch';
 
 /** What a colour's echo does for one spell, or that it does nothing there. */
 function echoText(state: GameState, tint: SignatureTintId, spell: MasterySpellId): string {
@@ -44,24 +48,18 @@ const modifierNumbers = (state: GameState) => state.gameBalance.modifiers ?? cre
 function modifierSummary(state: GameState, id: SpellModifierId): string {
   return isGlyphId(id) ? glyphSummary(glyphBalance(state), id) : coreModifierSummary(modifierNumbers(state), id);
 }
-/** Extra MP a modifier asks, as the editor shows it. */
-function manaNote(state: GameState, id: SpellModifierId): string {
-  const bps = isGlyphId(id) ? 0 : modifierNumbers(state)[id].manaBps;
-  return bps > 0 ? ` · +${bps / 100}% MP` : '';
-}
 
 /**
  * The spell as it casts now, with its modifiers: cost, recovery and one plain
- * line of what it does. `wand`: a wand's modifiers at the spell's own MP. A
+ * line of what it does. `wand`: a wand's modifiers. A
  * Masterwork not found yet stays out of the numbers, so it is still a secret.
  */
 export function castSummary(state: GameState, spell: MasterySpellId, wand?: readonly SpellModifierId[]): string | null {
   if (!PACKET_SPELLS.has(spell)) return null;
   const core = buildSpellPacket(state, spell as PacketSpell, definition => areaSpellDamage(state, definition));
   const found = masterworkFor(spell, wand ?? comboModifiers(state, spell as PacketSpell));
-  const modified = preparePacket(state, core, undefined, { ...(wand ? { modifiers: wand } : {}), hideMasterwork: found !== null && !knowsMasterwork(state, found) });
-  const packet = wand ? { ...modified, manaCost: core.manaCost } : modified;
-  const mana = packet.spendsAllMana ? (packet.manaCost > 1 ? `all MP (at least ${packet.manaCost})` : 'all MP') : `${packet.manaCost} MP`;
+  const packet = preparePacket(state, core, undefined, { ...(wand ? { modifiers: wand } : {}), hideMasterwork: found !== null && !knowsMasterwork(state, found) });
+  const mana = packet.spendsAllMana ? 'all MP' : `${packet.manaCost} MP`;
   const parts = [mana, `ready every ${Math.round(packet.cooldownTicks / 6) / 10} s`, ...packetBehaviour(packet)];
   if (packet.masterwork) parts.unshift(MASTERWORKS[packet.masterwork].label);
   return parts.join(' · ');
@@ -112,6 +110,8 @@ export class SpellbookPanel {
   private customising: MagicAbility | null = null;
   /** A name being typed, kept across a rebuild. */
   private nameDraft: string | null = null;
+  /** Search and chips over the menu's Spells page; the standalone dialog has none. */
+  private readonly search: MenuSearchBar | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -128,7 +128,16 @@ export class SpellbookPanel {
       this.status = div({ fontSize: '12px', minHeight: '16px', opacity: '.85' });
       this.status.setAttribute('role', 'status');
       this.list = div({ display: 'flex', flexDirection: 'column', gap: '6px' });
-      this.root.append(this.loadout, this.status, this.list);
+      const is = (key: string, value?: string) => (entry: HTMLElement) =>
+        entry.dataset[key] !== undefined && (value === undefined || entry.dataset[key] === value);
+      this.search = new MenuSearchBar('Spells', () => this.list, [
+        { id: 'learned', label: 'Learned', test: is('spellbookLocked', 'false') },
+        { id: 'bar', label: 'On rune bar', test: is('spellbookEquipped', 'true') },
+        { id: 'wands', label: 'Wands', test: is('wand') },
+        { id: 'modifiers', label: 'Modifiers', test: is('magicModifier') },
+        { id: 'learned-modifiers', label: 'Learned modifiers', test: is('learned', 'true') },
+      ]);
+      this.root.append(this.loadout, this.status, this.search.element, this.list, this.search.emptyNote);
       parent.appendChild(this.root);
       return;
     }
@@ -193,7 +202,7 @@ export class SpellbookPanel {
     if (!this.isOpen) return;
     const locked = loadoutLockedReason(this.state);
     const editing = this.customising && isMasterySpell(this.customising) ? this.customising : null;
-    // Everything a row shows: spells, ranks, slots, what is learned, and why an add is refused.
+    // Everything a row shows: spells, XP, slots, what is learned, and why an add is refused.
     const signature = JSON.stringify([this.state.unlockedMagic, equippedMagic(this.state), locked, this.state.spellMastery,
       this.state.learnedModifiers, this.state.wands, this.state.drawnWandId, this.customising, this.state.pendingRespawn !== null,
       editing ? modifiersFor(this.state, editing).map(id => slotModifierBlockedReason(this.state, editing, id)) : null]);
@@ -229,10 +238,12 @@ export class SpellbookPanel {
       heading.textContent = ELEMENT_LABELS[element];
       heading.dataset.element = element;
       heading.className = 'spell-school';
+      heading.dataset.menuSearchHeading = '';
       this.list.appendChild(heading);
       for (const ability of spells) this.list.appendChild(this.row(ability.id, bar, locked));
     }
     if (this.embedded) this.list.append(...this.guideLines());
+    this.search?.apply();
   }
 
   /** The wand belt. The menu page explains wands even when there are none. */
@@ -241,7 +252,9 @@ export class SpellbookPanel {
     if (!wands.length && !this.embedded) return [];
     const heading = div({ fontSize: '11px', letterSpacing: '.08em', textTransform: 'uppercase', opacity: '.65', marginTop: '4px' });
     heading.textContent = `Wands · ${wands.length}/${MAX_WANDS}`;
+    heading.dataset.menuSearchHeading = '';
     const note = div({ fontSize: '11px', opacity: '.85', lineHeight: '1.4' });
+    note.dataset.menuSearchHelp = '';
     note.textContent = 'A wand casts a spell with two modifiers, even ones you have not learned, for the spell’s own MP. It crumbles after its last charge. '
       + 'Find them in strongboxes and storm caches, and on raiders.';
     return [heading, note, ...wands.map(wand => {
@@ -249,6 +262,7 @@ export class SpellbookPanel {
       const row = div({ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 8px', borderRadius: '8px', background: 'rgba(255,255,255,.04)' });
       row.dataset.wand = wand.id;
       row.dataset.drawn = String(drawn);
+      row.dataset.menuSearch = `wand ${drawn ? 'drawn' : ''}`;
       const text = div({ flex: '1', minWidth: '0', display: 'flex', flexDirection: 'column', gap: '2px' });
       const title = div({ fontWeight: '700' });
       title.textContent = `${name} · ${wand.charges} charge${wand.charges === 1 ? '' : 's'}`;
@@ -271,29 +285,42 @@ export class SpellbookPanel {
     const heading = (text: string) => {
       const line = div({ fontSize: '11px', letterSpacing: '.08em', textTransform: 'uppercase', opacity: '.65', marginTop: '8px' });
       line.textContent = text;
+      line.dataset.menuSearchHeading = '';
       return line;
     };
-    const note = (text: string) => { const line = div({ fontSize: '11px', opacity: '.85', lineHeight: '1.4' }); line.textContent = text; return line; };
+    // Plain notes are help and step aside while searching; the lists below turn theirs into entries.
+    const note = (text: string) => {
+      const line = div({ fontSize: '11px', opacity: '.85', lineHeight: '1.4' });
+      line.textContent = text;
+      line.dataset.menuSearchHelp = '';
+      return line;
+    };
+    const entry = (line: HTMLElement, keywords: string) => {
+      delete line.dataset.menuSearchHelp;
+      line.dataset.menuSearch = keywords;
+      return line;
+    };
     const learned = SPELL_MODIFIER_IDS.filter(id => knowsModifier(this.state, id)).length;
     const lines: HTMLElement[] = [heading('How magic grows'),
       note('Modifiers change how a spell works. Each one you learn fits every spell it suits. Learn them from rune pages and glyph recipes, found on raiders, in caches, strongboxes and the wild, and filed at a Workbench.'),
-      note('Slots: a spell has 1 modifier slot at Rank I, 2 at Rank II and 3 at Rank III. Ranks come from landing the spell on enemies.'),
+      note(`Levels: each spell earns its own XP and climbs from level 1 to ${SPELL_MAX_LEVEL}. Damage spells earn it from the damage they deal to real enemies and from defeats, Shield from being raised in combat, and Levitation from time aloft. Burning and practice dummies give none. A level never changes a spell’s MP.`),
+      note(`Slots: a spell starts with 1 modifier slot. A second opens at level ${SPELL_SLOT_LEVELS[0]} and a third at level ${SPELL_SLOT_LEVELS[1]}.`),
       note('Change modifiers anywhere, even mid-fight. A change works from the next cast and never resets a recovery. One element (Fire, Frost, Storm, Earth, Water or Air) per spell.'),
       note('Signature: give each spell a colour and a name of your own under Edit. Each colour carries a small echo of one glyph; the same glyph slotted replaces its echo.'),
       heading(`Every modifier · ${learned}/${SPELL_MODIFIER_IDS.length} learned`)];
     for (const id of SPELL_MODIFIER_IDS) {
       const definition = modifierDefinition(id);
       const fits = definition.fits.map(spell => MAGIC_ABILITIES.find(entry => entry.id === spell)?.label ?? spell).join(', ');
-      const line = note(`${knowsModifier(this.state, id) ? '✓' : '○'} ${definition.label} — ${modifierSummary(this.state, id)}${manaNote(this.state, id)} · fits ${fits}`);
+      const line = note(`${knowsModifier(this.state, id) ? '✓' : '○'} ${definition.label} — ${modifierSummary(this.state, id)} · fits ${fits}`);
       line.dataset.magicModifier = id;
       line.dataset.learned = String(knowsModifier(this.state, id));
-      lines.push(line);
+      lines.push(entry(line, 'modifier'));
     }
     lines.push(heading('Reactions'), note('A status already on an enemy reacts when a spell of the right element hits it, whoever put it there. Try them on a practice dummy.'));
     for (const id of SPELL_REACTION_IDS) {
       const line = note(`${SPELL_REACTIONS[id].label} — ${SPELL_REACTIONS[id].summary}`);
       line.dataset.magicReaction = id;
-      lines.push(line);
+      lines.push(entry(line, 'reaction'));
     }
     lines.push(heading('Colours'));
     for (const tint of SIGNATURE_TINT_IDS) {
@@ -302,7 +329,7 @@ export class SpellbookPanel {
       const line = note(`${unlocked ? '✓' : '○'} ${SIGNATURE_TINTS[tint].label} — ${echoSummary(glyphBalance(this.state), SIGNATURE_TINTS[tint].echo)} · works on ${fits}`
         + ` · ${unlocked ? 'unlocked' : SIGNATURE_TINTS[tint].unlock}`);
       line.dataset.magicTint = tint;
-      lines.push(line);
+      lines.push(entry(line, 'colour color signature'));
     }
     return lines;
   }
@@ -322,7 +349,7 @@ export class SpellbookPanel {
       remove.dataset.spellbookUnslot = modifier;
       remove.setAttribute('aria-label', `Take ${modifierDefinition(modifier).label} out of ${label}`);
       remove.title = modifierSummary(this.state, modifier);
-      if (index >= slots) { remove.style.opacity = '.55'; remove.title = `Needs Rank ${RANK_NUMERALS[index]} to act · ${remove.title}`; }
+      if (index >= slots) { remove.style.opacity = '.55'; remove.title = `Needs level ${levelForSlot(index)} to act · ${remove.title}`; }
       chips.appendChild(remove);
     });
     for (let empty = slotted.length; empty < slots; empty++) {
@@ -347,7 +374,7 @@ export class SpellbookPanel {
     }
     for (const modifier of options) {
       const blocked = slotModifierBlockedReason(this.state, id, modifier);
-      const add = uiButton(`Add ${modifierDefinition(modifier).label} — ${modifierSummary(this.state, modifier)}${manaNote(this.state, modifier)}`,
+      const add = uiButton(`Add ${modifierDefinition(modifier).label} — ${modifierSummary(this.state, modifier)}`,
         () => this.apply(slotModifier(this.state, id, modifier)));
       add.dataset.spellbookSlotModifier = modifier;
       Object.assign(add.style, { textAlign: 'left', whiteSpace: 'normal', fontSize: '11px', lineHeight: '1.3' });
@@ -396,15 +423,34 @@ export class SpellbookPanel {
     return [box];
   }
 
-  /** Rank and progress to the next one. */
-  private rankLine(id: MasterySpellId): HTMLElement {
-    const rank = spellRank(this.state, id);
-    const next = nextRankUses(this.state, id);
-    const line = div({ fontSize: '11px', color: '#b9d9ff' });
-    line.dataset.spellbookRank = String(rank);
-    const progress = next === null ? 'mastered' : `${spellMastery(this.state, id).uses}/${next} ${SPELL_MASTERY[id].useLabel} to Rank ${RANK_NUMERALS[rank]}`;
-    line.textContent = [`Rank ${RANK_NUMERALS[rank - 1]}`, `${rank} modifier slot${rank === 1 ? '' : 's'}`, progress].join(' · ');
-    return line;
+  /** One plain hit at the spell's level, gear and staff in; null where a hit has no fixed size. */
+  private hitFigure(id: MasterySpellId): number | null {
+    return id === 'lightning' ? lightningDamage(this.state, 'raider')
+      : id === 'flame-nova' || id === 'meteor' ? areaSpellDamage(this.state, areaSpellDefinition(this.state, id)) : null;
+  }
+
+  /** Level, what it adds, and the XP bar to the next one. */
+  private levelLines(id: MasterySpellId): HTMLElement {
+    const level = spellLevel(this.state, id), slots = modifierSlots(this.state, id), hit = this.hitFigure(id);
+    const progress = spellLevelProgress(this.state, id);
+    const box = div({ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#b9d9ff' });
+    box.dataset.spellbookLevel = String(level);
+    const line = div({});
+    line.textContent = [`Level ${level}`, spellLevelBonus(this.state, id), hit === null ? null : `hits for ${hit}`,
+      `${slots} modifier slot${slots === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+    const track = div({ height: '6px', borderRadius: '3px', background: 'rgba(0,0,0,.4)', overflow: 'hidden' });
+    track.setAttribute('role', 'progressbar');
+    track.setAttribute('aria-label', `${MAGIC_ABILITIES.find(entry => entry.id === id)!.label} XP`);
+    track.setAttribute('aria-valuemin', '0');
+    track.setAttribute('aria-valuemax', String(progress?.needed ?? 1));
+    track.setAttribute('aria-valuenow', String(progress?.into ?? 1));
+    track.appendChild(div({ height: '100%', borderRadius: '3px', background: progress ? '#8fc1ff' : '#ffd24a',
+      width: progress ? `${Math.floor(progress.into / progress.needed * 100)}%` : '100%' }));
+    const note = div({ opacity: '.8' });
+    note.textContent = progress ? [`${progress.into}/${progress.needed} XP to level ${level + 1}`, nextSlotText(level), XP_SOURCE[id]].filter(Boolean).join(' · ')
+      : 'Mastered · top level';
+    box.append(line, track, note);
+    return box;
   }
 
   private row(id: MagicAbility, bar: readonly MagicAbility[], locked: string | null): HTMLDivElement {
@@ -419,6 +465,9 @@ export class SpellbookPanel {
     row.dataset.element = ability.element;
     row.dataset.locked = String(!earned);
     row.dataset.equipped = String(slot >= 0);
+    row.dataset.spellbookLocked = String(!earned);
+    row.dataset.spellbookEquipped = String(slot >= 0);
+    row.dataset.menuSearch = `spell ${ELEMENT_LABELS[ability.element]}${earned ? '' : ' locked'}${slot >= 0 ? ' rune bar equipped' : ''}`;
     const icon = document.createElement('span');
     setTempleRuneIcon(icon, id, !earned, 24);
     const text = div({ flex: '1', minWidth: '0', display: 'flex', flexDirection: 'column', gap: '2px' });
@@ -428,7 +477,7 @@ export class SpellbookPanel {
     detail.textContent = earned ? magicDescription(this.state, id) : `Locked · ${MAGIC_UNLOCK_SOURCE[id] ?? 'not yet earned'}`;
     text.append(name, detail);
     if (earned && isMasterySpell(id)) {
-      text.append(this.rankLine(id));
+      text.append(this.levelLines(id));
       const set = slottedModifiers(this.state, id);
       const custom = spellMastery(this.state, id).name;
       const summary = div({ fontSize: '11px', opacity: '.85' });

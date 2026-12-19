@@ -16,6 +16,7 @@ export type SfxCue =
   | 'strike-magic'
   | 'strike-ranged'
   | 'swing-whiff'
+  | 'swing-whiff-tool'
   | SpellCue
   | 'impact-meteor'
   | 'impact-fireball'
@@ -90,6 +91,12 @@ const FOOTSTEP_FEEL = {
 } as const;
 
 const KENNEY = '/audio/kenney';
+/** artisticdude's Swishes Sound Pack (CC0): real cloth-and-air swing swishes. */
+const SWISHES = '/audio/swishes';
+
+function swishes(...takes: number[]): string[] {
+  return takes.map((take) => `${SWISHES}/swish-${take}.wav`);
+}
 const ELEMENTAL = '/audio/elemental-forces';
 /** Fantozzi's recorded single steps (CC0), left and right foot. */
 const FANTOZZI = '/audio/fantozzi';
@@ -123,8 +130,11 @@ export const SFX_CATALOG: Readonly<Record<SfxCue, SfxCueDefinition>> = {
   // A staff swing; spells play their own cast sound below.
   'strike-magic': { files: numbered('impact-sounds', 'impactGlass_light_', 0, 4), volume: 0.35, cooldownMs: 80 },
   'strike-ranged': { files: numbered('rpg-audio', 'drawKnife', 1, 3, 1), volume: 0.4, cooldownMs: 80 },
-  // A swing that hit nothing: Wind-015 at +15%/+25%, short and soft, so it sits above the dodge whoosh.
-  'swing-whiff': { files: elemental('swing-1', 'swing-2'), volume: 0.32, cooldownMs: 150, lowpassHz: 6_000, vary: { pitch: 0.05, volume: 0.15 } },
+  // A swing that hit nothing. Bare fists get the pack's four light, quick swishes;
+  // a held tool gets the fuller ones. Both are recorded swishes, not pitched wind,
+  // and the recordings run hot, so the gains sit well under the old wind whiff.
+  'swing-whiff': { files: swishes(10, 11, 12, 13), volume: 0.16, cooldownMs: 150, lowpassHz: 7_000, vary: { pitch: 0.06, volume: 0.15 } },
+  'swing-whiff-tool': { files: swishes(1, 2, 3, 4, 5, 6, 7, 8, 9), volume: 0.16, cooldownMs: 150, lowpassHz: 6_000, pitch: 0.95, vary: { pitch: 0.06, volume: 0.15 } },
   // Wind-015 pitched +6% and −6%; the user picked these two by ear over the unshifted original.
   'spell-lightning': { files: elemental('bolt-2', 'bolt-3'), volume: 0.4, cooldownMs: 90 },
   'spell-chain-lightning': { files: [`${ELEMENTAL}/chain-lightning.wav`], volume: 0.45, cooldownMs: 200 },

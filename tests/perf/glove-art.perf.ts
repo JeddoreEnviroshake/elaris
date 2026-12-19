@@ -16,7 +16,7 @@ test('first-person gloves in open and gripping poses', async ({ page }, info) =>
     hands.resize(w, h);
     hands.setVisible(true);
     const stats = [];
-    for (const glovesId of [undefined, 'salvager-gloves', 'iron-gauntlets', 'slagforged-gauntlets', 'spellwoven-wraps']) {
+    for (const glovesId of [undefined, 'cloth-gloves', 'salvager-gloves', 'iron-gauntlets', 'slagforged-gauntlets', 'spellwoven-wraps']) {
       hands.update({ glovesId, tool: 'hands', motion: 'idle', progress: 0 });
       hands.right.open.visible = false;
       hands.right.grip.visible = true;

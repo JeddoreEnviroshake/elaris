@@ -15,6 +15,7 @@ import { canAffordCost } from './costs';
 import { AREA_TIERS } from '../config/areaGates';
 import { RAIL_BOTTOMS, div, railButton, uiButton, wireDisclosure } from './controls';
 import { setKeyHint } from './inputModality';
+import { MenuSearchBar } from './menuSearch';
 import { stockedCostText } from './costs';
 import type { BatchPreview } from '../scenes/buildMode';
 
@@ -161,6 +162,8 @@ export class BuildMenu {
   private readonly sections: Array<{ heading: HTMLDivElement; ids: BuildableId[] }> = [];
   private readonly points: HTMLDivElement;
   private readonly empty: HTMLDivElement;
+  /** Search and category chips over the owned parts. */
+  private readonly search: MenuSearchBar;
   private readonly actionBar: HTMLDivElement;
   private readonly buttonCluster: HTMLDivElement;
   private readonly placingTitle: HTMLDivElement;
@@ -243,14 +246,25 @@ export class BuildMenu {
     Object.assign(this.enterModeButton.style, { display: 'block', width: '100%', marginTop: '10px' });
     const modeHint = div({ marginTop: '6px', fontSize: '12px' });
     modeHint.textContent = 'Enter Build Mode to select built items. Choose a part below to start placing it.';
-    this.palette.append(heading, this.enterModeButton, modeHint, this.points, this.deleteModeButton, this.upgradeModeButton, this.empty);
     const palettable = BUILDABLES.filter((candidate) => candidate.availableInPalette !== false);
+    const inCategory = (category: PaletteCategory) => (entry: HTMLElement) => entry.dataset.buildCategory === category;
+    this.search = new MenuSearchBar('Build', () => this.palette, [
+      { id: 'ready', label: 'Can build', test: (entry) => entry instanceof HTMLButtonElement && !entry.disabled },
+      ...CATEGORY_ORDER
+        .filter((category) => palettable.some((candidate) => paletteCategory(candidate) === category))
+        .map((category) => ({ id: category, label: CATEGORY_HEADINGS[category], test: inCategory(category) })),
+    ]);
+    modeHint.dataset.menuSearchHelp = '';
+    this.points.dataset.menuSearchHelp = '';
+    this.empty.dataset.menuSearchHelp = '';
+    this.palette.append(heading, this.enterModeButton, modeHint, this.points, this.deleteModeButton, this.upgradeModeButton, this.search.element, this.empty);
     for (const category of CATEGORY_ORDER) {
       const members = palettable.filter((candidate) => paletteCategory(candidate) === category);
       if (members.length === 0) continue;
       const section = div({ marginTop: '12px', opacity: '0.65', font: '700 11px system-ui, sans-serif', textTransform: 'uppercase', letterSpacing: '0.6px' });
       section.textContent = CATEGORY_HEADINGS[category];
       section.classList.add('elaris-section-heading');
+      section.dataset.menuSearchHeading = '';
       this.palette.appendChild(section);
       const current = { heading: section, ids: [] as BuildableId[] };
       this.sections.push(current);
@@ -279,11 +293,14 @@ export class BuildMenu {
         const detail = div({ marginTop: '3px', opacity: '0.72', fontSize: '12px' });
         detail.textContent = describeBuildable(def.id);
         entry.append(title, detail);
+        entry.dataset.buildCategory = category;
+        entry.dataset.menuSearch = CATEGORY_HEADINGS[category];
         this.entries.set(def.id, entry);
         this.entryDetails.set(def.id, detail);
         this.palette.appendChild(entry);
       }
     }
+    this.palette.appendChild(this.search.emptyNote);
 
     // The readout sits above the d-pad's corner rather than across the middle
     // of the screen: the tiles the player is aiming at are the one thing a
@@ -711,6 +728,7 @@ export class BuildMenu {
       section.heading.style.display = anyOwned ? 'block' : 'none';
     }
     this.empty.style.display = owned === 0 ? 'block' : 'none';
+    this.search.apply();
     // Spending materials on a placement re-prices the quick-swap row too.
     if (this.currentMode === 'placing' && this.placingId) this.refreshPlacingBar(this.placingId);
   }

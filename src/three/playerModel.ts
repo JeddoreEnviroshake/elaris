@@ -1,7 +1,8 @@
 import { sculptLeg } from './playerLegwear';
 import type { EquipmentDefinition } from '../content/equipment';
 import * as THREE from 'three';
-import { dyeCloak, residentHair } from './characterFinish';
+import { dyeCloak, residentHair, styles } from './characterFinish';
+import { peopleLook, portrait } from './residentFaces';
 import type { PlayerRigPalette } from './characterRigs';
 import { Sculpt, joint, sculptEyes, surface, type Point, type SculptDetail } from './characterSculpt';
 
@@ -52,9 +53,14 @@ function starterHood(detail: SculptDetail): THREE.BufferGeometry {
 export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full') {
   const root=new THREE.Group();root.name='player-rig';root.userData.visualStyle='woodland-sculpt';
   const cloth=palette.cloth??0x397f79,leather=palette.leather??0x664b35;
-  const skin=palette.skin??0xd1a27d,boot=palette.boot??0x3c342e,cloakColor=palette.cloak??0x245b55;
+  const boot=palette.boot??0x3c342e,cloakColor=palette.cloak??0x245b55;
   const linen=0xd8cba7,brass=palette.accent??0xd8ac59;
   const resident = palette.resident;
+  const local = peopleLook && palette.townPortrait;
+  const skin=(local && resident && ({'elowen-caretaker':0xd39a77,'bram-innkeeper':0xc68961,
+    'lyra-apprentice':0xa87254,'garrick-armourer':0xb47950,'tavi-trader':0x996345} as Record<string,number>)[resident])
+    || palette.skin || 0xd1a27d;
+  if (local) root.userData.townPortrait=true;
   const torso=joint(root,'torso',[0,.88,0]);
   const coat=new Sculpt(detail);
   coat.loft([[-.30,0,0],[-.29,.28,.20],[-.13,.255,.17],[.02,.21,.155],[.27,.265,.175],
@@ -90,13 +96,62 @@ export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full
   } else if (resident==='mara-smith'||resident==='bram-innkeeper'||resident==='dorran-forgemaster') {
     const apron = resident==='bram-innkeeper' ? 0xd1bd94 : cloth;
     coat.loft([[-.33,.292,.215],[-.16,.27,.207],[-.03,.238,.183]],apron);
-    coat.add(new THREE.BoxGeometry(.28,.295,.025),apron,[0,.164,.208]);
+    if(local) {
+      const v:number[]=[],uv:number[]=[],idx:number[]=[];
+      for(let j=0;j<=6;j++)for(let i=0;i<=14;i++){
+        const t=j/6,x=i/7-1,k=j*15+i;
+        v.push(x*(.181-t*.046),.014+t*.3+.006*x*x,
+          .24-.031*x*x+.009*Math.cos(x*14+t)*(.9-.5*t));
+        uv.push(i/14,t);
+        if(j<6 && i<14)idx.push(k,k+1,k+15,k+1,k+16,k+15);
+      }
+      coat.add(surface(v,uv,idx),(_p,uv)=>uv.y===1?leather:apron);
+      for(const side of [-1,1])coat.ellipsoid([side*.108,.273,.238],[.011,.011,.006],brass);
+    } else coat.add(new THREE.BoxGeometry(.28,.295,.025),apron,[0,.164,.208]);
     for(const side of [-1,1]) coat.tube([[side*.126,.395,.141],[side*.11,.29,.23],[side*.11,.234,.23]],
       [.022,.019,.015],leather,5,4);
   }
+  if (local) {
+    // Pleated shoulder mantle and a bound, weighted edge over the old scarf.
+    const wool=resident==='bram-innkeeper'?leather:cloth;
+    const fall=(a:number)=>.062*Math.abs(Math.sin(a))**3;
+    for (const hem of [false,true]) {
+      const v:number[]=[],uv:number[]=[],indices:number[]=[];
+      for (let j=0;j<=4;j++)for(let i=0;i<=44;i++) {
+        const a=.28+(Math.PI*2-.56)*i/44, t=hem?.92+.08*j/4:j/4;
+        const r=.162+t*.258+Math.sin(a*19)*t*.012+(hem?.005:0);
+        v.push(r*Math.sin(a),.482-.137*t-fall(a)*t+.012*t*Math.cos(a*17),
+          (.134+.111*t+(hem?.007:0)+t*.012*Math.sin(a*19))*Math.cos(a));
+        uv.push(i/44,t);
+        const k=j*45+i;
+        if(j<4 && i<44)indices.push(k,k+45,k+1,k+1,k+45,k+46);
+      }
+      coat.add(surface(v,uv,indices),hem?brass:wool);
+    }
+    for (const side of [-1,1]) {
+      coat.tube([[side*.189,.38,.142],[side*.155,.26,.201],[side*.091,.105,.212]],
+        [.013,.011,.007],leather,9,5);
+      for(let i=0;i<12;i++) coat.add(new THREE.BoxGeometry(.004,.011,.003),linen,
+        [side*(.18-.0078*i),.35-i*.02,.19+.003*i],[1,1,1],[0,0,-side*.38]);
+    }
+    coat.loft([[-.29,.285,.205],[-.275,.283,.203]],brass);
+    coat.loft([[-.257,.28,.199],[-.246,.278,.198]],leather);
+  }
   coat.finish(torso,'warden.tailored-coat');
 
-  const head=joint(root,'head',[0,1.53,0]),face=new Sculpt(detail);
+  const head=joint(root,'head',[0,local?1.557:1.53,0]),face=new Sculpt(detail);
+  if (local) {
+    const hair=new Sculpt(detail), eyes=new Sculpt('compact');
+    const [pigment,cut]=resident ? styles[resident] : [0x472e21,cloth===0x54796d?'crop':'bob'] as const;
+    portrait(face,eyes,hair,skin,pigment,resident==='elowen-caretaker'?'silver':cut,detail==='compact');
+    hair.finish(head,'resident.hair',.73);
+    face.finish(head,'resident.skin',.84);
+    eyes.finish(joint(head,'expressive-eyes',[0,0,0]),'resident.eyes',.35).castShadow=false;
+  } else {
+    originalFace(head,face,skin,detail,resident,brass,cloakColor);
+  }
+
+  function originalFace(head:THREE.Group,face:Sculpt,skin:number,detail:SculptDetail,resident:PlayerRigPalette['resident'],brass:number,cloakColor:number) {
   face.loft([[-.225,0,0],[-.205,.105,.115],[-.14,.18,.165],[-.025,.224,.205],[.12,.218,.194],
     [.22,.15,.14],[.265,0,0]],skin);
   face.ellipsoid([0,-.02,.215],[.030,.052,.042],skin);
@@ -129,9 +184,10 @@ export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full
   hood.finish(head,'warden.default-hood');
   face.finish(head,'warden.hood-and-face');
   sculptEyes(head,1,.081,.019,.19,.036,0x6f8659,detail);
+  }
 
-  const leftArm=arm(root,'left-arm',-.34,cloth,leather,skin,linen,detail);
-  const rightArm=arm(root,'right-arm',.34,cloth,leather,skin,linen,detail);
+  const leftArm=arm(root,'left-arm',-.34,cloth,leather,skin,linen,detail,local);
+  const rightArm=arm(root,'right-arm',.34,cloth,leather,skin,linen,detail,local);
   const leftLeg=leg(root,'left-leg',-.14,boot,leather,detail),rightLeg=leg(root,'right-leg',.14,boot,leather,detail);
   const belt=new Sculpt(detail);
   if (resident === 'kael-arena-master' || resident === 'tavi-trader') {
@@ -157,14 +213,27 @@ export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full
     clasp.add(new THREE.OctahedronGeometry(.038),0xbae6ef,[-.19,.43,.176],[.72,1.35,.54]);
   } else clasp.leaf([-.21,.40,.172],[-.17,.47,.172],.017,0x678865,.004);
   clasp.finish(torso,'warden.leaf-brooch',.6);
+  if (local) {
+    root.scale.set(.78,1,.88);
+    head.scale.set(1.22,1,1.09);
+    for(const limb of [leftArm,rightArm]) {
+      limb.position.x*=.92;
+      limb.scale.set(.85,1,.86);
+    }
+  }
   return {root,torso,head,leftArm,rightArm,leftLeg,rightLeg,cloak};
 }
 
-function arm(root: THREE.Group,name:string,x:number,cloth:number,leather:number,skin:number,linen:number,detail:SculptDetail): THREE.Group {
+function arm(root: THREE.Group,name:string,x:number,cloth:number,leather:number,skin:number,linen:number,detail:SculptDetail,local=false): THREE.Group {
   const group=joint(root,name,[x,1.26,0]),s=new Sculpt(detail);
   s.loft([[-.38,0,0],[-.37,.083,.079],[-.24,.087,.085],[-.10,.113,.108],[.025,.11,.105],[.075,0,0]],cloth);
-  s.ellipsoid([Math.sign(x)*.015,-.02,-.015],[.136,.095,.135],p=>p.y<-.23?linen:cloth);
-  s.leaf([Math.sign(x)*.07,.05,-.10],[Math.sign(x)*.13,-.19,.12],.13,cloth,.04);
+  if(local) {
+    s.loft([[-.184,.12,.115],[-.125,.116,.121],[-.042,.138,.132],[.014,.124,.11],[.057,.071,.07],[.065,0,0]],cloth);
+    s.loft([[-.188,.121,.116],[-.167,.122,.119]],linen);
+  } else {
+    s.ellipsoid([Math.sign(x)*.015,-.02,-.015],[.136,.095,.135],p=>p.y<-.23?linen:cloth);
+    s.leaf([Math.sign(x)*.07,.05,-.10],[Math.sign(x)*.13,-.19,.12],.13,cloth,.04);
+  }
   s.tube([[-.10,-.12,.07],[0,-.14,.135],[.10,-.12,.07]], [.014,.014,.009],linen,7,5);
   s.loft([[-.59,0,0],[-.585,.067,.068],[-.50,.076,.078],[-.37,.086,.085],[-.32,.087,.086],[-.31,0,0]],leather);
   for(const y of [-.48,-.43])s.tube([[-.074,y,.025],[0,y,.082],[.074,y,.025]], [.009,.009,.009],linen,6,5);

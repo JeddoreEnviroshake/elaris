@@ -2,13 +2,14 @@ import {
   REATTUNE_COINS_PER_PATH, SIGNATURE_TINTS, SPELL_NAME_PATTERN,
   type GlyphId, type SignatureTintId,
 } from '../content/glyphs';
+import { SPELL_SLOT_LEVELS } from '../content/spellLevels';
 import { SPELL_MASTERY, isMasterySpell, type MasterySpellId } from '../content/spellPaths';
 import { TEMPLE_IDS } from '../content/temples';
 import { spendCoins } from './coins';
 import { magicAbility, type MagicAbility } from './magicStatus';
 import { serviceUnavailable } from './npcConsequences';
 import { knowsModifier } from './spellModifierSlots';
-import { spellMastery, spellRank } from './spellMastery';
+import { spellLevel, spellMastery } from './spellMastery';
 import type { GameState, SpellMasteryState } from './state';
 
 /**
@@ -59,9 +60,9 @@ export function reattuneSpell(state: GameState, spell: MasterySpellId): Result {
   return paid;
 }
 
-/** Signature tints unlocked by deeds: temple guardians and a Rank III spell. */
+/** Signature tints unlocked by deeds: temple guardians and a level 6 spell. */
 export function signatureTintUnlocked(state: GameState, tint: SignatureTintId): boolean {
-  if (tint === 'gilded') return state.unlockedMagic.some(id => isMasterySpell(id) && spellRank(state, id) >= 3);
+  if (tint === 'gilded') return state.unlockedMagic.some(id => isMasterySpell(id) && spellLevel(state, id) >= SPELL_SLOT_LEVELS[1]);
   const temple = ({ verdant: 'earth', ember: 'fire', frost: 'water', storm: 'air' } as const)[tint];
   return TEMPLE_IDS.includes(temple) && state.elementalTemples.temples[temple].bossDefeated;
 }

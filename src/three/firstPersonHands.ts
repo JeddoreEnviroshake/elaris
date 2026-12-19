@@ -39,6 +39,7 @@ export interface FirstPersonHandsFrame {
   readonly tool: FirstPersonTool;
   readonly tier: FirstPersonToolTier;
   readonly motion: 'idle' | 'gather' | 'melee' | 'ranged' | 'magic';
+  readonly swingId?: number | undefined;
   readonly progress: number;
   readonly resourceKind: ResourceNodeKind | null;
   readonly arrowsAvailable: boolean;
@@ -54,7 +55,7 @@ export function firstPersonHandsFrame(state: GameState, presentation: ThreePrese
   const equipped = state.tools.find(tool => tool.instanceId === state.equippedToolId);
   const definition = equipped && (equipped.durability > 0 || gathering || action)
     ? gameToolDefinition(state, equipped.definitionId) : null;
-  const tool = action?.kind === 'magic' && definition?.kind !== 'staff' ? 'hands' : definition?.kind ?? 'hands';
+  const tool = definition?.kind ?? 'hands';
   return {
     ...(wornEquipment(state, 'gloves') ? { glovesId: wornEquipment(state, 'gloves')!.definitionId } : {}),
     ...(wornEquipment(state, 'chest') ? { chestId: wornEquipment(state, 'chest')!.definitionId } : {}),
@@ -62,6 +63,7 @@ export function firstPersonHandsFrame(state: GameState, presentation: ThreePrese
     ...(tool !== 'hands' && equipped ? { condition: equipped } : {}),
     ...(action?.castColor !== undefined ? { castColor: action.castColor } : {}),
     ...(tool === 'rod' && state.fishing.session ? { fishing: state.fishing.session } : {}),
+    swingId: action?.id ?? presentation?.gatherId,
     motion: action?.kind ?? (gathering ? 'gather' : 'idle'),
     progress: action?.progress ?? (gathering ? presentation?.gatherProgress ?? 0 : 0),
     resourceKind: presentation?.gatherKind ?? null,
@@ -106,8 +108,9 @@ export class FirstPersonHands {
   private fishingSeconds = 0;
   private linePull = 0;
   private reel = 0;
-  private readonly drawPoint = new THREE.Vector3();
-  private readonly gripOffset = new THREE.Vector3();
+  private lastSwing: FirstPersonHandsFrame | null = null;
+  private punchLeft = false;
+  private nextLeft = false;
   private readonly forearmPose = new THREE.Quaternion();
   private readonly forearmAngles = new THREE.Euler();
 
@@ -152,7 +155,7 @@ export class FirstPersonHands {
     this.root.rotation.z = 0;
   }
 
-  // Move both wrists together so the supporting hand stays on the same grip.
+  // Apply travel independently of wrist animation.
   // The foreground camera and the world camera never inherit these offsets.
   private travelPose(frame: FirstPersonHandsFrame, travel?: HandTravel): FirstPersonHandsFrame {
     if (!travel || frame.reducedMotion) {
@@ -160,12 +163,12 @@ export class FirstPersonHands {
       return frame;
     }
     const dt = THREE.MathUtils.clamp(travel.deltaSeconds, 0, .1);
-    const active = frame.motion !== 'idle' || !!frame.fishing;
+    const active = (frame.motion !== 'idle' && frame.motion !== 'magic') || !!frame.fishing;
     const previous = this.shown;
-    const swapping = previous && previous.motion === 'idle' && !active &&
+    const swapping = frame.motion === 'idle' && previous && previous.motion === 'idle' && !active &&
       (previous.tool !== frame.tool || (frame.tool !== 'hands' && previous.tier !== frame.tier));
     // Reverse smoothly if the slot changes again. An action always displays
-    // its actual item immediately, including temporary bare-hand spell poses.
+    // its actual item immediately.
     if (active) this.lower = 0;
     else if (swapping) this.lower = Math.min(1, this.lower + dt / .11);
     else this.lower = Math.max(0, this.lower - dt / .16);
@@ -236,7 +239,7 @@ export class FirstPersonHands {
       const chest = frame.chestId ? equipmentDefinition(frame.chestId) : null;
       const palette = {
         ...(chest ? { cloth: chest.color } : {}),
-        ...(gloves ? { style: gloves.style, leather: gloves.color, skin: gloves.color,
+        ...(gloves ? { style: gloves.style, woven: gloves.id === 'cloth-gloves', leather: gloves.color, skin: gloves.color,
           edge: gloves.style === 'armour' ? 0xc1ab77 : 0xdcd1bd } : {}),
       };
       for (const [side, arm] of [[-1, this.left], [1, this.right]] as const) {
@@ -246,7 +249,6 @@ export class FirstPersonHands {
           old.geometry.dispose();
           for (const material of Array.isArray(old.material) ? old.material : [old.material]) material.dispose();
           old.geometry = fresh.geometry; old.material = fresh.material;
-          if (gloves?.style === 'armour') for (const material of Array.isArray(old.material) ? old.material : [old.material]) if (material instanceof THREE.MeshStandardMaterial) { material.metalness = .35; material.roughness = .5; }
         }
       }
       this.root.userData.equipment = { gloves: frame.glovesId ?? null, chest: frame.chestId ?? null };
@@ -268,44 +270,37 @@ export class FirstPersonHands {
     const hit = reducedMotion ? 0 : envelope(p, .20, .47, 1);
     const gather = motion === 'gather';
     const casting = motion === 'magic' || (gather && tool === 'staff');
-    const twoHandPick = tool === 'pick' && !casting;
-    // A one-handed strike leaves the off hand in its resting pose.
-    this.left.open.visible = casting || (!twoHandPick && tool !== 'bow');
-    this.left.grip.visible = !this.left.open.visible;
-    this.right.open.visible = tool === 'hands' && motion !== 'melee';
-    this.right.grip.visible = !this.right.open.visible;
-    if (this.left.open.visible) left.rotation.x = -.30;
-    if (this.right.open.visible) right.rotation.x = -.30;
+    const punching = tool === 'hands' && (gather || motion === 'melee');
+    if (punching) {
+      const last = this.lastSwing;
+      if (!last || last.motion !== motion || last.swingId !== frame.swingId || (frame.swingId === undefined && p < last.progress)) {
+        this.punchLeft = this.nextLeft;
+        this.nextLeft = !this.nextLeft;
+      }
+    }
+    this.lastSwing = punching ? frame : null;
+    left.visible = casting || (punching && this.punchLeft);
+    right.visible = tool !== 'hands' || (punching && !this.punchLeft);
+    this.left.open.visible = casting;
+    this.left.grip.visible = !casting;
+    this.right.open.visible = false;
+    this.right.grip.visible = true;
 
     if (tool === 'bow') this.updateBow(frame, p, wide);
-    if ((gather || motion === 'melee') && !casting && !reducedMotion) {
-      this.swing(tool, p, gather, wide);
+    if (punching) {
+      const fist = this.punchLeft ? left : right;
+      const side = this.punchLeft ? -1 : 1;
+      const raised = reducedMotion ? 1 : envelope(p, 0, .24, 1);
+      fist.position.set(side * (x + wide * .125 - (.22 + wide * .10) * hit),
+        y + wind * .05 + hit * .19 - .30 * (1 - raised), z - hit * .25);
+      fist.rotation.set(pitch - hit * .48, side * yaw, side * roll);
+    } else if ((gather || motion === 'melee') && !casting && !reducedMotion) {
+      this.swing(tool, p, wide);
     }
-    if (twoHandPick) {
-      left.quaternion.copy(right.quaternion);
-      const supportAngle = -1.35;
-      left.rotateY(supportAngle);
-      // Pivot around the handle, compensating for the grip's local depth.
-      left.position.set(.042 * Math.sin(supportAngle), -.14, .042 * (Math.cos(supportAngle) - 1))
-        .applyQuaternion(right.quaternion).add(right.position);
-    }
-    if (tool === 'rod' && !reducedMotion && motion === 'idle') {
+    if (tool === 'rod' && !reducedMotion && (motion === 'idle' || casting)) {
       this.updateFishing(frame.fishing, travel?.deltaSeconds ?? 0);
     } else this.resetFishing();
-    if (casting && !reducedMotion) {
-      const pulse = envelope(p, .35, .55, .86);
-      if (tool === 'staff') {
-        right.position.x -= wind * .04 + hit * (.15 + wide * .08);
-        right.position.y += wind * .08 + hit * .045;
-        right.position.z += wind * .045 - hit * .21 + pulse * .055;
-        right.rotation.x += wind * .16 - hit * .68 + pulse * .14;
-        right.rotation.z += wind * .13 + hit * .19;
-      } else {
-        right.position.x -= wind * .11 + hit * .14;
-        right.position.y += wind * .10 + hit * .16;
-        right.position.z -= hit * .24;
-        right.rotation.y -= wind * .44;
-      }
+    if (casting) {
       left.position.x += wind * .11 + hit * .14;
       left.position.y += wind * .10 + hit * .16;
       left.position.z -= hit * .24;
@@ -313,21 +308,19 @@ export class FirstPersonHands {
     }
     this.rune.visible = casting;
     this.rune.material.color.setHex(frame.castColor ?? 0x9fe5d8);
-    // A local wash on the gloves and cuffs, strongest under the casting rune.
+    // A local wash on the casting palm and cuff, strongest under the casting rune.
     // No point lights or shader variants, including in Performance mode.
     const glow = casting && !reducedMotion ? .14 * wind + .23 * hit : 0;
     this.lightGlove(this.left, glow);
-    this.lightGlove(this.right, glow * (tool === 'staff' ? .42 : .76));
     this.rune.material.opacity = reducedMotion ? .45 : .20 + wind * .60 + hit * .15;
     this.rune.scale.setScalar(reducedMotion ? 1 : 1 + wind * .30);
     const bend = reducedMotion || motion === 'idle' ? 0 : envelope(p, 0, .36, 1);
-    this.alignSleeve(this.right, 1, bend);
-    const leftActive = casting || twoHandPick || tool === 'bow' || (gather && tool === 'hands');
-    this.alignSleeve(this.left, -1, leftActive ? bend : 0, twoHandPick ? .65 : Math.PI);
+    this.alignSleeve(this.right, 1, right.visible && !casting ? bend : 0);
+    this.alignSleeve(this.left, -1, left.visible ? bend : 0);
   }
 
   private lightGlove(arm: FirstPersonArm, intensity: number): void {
-    const hand = (arm.open.visible ? arm.open : arm.grip).material as THREE.MeshStandardMaterial;
+    const hand = arm.open.material as THREE.MeshStandardMaterial;
     const cuff = arm.sleeve.material as THREE.MeshStandardMaterial;
     hand.emissive.copy(this.rune.material.color);
     hand.emissiveIntensity = intensity;
@@ -337,17 +330,14 @@ export class FirstPersonHands {
 
   // Keep the elbow below the viewport while the hand rotates independently.
   // Compensate at the cuff so the sleeve stays joined to the wrist.
-  private alignSleeve(arm: FirstPersonArm, side: number, bend: number, maxAngle = Math.PI): void {
+  private alignSleeve(arm: FirstPersonArm, side: number, bend: number): void {
     const sleeve = arm.sleeve;
     sleeve.quaternion.identity();
     sleeve.position.set(0, 0, 0);
     if (!bend) return;
     this.forearmPose.setFromEuler(this.forearmAngles.set(-.18, 0, side * .32))
       .premultiply(this.inverseLook.copy(arm.root.quaternion).invert());
-    // The supporting grip follows the handle through a steep arc. Limit
-    // compensation so the forearm can't fold back against the glove.
-    const angle = sleeve.quaternion.angleTo(this.forearmPose);
-    sleeve.quaternion.slerp(this.forearmPose, angle > maxAngle ? bend * maxAngle / angle : bend);
+    sleeve.quaternion.slerp(this.forearmPose, bend);
     sleeve.position.set(0, .083, -.017).applyQuaternion(sleeve.quaternion);
     sleeve.position.y -= .083;
     sleeve.position.z += .017;
@@ -355,8 +345,8 @@ export class FirstPersonHands {
 
   // All offsets are relative to the item's resting wrist. The gameplay clock
   // supplies p for both the short gathering cycle and the longer combat cycle.
-  private swing(tool: FirstPersonTool, p: number, gather: boolean, wide: number): void {
-    const right = this.right.root, left = this.left.root;
+  private swing(tool: FirstPersonTool, p: number, wide: number): void {
+    const right = this.right.root;
     const pos = right.position, rot = right.rotation;
     const load = envelope(p, 0, .21, .45);
     const contact = envelope(p, .20, .47, 1);
@@ -401,22 +391,9 @@ export class FirstPersonHands {
       }
       case 'bow':
         // The close-range fallback is separate from a ranged release.
-        left.position.x += (.15 + reach) * contact;
-        left.position.z -= .18 * contact;
-        left.rotation.z -= .32 * contact;
-        pos.x -= .13 * contact;
-        break;
-      case 'hands':
-        pos.x -= (.16 + reach) * contact;
-        pos.y += load * .05 + contact * .10;
-        pos.z -= contact * .25;
-        rot.x -= contact * .48;
-        if (gather) {
-          left.position.x += follow * .12;
-          left.position.y += follow * .07;
-          left.position.z -= follow * .18;
-          left.rotation.x -= follow * .35;
-        }
+        pos.x -= (.15 + reach) * contact;
+        pos.z -= .18 * contact;
+        rot.z += .32 * contact;
         break;
     }
   }
@@ -456,7 +433,7 @@ export class FirstPersonHands {
     let model = this.models.get(key);
     if (!model) {
       model = createFirstPersonTool(tool, tier);
-      (tool === 'bow' ? this.left.root : this.right.root).add(model.root);
+      this.right.root.add(model.root);
       this.models.set(key, model);
     }
     model.root.visible = true;
@@ -471,17 +448,9 @@ export class FirstPersonHands {
     const release = firing && !frame.reducedMotion ? envelope(p, .16, .28, .65) : 0;
     const aim = firing && !frame.reducedMotion ? envelope(p, 0, .16, .68) : 0;
     const settle = firing && !frame.reducedMotion ? envelope(p, .27, .40, .65) : 0;
-    this.left.root.position.set(-.23 - wide * .09 + aim * (.12 + wide * .06),
+    this.right.root.position.set(.23 + wide * .09 - aim * (.12 + wide * .06),
       -.175 + aim * .115 + release * .018, -.70 - aim * .075 + release * .03);
-    this.left.root.rotation.set(.04 + release * .12 - settle * .04, -.10, .15 - aim * .18 + release * .09);
-    const hold = firing && !frame.reducedMotion ? ease(p / .16) * (1 - ease((p - .18) / .58)) : 0;
-    this.drawPoint.set(0, 0, -.142 + draw * .22).applyQuaternion(this.left.root.quaternion)
-      .add(this.left.root.position);
-    this.right.root.rotation.set(.05, -.2, -.10 - hold * .30);
-    this.drawPoint.add(this.gripOffset.set(0, 0, .042).applyQuaternion(this.right.root.quaternion));
-    this.right.root.position.lerp(this.drawPoint, hold);
-    this.right.root.position.x += release * .24;
-    this.right.root.position.z += release * .09;
+    this.right.root.rotation.set(.04 + release * .12 - settle * .04, .10, -.15 + aim * .18 - release * .09);
     const string = model.string.geometry.getAttribute('position') as THREE.BufferAttribute;
     string.setZ(1, -.10 + draw * .22);
     string.needsUpdate = true;

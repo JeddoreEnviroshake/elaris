@@ -76,7 +76,7 @@ for (const width of [1280, 390]) {
     await page.evaluate(async () => {
       const scene = (globalThis as unknown as Debug).__game.scene.getScene('world'), s = scene.state;
       scene.globalBalance.publish = async () => 123;
-      s.player.mana = 20; s.player.maxMana = 20; s.player.attributes.magic = 1;
+      s.player.mana = 20; s.player.maxMana = 20;
       s.gameBalance.characterDefaults.manaRegenBaseHundredths = 0; s.player.attributes.manaRegen = 0;
       s.unlockedMagic = ['lightning'];
       s.wildCreatures = []; s.raiders = []; s.buildings = [];
@@ -88,7 +88,8 @@ for (const width of [1280, 390]) {
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await page.getByRole('button', { name: 'Admin', exact: true }).click();
     const admin = page.getByRole('dialog', { name: 'Admin stat editor' });
-    await admin.getByRole('tab', { name: 'Global Values' }).click();
+    await admin.getByRole('tab', { name: 'Balance' }).click();
+    await admin.getByRole('navigation', { name: 'Balance categories' }).getByRole('button', { name: 'Spells & magic', exact: true }).click();
     const spell = admin.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Bolt/ }) });
     await spell.locator('summary').click();
     await expect(spell.getByLabel('MP per shot', { exact: true })).toHaveValue('2');
@@ -97,9 +98,12 @@ for (const width of [1280, 390]) {
     await spell.getByLabel('Shot cooldown (ticks, lower is faster)', { exact: true }).fill('20');
     await spell.getByLabel('Bolt speed (pixels per second)', { exact: true }).fill('360');
     await expect(spell.getByRole('checkbox')).toHaveCount(8);
-    await spell.getByRole('checkbox', { name: 'Tree → wood', exact: true }).locator('..').locator('..').getByLabel('Damage multiplier (base 1)', { exact: true }).fill('1.5');
+    await spell.locator('[data-admin-field="Tree → wood"]').getByLabel('Damage multiplier (base 1)', { exact: true }).fill('1.5');
     await page.screenshot({ path: `output/lightning-admin-${width}.png` });
-    await admin.getByRole('button', { name: 'Publish Global Values', exact: true }).click();
+    // Publishing goes through the review list first.
+    await admin.getByRole('button', { name: /^Review & Publish/ }).click();
+    await expect(admin.locator('.elaris-admin-review-row').filter({ hasText: 'MP per shot' })).toContainText('2 → 4');
+    await admin.getByRole('button', { name: /^Publish \d+ changes?$/ }).click();
     await expect(admin.getByText('Firebase revision 123 published and applied', { exact: true })).toBeVisible();
     await admin.getByRole('button', { name: 'Close', exact: true }).click();
     const menu = page.getByRole('dialog', { name: 'Game menu', exact: true });
@@ -112,7 +116,7 @@ for (const width of [1280, 390]) {
       s.resourceNodes[0]!.hp = 10; s.actionCooldownUntilTick = 0;
     });
     await magic.click();
-    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.resourceNodes[0]!.hp)).toBe(5);
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.resourceNodes[0]!.hp)).toBe(8);
     expect(await page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.player.mana)).toBe(16);
   });
 }

@@ -1,3 +1,6 @@
+import { dressDepths, flagstone, hollowSite } from './hollowDepths';
+import { weather } from './gateSurfaces';
+import { DUNGEONS } from '../content/dungeons';
 import * as THREE from 'three';
 import { BOSS_CROSS_HALF_WIDTH_PX, BOSS_CROSS_REACH_PX, BOSS_FROST_INNER_PX, BOSS_FROST_OUTER_PX, BOSS_SLAM_RADIUS_PX, SOUTHWATCH_VAULT, dungeonFloorAt, type DungeonBoss, type DungeonDefinition } from '../content/dungeons';
 import { undergroundVault } from './undergroundVault';
@@ -41,7 +44,10 @@ export function dungeonMouth(x: number, y: number, style: DungeonDefinition['sty
       stones.add(new THREE.OctahedronGeometry(1, 0), 0x7ab5ae, [side * 1.7, .39, .58], [.2, .52, .19], [0, .4, side * -.4]);
     }
   }
-  stones.finish(root, root.name);
+  for (const mesh of stones.finish(root, root.name)) {
+    if (DUNGEONS.some(d=>hollowSite(d) && (inside?d.exit:d.entrance).x===x && (inside?d.exit:d.entrance).y===y))
+      weather(mesh,'granite');
+  }
   const opening = new THREE.Shape();
   opening.moveTo(-1.12, 0);
   opening.lineTo(-1.12, 1.04);
@@ -80,7 +86,9 @@ export function buildDungeonInterior(dungeon: DungeonDefinition): THREE.Group {
       const position = [tileX + .5, tileY + .5] as const;
       const variant = (tileX * 31 + tileY * 17) % 13;
       if (dungeonFloorAt(dungeon, tileX, tileY)) {
-        if (masonry) {
+        if (hollowSite(dungeon) && masonry) {
+          floor.add(flagstone(.994),tileX===dungeon.spawn.x?path:stones[variant<6?0:1]!,[position[0],-.06,position[1]]);
+        } else if (masonry) {
           const center = tileX === dungeon.spawn.x;
           floor.box([position[0], -.06, position[1]], [.98, .12, .98], center ? path : stones[variant < 6 ? 0 : 1]);
         } else {
@@ -143,6 +151,7 @@ export function buildDungeonInterior(dungeon: DungeonDefinition): THREE.Group {
     }
     detail.finish(root, 'dungeon.evidence');
   }
+  if(hollowSite(dungeon))dressDepths(root,dungeon,perimeter);
   if (dungeon === SOUTHWATCH_VAULT) {
     const warning = new THREE.Group();
     warning.name = 'dungeon.breaker-warning';

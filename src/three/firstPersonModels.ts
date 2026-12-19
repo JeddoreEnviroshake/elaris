@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { ToolSculpt, type HeldFinish, type ToolFinish } from './firstPersonFinishes';
-import { Sculpt, surface, type Point } from './characterSculpt';
+import { blendKnuckles, finger, handBody } from './handAnatomy';
+import { HandSculpt } from './handSurfaces';
+import { surface, type Point } from './characterSculpt';
 import type { EquipmentDefinition } from '../content/equipment';
 import type { ToolKind, ToolDefinition } from '../config/balance';
 
@@ -16,6 +18,7 @@ export interface FirstPersonArm {
 
 interface ArmPalette {
   cloth?: number;
+  woven?: boolean;
   leather?: number;
   skin?: number;
   edge?: number;
@@ -24,7 +27,7 @@ interface ArmPalette {
 
 // Curved strips follow the back of the glove from the wrist to the knuckles.
 // Each cross-section has a turned edge and a raised centre, merged into the hand.
-function gloveBack(sculpt: Sculpt, style: EquipmentDefinition['style'], side: number, color: number): void {
+function gloveBack(sculpt: HandSculpt, style: EquipmentDefinition['style'], side: number, color: number, open: boolean): void {
   const tint = (value: number) => new THREE.Color(color).multiplyScalar(value).getHex();
   const shade = tint(.42), highlight = tint(1.32);
   const depth = (x: number, y: number) => .040 - .23 * y - 5.7 * x * x;
@@ -52,8 +55,40 @@ function gloveBack(sculpt: Sculpt, style: EquipmentDefinition['style'], side: nu
       band(-.060 + .026 * i, .036 + i * .003, .026, 0, .012, .002 + i * .001,
         0xffd88b, i === 2 ? highlight : color);
     }
-    for (const x of [-.031, .031]) {
-      sculpt.add(new THREE.OctahedronGeometry(1), 0xeac077, [x, .010, .041], [.005, .005, .004]);
+    // Scalloped knuckle guards rotate onto the outer edge of a closed fist.
+    for (let i=0;i<4;i++) {
+      const x=open ? (i-1.5)*.0264 : side*(i===3 ? .039 : .045);
+      const y=open ? .028-side*x*.085 : .032-i*.026;
+      const vertices:number[]=[], uv:number[]=[], indices:number[]=[];
+      for (const [r,v] of [0,.12,.54,.88,1].entries()) {
+        for(let j=0;j<=5;j++) {
+          const u=j*.4-1;
+          const dome=(1-u*u)*Math.sin(v*Math.PI);
+          const depth=(open ? .033-.011*v : .038-.023*v*v)
+            +.007*dome-.009*u*u-(i===3 && !open ? .004 : 0);
+          const along=(v-.5)*(open ? .041 : .038);
+          vertices.push(x+(open ? u*.013 : side*along),y+(open ? along : .013*u),depth);
+          uv.push(u,v);
+          const k=r*6+j;
+          if(j && r) indices.push(k-7,k-6,k,k-7,k,k-1);
+        }
+      }
+      // Return the lip into the leather so the plate has thickness in profile.
+      for (let j=0;j<=5;j++) {
+        const k=24+j;
+        vertices.push(vertices[k*3]!-(open ? 0 : side*.006),vertices[k*3+1]!,vertices[k*3+2]!-.009);
+        uv.push(j*.4-1,0);
+        if (j) indices.push(k-1,k,k+6,k-1,k+6,k+5);
+      }
+      sculpt.add(surface(vertices,uv,indices),(_,t)=>t.y>.95 ? 0xe5bd7a :
+        Math.abs(t.x)>.95 || t.y<.08 ? shade : highlight);
+    }
+    if (!open) band(.010,.038,.025,0,.006,.003,0xffd88b,color);
+    sculpt.finishId='brass';
+    for (const x of [-.032, .032]) {
+      for (const y of [-.046,-.019,.008]) {
+        sculpt.add(new THREE.IcosahedronGeometry(.0031), 0xeac077, [x,y,depth(x,y)+.006]);
+      }
     }
   } else if (style === 'arcane') {
     for (const sign of [-1, 1]) {
@@ -72,65 +107,42 @@ function gloveBack(sculpt: Sculpt, style: EquipmentDefinition['style'], side: nu
   }
 }
 
-/** Close-up, vertex-painted leather gloves; each pose stays a single draw call. */
+/** Each pose, including its differently finished surfaces, stays one draw call. */
 export function createFirstPersonArm(side: -1 | 1, palette: ArmPalette = {}): FirstPersonArm {
   const root = new THREE.Group();
   root.name = side < 0 ? 'first-person.left-hand' : 'first-person.right-hand';
   const cloth = palette.cloth ?? 0x355f59, leather = palette.leather ?? 0x73503b, edge = palette.edge ?? 0x996f4a;
-  const skin = palette.skin ?? 0xd2a07c, thread = 0xc8ac7c;
+  const skin = palette.skin ?? 0xc89377, thread = 0xc8ac7c;
   // More silhouette resolution than world characters: these live beside the camera.
-  const oval = (sculpt: Sculpt, position: readonly [number, number, number],
+  const oval = (sculpt: HandSculpt, position: readonly [number, number, number],
     radii: readonly [number, number, number], color: number): void => {
-    sculpt.add(new THREE.SphereGeometry(1, 12, 8), color, position, radii);
+    sculpt.add(new THREE.SphereGeometry(1, 10, 6), color, position, radii);
   };
-  // Match radius changes to the curve's control points, so the short rounded
-  // fingertip does not taper across the entire final phalanx.
-  const finger = (sculpt: Sculpt, points: readonly Point[], radii: readonly number[]): void => {
-    const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
-    // Spend two longitudinal rings per covered finger on the glove detailing.
-    const segments = palette.style ? 22 : 24, sides = 10;
-    const geometry = new THREE.TubeGeometry(curve, segments, 1, sides, false);
-    const positions = geometry.getAttribute('position') as THREE.BufferAttribute;
-    const vertex = new THREE.Vector3();
-    for (let i = 0; i <= segments; i++) {
-      const u = i / segments, center = curve.getPointAt(u);
-      const r = curve.getUtoTmapping(u, 0) * (radii.length - 1), index = Math.floor(r);
-      const radius = THREE.MathUtils.lerp(radii[index]!, radii[Math.min(index + 1, radii.length - 1)]!, r - index);
-      for (let j = 0; j <= sides; j++) {
-        const k = i * (sides + 1) + j;
-        vertex.fromBufferAttribute(positions, k).sub(center).multiplyScalar(radius).add(center);
-        positions.setXYZ(k, vertex.x, vertex.y, vertex.z);
-      }
-    }
-    geometry.computeVertexNormals();
-    // A narrow shadow where the finger emerges from the glove.
-    const shade = new THREE.Color(skin).multiplyScalar(.61).getHex();
-    const joint = new THREE.Color(skin).multiplyScalar(.36).getHex();
-    sculpt.add(geometry, (_point, uv) => {
-      const ring = Math.round(uv.x * segments);
-      if (palette.style === 'armour' && (ring === 9 || ring === 15)) return joint;
-      if (palette.style === 'arcane' && ring === 9) return edge;
-      return uv.x < .22 ? shade : skin;
-    });
-  };
-  const sleeve = new Sculpt();
+  const glove = !palette.style ? 'bare' : palette.style === 'armour' ? 'steel'
+    : palette.style === 'arcane' ? 'silk' : palette.woven ? 'cloth' : 'leather';
+  const sleeve = new HandSculpt();
+  sleeve.finishId='cloth';
   sleeve.loft([[-.86, .115, .112, .34], [-.40, .100, .092, .15],
     [-.29, .084, .079, .095], [-.20, .069, .064, .05],
     [-.14, .060, .055, .028], [-.12, .059, .053, .024]], cloth, [0, 0, 0], 'y', 20);
   // Tailored folds follow the forearm rather than forming a stack of bracelets.
   for (const x of [-1, 1]) sleeve.tube([[x * .067, -.34, .171],
     [x * .057, -.27, .151], [x * .048, -.21, .111]], [.003, .005, .002], 0x48766a, 8, 6);
+  sleeve.finishId = glove==='bare' ? 'leather' : glove;
   sleeve.loft([[-.205, .071, .066, .052], [-.19, .071, .065, .047],
     [-.12, .060, .055, .024], [-.095, .057, .050, .020],
-    [-.071, .053, .046, .017]], (_point, uv) => uv.y < .1 || uv.y > .95 ? edge : leather, [0, 0, 0], 'y', 20);
+    [-.071, .053, .046, .017],[-.068,.052,.045,.017],[-.069,.041,.031,.015]],
+    (_point, uv) => uv.y < .1 || uv.y > .79 ? edge : leather, [0, 0, 0], 'y', 20);
   for (const [y, width, z] of [[-.185, .067, .047], [-.087, .054, .018]] as const) {
     sleeve.tube([[-width, y, z], [-width * .72, y, z + width * .7],
       [0, y, z + width * .93], [width * .72, y, z + width * .7], [width, y, z]],
-    [.003, .003, .003, .003, .003], edge, 16, 6);
+    [.003, .003, .003, .003, .003], edge, 12, 5);
   }
+  sleeve.finishId='leather';
   // Small stitched strap and a muted brass clasp on the outside of each wrist.
   sleeve.tube([[-.058, -.137, .052], [0, -.137, .087], [.058, -.137, .052]],
     [.009, .009, .009], 0x503b2e, 12, 6);
+  sleeve.finishId='brass';
   oval(sleeve, [side * .042, -.137, .079], [.016, .013, .004], 0xb29258);
   oval(sleeve, [side * .042, -.137, .083], [.009, .007, .002], 0x503b2e);
   for (const x of [-.035, -.021, -.007, .007, .021]) {
@@ -139,62 +151,88 @@ export function createFirstPersonArm(side: -1 | 1, palette: ArmPalette = {}): Fi
   const forearm = sleeve.finish(root, 'first-person.sleeve-and-bracer');
 
   const hand = (open: boolean): THREE.Mesh => {
-    const sculpt = new Sculpt();
-    // Continuous tapered wrist, heel and broad knuckle line, with no dark palm disc.
-    sculpt.loft([[-.095, .050, .043, .016], [-.06, .052, .037, .013],
-      [-.025, .060, .033, .009], [.012, .060, .030, .005],
-      [.037, .050, .025, .001], [.046, .037, .018, -.002],
-      // Close the knuckle line seen from above on portrait screens.
-      [.050, 0, 0, -.004]], leather, [0, 0, 0], 'y', 20);
-    oval(sculpt, [-side * .037, -.021, -.006], [.027, .043, .029], leather);
-    if (palette.style) gloveBack(sculpt, palette.style, side, leather);
-    // Edge piping follows the back of the glove without obscuring its volume.
-    for (const sign of [-1, 1]) {
-      sculpt.tube([[sign * .035, -.060, .042], [sign * .046, -.021, .037],
-        [sign * .039, .022, .030]], [.002, .002, .0015], edge, 8, 5);
+    const sculpt = new HandSculpt();
+    if (glove==='bare') {
+      handBody(sculpt,side,open,skin);
+      oval(sculpt, [-side*.033,-.025,-.006], [.025,.043,.028],skin);
+    } else {
+      sculpt.finishId = glove==='steel' ? 'leather' : glove;
+      // Continuous tapered wrist, heel and broad knuckle line, with no dark palm disc.
+      const backing=glove==='steel' ? 0x523928 : leather;
+      sculpt.loft([[-.095, .050, .043, .016], [-.06, .052, .037, .013],
+        [-.025, .060, .033, .009], [.012, .060, .030, .005],
+        [.037, .050, .025, .001], [.046, .037, .018, -.002],
+        // Close the knuckle line seen from above on portrait screens.
+        [.050, 0, 0, -.004]], backing, [0, 0, 0], 'y', 20);
+      oval(sculpt, [-side * .037, -.021, -.006], [.027, .043, .029], backing);
+      sculpt.finishId = glove;
+      if (palette.style) gloveBack(sculpt, palette.style, side, leather,open);
+      sculpt.finishId=glove==='steel' ? 'brass' : glove;
+      // Edge piping follows the back of the glove without obscuring its volume.
+      for (const sign of [-1, 1]) {
+        if (!open && sign===side && glove==='steel') continue;
+        sculpt.tube([[sign * .035, -.060, .042], [sign * .046, -.021, .037],
+          [sign * .039, .022, .030]], [.002, .002, .0015], edge, 8, 5);
+      }
     }
     for (let i = 0; i < 4; i++) {
       if (open) {
         // A gentle fan, unequal finger lengths and a relaxed bend at each joint.
-        const x = (i - 1.5) * .028;
-        const length = [.075, .093, .087, .065][side > 0 ? i : 3 - i]!;
-        const tipX = x * 1.20;
-        finger(sculpt, [[x, .025, .001], [x * 1.07, .055, -.003],
-          [tipX, .034 + length * .72, -.020], [tipX, .030 + length, -.033],
-          [tipX, .036 + length, -.037], [tipX, .039 + length, -.039]],
-        [.016, .0145, .0125, .010, .006, 0]);
-        sculpt.tube([[x, .022, .002], [x * 1.03, .043, -.001], [x * 1.05, .048, -.002]],
-          [.0175, .0165, .014], leather, 8, 10);
+        const rank = side>0 ? i : 3-i;
+        const x = (i-1.5)*.0264;
+        const length = [.081,.092,.085,.066][rank]!;
+        const fan = [1.13,1.05,1.16,1.19][rank]!;
+        const bend = [.024,.033,.046,.053][rank]!;
+        const y = .033+(1-rank)*.003;
+        finger(sculpt, [[x,.014,.006],[x,y,.005],[x*1.06,y+length*.36,.002-bend*.12],
+          [x*fan,y+length*.72,-bend*.52],[x*fan,y+length*.91,-bend*.81],
+          [x*fan,y+length*.98,-bend*.95],[x*fan,y+length,-bend]],
+          [.016,.015,.013,.0119,.0104,.0065,0],glove,skin,side,false,[1,1,.95,.83][rank]!);
+        if (glove!=='bare') {
+          sculpt.finishId=glove;
+          sculpt.tube([[x,.016,.009],[x,.032,.01],[x*1.03,.046,.004]],
+            [.017,.018,.014],leather,5,9);
+        }
       } else {
-        // Fingers wrap around the actual haft at z=-.042, leaving its centre free.
-        const y = .031 - i * .027;
-        const reach = [1, 1.06, 1, .86][i]!;
-        finger(sculpt, [[side * .037, y, .014], [side * .067 * reach, y, -.014],
-          [side * .052 * reach, y, -.060], [side * .009, y, -.074],
-          [-side * .003, y, -.074]],
-        [.017, .016, .014, .0115, 0]);
-        sculpt.tube([[side * .037, y, .015], [side * .054, y, .001], [side * .059, y, -.007]],
-          [.018, .0175, .014], leather, 8, 10);
+        const y=.032-i*.026;
+        const reach=[1,1.06,1,.91][i]!;
+        finger(sculpt, [[side*.018,y,.006],[side*.046*reach,y,.015],
+          [side*.064*reach,y,-.019],[side*.053*reach,y,-.059],
+          [side*.024,y,-.074],[side*.004,y,-.074],[-side*.004,y,-.072]],
+          [.017,.016,.015,.013,.012,.009,0],glove,skin,side,true,i===3 ? .93 : 1);
       }
     }
     if (open) {
-      finger(sculpt, [[-side * .043, -.022, .003], [-side * .074, .003, -.009],
-        [-side * .086, .028, -.027], [-side * .088, .038, -.032],
-        [-side * .088, .041, -.034]],
-      [.024, .019, .013, .008, 0]);
-      sculpt.tube([[-side * .043, -.025, .008], [-side * .063, -.006, .001]],
-        [.025, .021], leather, 6, 8);
+      finger(sculpt,[[-side*.028,-.041,.001],[-side*.049,-.018,.005],
+        [-side*.072,.006,-.007],[-side*.084,.027,-.016],[-side*.086,.038,-.019],
+        [-side*.086,.043,-.021]], [.024,.023,.017,.014,.010,0],glove,skin,side);
     } else {
-      // Opposed thumb crosses the index finger, instead of floating beside the fist.
-      finger(sculpt, [[-side * .039, -.025, .015], [-side * .058, .005, .020],
-        [-side * .042, .028, .014], [-side * .012, .023, -.006], [side * .001, .020, -.014]],
-      [.021, .019, .015, .012, 0]);
-      sculpt.tube([[-side * .039, -.025, .017], [-side * .060, .003, .009]],
-        [.025, .023], leather, 6, 8);
+      finger(sculpt,[[-side*.023,-.044,.003],[-side*.040,-.023,.009],
+        [-side*.048,.006,.001],[-side*.039,.028,-.011],[-side*.024,.041,-.031],
+        [-side*.017,.04,-.042]], [.022,.021,.018,.016,.012,0],glove,skin,side);
     }
-    return sculpt.finish(root, open ? 'first-person.open-palm' : 'first-person.tool-grip', .76);
+    const mesh=sculpt.finish(root, open ? 'first-person.open-palm' : 'first-person.tool-grip', .76);
+    if (glove==='bare') blendKnuckles(mesh.geometry,side,open);
+    if (!open) turnGrip(mesh.geometry,side);
+    return mesh;
   };
   return { root, sleeve: forearm, open: hand(true), grip: hand(false) };
+}
+
+// Pronate around the real handle axis. The turn fades out under the cuff so
+// the sleeve still meets the wrist during two-handed swings.
+function turnGrip(geometry: THREE.BufferGeometry,side:number) {
+  const p=geometry.getAttribute('position'), n=geometry.getAttribute('normal');
+  const point=new THREE.Vector3(), normal=new THREE.Vector3();
+  for(let i=0;i<p.count;i++) {
+    const angle=-side*.32*THREE.MathUtils.smoothstep(p.getY(i),-.083,-.023);
+    const c=Math.cos(angle), s=Math.sin(angle);
+    point.fromBufferAttribute(p,i);
+    normal.fromBufferAttribute(n,i);
+    p.setXYZ(i,c*point.x+s*(point.z+.042),point.y,c*(point.z+.042)-s*point.x-.042);
+    n.setXYZ(i,c*normal.x+s*normal.z,normal.y,c*normal.z-s*normal.x);
+  }
+  geometry.computeBoundingSphere();
 }
 
 export interface FirstPersonToolModel {

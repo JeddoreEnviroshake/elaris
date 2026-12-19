@@ -12,7 +12,7 @@ import { advanceSpellField, areaSpellDamage, groundSpellPoint } from '../../src/
 import { hasSpellStatus, isSpellBurning, isSpellStunned, pendingSpellImpacts } from '../../src/simulation/spellStatus';
 import { advancePlayerArrows, lightningDamage } from '../../src/simulation/playerArrows';
 import { learnModifier, slotModifier } from '../../src/simulation/spellModifierSlots';
-import { recordSpellUse } from '../../src/simulation/spellMastery';
+import { grantSpellXp } from '../../src/simulation/spellMastery';
 import { createInitialState, type GameState, type RaiderState } from '../../src/simulation/state';
 
 const aim = { x: 1, y: 0 };
@@ -35,7 +35,7 @@ function learn(state: GameState, ...spells: Parameters<typeof unlockMagic>[1][])
 /** Bolt at Rank III, so all three of its modifier slots are open. */
 function recordUses(state: GameState): void {
   unlockMagic(state, 'lightning');
-  recordSpellUse(state, 'lightning', 1_000);
+  grantSpellXp(state, 'lightning', 1_800);
 }
 
 function run(state: GameState, ticks: number): void {
@@ -128,8 +128,8 @@ describe('Chain Lightning, now Bolt with Chain and Storm', () => {
       raider('c', 600 + TILE_SIZE * 6, 600, 200, drifter), raider('far', 600 + TILE_SIZE * 20, 600, 200, drifter));
     const base = lightningDamage(state, 'raider');
     expect(castSelectedMagic(state, aim).ok).toBe(true);
-    // Chain adds 40% to the cost and Storm 20%.
-    expect(state.player.mana).toBe(60 - Math.ceil(boltBalance(state).manaCost * 1.6));
+    // Modifiers never add MP.
+    expect(state.player.mana).toBe(60 - boltBalance(state).manaCost);
     fly(state);
     const hp = Object.fromEntries(state.raiders.map(r => [r.id, r.maxHp - r.hp]));
     expect(hp['a']).toBe(base);

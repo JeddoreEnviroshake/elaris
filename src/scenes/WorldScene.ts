@@ -1,7 +1,7 @@
 import { castSelectedMagic } from '../simulation/magicAbilities';
 import { commissionTitle, isCommissionReady } from '../simulation/commissions';
 import { boltBalance, isLevitating, magicAbility, castingMagic, drawnWand, selectMagic } from '../simulation/magicStatus';
-import { takeSpellHits, takeSpellReactions } from '../simulation/spellAreas';
+import { pushVisual, takeSpellHits, takeSpellReactions } from '../simulation/spellAreas';
 import { SPELL_REACTIONS } from '../content/spellReactions';
 import { PracticeReadout } from '../presentation/practiceReadout';
 import { spellStatusesOn } from '../simulation/spellStatus';
@@ -9,9 +9,10 @@ import { MASTERWORKS, masterworkFor, masterworkSummary } from '../content/master
 import { takeMasterworkDiscoveries } from '../simulation/grimoire';
 import { cycleWand, takeWandEvents } from '../simulation/wands';
 import { comboModifiers, type PacketSpell } from '../simulation/spellPacket';
-import { spellCustomName, spellTint, takeMasteryRankUps } from '../simulation/spellMastery';
+import { spellCustomName, spellTint, takeSpellLevelUps } from '../simulation/spellMastery';
 import { CAST_COLORS } from '../content/spells';
-import { RANK_NUMERALS } from '../content/spellPaths';
+import { spellLevelUpText } from '../presentation/spellLevelText';
+import { isPacketSpell } from '../simulation/spellPacket';
 import { LabStepSmoother } from '../three/movementLabMotion';
 import { MILLIBLOCKS } from '../simulation/verticalMovement';
 import { MAGIC_FADE_NOTICE, nearbyTempleInteraction, performTempleInteraction, takeTempleEvents, templeAimAssist, templeGuidance } from '../simulation/temples';
@@ -523,6 +524,7 @@ export class WorldScene extends Phaser.Scene {
       target: this.presentationTarget,
       gathering: this.time.now < this.gatheringUntil,
       gatherKind: this.time.now < this.gatheringUntil ? this.gatheringKind : null,
+      gatherId: this.gatheringUntil,
       gatherProgress: Math.max(0,Math.min(1,1-(this.gatheringUntil-this.time.now)/280)),
       playerAction:this.playerActionVisual&&this.time.now-this.playerActionVisual.startedAt<600
         ?{id:this.playerActionVisual.startedAt,arrowTracked:this.playerActionVisual.arrowTracked,kind:this.playerActionVisual.kind,progress:Math.max(0,(this.time.now-this.playerActionVisual.startedAt)/600),x:this.playerActionVisual.x,y:this.playerActionVisual.y,whiff:this.playerActionVisual.whiff===true,castColor:this.playerActionVisual.castColor}:null,
@@ -810,10 +812,16 @@ export class WorldScene extends Phaser.Scene {
       onQuitToMenu: () => this.systemControls.quitToMenu?.(),
       ...(this.systemControls.saveNow ? { onSaveNow: () => this.systemControls.saveNow!() } : {}),
     });
-    this.adminPanel = new AdminPanel(parent, this.state, () => {
+    this.adminPanel = new AdminPanel(parent, this.state, (previousAreaKey) => {
+      // Admin teleport can change area; arrive the way a waystone does.
+      if (previousAreaKey !== undefined && this.state.currentArea.key !== previousAreaKey) {
+        resetGridMovement(this.gridMovement);
+        this.intent = NO_MOVE;
+      }
       this.snapRenderPoseToState();
       this.onCriticalChanged();
       this.refreshHudNow();
+      if (previousAreaKey !== undefined && this.state.currentArea.key !== previousAreaKey) this.beginAreaTransition();
     }, this.globalBalance, this.systemControls);
     this.adminPanel.attachToMenu(this.inventoryPanel);
     this.hud.attachToMenu(this.inventoryPanel);
@@ -1097,11 +1105,14 @@ export class WorldScene extends Phaser.Scene {
       [...arrowHits, ...spellHits].filter(hit => hit.kind === 'dummy'), id => spellStatusesOn(this.state, 'dummy', id),
       reactions.filter(event => event.target === 'dummy').map(event => SPELL_REACTIONS[event.reaction].label));
     if (practice) this.hud.showFeedback(practice, true, 3_500);
-    // Spell mastery: a rank reached opens a modifier slot; say so once, over any hit line, and save it.
-    const rankUps = takeMasteryRankUps(this.state);
-    if (rankUps.length) {
-      const last = rankUps[rankUps.length - 1]!;
-      this.hud.showFeedback(`${magicAbility(last.spell).label} reached Rank ${RANK_NUMERALS[last.rank - 1]} · a new modifier slot is open in the Magic tab`, true);
+    // A spell level: its own banner, a jingle and a ring in the spell's colour, then save it.
+    const levelUps = takeSpellLevelUps(this.state);
+    if (levelUps.length) {
+      const last = levelUps[levelUps.length - 1]!;
+      this.soundEffects.play('level-up');
+      this.hud.showSpellLevelUp(spellLevelUpText(this.state, last));
+      if (isPacketSpell(last.spell)) pushVisual(this.state, { spell: last.spell, kind: 'nova', radiusPx: TILE_SIZE * 2,
+        points: [{ x: Math.round(this.state.player.x), y: Math.round(this.state.player.y) }] });
       this.onCriticalChanged();
     }
     // Wands (a raider's drop, one crumbling), then a Masterwork found, which matters most.
@@ -1949,7 +1960,8 @@ export class WorldScene extends Phaser.Scene {
     const reach = strikeReachPx(this.state);
     this.playerActionVisual = { kind: this.heldStrikeVisualStyle(), startedAt: this.time.now,
       x: this.state.player.x + direction.x * reach, y: this.state.player.y + direction.y * reach, arrowTracked: false, whiff: true };
-    this.soundEffects.play('swing-whiff');
+    const armed = this.state.tools.some(tool => tool.instanceId === this.state.equippedToolId);
+    this.soundEffects.play(armed ? 'swing-whiff-tool' : 'swing-whiff');
   }
 
   /** Float a damage number and refresh the health bar for a struck raider. */

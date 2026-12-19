@@ -79,7 +79,8 @@ test('first-person hands animate real gathering and combat without moving the ca
       const start = performance.now();
       return new Promise<{ damage: number; frames: typeof frames; cameraBefore: number[] }>(resolve => {
         const sample = (): void => {
-          frames.push({ motion: hands.root.userData.motion, pose: [...hands.right.root.position.toArray(), ...hands.right.root.quaternion.toArray()],
+          const wrist = hands.root.userData.motion === 'magic' ? hands.left.root : hands.right.root;
+          frames.push({ motion: hands.root.userData.motion, pose: [...wrist.position.toArray(), ...wrist.quaternion.toArray()],
             debris: debug.__renderer3d.harvestDebris.mesh.count,
             glow: (hands.left.open.material as THREE.MeshStandardMaterial).emissiveIntensity,
             camera: [...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov] });
@@ -117,7 +118,8 @@ test('first-person hands remain steady and readable in portrait and landscape', 
     const wrists = await page.evaluate(() => {
       const hands = (globalThis as unknown as Debug).__renderer3d.firstPersonHands;
       hands.scene.updateMatrixWorld(true);
-      return [hands.left.root, hands.right.root].map(hand => hand.getWorldPosition(hand.position.clone()).project(hands.camera).toArray());
+      if (hands.left.root.visible || !hands.right.root.visible) throw new Error("Unexpected sword grip");
+      return [hands.right.root].map(hand => hand.getWorldPosition(hand.position.clone()).project(hands.camera).toArray());
     });
     for (const [x, y] of wrists) {
       expect(Math.abs(x!)).toBeLessThan(.95);

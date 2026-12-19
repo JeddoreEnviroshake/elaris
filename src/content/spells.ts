@@ -45,12 +45,12 @@ export const AREA_SPELLS: Readonly<Record<AreaSpellId, AreaSpellDefinition>> = {
   },
   'flame-nova': {
     id: 'flame-nova', shape: 'self', manaCost: 10, cooldownTicks: 90,
-    rangePx: 0, radiusPx: TILE_SIZE * 2, baseDamage: 8, bonusScale: 1,
+    rangePx: 0, radiusPx: TILE_SIZE * 2, baseDamage: 14, bonusScale: 1,
     maxTargets: 8, burn: { damage: 2, pulses: 4 },
   },
   meteor: {
     id: 'meteor', shape: 'ground', manaCost: 15, cooldownTicks: 120,
-    rangePx: TILE_SIZE * 8, radiusPx: Math.round(TILE_SIZE * 1.5), baseDamage: 20, bonusScale: 2,
+    rangePx: TILE_SIZE * 8, radiusPx: Math.round(TILE_SIZE * 1.5), baseDamage: 35, bonusScale: 2,
     maxTargets: 8, delayTicks: 60, burn: { damage: 3, pulses: 3 },
   },
 };
@@ -69,7 +69,7 @@ export function createDefaultSpellBalance(): EditableSpellBalance {
     burnDamage: spell.burn?.damage ?? 0, burnPulses: spell.burn?.pulses ?? 0, stunTicks: spell.stunTicks ?? 0,
   });
   return {
-    fireball: { cooldownTicks: 60, rangePx: TILE_SIZE * 3, speedPxPerSecond: TILE_SIZE * 30, damagePerManaBps: 10_000 },
+    fireball: { cooldownTicks: 60, rangePx: TILE_SIZE * 3, speedPxPerSecond: TILE_SIZE * 30, damagePerManaBps: 10_000, enemyDamageBps: 20_000 },
     levitation: { manaPerSecond: 5, liftMilliblocks: 1800, cooldownTicks: 30 },
     shield: { manaCost: 10, durationTicks: 300, cooldownTicks: 30 },
     area: {

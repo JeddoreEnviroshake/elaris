@@ -1,7 +1,7 @@
 import { AREA_SPELLS, type AreaSpellDefinition, type AreaSpellId } from '../content/spells';
 import type { GameState } from './state';
 import { boltBalance, equippedMagic, spellBalance, type MagicAbility } from './magicStatus';
-import { meteorCount, novaHealPerHit, spellRank } from './spellMastery';
+import { meteorCount, levelledDamage, novaHealPerHit, spellSlots } from './spellMastery';
 import { METEOR_SHOWER_SPREAD_TILES, isMasterySpell } from '../content/spellPaths';
 import { TILE_SIZE } from '../config/platform';
 import { comboKey, createDefaultMasterworkBalance, masterworkFor, type MasterworkId } from '../content/masterworks';
@@ -78,8 +78,6 @@ export interface SpellPacket {
   /** Chains: each hop deals this share of the last, in basis points. */
   readonly hopFalloffBps: number;
   readonly onHit: readonly PacketEffect[];
-  /** Extra MP from modifiers, basis points of the core's cost; folded into manaCost by preparePacket. */
-  readonly manaBps: number;
   /** Chain modifier: after a hit, jump to the nearest enemy not yet hit. */
   readonly chain: PacketChain | null;
   /** Storm: one short arc to a neighbour of each body hit. */
@@ -110,7 +108,7 @@ export interface SpellPacket {
 
 export interface PacketCluster { readonly count: number; readonly radiusPx: number; readonly spreadPx: number; readonly damageBps: number; readonly delayTicks: number }
 export interface PacketMine { readonly triggerPx: number; readonly armTicks: number; readonly lifeTicks: number }
-/** `hp`: a carried Fireball's hit, snapshot from the MP it was paid with. */
+/** `hp`: only on casts saved before content 121, when a Fireball could still be carried. */
 export interface PacketCarry { readonly spell: PacketSpell | null; readonly hp?: number; readonly combo?: string }
 
 export interface PacketChain { readonly hops: number; readonly radiusPx: number; readonly falloffBps: number }
@@ -207,14 +205,14 @@ export function scaledPacketDamage(packet: SpellPacket, hp: number): number {
 /**
  * The area spell as it plays now: its shape from content, every number from
  * the published Global Values (Admin → Global Values → Spells) with the
- * player's mastery paths folded in. A zero burn or stun switches that effect off.
+ * player's spell level on its base damage. A zero burn or stun switches that effect off.
  */
 export function areaSpellDefinition(state: GameState, id: AreaSpellId): AreaSpellDefinition {
   const tuned = spellBalance(state).area?.[id];
   if (!tuned) return AREA_SPELLS[id];
   return {
     id, shape: AREA_SPELLS[id].shape, manaCost: tuned.manaCost, cooldownTicks: tuned.cooldownTicks,
-    rangePx: tuned.rangePx, radiusPx: tuned.radiusPx, baseDamage: tuned.baseDamage,
+    rangePx: tuned.rangePx, radiusPx: tuned.radiusPx, baseDamage: levelledDamage(state, id, tuned.baseDamage),
     bonusScale: tuned.bonusScaleBps / 10_000, maxTargets: tuned.maxTargets, delayTicks: tuned.delayTicks,
     hopFalloffBps: tuned.hopFalloffBps,
     ...(tuned.burnDamage > 0 && tuned.burnPulses > 0 ? { burn: { damage: tuned.burnDamage, pulses: tuned.burnPulses } } : {}),
@@ -235,7 +233,7 @@ const AREA_CORE: Readonly<Record<AreaSpellId, { core: SpellCoreId; shape: Packet
  */
 export function buildSpellPacket(state: GameState, spell: PacketSpell, areaDamage?: (definition: AreaSpellDefinition) => number): SpellPacket {
   const base = { damageBps: 10_000, count: 1, spreadPx: 0, maxHits: 1, hopFalloffBps: 10_000, delayTicks: 0, radiusPx: 0, onHit: [],
-    manaBps: 10_000, chain: null, arc: null, pierce: 0, bounces: 0, spreadDegrees: 0, burst: null, linger: null,
+    chain: null, arc: null, pierce: 0, bounces: 0, spreadDegrees: 0, burst: null, linger: null,
     cluster: null, echo: null, mine: null, carry: null, combo: spell, masterwork: null };
   if (spell === 'lightning') {
     const bolt = boltBalance(state);
@@ -273,7 +271,6 @@ export function buildSpellPacket(state: GameState, spell: PacketSpell, areaDamag
 /* -------------------------------------------------------------------------- */
 
 const scaleBps = (value: number, bps: number) => Math.max(1, Math.floor(value * bps / 10_000));
-const withMana = (packet: SpellPacket, bps: number): SpellPacket => ({ ...packet, manaBps: packet.manaBps + bps });
 /** Replace any effect of the same kind, so two sources never stack one status. */
 const withEffect = (packet: SpellPacket, effect: PacketEffect): SpellPacket =>
   ({ ...packet, onHit: [...packet.onHit.filter(existing => existing.kind !== effect.kind), effect] });
@@ -302,9 +299,9 @@ const CORE_MODIFIER_RULES: Readonly<Record<CoreModifierId, { phase: ModifierPhas
     packet.onHit.find((effect): effect is Extract<PacketEffect, { kind: 'stun' }> => effect.kind === 'stun')?.ticks ?? 0) }) },
   knockback: { phase: 'effect', apply: (packet, N) => withEffect(packet, { kind: 'knockback', px: N.knockback.px }) },
   burst: { phase: 'payload', apply: (packet, N) => ({ ...packet, burst: { radiusPx: N.burst.radiusPx, damageBps: N.burst.damageBps } }) },
-  linger: { phase: 'payload', apply: (packet, N) => ({ ...packet,
+  linger: { phase: 'payload', apply: (packet, N) => ({ ...packet, cooldownTicks: scaleBps(packet.cooldownTicks, N.linger.cooldownBps),
     linger: { ticks: N.linger.ticks, pulseTicks: N.linger.pulseTicks, radiusPx: N.linger.radiusPx, damageBps: N.linger.damageBps } }) },
-  cluster: { phase: 'payload', apply: (packet, N) => ({ ...packet, cluster: { count: Math.min(N.cluster.count, SPELL_PACKET_BUDGET.maxEmissions),
+  cluster: { phase: 'payload', apply: (packet, N) => ({ ...packet, cooldownTicks: scaleBps(packet.cooldownTicks, N.cluster.cooldownBps), cluster: { count: Math.min(N.cluster.count, SPELL_PACKET_BUDGET.maxEmissions),
     radiusPx: N.cluster.radiusPx, spreadPx: N.cluster.spreadPx, damageBps: N.cluster.damageBps, delayTicks: N.cluster.delayTicks } }) },
   echo: { phase: 'tempo', apply: (packet, N) => ({ ...packet, cooldownTicks: scaleBps(packet.cooldownTicks, N.echo.cooldownBps),
     echo: { delayTicks: N.echo.delayTicks } }) },
@@ -318,12 +315,12 @@ export function coreModifier(id: CoreModifierId, numbers?: ModifierBalance): Spe
   const N = numbers ?? (shippedNumbers ??= createDefaultModifierBalance());
   const rule = CORE_MODIFIER_RULES[id];
   return { id, phase: rule.phase, fits: packet => CORE_MODIFIERS[id].fits.includes(packet.spell as never),
-    apply: packet => withMana(rule.apply(packet, N), N[id].manaBps) };
+    apply: packet => rule.apply(packet, N) };
 }
 
-/** The modifiers acting on a spell now: only the slots its rank has opened. */
+/** The modifiers acting on a spell now: only the slots its level has opened. */
 export function comboModifiers(state: GameState, spell: PacketSpell): readonly SpellModifierId[] {
-  return isMasterySpell(spell) ? (state.spellMastery?.[spell]?.modifiers ?? []).slice(0, spellRank(state, spell)) : [];
+  return isMasterySpell(spell) ? (state.spellMastery?.[spell]?.modifiers ?? []).slice(0, spellSlots(state, spell)) : [];
 }
 
 /** The modifiers slotted in a spell, as transforms (spellModifierSlots.ts owns the slots). */
@@ -366,8 +363,7 @@ export interface PrepareOptions {
 
 /**
  * Core packet → the player's modifiers → a Masterwork's bonus → the budget,
- * with the MP the modifiers add, then Carry's spell and cost. What actually
- * gets cast. `without` drops slotted modifiers: a carried, echoed or mined
+ * then Carry's spell. What actually gets cast, always at the core's own MP. `without` drops slotted modifiers: a carried, echoed or mined
  * cast never triggers twice. The combo is read before anything is dropped.
  */
 export function preparePacket(state: GameState, packet: SpellPacket, without?: ReadonlySet<CoreModifierId>, options: PrepareOptions = {}): SpellPacket {
@@ -379,10 +375,7 @@ export function preparePacket(state: GameState, packet: SpellPacket, without?: R
     const bonus = (state.gameBalance.masterworks ?? createDefaultMasterworkBalance())[masterwork];
     shaped = MASTERWORK_RULES[masterwork](shaped, bonus, state.gameBalance.modifiers ?? createDefaultModifierBalance());
   }
-  const modified = enforceBudget(shaped);
-  const paid = modified.manaBps === 10_000 ? modified
-    : { ...modified, manaCost: Math.max(1, Math.ceil(modified.manaCost * modified.manaBps / 10_000)), manaBps: 10_000 };
-  return withCarry(state, paid);
+  return withCarry(state, enforceBudget(shaped));
 }
 
 /** What a carried spell drops: it never carries again (depth 1) and never echoes. */
@@ -391,26 +384,28 @@ export const CARRIED_DROPS: ReadonlySet<CoreModifierId> = new Set<CoreModifierId
 const PACKET_SPELL_IDS: ReadonlySet<string> = new Set<string>(['lightning', 'fireball', ...Object.keys(AREA_SPELLS)]);
 export function isPacketSpell(id: string): id is PacketSpell { return PACKET_SPELL_IDS.has(id); }
 
-/** Carry's spell: the next damage spell on the rune bar after this one, wrapping round; never itself. */
+/**
+ * Carry's spell: the next damage spell on the rune bar after this one, wrapping
+ * round; never itself, and never Fireball, whose hit is the MP spent on it.
+ */
 export function nextCarriedSpell(state: GameState, spell: PacketSpell): PacketSpell | null {
   const bar = equippedMagic(state);
   const start = bar.indexOf(spell);
   for (let step = 1; step <= bar.length; step++) {
     const next = bar[(start + step + bar.length) % bar.length];
-    if (next && next !== spell && isPacketSpell(next)) return next;
+    if (next && next !== spell && next !== 'fireball' && isPacketSpell(next)) return next;
   }
   return null;
 }
 
-/** Carry: name the spell it casts, and pay for both up front (MP added, the longer recovery). */
+/** Carry: name the spell it casts. It adds no MP; the cast waits for the longer of the two recoveries. */
 function withCarry(state: GameState, packet: SpellPacket): SpellPacket {
   if (!packet.carry) return packet;
   const next = nextCarriedSpell(state, packet.spell);
   // Nothing to carry: the slot stays, so the editor can say why it does nothing.
   if (!next) return { ...packet, carry: { spell: null } };
   const carried = preparePacket(state, buildSpellPacket(state, next), CARRIED_DROPS);
-  return { ...packet, manaCost: packet.manaCost + carried.manaCost, spendsAllMana: packet.spendsAllMana || carried.spendsAllMana,
-    cooldownTicks: Math.max(packet.cooldownTicks, carried.cooldownTicks), carry: { spell: next, combo: carried.combo } };
+  return { ...packet, cooldownTicks: Math.max(packet.cooldownTicks, carried.cooldownTicks), carry: { spell: next, combo: carried.combo } };
 }
 
 export type CastResult = { ok: boolean; message: string };
@@ -431,7 +426,7 @@ export function castWithPacket(state: GameState, packet: SpellPacket, launch: (p
   return result;
 }
 
-/** The MP a cast of this spell will need, for Blood and the HUD. */
+/** The MP a cast of this spell needs, whatever its modifiers; for Blood and the HUD. */
 export function packetManaCost(state: GameState, spell: PacketSpell): number {
   return preparePacket(state, buildSpellPacket(state, spell)).manaCost;
 }

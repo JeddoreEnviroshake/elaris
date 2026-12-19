@@ -11,7 +11,8 @@ import { castSelectedMagic } from '../../src/simulation/magicAbilities';
 import { boltBalance, unlockMagic } from '../../src/simulation/magicStatus';
 import { advancePlayerArrows, lightningDamage, playerArrows } from '../../src/simulation/playerArrows';
 import { advanceSpellField, areaSpellDamage, takeSpellHits } from '../../src/simulation/spellAreas';
-import { recordSpellUse } from '../../src/simulation/spellMastery';
+import { grantSpellXp } from '../../src/simulation/spellMastery';
+import { SPELL_LEVEL_XP, SPELL_SLOT_LEVELS } from '../../src/content/spellLevels';
 import { learnModifier, slotModifier, slotModifierBlockedReason, unslotModifier } from '../../src/simulation/spellModifierSlots';
 import { buildSpellPacket, preparePacket } from '../../src/simulation/spellPacket';
 import { hasSpellStatus, isSpellBurning } from '../../src/simulation/spellStatus';
@@ -34,7 +35,7 @@ function drifter(id: string, x: number, y = 600, hp = 500): RaiderState {
 /** Learn a spell at Rank III and slot these modifiers in it. */
 function equip(state: GameState, spell: keyof typeof SPELL_MASTERY, ...modifiers: Parameters<typeof learnModifier>[1][]): void {
   unlockMagic(state, spell);
-  recordSpellUse(state, spell, SPELL_MASTERY[spell].rankUses[1]);
+  grantSpellXp(state, spell, SPELL_LEVEL_XP[SPELL_SLOT_LEVELS[1]! - 1]!);
   for (const modifier of modifiers) {
     learnModifier(state, modifier);
     expect(slotModifier(state, spell, modifier).ok).toBe(true);
@@ -66,13 +67,13 @@ describe('modifier content', () => {
 });
 
 describe('slots', () => {
-  it('open by rank, take one element, and change mid-fight without touching the recovery', () => {
+  it('open by level, take one element, and change mid-fight without touching the recovery', () => {
     const state = world();
     unlockMagic(state, 'flame-nova');
     for (const id of ['fire', 'frost', 'stun', 'knockback'] as const) learnModifier(state, id);
     expect(slotModifier(state, 'flame-nova', 'frost').ok).toBe(true);
-    expect(slotModifierBlockedReason(state, 'flame-nova', 'stun')).toContain('Rank II');
-    recordSpellUse(state, 'flame-nova', SPELL_MASTERY['flame-nova'].rankUses[0]);
+    expect(slotModifierBlockedReason(state, 'flame-nova', 'stun')).toContain('level 3');
+    grantSpellXp(state, 'flame-nova', SPELL_LEVEL_XP[SPELL_SLOT_LEVELS[0]! - 1]!);
     expect(slotModifierBlockedReason(state, 'flame-nova', 'fire')).toContain('One element');
     expect(slotModifier(state, 'flame-nova', 'stun').ok).toBe(true);
     // Mid-fight: a raid is on, a cast is recovering, and the swap still goes through without resetting it.
@@ -89,7 +90,7 @@ describe('slots', () => {
   it('a modifier past the spell rank stays set but does nothing', () => {
     const state = world();
     equip(state, 'lightning', 'fork', 'pierce');
-    state.spellMastery.lightning!.uses = 0;
+    state.spellMastery.lightning!.xp = 0;
     const packet = preparePacket(state, buildSpellPacket(state, 'lightning'));
     expect(packet.count).toBe(3);
     expect(packet.pierce).toBe(0);
@@ -97,14 +98,14 @@ describe('slots', () => {
 });
 
 describe('modifiers in play', () => {
-  it('Fork fans three Bolts at half damage each, and costs half again', () => {
+  it('Fork fans three Bolts at half damage each, for the same MP', () => {
     const state = world();
     equip(state, 'lightning', 'fork');
     expect(castSelectedMagic(state, aim).ok).toBe(true);
     const arrows = playerArrows(state);
     expect(arrows).toHaveLength(3);
     expect(new Set(arrows.map(arrow => arrow.dy)).size).toBe(3);
-    expect(state.player.mana).toBe(60 - Math.ceil(boltBalance(state).manaCost * 1.5));
+    expect(state.player.mana).toBe(60 - boltBalance(state).manaCost);
   });
 
   it('Pierce passes through a line of enemies', () => {
@@ -225,11 +226,42 @@ describe('save 150 migration', () => {
     expect(migrated.unlockedMagic).toEqual(['lightning', 'fireball', 'flame-nova']);
     expect(migrated.equippedMagic).toEqual(['lightning', 'flame-nova']);
     expect(migrated.learnedModifiers).toEqual(['chain', 'stun', 'storm', 'siphon', 'ward', 'quiet', 'reach']);
-    expect(migrated.spellMastery.lightning).toEqual({ uses: 150, paths: [], modifiers: ['chain', 'storm', 'stun'] });
+    expect(migrated.spellMastery.lightning).toEqual({ xp: 1_800, paths: [], modifiers: ['chain', 'storm', 'stun'] });
     expect(migrated.spellMastery['chain-lightning']).toBeUndefined();
-    expect(migrated.spellMastery.fireball).toEqual({ uses: 75, paths: [], modifiers: ['reach', 'siphon'] });
-    expect(migrated.spellMastery['flame-nova']).toEqual({ uses: 150, paths: [] });
+    expect(migrated.spellMastery.fireball).toEqual({ xp: 1_800, paths: [], modifiers: ['reach', 'siphon'] });
+    expect(migrated.spellMastery['flame-nova']).toEqual({ xp: 1_800, paths: [] });
     expect(migrated.coins).toBe(5 + 3 * REATTUNE_COINS_PER_PATH);
     expect(migrated.glyphStash).toEqual({});
+  });
+});
+
+describe('a save stamped 150 before the version was finished', () => {
+  /** Phase 3 shape: no triggers, infusions, Grimoire, Masterworks or wands yet. */
+  function phase3Save() {
+    const complete = world();
+    complete.gameBalance.modifiers.fork.count = 7;
+    const state = structuredClone(complete) as unknown as Record<string, unknown>;
+    for (const key of ['grimoire', 'wands', 'drawnWandId', 'wandsFound']) delete state[key];
+    const balance = state['gameBalance'] as Record<string, Record<string, unknown>>;
+    delete balance['masterworks']; delete balance['wands'];
+    for (const id of ['earth', 'water', 'air', 'cluster', 'echo', 'mine', 'carry']) delete balance['modifiers']![id];
+    delete (balance['modifiers']!['burst'] as Record<string, unknown>)['radiusPx'];
+    return { complete, save: { meta: { saveVersion: 150, worldGenVersion: WORLD_GEN_VERSION, contentVersion: CONTENT_VERSION, appVersion: APP_VERSION, savedAt: 0 }, state } };
+  }
+
+  it('gains only what it lacks, keeps its tuning, and is backed up as migrated', () => {
+    const { complete, save } = phase3Save();
+    const before = structuredClone(save);
+    const result = migrateToCurrent(save);
+    expect(result.save.state).toEqual(complete);
+    expect(result.migrated).toBe(true);
+    expect(save).toEqual(before);
+    expect(migrateToCurrent(result.save).migrated).toBe(false);
+  });
+
+  it('still rejects fields that are present but invalid', () => {
+    const { save } = phase3Save();
+    save.state['wands'] = 'broken';
+    expect(() => migrateToCurrent(save)).toThrow('invalid wands');
   });
 });

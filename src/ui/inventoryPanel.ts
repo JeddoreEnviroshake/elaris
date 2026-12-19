@@ -9,10 +9,12 @@ import { canAffordCost, stockedCostText } from './costs';
 import { RAIL_BOTTOMS, div, railButton, uiButton, wireDisclosure } from './controls';
 import { durabilityColor, inventorySlotEntries } from './inventorySlots';
 import { createUiIcon, setUiIcon, type UiIconName } from './icons';
+import { RESOURCE_ART } from './resourceArt';
 import { characterPortrait } from './portraits';
 import { createGraphicsControl } from './graphicsControl';
 import { createSoundControl } from './soundControl';
 import { setKeyHint } from './inputModality';
+import { MenuSearchBar } from './menuSearch';
 
 export interface InventoryPanelActions extends EquipmentPanelActions {
   /** A tool cell was tapped; equipping stays explicit. */
@@ -99,10 +101,6 @@ interface MenuGroupView {
   button: HTMLButtonElement;
   badge: HTMLSpanElement;
 }
-
-const RESOURCE_ART:Partial<Record<ResourceId,UiIconName>>={wood:'wood',stone:'stone',fiber:'fiber',berry:'berry',
-  'iron-ore':'ore','iron-ingot':'ingot',arrow:'arrow','taming-snare':'snare','reinforced-snare':'snare','cloth-mask':'mask',
-  'draft-parchment':'blueprint'};
 
 const MENU_REOPEN_GUARD_MS=450;
 
@@ -201,6 +199,8 @@ export class InventoryPanel {
   private toggleBlockedUntil = 0;
   private actionOverlay: HTMLDivElement | null = null;
   private inventorySignature='';
+  /** Search and kind chips over the bag grid. */
+  private readonly bagSearch: MenuSearchBar;
   private readonly equipmentPanel: EquipmentPanel;
 
   constructor(
@@ -309,7 +309,14 @@ export class InventoryPanel {
     const bagHint=document.createElement('p');bagHint.textContent='Choose an item to inspect, repair or share it.';
     bagCopy.append(bagTitle,bagHint);this.slotCount.className='elaris-bag-capacity';bagSummary.append(bagCopy,this.slotCount);
 
-    this.bagContent.append(bagSummary,this.grid);
+    const kind=(id:string)=>(entry:HTMLElement)=>entry.dataset.itemKind===id;
+    this.bagSearch=new MenuSearchBar('Bag',()=>this.grid,[
+      {id:'materials',label:'Materials',test:kind('resource')},
+      {id:'tools',label:'Tools',test:kind('tool')},
+      {id:'gear',label:'Gear',test:kind('equipment')},
+      {id:'blueprints',label:'Blueprints',test:kind('blueprint')},
+    ]);
+    this.bagContent.append(bagSummary,this.bagSearch.element,this.grid,this.bagSearch.emptyNote);
     // Save and Quit live at the top of the Settings page so every page gets the full height.
     const gameActions=div({display:'flex',flexWrap:'wrap',alignItems:'center',gap:'8px',marginBottom:'18px'});
     gameActions.dataset.menuGameActions='';
@@ -709,6 +716,14 @@ export class InventoryPanel {
         cell.style.opacity = '0.35';
       }
     }
+    // Empty slots step aside while searching; every filled one answers to its kind too.
+    const KIND_WORDS:Record<string,string>={resource:'material',tool:'tool',equipment:'gear equipment',blueprint:'blueprint'};
+    for(const cell of this.grid.children as HTMLCollectionOf<HTMLElement>){
+      const kind=cell.dataset.itemKind??'empty';
+      if(kind==='empty')cell.dataset.menuSearchHelp='';
+      else cell.dataset.menuSearch=KIND_WORDS[kind]??'';
+    }
+    this.bagSearch.apply();
   }
 
   private cell(tag: 'div' | 'button'): HTMLElement {

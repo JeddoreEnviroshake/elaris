@@ -177,6 +177,21 @@ export class WardenAnimator {
       this.leftKnee.rotation.x=.45;this.rightKnee.rotation.x=.45;
       this.leftAnkle.rotation.x=.10;this.rightAnkle.rotation.x=.10;
     }
+    if(this.w.root.userData.townPortrait && !reduced && motion==='idle') {
+      const glance=frame?.glance??0;
+      const offer=envelope(cycle(t/5.3),.28,.44,.72);
+      head.rotation.y=head.rotation.y*.48+glance;
+      head.rotation.x+=.038*Math.sin(t*1.66)+.09*offer;
+      head.rotation.z=.032*Math.sin(t*1.23);
+      torso.rotation.y+=.042*Math.sin(t*1.17);
+      torso.rotation.z+=.019*Math.cos(t*.94);
+      if(tool==='hands') {
+        this.rightElbow.rotation.x-=.25+offer*.86;
+        rightArm.rotation.z+=.07+offer*.14;
+        rightArm.rotation.y-=.25*offer;
+        this.leftElbow.rotation.x-=.26+.09*Math.sin(t*1.1);
+      }
+    }
     this.pose.blend(frame,reduced);
     this.leftArmFlex.angles.set(this.leftElbow.rotation.x,0);this.rightArmFlex.angles.set(this.rightElbow.rotation.x,0);
     this.leftLegFlex.angles.set(this.leftKnee.rotation.x,this.leftAnkle.rotation.x);

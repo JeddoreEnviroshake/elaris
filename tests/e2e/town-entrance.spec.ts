@@ -148,7 +148,12 @@ for (const viewport of [{width:1440,height:900}, {width:390,height:844}]) {
       const renderer = (globalThis as unknown as Debug).__renderer3d;
       return renderer.worldRoot.getObjectByName('town.weaponsmith')?.userData.entranceForgeReady === true
         && !!renderer.worldRoot.getObjectByName('batch.entrance.grass')
-        && !!renderer.worldRoot.getObjectByName('batch.entrance.deck')
+        && !!renderer.worldRoot.getObjectByName('study.slate-roof')
+        && !!renderer.worldRoot.getObjectByName('study.oak-leaf')
+        && ['study.oak-crossing', 'gate.weathered-masonry'].every(name => {
+          const mesh = renderer.worldRoot.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined;
+          return !!mesh?.material.map?.image && !!mesh.material.normalMap?.image && !!mesh.material.roughnessMap?.image;
+        })
         && !!renderer.worldRoot.getObjectByName('batch.entrance.paving');
     })).toBe(true);
     await expect(page.locator('#elaris-three-canvas')).toBeVisible();
