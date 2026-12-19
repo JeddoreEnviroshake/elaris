@@ -1,8 +1,21 @@
 # Elaris development checkpoint
 
+## Commit and deploy of the whole tree, swing swishes — December 18, 2026
+
+Committed as `3eb2b85` on `elemental-temples-earth` (not pushed). It includes everything in the tree: the Admin
+menu Phases 1–3 session, the spell-level work, the Elaris graphics, the Hollow study scripts and the swing sounds.
+Deployed to Hosting on 2026-12-18 as `index-B23Kjqhk.js` (SHA-256
+`02C3A761D31BCFDA0DAF5FAAC5994731A4E0775C78AB3DBCB5E442A4BFF9C6FB`). The live entry matches dist and sw.js
+precaches it. Build passed and all 2267 unit tests passed; e2e not run. Phone check pending; choose **Save & update**.
+
+- Empty swings now play recorded swishes from artisticdude's CC0 Swishes Sound Pack (`public/audio/swishes/`)
+  instead of the pitched Wind-015 whoosh. Bare fists play the light takes swish-10…13 (`swing-whiff`). With a tool
+  held, a swing that hits nothing plays swish-1…9 (`swing-whiff-tool`). Both are at gain 0.16. The user approved
+  them by ear; in-game loudness is not checked yet. The old `elemental-forces/swing-1/2.wav` are unused.
+
 ## December 18, 2026 — Elaris visuals complete locally, The Hollow next
 
-**Resume here.** The regular [local game](http://localhost:5173/) defaults to all the visual passes below. Refresh an existing tab. The user is testing locally. Keep work on port 5173, preserve the current working tree (including untracked source, assets and scripts) and leave Firebase Hosting and remote Git untouched. The older deployment entries below describe earlier builds. A local build has since regenerated `dist`.
+**Resume here.** The regular [local game](http://localhost:5173/) defaults to all the visual passes below. Refresh an existing tab. The user is testing locally. Keep work on port 5173, Everything below is now committed and deployed (see the entry above). Remote Git is untouched: nothing has been pushed.
 
 ### First steps for The Hollow
 
