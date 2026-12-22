@@ -1,6 +1,14 @@
 # Elaris development checkpoint
 
-## Spells and Runes — December 21, 2026 (built locally, not committed or deployed)
+## Deploy: whole tree — December 21, 2026 (deployed as `index-CjoSG1a9.js`, commit 3070478)
+
+Committed and deployed at the user's request to Firebase Hosting (https://elaris-abb6d.web.app). SHA-256 `db90e8689ca084d1396952261ba99d44442ad9769df57ecb8955efc566cf5769`; the live entry, bundle and sw.js match the build. Typecheck clean, 2,597 unit tests passed (18 skipped). Not pushed to GitHub.
+
+- **In it:** Spells and Runes (save v167), Water and Air Temple art, the Settings fullscreen switch, and the held spell button fix: the focus guard blurred the button on press, so a mouse hold cast once; only the window's blur ends a hold now.
+- **Browser tests:** the spell, menu, Admin, fullscreen, Fire and Earth sign and practice dummy specs pass. `equipment.spec.ts:21` still fails (first-person gloves check). The Water and Air Temple specs were not run.
+- **Next:** the user's phone test.
+
+## Spells and Runes — December 21, 2026 (deployed as `index-CjoSG1a9.js`, commit 3070478)
 
 Plan, rules and tuning: `runes-plan.md`.
 
