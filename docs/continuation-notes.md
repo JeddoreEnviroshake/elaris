@@ -1,6 +1,10 @@
 # Elaris development checkpoint
 
-## Fire Temple: cues instead of goal text — December 21, 2026 (local, uncommitted, not deployed)
+## Deploy: whole tree — December 21, 2026 (deployed as `index-DGyp7BL7.js`, commit ef6a349)
+
+Committed and deployed at the user's request to Firebase Hosting (https://elaris-abb6d.web.app). SHA-256 `ca2eb8c0a10b1cf3b470dadb9af356282ed04e34bfe3f010a9d4ddef273bdbf8`; the live entry, bundle and sw.js match the build. Typecheck clean, 2,579 unit tests passed (16 skipped); the browser (e2e) tests were not run. Not pushed to GitHub. Waiting on the user's phone test.
+
+## Fire Temple: cues instead of goal text — December 21, 2026 (deployed as `index-DGyp7BL7.js`, commit ef6a349)
 
 Fire shows no goal panel and has no sign. `TempleLayout.wordless` (Earth, Fire) turns the panel off and the route beacon, door gems and floor channels on; `?templeText=1` brings the panel back.
 
@@ -11,20 +15,20 @@ Fire shows no goal panel and has no sign. `TempleLayout.wordless` (Earth, Fire) 
 - **Tests:** `tests/unit/fireTempleRoute.test.ts`, `tests/e2e/fire-temple-signs.spec.ts` (desktop and phone). `fireTemple.spec.ts` and `templeSecrets.spec.ts` now open with `?templeText=1`. Not played start to finish.
 - **Next:** Water, then Air.
 
-## Earth Temple: one sign instead of seven — December 21, 2026 (local, uncommitted, not deployed)
+## Earth Temple: one sign instead of seven — December 21, 2026 (deployed as `index-DGyp7BL7.js`, commit ef6a349)
 
 - **Rule (user):** at most one sign per Temple, only if needed; the visuals say what to do. A unit test holds every Temple to it.
 - **Earth:** `sign-warden` on the Lower Landing is the only one left. It teaches luring the charge, which no beacon marks. It moved out of the arena so it can be read before the fight and after a respawn. The court, road, dig, vault, landing and sanctum signs are gone, and so is the floating "High road · Optional jump" label.
 - **Unchanged:** the miners' three story records, and Fire, Water and Air, which have no signs but still show the goal panel until their visual cues are built.
 
-## Night raids: spare Hollow, all up with a minute left — December 21, 2026 (local, uncommitted, not deployed)
+## Night raids: spare Hollow, all up with a minute left — December 21, 2026 (deployed as `index-DGyp7BL7.js`, commit ef6a349)
 
 - **Timing:** `raidSpreadTicks` (raids.ts) keeps the last 60 s (`RAID_FINISH_SECONDS`) free of new arrivals, including the 2 s warning and the rise. The published night is 120 s with no spawn delay, so everything is up by 1:00. If less than 2 minutes remain when the wave is scheduled, half the remaining time is kept instead.
 - **Spares:** a defended base gets 25% extra Hollow, at least 2 (`raidSpares`). `round.needed` is the old wave size; the counter, the third star and the result banner use it (`defeatsNeeded`). `needed` is optional in saves, so no version bump.
 - **Coins:** the raid purse still covers only `needed` kills. Kills past it drop loot but pay no raid coins.
 - **Unchanged:** raids on bases you are away from (no spares, old timing).
 
-## Repeatable supply runs — December 21, 2026 (local, uncommitted, not deployed)
+## Repeatable supply runs — December 21, 2026 (deployed as `index-DGyp7BL7.js`, commit ef6a349)
 
 Once the first cart is recovered, the Journal's Supply Run page has a "Lost carts" board.
 
@@ -37,7 +41,7 @@ Once the first cart is recovered, the Journal's Supply Run page has a "Lost cart
 - **Checked:** unit tests, build, and one Near run in the real game on desktop (the player was moved to the region, not walked). Not checked: walking there, Far and Distant in the real game, online worlds, a phone.
 - **Button:** the action button reads "Open" beside any unopened cart or cache (`containerPrompt`), except while fighting, building or aiming at a resource.
 
-## Journal tabs: story-only Quests, starter quests, Goals — December 21, 2026 (local, uncommitted, not deployed)
+## Journal tabs: story-only Quests, starter quests, Goals — December 21, 2026 (deployed as `index-DGyp7BL7.js`, commit ef6a349)
 
 - **Where quests live:** `src/content/journal.ts` gives every quest a Journal tab and a line (`journalPlace`). Quests holds the story alone, one card per open storyline. Shelter, Supply Run and Garden hold their own questlines. Goals (new) holds the optional rest. Quest ids and categories did not change. A new quest needs a place there: other story ids fall under "The Hollow", other categories under Goals.
 - **Starter quests:** `starter-shelter`, `starter-supply-run`, `starter-garden` (5 coins each) finish with the opening steps build-shelter, recover-supplies and harvest-garden. Until then the tab's other quests are unavailable (`withStarterGate` in quests.ts). Earlier progress counts and pays when the tab opens; quests already finished stay finished; legacy characters have every tab open and no starters.
