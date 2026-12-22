@@ -170,7 +170,7 @@ test('crafts a cloth piece on the Bag\'s Equipment tab and wears it', async ({ p
   expect(errors).toEqual([]);
 });
 
-test('Admin Balance lists every equipment piece and glyph, and tuned bonuses reach the Equipment tab', async ({ page }, info) => {
+test('Admin Balance lists every equipment piece, and tuned bonuses reach the Equipment tab', async ({ page }, info) => {
   test.setTimeout(120000);
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await openApp(page, '', 45000); await waitForDebugHandles(page);
@@ -180,18 +180,10 @@ test('Admin Balance lists every equipment piece and glyph, and tuned bonuses rea
   await admin.getByRole('tab', { name: 'Balance' }).click();
   await adminCategory(page, 'Gear');
   await expect(admin.locator('[data-admin-equipment]')).toHaveCount(EQUIPMENT.length);
-  await expect(admin.locator('[data-admin-glyph]')).toHaveCount(5);
   const hood = admin.locator('[data-admin-equipment="cloth-hood"]');
   await hood.locator('summary').click();
   await expect(hood.getByLabel('Physical protection', { exact: true })).toHaveValue('1');
   await expect(hood.getByLabel('Fiber', { exact: true })).toHaveValue('6');
-  await adminCategory(page, 'Spells & magic');
-  const ward = admin.locator('[data-admin-glyph="ward"]');
-  await ward.locator('summary').click();
-  await expect(ward.getByLabel('Shield (ticks)', { exact: true })).toHaveValue('30');
-  await ward.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: info.outputPath('admin-glyphs.png') });
-  await adminCategory(page, 'Gear');
   await hood.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('admin-equipment.png') });
   await admin.getByRole('button', { name: 'Close', exact: true }).click();

@@ -5,7 +5,7 @@ import { buildSpellPacket, packetManaCost, type PacketSpell } from '../simulatio
 import { equipmentDefinition } from '../content/equipment';
 import { commissionBoardOffers } from '../presentation/commissionBoard';
 import { NpcServiceActions } from './npcServiceActions';
-import { spellCustomName, spellLevel, spellLevelProgress } from '../simulation/spellMastery';
+import { spellLevel, spellLevelProgress } from '../simulation/spellMastery';
 import { isMasterySpell } from '../content/spellPaths';
 import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, castingMagic, drawnWand, isLevitating, magicShieldActive, levitationPayment, magicDescription, spellBalance } from '../simulation/magicStatus';
 import { GALE, isAreaSpell } from '../content/spells';
@@ -742,7 +742,8 @@ export class GameplayHud {
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
       this.magicButton.addEventListener(event, this.onMagicPressEnd);
     }
-    this.magicButton.addEventListener('blur', () => { this.magicHeld = false; this.magicPress = null; });
+    // The window's blur, not the button's: the focus guard (hudFocus.ts) blurs every HUD button as it is pressed.
+    window.addEventListener('blur', this.onWindowBlur);
     Object.assign(this.magicButton.style, {
       touchAction: 'none',
       position: 'absolute', right: 'calc(env(safe-area-inset-right) + 98px)',
@@ -1400,6 +1401,9 @@ export class GameplayHud {
     this.magicHeld = false;
     this.magicPress = null;
   };
+
+  /** Switching away mid-press may never report the release, so it ends the held cast. */
+  private readonly onWindowBlur = (): void => { this.magicHeld = false; this.magicPress = null; };
 
   /** Turn the view by the thumb's travel since the last turn, as the look pad does. */
   private steerHeldLook(press: HeldButtonPress, event: PointerEvent): void {
@@ -2253,8 +2257,7 @@ export class GameplayHud {
     const ability = MAGIC_ABILITIES.find(entry => entry.id === castingMagic(this.state))!;
     const levitating = isLevitating(this.state);
     const shielded = magicShieldActive(this.state);
-    // Spell signature: the player's own name for the spell, if they gave it one.
-    setText(this.magicButton.firstChild!, `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : (wand ? null : spellCustomName(this.state, ability.id)) ?? ability.label}`);
+    setText(this.magicButton.firstChild!, `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : ability.label}`);
     setAttr(this.magicButton, 'aria-label', ability.id === 'lightning' ? 'Cast Bolt' : `${ability.id === 'levitation' && levitating ? 'End' : 'Cast'} ${ability.label}`);
     this.refreshMagicXp(ability.id);
     const area = isAreaSpell(ability.id) ? areaSpellDefinition(this.state, ability.id) : null;
@@ -2937,6 +2940,7 @@ export class GameplayHud {
   }
 
   destroy(): void {
+    window.removeEventListener('blur', this.onWindowBlur);
     this.actionHeld = false;
     this.magicHeld = false;
     if (this.spellLevelTimer) clearTimeout(this.spellLevelTimer);

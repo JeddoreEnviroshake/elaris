@@ -1,9 +1,11 @@
 import { setTempleRuneIcon } from './templeIcons';
-import { MAGIC_LOADOUT_SLOTS, equippedMagic, magicAbility, magicDescription, magicForRuneKey, drawnWand, selectedMagic, type MagicAbility } from '../simulation/magicStatus';
+import { MAGIC_LOADOUT_SLOTS, magicAbility, magicDescription, drawnWand } from '../simulation/magicStatus';
 import { SpellbookPanel } from './spellbookPanel';
 import { setAttr } from './domWrites';
 import type { InventoryPanel } from './inventoryPanel';
-import { anyPendingPathPick } from '../simulation/spellMastery';
+import { OLD_MODIFIERS_ENABLED, RUNES, runeName } from '../content/runes';
+import { activeSlotIndex, runeChoices, slotRunes } from '../simulation/runes';
+import { RunesPanel } from './runesPanel';
 import { toolDefinition } from '../config/balance';
 import type { GameState, ResourceId } from '../simulation/state';
 import { isHotbarItem, QUICK_ITEM_IDS } from '../simulation/hotbarItems';
@@ -11,7 +13,6 @@ import { durabilityColor, inventorySlotEntries, type SlotEntry } from './invento
 import { createUiIcon, setUiIcon } from './icons';
 import { RESOURCE_ART } from './resourceArt';
 import { setKeyHint } from './inputModality';
-import { GrimoirePanel } from './grimoirePanel';
 import { wandName } from '../simulation/wands';
 import { BAG_ITEM_LABELS } from '../config/balance';
 
@@ -36,7 +37,8 @@ type HotbarEntry = { kind: 'tool'; entry: ToolSlot } | { kind: 'item'; resource:
 
 export interface HotbarActions {
   /** Select a rune without casting or replacing the equipped tool. */
-  onSelectMagic?: (ability: MagicAbility) => void;
+  /** Take a magic slot (0-3, keys 6-9) in hand. */
+  onSelectMagic?: (slot: number) => void;
   /** Draw the next wand on the belt, or put the last one away. */
   onCycleWand?(): void;
   /** A slot holding a tool was selected (tap/click or 1–5 key). */
@@ -79,7 +81,8 @@ export class Hotbar {
   private readonly wandRune: HTMLButtonElement;
   private readonly wandCharges: HTMLElement;
   private readonly pages: HTMLDivElement;
-  private grimoire: GrimoirePanel | null = null;
+  private menuRunes: RunesPanel | null = null;
+  private menu: InventoryPanel | null = null;
   private readonly pageToggle: HTMLButtonElement;
   private page: HotbarPage = 'tools';
   private swipe: { pointerId: number; x: number; y: number } | null = null;
@@ -240,7 +243,7 @@ export class Hotbar {
     const runeBar = document.createElement('div');
     runeBar.className = 'elaris-panel';
     runeBar.setAttribute('role', 'toolbar');
-    runeBar.setAttribute('aria-label', 'Magic runes');
+    runeBar.setAttribute('aria-label', 'Magic slots');
     this.runeBar = runeBar;
     Object.assign(runeBar.style, { display: 'none', gap: '6px', padding: '4px', pointerEvents: 'auto', borderRadius: '9px' });
     // Four loadout slots. What each holds comes from the saved loadout on every
@@ -261,6 +264,12 @@ export class Hotbar {
       keyHint.textContent = String(index + 6);
       Object.assign(keyHint.style, { position: 'absolute', top: '1px', left: '3px', fontSize: '9px', opacity: '.65' });
       rune.appendChild(keyHint);
+      // One dot per rune in the slot, so two Bolts with different runes read apart from an empty one.
+      const pips = document.createElement('span');
+      pips.dataset.runePips = '';
+      Object.assign(pips.style, { position: 'absolute', bottom: '2px', left: '0', right: '0', display: 'flex', justifyContent: 'center',
+        gap: '1px', font: '700 8px/1 system-ui, sans-serif', color: '#ffe08a', pointerEvents: 'none' });
+      rune.appendChild(pips);
       rune.addEventListener('pointerdown', event => event.stopPropagation());
       rune.addEventListener('click', event => {
         event.stopPropagation();
@@ -295,7 +304,7 @@ export class Hotbar {
     book.className = 'elaris-button';
     book.dataset.spellbookOpen = '';
     book.textContent = '📖';
-    book.title = 'Spellbook · choose the four spells on your rune bar';
+    book.title = 'Spellbook · fill your four magic slots';
     book.setAttribute('aria-label', 'Open spellbook');
     Object.assign(book.style, { flex: '0 0 auto', minWidth: '34px', padding: '2px', fontSize: '16px', touchAction: 'none' });
     book.addEventListener('pointerdown', event => event.stopPropagation());
@@ -409,21 +418,20 @@ export class Hotbar {
 
   /** Keys 6–9: the spell in that loadout slot (simulation/magicStatus). */
   selectRuneKey(keyIndex: number): void {
-    if (magicForRuneKey(this.state, keyIndex)) this.selectRune(keyIndex);
+    if (this.state.magicSlots[keyIndex]) this.selectRune(keyIndex);
   }
 
-  /** Select the spell in a loadout slot; an empty slot opens the spellbook. */
+  /** Take a slot in hand; an empty one opens the spellbook at that slot. */
   selectRune(index: number): void {
     if (this.suppressed) return;
-    const ability = equippedMagic(this.state)[index];
-    if (!ability) { this.spellbook.open(); return; }
-    this.actions.onSelectMagic?.(ability);
+    if (!this.state.magicSlots[index]) { this.spellbook.open(index); return; }
+    this.actions.onSelectMagic?.(index);
     this.refresh();
   }
 
   /** The wand rune and X: the next wand, then back to the selected rune. */
   cycleWand(): void {
-    if (this.suppressed) return;
+    if (this.suppressed || !OLD_MODIFIERS_ENABLED) return;
     this.actions.onCycleWand?.();
     this.refresh();
   }
@@ -431,7 +439,7 @@ export class Hotbar {
   /** Touches the DOM only when the belt, the wand in hand or its charges change. */
   private wandSignature = '';
   private refreshWandRune(wand: ReturnType<typeof drawnWand>): void {
-    const held = this.state.wands.length;
+    const held = OLD_MODIFIERS_ENABLED ? this.state.wands.length : 0;
     const signature = wand ? `${held}:${wand.id}:${wand.charges}` : String(held);
     if (signature === this.wandSignature) return;
     this.wandSignature = signature;
@@ -653,8 +661,7 @@ export class Hotbar {
   private runeBalance: GameState['gameBalance'] | null = null;
 
   refresh(): void {
-    const loadout = equippedMagic(this.state);
-    const selected = selectedMagic(this.state);
+    const held = activeSlotIndex(this.state);
     const wand = drawnWand(this.state);
     this.refreshWandRune(wand);
     // A published Global Values change swaps the whole balance object, so the
@@ -662,33 +669,42 @@ export class Hotbar {
     const retuned = this.runeBalance !== this.state.gameBalance;
     this.runeBalance = this.state.gameBalance;
     this.runes.forEach((rune, index) => {
-      const id = loadout[index] ?? null;
-      if (retuned || rune.dataset.magicRune !== (id ?? '')) {
+      const id = this.state.magicSlots[index]?.spell ?? null;
+      const runes = slotRunes(this.state, index);
+      const signature = `${id}:${runes.map(({ id: rune, level }) => `${rune}${level}`).join('+')}`;
+      if (retuned || rune.dataset.slotSignature !== signature) {
+        rune.dataset.slotSignature = signature;
         rune.dataset.magicRune = id ?? '';
+        rune.dataset.slotRunes = runes.map(entry => entry.id).join(',');
+        rune.querySelector('[data-rune-pips]')!.replaceChildren(...runes.map(entry => {
+          const pip = document.createElement('span');
+          pip.textContent = RUNES[entry.id].icon;
+          return pip;
+        }));
         rune.dataset.locked = 'false';
         const icon = rune.querySelector<HTMLElement>('[data-rune-icon]');
         if (icon) { if (id) setTempleRuneIcon(icon, id, false, 22); else { icon.replaceChildren(); icon.textContent = '+'; } }
         const ability = id ? magicAbility(id) : null;
-        const description = id ? magicDescription(this.state, id) : '';
+        const description = id ? [...runes.map(entry => runeName(entry.id, entry.level)), magicDescription(this.state, id)].join(' · ') : '';
         rune.title = ability ? `${index + 6}: ${ability.label} · ${description}` : `${index + 6}: empty · open the spellbook`;
-        rune.setAttribute('aria-label', ability ? `Select ${ability.label}: ${description}` : `Empty rune slot ${index + 6}: open the spellbook`);
+        rune.setAttribute('aria-label', ability ? `Select ${ability.label}: ${description}` : `Empty magic slot ${index + 6}: open the spellbook`);
         rune.style.opacity = id ? '1' : '.55';
       }
-      const active = id !== null && id === selected && !wand;
+      const active = id !== null && index === held && !wand;
       setAttr(rune, 'aria-pressed', String(active));
       rune.style.border = active ? '2px solid #b9d9ff' : '1px solid rgba(255,255,255,.2)';
       rune.style.background = active ? '#344b78' : 'rgba(9,20,14,.9)';
     });
     this.spellbook.render();
     this.menuSpellbook?.render();
-    // A spell rank waiting on its path marks the spellbook button.
-    const pathWaiting = anyPendingPathPick(this.state);
-    if (this.spellbookButton.dataset.pathWaiting !== String(pathWaiting)) {
-      this.spellbookButton.dataset.pathWaiting = String(pathWaiting);
-      this.spellbookButton.textContent = pathWaiting ? '📖!' : '📖';
-      this.spellbookButton.title = pathWaiting
-        ? 'Spellbook · a spell rank is waiting · choose its path at a Workbench'
-        : 'Spellbook · choose the four spells on your rune bar';
+    this.menuRunes?.render();
+    // A rune choice waiting marks the spellbook button and the menu's Runes tab.
+    const choices = runeChoices(this.state);
+    this.menu?.setTabBadge('runes', choices);
+    if (this.spellbookButton.dataset.runeChoices !== String(choices)) {
+      this.spellbookButton.dataset.runeChoices = String(choices);
+      this.spellbookButton.textContent = choices ? '📖!' : '📖';
+      this.spellbookButton.title = choices ? 'Spellbook · you can unlock a new rune' : 'Spellbook · fill your four magic slots';
     }
     this.collectItems();
     const entries = this.entries();
@@ -865,7 +881,7 @@ export class Hotbar {
     }
   }
 
-  /** Mount the spellbook as the menu's Magic tab: the same spells, modifiers and signatures, plus every modifier and colour. */
+  /** Mount the menu's Magic pages: Spells (the spellbook) and Runes. */
   attachMagicTab(menu: InventoryPanel): void {
     const holder = document.createElement('div');
     this.menuSpellbook = new SpellbookPanel(holder, this.state, (message, ok) => {
@@ -873,11 +889,12 @@ export class Hotbar {
       this.refresh();
     }, true);
     menu.registerTab('magic', 'Magic', this.menuSpellbook.element, () => this.menuSpellbook?.open());
-    this.grimoire = new GrimoirePanel(this.state, (message, ok) => {
+    this.menu = menu;
+    this.menuRunes = new RunesPanel(this.state, (message, ok) => {
       this.actions.onLoadoutChanged?.(message, ok);
       this.refresh();
     });
-    menu.registerTab('grimoire', 'Grimoire', this.grimoire.element, () => this.grimoire?.open());
+    menu.registerTab('runes', 'Runes', this.menuRunes.element, () => this.menuRunes?.open());
   }
 
   destroy(): void {
@@ -886,7 +903,7 @@ export class Hotbar {
     this.column.remove();
     this.spellbook.destroy();
     this.menuSpellbook?.destroy();
-    this.grimoire?.destroy();
+    this.menuRunes?.destroy();
   }
 }
 

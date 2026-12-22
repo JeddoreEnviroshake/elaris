@@ -2,9 +2,10 @@ import { adminMenuEnabled } from '../config/adminAccess';
 import { MAGIC_ABILITIES, magicAbility } from '../simulation/magicStatus';
 import { AREA_SPELLS, AREA_SPELL_IDS } from '../content/spells';
 import { EQUIPMENT, EQUIPMENT_BONUS_KEYS, EQUIPMENT_BONUS_LABELS, EQUIPMENT_CRAFT_RESOURCES, EQUIPMENT_SLOTS, EQUIPMENT_SLOT_LABELS, formatEquipmentBonus, type EquipmentBonuses } from '../content/equipment';
-import { GLYPHS, GLYPH_IDS, echoSummary, glyphSummary } from '../content/glyphs';
+import { GLYPHS, GLYPH_IDS, glyphSummary } from '../content/glyphs';
 import { MASTERWORKS, MASTERWORK_FIELDS, MASTERWORK_IDS, masterworkSummary } from '../content/masterworks';
 import { MAX_WAND_CHARGES } from '../content/wands';
+import { OLD_MODIFIERS_ENABLED, RUNES, RUNE_IDS, runeSummary } from '../content/runes';
 import { CORE_MODIFIERS, modifierSummary, type CoreModifierId } from '../content/spellModifiers';
 import { EQUIPMENT_BONUS_LIMIT } from '../simulation/admin';
 import {
@@ -94,7 +95,7 @@ const BALANCE_CATEGORIES: readonly { id: BalanceCategoryId; label: string }[] = 
 /** Where a change with no field of its own (a side effect of another edit) is listed. */
 const BALANCE_KEY_CATEGORY: Readonly<Record<keyof GameBalanceState, BalanceCategoryId>> = {
   characterDefaults: 'stats', attributeGains: 'stats', levelUp: 'stats', bagWeight: 'stats',
-  camera: 'camera', hands: 'tools', tools: 'tools', lightning: 'spells', spells: 'spells', modifiers: 'spells',
+  camera: 'camera', hands: 'tools', tools: 'tools', lightning: 'spells', spells: 'spells', runes: 'spells', modifiers: 'spells',
   masterworks: 'spells', wands: 'spells', spellLevels: 'spells', glyphs: 'spells', equipment: 'gear',
   objects: 'world', world: 'world', outlands: 'world', raiders: 'hollow', raid: 'danger', storm: 'danger',
   defense: 'danger', structures: 'danger', creatures: 'creatures', blueprints: 'blueprints',
@@ -1156,7 +1157,7 @@ export class AdminPanel {
 
   }
 
-  /** Every spell setting together: Bolt, spells, modifiers, Masterworks, levels, wands and glyphs. */
+  /** Every spell setting together: Bolt, spells, levels and runes. */
   private renderMagicValues(): void {
     this.sink.append(this.heading('Bolt'));
     const boltHelp = div({ margin: '0 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
@@ -1174,11 +1175,14 @@ export class AdminPanel {
     for (const target of STRIKE_TARGETS) spellBody.appendChild(this.damageTargetEditor(target, lightning));
     this.sink.appendChild(spell);
     this.renderSpellValues();
-    this.renderModifierValues();
-    this.renderMasterworkValues();
     this.renderSpellLevelValues();
-    this.renderWandValues();
-    this.renderGlyphValues();
+    this.renderRuneValues();
+    if (OLD_MODIFIERS_ENABLED) {
+      this.renderModifierValues();
+      this.renderMasterworkValues();
+      this.renderWandValues();
+      this.renderGlyphValues();
+    }
   }
 
   /** Where things are and how dangerous: enemy levels, field sites and resource objects. */
@@ -1352,6 +1356,35 @@ export class AdminPanel {
     }
   }
 
+  /** What each rune does per level (content/runes.ts). XP per level stays in code. */
+  private renderRuneValues(): void {
+    const runes = this.draft.gameBalance.runes;
+    this.sink.append(this.heading('Runes'));
+    const help = div({ margin: '6px 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
+    help.textContent = '"Per level" counts from level 1, so 15% per level is 15% at level 1 and 75% at level 5. 60 ticks = 1 second. '
+      + 'Runes never change MP. Changes apply to the next cast.';
+    this.sink.appendChild(help);
+    const labels: Readonly<Record<string, string>> = {
+      perLevelBps: 'Per level', shotsPerLevel: 'Extra shots per level', spreadDegrees: 'Angle between shots (degrees)', damageBps: 'Damage of each extra shot',
+      delayTicks: 'Second shot after (ticks)', jumpsPerLevel: 'Jumps per level', seekPx: 'Jumps within', enemiesPerLevel: 'Enemies passed through per level',
+      ticksPerLevel: 'Stun per level (ticks)', pxPerLevel: 'Distance per level', radiusPx: 'Reach', hpPerLevel: 'HP per hit per level', maxBodies: 'Most hits that heal per cast',
+    };
+    for (const id of RUNE_IDS) {
+      const numbers = runes[id] as Record<string, number>;
+      const details = this.details(RUNES[id].label, `Level 1: ${runeSummary(runes, id, 1)}`);
+      details.dataset.adminRune = id;
+      details.querySelector('[data-body]')!.append(this.gridOf(...Object.keys(numbers).map(key => {
+        const set = (value: number) => { numbers[key] = value; };
+        const label = id === 'double-shot' && key === 'damageBps' ? 'Damage at level 1'
+          : id === 'double-shot' && key === 'perLevelBps' ? 'More damage per level' : labels[key] ?? key;
+        return key.endsWith('Bps') ? this.scaledField(`${label} (%)`, numbers[key]!, 100, set, 0)
+          : key === 'seekPx' || key === 'pxPerLevel' || key === 'radiusPx' ? this.scaledField(`${label} (tiles)`, numbers[key]!, TILE_SIZE, set, 0)
+          : this.numberField(label, numbers[key]!, set, 0);
+      })));
+      this.sink.appendChild(details);
+    }
+  }
+
   /**
    * Spell modifier numbers (spell-modifiers-plan.md). None changes a spell's MP.
    * What each modifier does, and which spells it fits, stays in code.
@@ -1460,14 +1493,13 @@ export class AdminPanel {
   }
 
   /**
-   * Glyph numbers (full glyph and its signature-colour echo) and crafting
-   * costs. What each glyph does, and which spells it fits, stays in code.
+   * Glyph numbers and crafting costs. What each glyph does, and which spells it fits, stays in code.
    */
   private renderGlyphValues(): void {
     const glyphs = this.draft.gameBalance.glyphs;
     this.sink.append(this.heading('Glyphs'));
     const help = div({ margin: '6px 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
-    help.textContent = '60 ticks = 1 second. "Echo" values are the smaller version a signature colour carries. '
+    help.textContent = '60 ticks = 1 second. '
       + 'Reach is a percentage of the spell\'s normal range (125 = 25% more). Costs are spent at a Workbench; 0 drops that material. '
       + 'Changes apply to the next cast or craft.';
     this.sink.appendChild(help);
@@ -1476,28 +1508,20 @@ export class AdminPanel {
     const card = (id: typeof GLYPH_IDS[number], ...fields: HTMLElement[]) => {
       const details = this.details(GLYPHS[id].label, glyphSummary(glyphs, id));
       details.dataset.adminGlyph = id;
-      const echo = div({ margin: '0 0 8px', fontSize: '12px', opacity: '0.76' }); echo.textContent = echoSummary(glyphs, id);
-      details.querySelector('[data-body]')!.append(echo, this.gridOf(...fields, ...costFields(id)));
+      details.querySelector('[data-body]')!.append(this.gridOf(...fields, ...costFields(id)));
       this.sink.appendChild(details);
     };
-    const { siphon, ward, blood, quiet, reach } = glyphs;
+    const { siphon, ward, blood, reach } = glyphs;
     card('siphon',
-      this.numberField('MP back per defeat', siphon.manaPerDefeat, v => { siphon.manaPerDefeat = v; }, 0),
-      this.numberField('Echo: MP back per defeat', siphon.echoManaPerDefeat, v => { siphon.echoManaPerDefeat = v; }, 0));
+      this.numberField('MP back per defeat', siphon.manaPerDefeat, v => { siphon.manaPerDefeat = v; }, 0));
     card('ward',
       this.numberField('Shield (ticks)', ward.shieldTicks, v => { ward.shieldTicks = v; }, 1),
-      this.numberField('Rearm (ticks)', ward.rearmTicks, v => { ward.rearmTicks = v; }, 0),
-      this.numberField('Echo: shield (ticks)', ward.echoShieldTicks, v => { ward.echoShieldTicks = v; }, 1),
-      this.numberField('Echo: rearm (ticks)', ward.echoRearmTicks, v => { ward.echoRearmTicks = v; }, 0));
+      this.numberField('Rearm (ticks)', ward.rearmTicks, v => { ward.rearmTicks = v; }, 0));
     card('blood',
-      this.numberField('HP per missing MP', blood.hpPerMp, v => { blood.hpPerMp = v; }, 0),
-      this.numberField('Echo: HP per missing MP', blood.echoHpPerMp, v => { blood.echoHpPerMp = v; }, 0),
-      this.numberField('Echo: most MP covered', blood.echoMaxMp, v => { blood.echoMaxMp = v; }, 0));
-    card('quiet',
-      this.numberField('Echo: calm beyond (tiles)', quiet.echoMinTiles, v => { quiet.echoMinTiles = v; }, 0));
+      this.numberField('HP per missing MP', blood.hpPerMp, v => { blood.hpPerMp = v; }, 0));
+    card('quiet');
     card('reach',
-      this.scaledField('Range (% of normal)', reach.rangeBps, 100, v => { reach.rangeBps = v; }, 0.01),
-      this.scaledField('Echo: range (% of normal)', reach.echoRangeBps, 100, v => { reach.echoRangeBps = v; }, 0.01));
+      this.scaledField('Range (% of normal)', reach.rangeBps, 100, v => { reach.rangeBps = v; }, 0.01));
   }
 
   /**

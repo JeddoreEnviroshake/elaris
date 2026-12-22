@@ -16,7 +16,7 @@ export function createFrostmerePlaytest(start: string) {
   state.gameBalance.outlands.sitesPerArea = 0;
   state.gameBalance.camera.yawTenths = 0;
   state.unlockedMagic = ['levitation'];
-  state.equippedMagic = ['levitation'];
+  state.magicSlots = [{ spell: 'levitation', runes: [] }, null, null, null];
   state.selectedMagic = 'levitation';
   const spawn = start === 'bridge' ? bridgeStart : start === 'island' ? { x: 81, y: 85, elevation: 2400 }
     : { x: 81, y: 140, elevation: 0 };

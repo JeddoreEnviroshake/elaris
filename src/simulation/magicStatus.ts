@@ -1,9 +1,10 @@
 import type { EditableSpellBalance, GameState } from './state';
 import { createDefaultSpellBalance } from '../content/spells';
 import { survivalSchedule } from './survivalCycle';
-import { applyBoltPaths, applySpellPaths, grantSpellXp, spellLevelBalance } from './spellMastery';
+import { applyBoltPaths, applySpellPaths, grantCastXp, spellLevelBalance } from './spellMastery';
 import { GALE, SPELL_SCROLL_FOR } from '../content/spells';
-import { knowsModifier, learnModifier, slotModifier } from './spellModifierSlots';
+import { MAGIC_SLOTS, runeFits } from '../content/runes';
+import { activeSlotIndex, castingRunes, fillEmptySlot, knowsRune, learnRune } from './runes';
 import { packetManaCost } from './spellPacket';
 
 export type MagicElement = 'arcane' | 'earth' | 'fire' | 'water' | 'air';
@@ -20,8 +21,8 @@ export const MAGIC_ABILITIES = [
 ] as const;
 export type MagicAbility = typeof MAGIC_ABILITIES[number]['id'];
 export const MAGIC_ABILITY_IDS: readonly MagicAbility[] = MAGIC_ABILITIES.map(ability => ability.id);
-/** Runes on the bar at once; the rest wait in the spellbook. */
-export const MAGIC_LOADOUT_SLOTS = 4;
+/** Magic slots on the hotbar; other spells wait in the spellbook. */
+export const MAGIC_LOADOUT_SLOTS = MAGIC_SLOTS;
 /** Players learn their first spell from Lyra; other runes come from temples. */
 export const STARTER_MAGIC: readonly MagicAbility[] = [];
 /** Shown on a locked rune; the temple order is Earth → Fire → Water → Air. */
@@ -77,9 +78,9 @@ export function magicAbility(id: MagicAbility): typeof MAGIC_ABILITIES[number] {
 export function isMagicUnlocked(state: GameState, ability: MagicAbility): boolean {
   return (state.unlockedMagic ?? STARTER_MAGIC).includes(ability);
 }
-/** The rune bar: earned spells the player chose to carry, at most four. */
+/** The different spells on the magic bar, in slot order. */
 export function equippedMagic(state: GameState): readonly MagicAbility[] {
-  return (state.equippedMagic ?? []).filter(id => isMagicUnlocked(state, id)).slice(0, MAGIC_LOADOUT_SLOTS);
+  return [...new Set(state.magicSlots.flatMap(slot => slot && isMagicUnlocked(state, slot.spell) ? [slot.spell] : []))];
 }
 export function isMagicEquipped(state: GameState, ability: MagicAbility): boolean {
   return equippedMagic(state).includes(ability);
@@ -88,14 +89,6 @@ export function isMagicEquipped(state: GameState, ability: MagicAbility): boolea
 export function selectedMagic(state: GameState): MagicAbility {
   const selected = state.selectedMagic ?? 'lightning';
   return isMagicUnlocked(state, selected) ? selected : equippedMagic(state)[0] ?? state.unlockedMagic?.[0] ?? 'lightning';
-}
-/** The rune a 6–9 key press means: keys count loadout slots, in bar order. */
-export function magicForRuneKey(state: GameState, keyIndex: number): MagicAbility | null {
-  return equippedMagic(state)[keyIndex] ?? null;
-}
-export function runeKeyForMagic(state: GameState, ability: MagicAbility): number | null {
-  const index = equippedMagic(state).indexOf(ability);
-  return index < 0 ? null : index;
 }
 /** The wand in hand, or null (wands.ts). */
 export function drawnWand(state: GameState): import('../content/wands').SpellWand | null {
@@ -110,9 +103,20 @@ export function selectMagic(state: GameState, ability: MagicAbility): { ok: bool
     return { ok: false, message: `${magicAbility(ability).label} is locked · ${MAGIC_UNLOCK_SOURCE[ability] ?? 'not yet earned'}` };
   }
   state.selectedMagic = ability;
-  // Choosing a rune puts a drawn wand away.
+  const slot = state.magicSlots.findIndex(entry => entry?.spell === ability);
+  if (slot >= 0) state.selectedMagicSlot = slot;
+  // Choosing a spell puts a drawn wand away.
   state.drawnWandId = null;
   return { ok: true, message: `${magicAbility(ability).label} selected` };
+}
+
+/** Keys 6-9: take the spell and runes of one slot in hand. */
+export function selectMagicSlot(state: GameState, index: number): { ok: boolean; message: string } {
+  const slot = state.magicSlots[index];
+  if (!slot) return { ok: false, message: `Slot ${index + 6} is empty` };
+  const result = selectMagic(state, slot.spell);
+  if (result.ok) state.selectedMagicSlot = index;
+  return result;
 }
 
 /**
@@ -132,31 +136,37 @@ export function inCombat(state: GameState): boolean {
     || state.wildCreatures.some(creature => creature.aggroUntilTick > state.tick);
 }
 
-/** Put an earned spell on the bar; slot defaults to the first free one. */
+/**
+ * Put an earned spell in a slot (the first empty one by default). The same
+ * spell may fill several slots, each with its own runes. Runes already there
+ * stay if they work on the new spell.
+ */
 export function equipMagic(state: GameState, ability: MagicAbility, slot?: number): { ok: boolean; message: string } {
   if (!isMagicUnlocked(state, ability)) return { ok: false, message: `${magicAbility(ability).label} has not been earned yet` };
   const locked = loadoutLockedReason(state);
   if (locked) return { ok: false, message: locked };
-  const loadout = [...equippedMagic(state)];
-  if (loadout.includes(ability)) {
-    if (slot === undefined) return { ok: true, message: `${magicAbility(ability).label} is already on the bar` };
-    loadout.splice(loadout.indexOf(ability), 1);
-  }
-  const target = slot === undefined ? loadout.length : Math.max(0, Math.min(MAGIC_LOADOUT_SLOTS - 1, Math.floor(slot)));
-  if (slot === undefined && loadout.length >= MAGIC_LOADOUT_SLOTS) return { ok: false, message: 'The rune bar is full · remove a spell first' };
-  if (target < loadout.length) loadout[target] = ability; else loadout.push(ability);
-  state.equippedMagic = loadout.slice(0, MAGIC_LOADOUT_SLOTS);
-  if (!isMagicEquipped(state, selectedMagic(state))) state.selectedMagic = ability;
-  return { ok: true, message: `${magicAbility(ability).label} added to the rune bar` };
+  const target = slot ?? state.magicSlots.indexOf(null);
+  if (target < 0) return { ok: false, message: 'All four slots are full · clear one first' };
+  if (!Number.isInteger(target) || target >= MAGIC_LOADOUT_SLOTS) return { ok: false, message: 'There is no such slot' };
+  const held = activeSlotIndex(state);
+  state.magicSlots[target] = { spell: ability, runes: (state.magicSlots[target]?.runes ?? []).filter(rune => runeFits(rune, ability)) };
+  // The slot in hand changed, or nothing was in hand: hold what is there now.
+  if (held === target || held < 0) { state.selectedMagic = ability; state.selectedMagicSlot = target; }
+  return { ok: true, message: `${magicAbility(ability).label} is in slot ${target + 6}` };
 }
 
-export function unequipMagic(state: GameState, ability: MagicAbility): { ok: boolean; message: string } {
+/** Empty a slot. Its runes go back to the collection. */
+export function clearMagicSlot(state: GameState, index: number): { ok: boolean; message: string } {
   const locked = loadoutLockedReason(state);
   if (locked) return { ok: false, message: locked };
-  if (!isMagicEquipped(state, ability)) return { ok: false, message: `${magicAbility(ability).label} is not on the bar` };
-  state.equippedMagic = equippedMagic(state).filter(id => id !== ability);
-  if (state.selectedMagic === ability) state.selectedMagic = state.equippedMagic[0] ?? ability;
-  return { ok: true, message: `${magicAbility(ability).label} returned to the spellbook` };
+  if (!state.magicSlots[index]) return { ok: false, message: `Slot ${index + 6} is already empty` };
+  const held = activeSlotIndex(state) === index;
+  state.magicSlots[index] = null;
+  if (held) {
+    const next = state.magicSlots.findIndex(slot => slot !== null);
+    if (next >= 0) { state.selectedMagic = state.magicSlots[next]!.spell; state.selectedMagicSlot = next; }
+  }
+  return { ok: true, message: `Slot ${index + 6} cleared` };
 }
 
 /** Idempotent: a replayed temple reward never duplicates the rune. A free bar slot takes it at once. */
@@ -168,28 +178,23 @@ export function unlockMagic(state: GameState, ability: MagicAbility): boolean {
   // A spell learned any way marks its scroll as known, so no pool hands over a scroll for it.
   const scroll = SPELL_SCROLL_FOR[ability];
   if (scroll && !state.unlockedItemIds.includes(scroll)) state.unlockedItemIds.push(scroll);
-  const loadout = equippedMagic(state);
-  if (loadout.length < MAGIC_LOADOUT_SLOTS) state.equippedMagic = [...loadout, ability];
+  fillEmptySlot(state, ability);
   return true;
 }
 /**
- * Chain Lightning is retired as a spell of its own (spell-modifiers-plan.md):
- * every way of learning it (Vaela, its scroll, an Admin grant) teaches Bolt
- * plus the Chain and Storm modifiers and slots them into Bolt where there is
- * room, so it plays as it did. Returns whether anything new was learned.
+ * Chain Lightning is retired as a spell of its own: every way of learning it
+ * (Vaela, an old scroll, an Admin grant) teaches Bolt and the Ricochet rune.
+ * Returns whether anything new was learned.
  */
 function teachChainLightning(state: GameState): boolean {
   const scroll = SPELL_SCROLL_FOR['chain-lightning'];
   if (scroll && !state.unlockedItemIds.includes(scroll)) state.unlockedItemIds.push(scroll);
   const bolt = unlockMagic(state, 'lightning');
-  const chain = learnModifier(state, 'chain'), storm = learnModifier(state, 'storm');
-  if (chain) slotModifier(state, 'lightning', 'chain');
-  if (storm) slotModifier(state, 'lightning', 'storm');
-  return bolt || chain || storm;
+  return learnRune(state, 'ricochet') || bolt;
 }
-/** Whether a spell's teaching is already known; Chain Lightning lives on as Bolt's Chain and Storm. */
+/** Whether a spell's teaching is already known; Chain Lightning lives on as the Ricochet rune. */
 export function spellTaught(state: GameState, ability: MagicAbility): boolean {
-  return ability === 'chain-lightning' ? knowsModifier(state, 'chain') && knowsModifier(state, 'storm') : isMagicUnlocked(state, ability);
+  return ability === 'chain-lightning' ? knowsRune(state, 'ricochet') && isMagicUnlocked(state, 'lightning') : isMagicUnlocked(state, ability);
 }
 export function isLevitating(state: GameState): boolean {
   return !state.pendingRespawn && (state.levitationPaidUntilTick ?? 0) > state.tick;
@@ -235,7 +240,8 @@ export function advanceMagic(state: GameState): boolean {
   else {
     state.player.mana -= payment.mana;
     // Levitation earns XP by time aloft, once per whole second crossed.
-    if (Math.floor(state.tick / 60) !== Math.floor((state.tick - payment.ticks) / 60)) grantSpellXp(state, 'levitation', spellLevelBalance(state).xpPerSecondAloft);
+    if (Math.floor(state.tick / 60) !== Math.floor((state.tick - payment.ticks) / 60)) grantCastXp(state, 'levitation', spellLevelBalance(state).xpPerSecondAloft,
+      castingRunes(state, 'levitation').map(rune => rune.id));
     state.levitationPaidUntilTick = state.tick + payment.ticks;
   }
   return true;

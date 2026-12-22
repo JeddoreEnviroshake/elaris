@@ -6,8 +6,9 @@ import {
   SPELL_LEVEL_XP, SPELL_MAX_LEVEL, SPELL_MAX_XP, createDefaultSpellLevelBalance, levelForXp, slotsAtLevel, type SpellLevelBalance,
 } from '../content/spellLevels';
 import type { MagicAbility } from './magicStatus';
-import { ECHO_FITS, SIGNATURE_TINTS, createDefaultGlyphBalance, isGlyphId, type GlyphBalance, type GlyphId } from '../content/glyphs';
-import { TILE_SIZE } from '../config/platform';
+import { createDefaultGlyphBalance, isGlyphId, type GlyphBalance, type GlyphId } from '../content/glyphs';
+import type { RuneId } from '../content/runes';
+import { grantRuneXp } from './runes';
 import type { EditableAreaSpellBalance, EditableSpellBalance, GameState, SpellMasteryState } from './state';
 
 /**
@@ -109,11 +110,17 @@ export function grantSpellXp(state: GameState, spell: string, amount: number): n
   return level;
 }
 
+/** XP from using a spell: the spell itself, the magic bar, and the runes the cast carried (runes.ts). */
+export function grantCastXp(state: GameState, spell: string, amount: number, runes: readonly RuneId[]): number {
+  grantRuneXp(state, amount, runes);
+  return grantSpellXp(state, spell, amount);
+}
+
 /** A damage spell took `damage` HP off a real enemy: XP for the HP, and a bonus when it fell. */
-export function recordSpellDamage(state: GameState, spell: string, damage: number, defeated: boolean): number {
+export function recordSpellDamage(state: GameState, spell: string, damage: number, defeated: boolean, runes: readonly RuneId[] = []): number {
   if (damage <= 0) return 0;
   const numbers = spellLevelBalance(state);
-  return grantSpellXp(state, spell, Math.floor(damage * numbers.xpPerDamageBps / BPS) + (defeated ? numbers.xpPerDefeat : 0));
+  return grantCastXp(state, spell, Math.floor(damage * numbers.xpPerDamageBps / BPS) + (defeated ? numbers.xpPerDefeat : 0), runes);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -140,9 +147,8 @@ export function combinedPathMods(state: GameState, spell: MasterySpellId): Combi
     meteorCount: 1, healPerHit: 0, healOnCast: 0,
   };
   for (const { mods } of chosenPaths(state, spell)) mergeMods(combined, mods);
-  // Reach glyph (or Storm's echo of it): the one glyph that is only a number.
-  const reach = glyphPower(state, spell, 'reach');
-  if (reach) combined.rangeBps = scale(combined.rangeBps, reach === 'full' ? glyphBalance(state).reach.rangeBps : glyphBalance(state).reach.echoRangeBps);
+  // Reach glyph: the one glyph that is only a number.
+  if (hasGlyph(state, spell, 'reach')) combined.rangeBps = scale(combined.rangeBps, glyphBalance(state).reach.rangeBps);
   return combined;
 }
 
@@ -187,7 +193,7 @@ function applyArea(base: EditableAreaSpellBalance, mods: CombinedMods): Editable
 
 /** Whether any spell has a path picked; with none, every balance passes through untouched. */
 function anyPathChosen(state: GameState): boolean {
-  for (const id of MASTERY_SPELL_IDS) if (spellMastery(state, id).paths.length || glyphPower(state, id, 'reach')) return true;
+  for (const id of MASTERY_SPELL_IDS) if (spellMastery(state, id).paths.length || hasGlyph(state, id, 'reach')) return true;
   return false;
 }
 
@@ -242,7 +248,7 @@ function foldPaths(state: GameState, raw: EditableSpellBalance): EditableSpellBa
 
 /** Bolt's published balance with its paths folded in. */
 export function applyBoltPaths(state: GameState, raw: BoltBalance): BoltBalance {
-  if (!spellMastery(state, 'lightning').paths.length && !glyphPower(state, 'lightning', 'reach')) return raw;
+  if (!spellMastery(state, 'lightning').paths.length && !hasGlyph(state, 'lightning', 'reach')) return raw;
   const mods = combinedPathMods(state, 'lightning');
   const value: BoltBalance = {
     ...raw,
@@ -270,7 +276,7 @@ export function shieldHealOnCast(state: GameState): number {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Glyphs and signatures (Phase 3b)                                            */
+/* Glyphs (Phase 3b)                                                           */
 /* -------------------------------------------------------------------------- */
 
 /** Glyphs act from the spell's modifier slots (spell-modifiers-plan.md); only slots its level has opened count. */
@@ -280,43 +286,19 @@ export function spellGlyphs(state: GameState, spell: MasterySpellId): readonly G
 export function hasGlyph(state: GameState, spell: string, glyph: GlyphId): boolean {
   return isMasterySpell(spell) && spellGlyphs(state, spell).includes(glyph);
 }
-/**
- * How strongly a glyph acts on a spell: 'full' when socketed, 'echo' when the
- * spell's signature colour carries it (and the echo can act on that spell),
- * null otherwise. A socketed glyph replaces its echo.
- */
 /** Live glyph numbers and costs (Admin → Global Values → Glyphs). */
 export function glyphBalance(state: GameState): GlyphBalance {
   return state.gameBalance.glyphs ?? createDefaultGlyphBalance();
 }
-export function glyphPower(state: GameState, spell: string, glyph: GlyphId): 'full' | 'echo' | null {
-  if (hasGlyph(state, spell, glyph)) return 'full';
-  if (!isMasterySpell(spell)) return null;
-  const tint = spellMastery(state, spell).tint;
-  return tint && SIGNATURE_TINTS[tint].echo === glyph && ECHO_FITS[glyph].includes(spell) ? 'echo' : null;
-}
-/** Quiet: whether a hit on this creature leaves it calm (always with the glyph, only far away with Frost's echo). */
-export function leavesCreatureCalm(state: GameState, spell: string, creature: { x: number; y: number }): boolean {
-  const power = glyphPower(state, spell, 'quiet');
-  if (power !== 'echo') return power === 'full';
-  const dx = creature.x - state.player.x, dy = creature.y - state.player.y, reach = glyphBalance(state).quiet.echoMinTiles * TILE_SIZE;
-  return dx * dx + dy * dy > reach * reach;
-}
-/** The spell's colour: its signature tint, or the colour it ships with. */
-export function spellTint(state: GameState, spell: MasterySpellId, shipped: number): number {
-  const tint = spellMastery(state, spell).tint;
-  return tint ? SIGNATURE_TINTS[tint].color : shipped;
-}
-/** The player's name for a spell, or null when they kept the book name. */
-export function spellCustomName(state: GameState, spell: string): string | null {
-  return isMasterySpell(spell) ? spellMastery(state, spell).name ?? null : null;
+/** Quiet: whether the spell's hits leave wild creatures calm. */
+export function leavesCreatureCalm(state: GameState, spell: string): boolean {
+  return hasGlyph(state, spell, 'quiet');
 }
 
 /** Siphon glyph: mana back for a defeat, never past max MP. */
 export function siphonMana(state: GameState, spell: string): void {
-  const power = glyphPower(state, spell, 'siphon');
-  if (!power || state.pendingRespawn) return;
-  state.player.mana = Math.min(state.player.maxMana, state.player.mana + (power === 'full' ? glyphBalance(state).siphon.manaPerDefeat : glyphBalance(state).siphon.echoManaPerDefeat));
+  if (!hasGlyph(state, spell, 'siphon') || state.pendingRespawn) return;
+  state.player.mana = Math.min(state.player.maxMana, state.player.mana + glyphBalance(state).siphon.manaPerDefeat);
 }
 
 /** Heal the caster, never past max HP. */

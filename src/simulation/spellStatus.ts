@@ -64,7 +64,8 @@ export interface PendingSpellImpact {
  */
 export interface SpellDeferredCast {
   id: number;
-  from: 'echo' | 'carry';
+  /** `double`: a Double Shot, fired from where the player stands when it is due. */
+  from: 'echo' | 'carry' | 'double';
   spell: import('./spellPacket').PacketSpell;
   /** A Fireball's hit, snapshot from the MP it was paid with. */
   hp?: number;
@@ -79,6 +80,10 @@ export interface SpellDeferredCast {
   skip?: string[];
   /** The combo it was cast with, so changing slots never changes a cast already paid for; absent on older saves. */
   combo?: string;
+  /** Double Shot: the runes the first shot had, its share of the damage, and what it was locked on. */
+  runes?: Array<{ id: import('../content/runes').RuneId; level: number }>;
+  damageBps?: number;
+  lock?: { kind: string; id: string };
 }
 
 /** A spell laid as a trap (Mine): armed after `armTick`, gone at `untilTick`. */

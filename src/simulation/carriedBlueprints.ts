@@ -14,6 +14,8 @@ import { glyphForRecipe, isGlyphRecipeId } from '../content/glyphs';
 import { isModifierPageId, modifierForPage } from '../content/modifierPages';
 import { modifierDefinition } from '../content/spellModifiers';
 import { learnModifier } from './spellModifierSlots';
+import { grantRuneXp } from './runes';
+import { OLD_MODIFIERS_ENABLED } from '../content/runes';
 import { magicAbility, spellTaught, unlockMagic } from './magicStatus';
 import { createRng } from './rng';
 import {
@@ -89,6 +91,9 @@ export function registerBlockedReason(state: GameState, instanceId: string): str
   return null;
 }
 
+/** Magic bar XP for filing an old rune page or glyph recipe. */
+const OLD_PAGE_RUNE_XP = 100;
+
 /**
  * File one carried blueprint at a workbench. This is the only way a
  * supplementary blueprint becomes permanent, and it is one-way: once filed,
@@ -106,8 +111,8 @@ export function registerCarriedBlueprint(state: GameState, instanceId: string): 
   const name = carried.blueprintId.replace(/-/g, ' ');
   if (isSpellScrollId(carried.blueprintId)) {
     const taught = SCROLL_SPELL[carried.blueprintId];
-    // Chain Lightning's scroll teaches Bolt's Chain and Storm modifiers (spell-modifiers-plan.md).
-    const spell = taught === 'chain-lightning' ? 'Chain and Storm for Bolt' : magicAbility(taught).label;
+    // Chain Lightning's scroll teaches the Ricochet rune (runes.ts).
+    const spell = taught === 'chain-lightning' ? 'the Ricochet rune' : magicAbility(taught).label;
     if (knowsBlueprint(state, carried.blueprintId) && spellTaught(state, taught)) return { ok: true, message: `Filed a duplicate ${name} — you already know ${spell}` };
     learnBlueprint(state, carried.blueprintId);
     unlockMagic(state, taught);
@@ -116,6 +121,12 @@ export function registerCarriedBlueprint(state: GameState, instanceId: string): 
   // Glyph recipes and modifier pages teach a modifier for good (spell-modifiers-plan.md).
   const modifier = isGlyphRecipeId(carried.blueprintId) ? glyphForRecipe(carried.blueprintId)
     : isModifierPageId(carried.blueprintId) ? modifierForPage(carried.blueprintId) : null;
+  if (modifier && !OLD_MODIFIERS_ENABLED) {
+    // Paper found before runes replaced modifiers still pays: it feeds the magic bar.
+    learnBlueprint(state, carried.blueprintId);
+    grantRuneXp(state, OLD_PAGE_RUNE_XP, []);
+    return { ok: true, message: `Studied the ${name} · +${OLD_PAGE_RUNE_XP} XP toward your next rune` };
+  }
   if (modifier) {
     learnBlueprint(state, carried.blueprintId);
     const label = modifierDefinition(modifier).label;

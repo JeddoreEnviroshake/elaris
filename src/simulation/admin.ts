@@ -19,7 +19,9 @@ import { MASTERWORKS, MASTERWORK_IDS } from '../content/masterworks';
 import { MAX_WAND_CHARGES, WAND_BALANCE_KEYS, WAND_CHARGE_KEYS } from '../content/wands';
 import { SPELL_LEVEL_BALANCE_KEYS } from '../content/spellLevels';
 import { CORE_MODIFIERS, CORE_MODIFIER_IDS, MODIFIER_NUMBERS, MODIFIER_POSITIVE_KEYS } from '../content/spellModifiers';
-import { MAGIC_ABILITY_IDS, MAGIC_LOADOUT_SLOTS, type MagicAbility } from './magicStatus';
+import { MAGIC_ABILITY_IDS, type MagicAbility } from './magicStatus';
+import { dropSpellFromSlots, fillEmptySlot } from './runes';
+import { RUNES, RUNE_IDS, RUNE_NUMBERS } from '../content/runes';
 import type { GameBalanceState, GameState, InventoryState, PlayerState, WildCreatureState } from './state';
 
 export interface AdminDraft {
@@ -77,10 +79,8 @@ function commitLocalAdminUpdate(state: GameState, draft: AdminDraft): void {
   state.unlockedItemIds = [...new Set(draft.unlockedItemIds)].sort();
   const granted = (draft.unlockedMagic ?? state.unlockedMagic).filter(id => !state.unlockedMagic.includes(id));
   state.unlockedMagic = MAGIC_ABILITY_IDS.filter(id => (draft.unlockedMagic ?? state.unlockedMagic).includes(id));
-  state.equippedMagic = state.equippedMagic.filter(id => state.unlockedMagic.includes(id));
-  for (const id of MAGIC_ABILITY_IDS) {
-    if (granted.includes(id) && state.equippedMagic.length < MAGIC_LOADOUT_SLOTS) state.equippedMagic.push(id);
-  }
+  dropSpellFromSlots(state, spell => state.unlockedMagic.includes(spell));
+  for (const id of MAGIC_ABILITY_IDS) if (granted.includes(id) && id !== 'chain-lightning') fillEmptySlot(state, id);
 }
 
 function commitGameBalance(state: GameState, balance: GameBalanceState): void {
@@ -259,6 +259,8 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
   if (masterworkError) return masterworkError;
   const modifierError = validateModifierBalance(balance.modifiers);
   if (modifierError) return modifierError;
+  const runeError = validateRuneBalance(balance.runes);
+  if (runeError) return runeError;
   if (!positiveInteger(balance.hands.actionTicks)) return 'Bare Hands action ticks must be positive';
   if (!positiveInteger(balance.hands.rangePx)) return 'Bare Hands range must be a positive whole number of pixels';
   for (const kind of RESOURCE_NODE_KINDS) {
@@ -552,6 +554,18 @@ function validateEquipmentBalance(equipment: GameBalanceState['equipment'] | und
   return null;
 }
 
+/** Rune numbers: whole and never negative; 0 switches that part of a rune off. */
+function validateRuneBalance(runes: GameBalanceState['runes'] | undefined): string | null {
+  if (!runes) return 'Rune values are missing';
+  for (const id of RUNE_IDS) {
+    const tuning = runes[id] as Record<string, number> | undefined;
+    for (const key of Object.keys(RUNE_NUMBERS[id])) {
+      if (!tuning || !nonNegativeInteger(tuning[key]!)) return `${RUNES[id].label} rune ${key} must be a non-negative whole number`;
+    }
+  }
+  return null;
+}
+
 /** Spell modifier numbers: whole numbers, and the ones a modifier needs to act stay above 0. */
 function validateModifierBalance(modifiers: GameBalanceState['modifiers'] | undefined): string | null {
   if (!modifiers) return 'Modifier values are missing';
@@ -596,12 +610,10 @@ function validateGlyphBalance(glyphs: GameBalanceState['glyphs'] | undefined): s
     }
   }
   const numbers: [string, number, boolean][] = [
-    ['Siphon MP per defeat', glyphs.siphon.manaPerDefeat, false], ['Siphon echo MP per defeat', glyphs.siphon.echoManaPerDefeat, false],
+    ['Siphon MP per defeat', glyphs.siphon.manaPerDefeat, false],
     ['Ward shield ticks', glyphs.ward.shieldTicks, true], ['Ward rearm ticks', glyphs.ward.rearmTicks, false],
-    ['Ward echo shield ticks', glyphs.ward.echoShieldTicks, true], ['Ward echo rearm ticks', glyphs.ward.echoRearmTicks, false],
-    ['Blood HP per MP', glyphs.blood.hpPerMp, false], ['Blood echo HP per MP', glyphs.blood.echoHpPerMp, false],
-    ['Blood echo most MP covered', glyphs.blood.echoMaxMp, false], ['Quiet echo distance', glyphs.quiet.echoMinTiles, false],
-    ['Reach range', glyphs.reach.rangeBps, true], ['Reach echo range', glyphs.reach.echoRangeBps, true],
+    ['Blood HP per MP', glyphs.blood.hpPerMp, false],
+    ['Reach range', glyphs.reach.rangeBps, true],
   ];
   for (const [label, value, positive] of numbers) {
     if (positive ? !positiveInteger(value) : !nonNegativeInteger(value)) return `${label} must be a ${positive ? 'positive' : 'non-negative'} whole number`;

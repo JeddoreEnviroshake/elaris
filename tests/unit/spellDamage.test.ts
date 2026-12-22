@@ -47,7 +47,7 @@ describe('flat MP', () => {
   it('every modifier leaves the MP of every spell it fits alone', () => {
     const state = world();
     for (const spell of ['lightning', 'flame-nova', 'meteor'] as const) unlockMagic(state, spell);
-    state.equippedMagic = ['lightning', 'flame-nova', 'meteor'];
+    state.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'flame-nova', runes: [] }, { spell: 'meteor', runes: [] }, null];
     expect(nextCarriedSpell(state, 'lightning')).toBe('flame-nova');
     for (const id of CORE_MODIFIER_IDS) for (const spell of CORE_MODIFIERS[id].fits) {
       const core = buildSpellPacket(state, spell as PacketSpell);
@@ -85,7 +85,7 @@ describe('Carry', () => {
       const state = world();
       if (trap) equip(state, 'flame-nova', 'frost', 'mine'); else equip(state, 'flame-nova', 'frost');
       equip(state, 'lightning', 'carry');
-      state.equippedMagic = ['lightning', 'flame-nova'];
+      state.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'flame-nova', runes: [] }, null, null];
       // Past the Bolt's reach, so only the carried Nova touches it.
       state.raiders.push(drifter('r', 600 + TILE_SIZE * 3 + 8));
       const nova = areaSpellDamage(state, areaSpellDefinition(state, 'flame-nova'));
@@ -98,9 +98,9 @@ describe('Carry', () => {
   it('never carries a Fireball', () => {
     const state = world();
     for (const spell of ['lightning', 'fireball', 'meteor'] as const) unlockMagic(state, spell);
-    state.equippedMagic = ['lightning', 'fireball', 'meteor'];
+    state.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'fireball', runes: [] }, { spell: 'meteor', runes: [] }, null];
     expect(nextCarriedSpell(state, 'lightning')).toBe('meteor');
-    state.equippedMagic = ['lightning', 'fireball'];
+    state.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'fireball', runes: [] }, null, null];
     expect(nextCarriedSpell(state, 'lightning')).toBeNull();
   });
 });

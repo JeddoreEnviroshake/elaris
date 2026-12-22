@@ -28,7 +28,7 @@ export const SPELL_TEACHERS: readonly SpellTeacher[] = [
   },
   {
     npcId: 'vaela-lector', spell: 'chain-lightning',
-    line: 'Vaela turns a page on her floating lectern and a spark leaps from it to you, then to the lamp, then back. “Put these in your Bolt and it jumps from one target to the next. Use it on groups.”',
+    line: 'Vaela turns a page on her floating lectern and a spark leaps from it to you, then to the lamp, then back. “Put this rune in your Bolt and it jumps from one target to the next. Use it on groups.”',
     // Vaela only arrives once her Sylvaren lyceum stands, so meeting her is the questline's end.
     ready: () => true,
   },
@@ -46,6 +46,6 @@ export function teachableSpell(state: GameState, npcId: NpcId): SpellTeacher | n
 export function teachSpellOnMeeting(state: GameState, npcId: NpcId): { line: string; spell: string } | null {
   const teacher = teachableSpell(state, npcId);
   if (!teacher || !unlockMagic(state, teacher.spell)) return null;
-  // Chain Lightning is taught as Bolt's Chain and Storm modifiers (spell-modifiers-plan.md).
-  return { line: teacher.line, spell: teacher.spell === 'chain-lightning' ? 'Chain and Storm for Bolt' : magicAbility(teacher.spell).label };
+  // Chain Lightning is taught as the Ricochet rune (runes.ts).
+  return { line: teacher.line, spell: teacher.spell === 'chain-lightning' ? 'the Ricochet rune' : magicAbility(teacher.spell).label };
 }

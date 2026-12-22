@@ -54,7 +54,7 @@ describe('Admin Give', () => {
     expect(adminHeld(state, level)).toBe(1);
     applyAdminGrant(state, nova, 1, 'take');
     expect(state.unlockedMagic).not.toContain('flame-nova');
-    expect(state.equippedMagic).not.toContain('flame-nova');
+    expect(state.magicSlots.some(slot => slot?.spell === 'flame-nova')).toBe(false);
 
     applyAdminGrant(state, { kind: 'spell', id: 'lightning' });
     const fork: AdminGrant = { kind: 'modifier', id: 'fork' };

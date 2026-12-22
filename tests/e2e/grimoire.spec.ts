@@ -1,7 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openApp, waitForDebugHandles } from './app';
 import { openAdmin, openMenuTab } from './menu';
+import { OLD_MODIFIERS_ENABLED } from '../../src/content/runes';
 import type { GameState } from '../../src/simulation/state';
+
+const RETIRED = 'Grimoire, Masterworks and wands are switched off while Runes replace them (runes-plan.md)';
 
 /**
  * Finding combos (spell-modifiers-plan.md, Phase 6): the Grimoire tab, finding
@@ -34,7 +37,7 @@ async function start(page: Page): Promise<string[]> {
     s.player.mana = 60; s.player.maxMana = 60;
     s.actionCooldownUntilTick = 0; s.equippedToolId = null;
     s.unlockedMagic = ['lightning', 'meteor'];
-    s.equippedMagic = ['lightning', 'meteor'];
+    s.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'meteor', runes: [] }, null, null];
     s.selectedMagic = 'lightning';
     s.wildCreatures = []; s.raiders = [];
     s.spellMastery = { lightning: { xp: 300, paths: [], modifiers: ['chain', 'storm'] } };
@@ -44,6 +47,7 @@ async function start(page: Page): Promise<string[]> {
 }
 
 test('casting a hidden combo finds its Masterwork, and the Grimoire puts a combo back with Use', async ({ page }) => {
+  test.skip(!OLD_MODIFIERS_ENABLED, RETIRED);
   const errors = await start(page);
   await openMenuTab(page, 'Grimoire');
   const book = page.locator('[data-menu-view="grimoire"]');
@@ -88,6 +92,7 @@ test('casting a hidden combo finds its Masterwork, and the Grimoire puts a combo
 });
 
 test('a wand is drawn with X, casts modifiers the player has not learned, and crumbles', async ({ page }) => {
+  test.skip(!OLD_MODIFIERS_ENABLED, RETIRED);
   const errors = await start(page);
   await page.locator('[data-hotbar-page-toggle]').click();
   const rune = page.locator('[data-wand-rune]');
@@ -126,6 +131,7 @@ test('a wand is drawn with X, casts modifiers the player has not learned, and cr
 });
 
 test('the wand rune fits a phone, held sideways too', async ({ page }) => {
+  test.skip(!OLD_MODIFIERS_ENABLED, RETIRED);
   const errors = await start(page);
   await seed(page, (s) => { s.wands = [{ id: 'wand-1', spell: 'meteor', modifiers: ['stun', 'frost'], charges: 8 }]; s.wandsFound = 1; });
   for (const size of [{ width: 390, height: 844 }, { width: 667, height: 375 }]) {
@@ -141,11 +147,12 @@ test('the wand rune fits a phone, held sideways too', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('Admin tunes Masterworks, wands and spell levels', async ({ page }) => {
+test('Admin tunes runes and spell levels, and hides the retired sections', async ({ page }) => {
   const errors = await start(page);
   await openAdmin(page, 'Balance', 'Spells & magic');
-  await expect(page.locator('[data-admin-masterworks]')).toContainText('Tempest · Extra jumps');
-  await expect(page.locator('[data-admin-wands]')).toContainText('Strongbox chance (%)');
+  await expect(page.locator('[data-admin-masterworks]')).toHaveCount(0);
+  await expect(page.locator('[data-admin-wands]')).toHaveCount(0);
+  await expect(page.locator('[data-admin-rune]')).toHaveCount(11);
   await expect(page.locator('[data-admin-spell-levels]')).toContainText('Base damage per level (%)');
   expect(errors).toEqual([]);
 });

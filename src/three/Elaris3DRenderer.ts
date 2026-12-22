@@ -185,7 +185,6 @@ import { activeStormStrikes, stormImpactRadiusPx } from '../simulation/arcaneSto
 import { pendingSpellImpacts } from '../simulation/spellStatus';
 import { takeSpellVisuals } from '../simulation/spellAreas';
 import { CAST_COLORS, SPELL_COLORS } from '../content/spells';
-import { spellTint } from '../simulation/spellMastery';
 import type { SpellElement } from '../simulation/spellPacket';
 
 /** An element modifier recolours the spell it is slotted in (spell-modifiers-plan.md). */
@@ -193,7 +192,7 @@ const NATURAL_ELEMENT: Readonly<Record<string, SpellElement>> = { lightning: 'ar
 const ELEMENT_COLORS: Readonly<Record<Exclude<SpellElement, 'arcane'>, number>> = {
   fire: 0xff8a3d, frost: 0x9fe3ff, storm: 0x6ff3dc, earth: 0xc9a36b, water: 0x3d8bff, air: 0xe6fbff,
 };
-/** The colours Bolt, Fireball, Shield and Levitation ship with; a signature colour replaces them. */
+/** The colours Bolt, Fireball, Shield and Levitation ship with. */
 const { lightning: BOLT_COLOR, fireball: FIREBALL_COLOR, shield: SHIELD_COLOR, levitation: LEVITATION_COLOR } = CAST_COLORS;
 import { workerCreaturePlacements, workerCreaturePose } from '../presentation/workerCreatures';
 import { easeFollowerToward, followerCreaturePlacements, followerAssistanceLift, followerRadiusTiles, type GatherAssistancePresentation } from '../presentation/followerCreatures';
@@ -4241,7 +4240,7 @@ export class Elaris3DRenderer {
     for (const impact of impacts) {
       let visual = this.spellImpactVisuals.get(impact.id);
       if (!visual) {
-        const color = impact.payload?.masterwork ? MASTERWORKS[impact.payload.masterwork].color : spellTint(this.state, impact.spell, SPELL_COLORS[impact.spell as keyof typeof SPELL_COLORS] ?? 0xffd27a);
+        const color = impact.payload?.masterwork ? MASTERWORKS[impact.payload.masterwork].color : SPELL_COLORS[impact.spell as keyof typeof SPELL_COLORS] ?? 0xffd27a;
         visual = createArcaneStrikeVisual(impact.radiusPx / WORLD_UNIT_PX, false, { ring: color, countdown: 0xffd27a, column: color });
         const position = worldToThree(impact.x, impact.y);
         visual.root.position.set(position.x, 0, position.z);
@@ -4264,9 +4263,9 @@ export class Elaris3DRenderer {
       const own = CAST_COLORS[visual.spell];
       // A slotted element shows in its own colour; the spell's natural element keeps the spell's colour.
       const shipped = visual.element && visual.element !== 'arcane' && visual.element !== NATURAL_ELEMENT[visual.spell] ? ELEMENT_COLORS[visual.element] : own;
-      // Reactions (and a Steam cloud's pulses) wear the reaction's colour, never the caster's tint.
+      // Reactions (and a Steam cloud's pulses) wear the reaction's colour.
       const color = visual.reaction ? SPELL_REACTIONS[visual.reaction].color
-        : visual.masterwork ? MASTERWORKS[visual.masterwork].color : spellTint(this.state, visual.spell, shipped);
+        : visual.masterwork ? MASTERWORKS[visual.masterwork].color : shipped;
       const radius = visual.radiusPx / WORLD_UNIT_PX;
       if (visual.kind === 'reaction') {
         const center = at(visual.points[0]!, 0.9);
@@ -4677,7 +4676,7 @@ export class Elaris3DRenderer {
       for (const hit of contacts.hits) {
         if (!hit.projectileKind || hit.damage <= 0) continue;
         const fire = hit.projectileKind === 'fireball';
-        const color = hit.masterwork ? MASTERWORKS[hit.masterwork].color : spellTint(this.state, hit.projectileKind, fire ? FIREBALL_COLOR : BOLT_COLOR);
+        const color = hit.masterwork ? MASTERWORKS[hit.masterwork].color : fire ? FIREBALL_COLOR : BOLT_COLOR;
         const to = { x: hit.x / TILE_SIZE, y: .8, z: hit.y / TILE_SIZE };
         this.combatEffects.emit({ kind:'impact', at:time, duration:fire ? 380 : 245,
           from:this.playerRoot.position, to, color, critical:hit.killed || !!hit.countered });
@@ -4711,8 +4710,7 @@ export class Elaris3DRenderer {
       }
     }
     this.combatEffects.update(time,reduced,this.activeCamera(),flights,
-      flights.length ? spellTint(this.state,'fireball',FIREBALL_COLOR) : FIREBALL_COLOR,
-      flights.length ? spellTint(this.state,'lightning',BOLT_COLOR) : BOLT_COLOR);
+      FIREBALL_COLOR, BOLT_COLOR);
   }
 
   private updateParticles(deltaSeconds: number): void {
@@ -4894,11 +4892,11 @@ export class Elaris3DRenderer {
     this.magicShield.visible = magicShieldActive(this.state);
     this.levitationGlow.visible = levitating;
     if (this.levitationGlow.visible) {
-      (this.levitationGlow.material as THREE.MeshBasicMaterial).color.setHex(spellTint(this.state, 'levitation', LEVITATION_COLOR));
+      (this.levitationGlow.material as THREE.MeshBasicMaterial).color.setHex(LEVITATION_COLOR);
       this.levitationGlow.position.y = 0.04 + this.actorRoot.position.y;
     }
     if (this.magicShield.visible) {
-      (this.magicShield.material as THREE.MeshBasicMaterial).color.setHex(spellTint(this.state, 'shield', SHIELD_COLOR));
+      (this.magicShield.material as THREE.MeshBasicMaterial).color.setHex(SHIELD_COLOR);
       if (riding) {
         // Split the rider's rise between the centre and the vertical radius so
         // the shell clears both the mount's hooves and the rider's head.

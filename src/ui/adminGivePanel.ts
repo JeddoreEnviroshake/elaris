@@ -1,7 +1,7 @@
 import { BAG_ITEM_IDS, BAG_ITEM_LABELS, TOOL_DEFINITIONS } from '../config/balance';
 import { EQUIPMENT, EQUIPMENT_SLOT_LABELS } from '../content/equipment';
 import { isFishId } from '../content/fish';
-import { SPELL_MODIFIER_IDS, modifierDefinition } from '../content/spellModifiers';
+import { RUNES, RUNE_IDS } from '../content/runes';
 import { isMasterySpell } from '../content/spellPaths';
 import { TOWN_SUPPLY_IDS } from '../content/townSupplies';
 import type { AdminUpdateResult } from '../simulation/admin';
@@ -14,12 +14,12 @@ import { div, uiButton } from './controls';
 import { createUiIcon, type UiIconName } from './icons';
 import { RESOURCE_ART } from './resourceArt';
 
-type GiveCategory = 'materials' | 'supplies' | 'tools' | 'gear' | 'blueprints' | 'spells' | 'modifiers';
+type GiveCategory = 'materials' | 'supplies' | 'tools' | 'gear' | 'blueprints' | 'spells' | 'runes';
 type GiveFilter = 'all' | 'favourites' | GiveCategory;
 
 const CATEGORY_LABELS: Readonly<Record<GiveCategory, string>> = {
   materials: 'Materials', supplies: 'Food & supplies', tools: 'Tools', gear: 'Gear',
-  blueprints: 'Blueprints', spells: 'Spells', modifiers: 'Modifiers',
+  blueprints: 'Blueprints', spells: 'Spells', runes: 'Runes',
 };
 const CATEGORY_IDS = Object.keys(CATEGORY_LABELS) as GiveCategory[];
 
@@ -71,7 +71,7 @@ export const GIVE_ENTRIES: readonly GiveEntry[] = [
       words: `${id} blueprint recipe`, grant: { kind: 'blueprint', id },
     };
   }),
-  // Chain Lightning is retired as a spell: its Chain and Storm live under Modifiers.
+  // Chain Lightning is retired as a spell: it lives on as the Ricochet rune.
   ...MAGIC_ABILITIES.filter(spell => spell.id !== 'chain-lightning').flatMap((spell): GiveEntry[] => [
     {
       key: `spell:${spell.id}`, label: spell.label, category: 'spells', icon: 'staff',
@@ -82,10 +82,9 @@ export const GIVE_ENTRIES: readonly GiveEntry[] = [
       words: `${spell.id} ${spell.element} spell magic xp`, grant: { kind: 'spell-level' as const, id: spell.id },
     }] : []),
   ]),
-  { key: 'wand', label: 'Random wand', category: 'spells', icon: 'staff', words: 'wand magic loot', grant: { kind: 'wand' } },
-  ...SPELL_MODIFIER_IDS.map((id): GiveEntry => ({
-    key: `modifier:${id}`, label: modifierDefinition(id).label, category: 'modifiers', icon: 'mana',
-    words: `${id} ${modifierDefinition(id).group} spell modifier rune glyph`, grant: { kind: 'modifier', id },
+  ...RUNE_IDS.map((id): GiveEntry => ({
+    key: `rune:${id}`, label: `${RUNES[id].label} rune`, category: 'runes', icon: 'mana',
+    words: `${id} ${RUNES[id].tagline} spell magic level`, grant: { kind: 'rune', id },
   })),
 ];
 const ENTRY_BY_KEY = new Map(GIVE_ENTRIES.map(entry => [entry.key, entry]));
@@ -123,7 +122,7 @@ function writeKeys(key: string, ids: readonly string[]): void {
 function heldText(entry: GiveEntry, held: number): string {
   switch (entry.grant.kind) {
     case 'blueprint': case 'spell': case 'modifier': return held ? 'Known' : 'Not known';
-    case 'spell-level': return held ? `Level ${held}` : 'Not known';
+    case 'spell-level': case 'rune': return held ? `Level ${held}` : 'Not known';
     default: return `Have ${held.toLocaleString('en-US')}`;
   }
 }

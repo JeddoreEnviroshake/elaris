@@ -6,7 +6,7 @@ import { FIXED_STEP_MS, TILE_SIZE } from '../../src/config/platform';
 import { enterWorldArea } from '../../src/simulation/areas';
 import { autoTargetArrowAim, fireDirectionalArrow } from '../../src/simulation/playerArrows';
 import { castSelectedMagic } from '../../src/simulation/magicAbilities';
-import { isMagicUnlocked, magicForRuneKey, selectedMagic, selectMagic, unlockMagic } from '../../src/simulation/magicStatus';
+import { isMagicUnlocked, selectedMagic, selectMagic, selectMagicSlot, unlockMagic } from '../../src/simulation/magicStatus';
 import {
   activeTemple, enterTemple, inTempleSanctuary, nearbyTempleInteraction, performLyraTempleAction,
   performTempleInteraction, templeAimAssist, templeTileBlocked, templeTileBridged, MAGIC_FADE_NOTICE,
@@ -148,7 +148,7 @@ describe('spell locking', () => {
     const aim = { x: 1, y: 0 };
     const mana = state.player.mana;
     expect(castSelectedMagic(state, aim).ok).toBe(false);
-    expect(magicForRuneKey(state, 0)).toBeNull();
+    expect(state.magicSlots[0]).toBeNull();
     const controller = new NpcDialogueController();
     controller.start(state, 'selene-arcanist');
     expect(state.unlockedMagic).toEqual([]);
@@ -193,10 +193,10 @@ describe('spell locking', () => {
   it('keys 6–9 count unlocked runes only, so locked runes are skipped', () => {
     const state = createInitialState(5);
     unlockMagic(state, 'lightning');
-    expect([0, 1, 2, 3].map(key => magicForRuneKey(state, key))).toEqual(['lightning', null, null, null]);
+    expect(state.magicSlots.map(slot => slot?.spell ?? null)).toEqual(['lightning', null, null, null]);
     unlockMagic(state, 'fireball'); unlockMagic(state, 'fireball');
     expect(state.unlockedMagic).toEqual(['lightning', 'fireball']);
-    expect(magicForRuneKey(state, 1)).toBe('fireball');
+    expect(state.magicSlots[1]?.spell).toBe('fireball');
     unlockMagic(state, 'levitation');
     expect(state.unlockedMagic).toEqual(['lightning', 'levitation', 'fireball']);
   });
@@ -205,7 +205,7 @@ describe('spell locking', () => {
     const state = createInitialState(5);
     unlockMagic(state, 'lightning');
     const hotbar = new Hotbar(document.body, state, {
-      onEquipTool: () => {}, onEquipBareHands: () => {}, onSelectMagic: ability => { selectMagic(state, ability); },
+      onEquipTool: () => {}, onEquipBareHands: () => {}, onSelectMagic: slot => { selectMagicSlot(state, slot); },
     });
     expect(document.querySelector('[data-magic-rune="fireball"]')).toBeNull();
     const second = document.querySelector<HTMLButtonElement>('[data-rune-slot="1"]')!;

@@ -1,3 +1,4 @@
+import { runeChoices } from '../../src/simulation/runes';
 import { describe, expect, it } from 'vitest';
 import { TILE_SIZE } from '../../src/config/platform';
 import { APP_VERSION, CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
@@ -55,14 +56,14 @@ describe('modifier content', () => {
     expect(MODIFIER_PAGE_IDS).toHaveLength(19);
   });
 
-  it('filing a page teaches its modifier once', () => {
+  it('filing an old page feeds the magic bar', () => {
     const state = world();
     state.buildings.push({ id: 'bench', definitionId: 'workbench', tileX: Math.floor(600 / TILE_SIZE), tileY: Math.floor(600 / TILE_SIZE) });
     const first = tryCarryBlueprint(state, 'fork-rune')!;
-    expect(registerCarriedBlueprint(state, first.instanceId).message).toContain('Learned Fork');
-    expect(state.learnedModifiers).toEqual(['fork']);
-    const second = tryCarryBlueprint(state, 'fork-rune');
-    if (second) expect(registerCarriedBlueprint(state, second.instanceId).message).toContain('duplicate');
+    expect(registerCarriedBlueprint(state, first.instanceId).message).toContain('+100 XP');
+    expect(state.runeBook.xp).toBe(100);
+    // It teaches nothing, so another one is still worth filing.
+    expect(registerCarriedBlueprint(state, tryCarryBlueprint(state, 'fork-rune')!.instanceId).message).toContain('+100 XP');
   });
 });
 
@@ -203,7 +204,7 @@ describe('save 150 migration', () => {
     return { meta: { saveVersion: 149, worldGenVersion: WORLD_GEN_VERSION, contentVersion: 119, appVersion: APP_VERSION, savedAt: 0 }, state };
   }
 
-  it('turns paths into modifiers or refunds, glyphs into learned modifiers, and Chain Lightning into Bolt', () => {
+  it('turns paths into modifiers or refunds, glyphs into learned modifiers, Chain Lightning into Bolt, then all of them into runes', () => {
     const state = world() as unknown as Record<string, unknown>;
     delete state['learnedModifiers'];
     delete (state['gameBalance'] as Record<string, unknown>)['modifiers'];
@@ -224,11 +225,15 @@ describe('save 150 migration', () => {
     // Modifier numbers join Global Values at the shipped values.
     expect(migrated.gameBalance.modifiers.fork.count).toBe(MODIFIER_NUMBERS.fork.count);
     expect(migrated.unlockedMagic).toEqual(['lightning', 'fireball', 'flame-nova']);
-    expect(migrated.equippedMagic).toEqual(['lightning', 'flame-nova']);
-    expect(migrated.learnedModifiers).toEqual(['chain', 'stun', 'storm', 'siphon', 'ward', 'quiet', 'reach']);
-    expect(migrated.spellMastery.lightning).toEqual({ xp: 1_800, paths: [], modifiers: ['chain', 'storm', 'stun'] });
+    expect(migrated.magicSlots).toEqual([{ spell: 'lightning', runes: ['ricochet', 'stun'] }, { spell: 'flame-nova', runes: [] }, null, null]);
+    expect(migrated.learnedModifiers).toEqual([]);
+    // Chain, Stun, Siphon and Reach live on as runes; Storm, Ward and Quiet become free choices.
+    expect(migrated.runeBook.learned).toEqual({ ricochet: 200, stun: 200, leech: 200, range: 200 });
+    expect(migrated.runeBook.chosen).toBe(4);
+    expect(runeChoices(migrated)).toBeGreaterThanOrEqual(3);
+    expect(migrated.spellMastery.lightning).toEqual({ xp: 1_800, paths: [] });
     expect(migrated.spellMastery['chain-lightning']).toBeUndefined();
-    expect(migrated.spellMastery.fireball).toEqual({ xp: 1_800, paths: [], modifiers: ['reach', 'siphon'] });
+    expect(migrated.spellMastery.fireball).toEqual({ xp: 1_800, paths: [] });
     expect(migrated.spellMastery['flame-nova']).toEqual({ xp: 1_800, paths: [] });
     expect(migrated.coins).toBe(5 + 3 * REATTUNE_COINS_PER_PATH);
     expect(migrated.glyphStash).toEqual({});

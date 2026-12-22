@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { installHudFocusGuard } from '../../src/ui/hudFocus';
 import { GameplayHud, type GameplayHudActions } from '../../src/ui/gameplayHud';
 import { createOrdinaryState as createInitialState } from './helpers/ordinaryWorld';
 import { InventoryPanel } from '../../src/ui/inventoryPanel';
@@ -895,6 +896,18 @@ describe('drag up from the action button to jump', () => {
     expect(onHeldLook).toHaveBeenCalledWith(-40, 30);
     magic.dispatchEvent(pointer('pointerup', 10, 130, 3));
     expect(hud.magicPressed).toBe(false);
+  });
+
+  it('the focus guard taking focus off the button does not end a held cast; leaving the window does', () => {
+    const { hud, magic } = setup();
+    const dispose = installHudFocusGuard();
+    magic.dispatchEvent(pointer('pointerdown', 50, 100, 3));
+    magic.focus();
+    expect(document.activeElement).not.toBe(magic);
+    expect(hud.magicPressed).toBe(true);
+    window.dispatchEvent(new Event('blur'));
+    expect(hud.magicPressed).toBe(false);
+    dispose();
   });
 
   it('has no dedicated Jump button', () => {

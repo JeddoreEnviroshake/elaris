@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../../src/simulation/state';
 import { castSelectedMagic } from '../../src/simulation/magicAbilities';
-import { advanceMagic, isLevitating, magicShieldActive, selectedMagic } from '../../src/simulation/magicStatus';
+import { advanceMagic, isLevitating, magicShieldActive, selectMagicSlot, selectedMagic } from '../../src/simulation/magicStatus';
 import { advancePlayerArrows, playerArrows } from '../../src/simulation/playerArrows';
 import { newWildCreature } from '../../src/simulation/worldGeneration';
 import { advanceWildCreatures } from '../../src/simulation/creatureCombat';
@@ -98,10 +98,10 @@ describe('selectable magic', () => {
   });
   it('selects runes without spending MP or replacing the equipped tool', () => {
     const state = world();
-    state.equippedMagic = ['lightning', 'levitation', 'fireball', 'shield'];
+    state.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'levitation', runes: [] }, { spell: 'fireball', runes: [] }, { spell: 'shield', runes: [] }];
     const hotbar = new Hotbar(document.body, state, {
       onEquipTool: () => {}, onEquipBareHands: () => {},
-      onSelectMagic: ability => { state.selectedMagic = ability; },
+      onSelectMagic: slot => { selectMagicSlot(state, slot); },
     });
     const rune = document.querySelector<HTMLButtonElement>('[data-magic-rune="fireball"]')!;
     rune.click();

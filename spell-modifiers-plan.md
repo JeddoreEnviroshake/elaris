@@ -1,5 +1,7 @@
 # Spell Cores and Modifiers Plan
 
+> Switched off 2026-12-21: players now use Spells and Runes (`runes-plan.md`). The engine and its tests stay in code.
+
 Status — 2026-12-15: agreed (see Decisions). **Phases 1–5 built locally**,
 practice dummies and Admin modifier sliders included (not deployed, not
 committed). All six phases are built; the next step is the user's play test.

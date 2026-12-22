@@ -6,9 +6,10 @@ import {
 import { castAreaSpell } from './spellAreas';
 import { castPacketSpell } from './spellTriggers';
 import { spendWandCharge } from './wands';
+import { castingRunes, runeCooldown } from './runes';
 import { packetManaCost } from './spellPacket';
 import { GALE, isAreaSpell } from '../content/spells';
-import { glyphBalance, glyphPower, grantSpellXp, healCaster, shieldHealOnCast, spellLevelBalance } from './spellMastery';
+import { glyphBalance, grantCastXp, hasGlyph, healCaster, shieldHealOnCast, spellLevelBalance } from './spellMastery';
 
 /** The MP one cast costs, for the spells Blood can pay for; null for the rest. */
 function castManaCost(state: GameState, ability: MagicAbility): number | null {
@@ -23,7 +24,7 @@ function castManaCost(state: GameState, ability: MagicAbility): number | null {
  * `lock` is the target a Bolt or Fireball curves toward, and the first arc of
  * Chain Lightning. Glyphs that act on the cast itself wrap it here: Blood pays
  * a shortfall in HP (refunded if the cast does not go off), Ward shields the
- * caster after a cast. A signature colour's echo does a smaller version.
+ * caster after a cast.
  */
 export function castSelectedMagic(state: GameState, aim: { x: number; y: number }, pitchDegrees = 0,
   lock?: { kind: string; id: string } | null): { ok: boolean; message: string } {
@@ -37,22 +38,17 @@ export function castSelectedMagic(state: GameState, aim: { x: number; y: number 
   }
   const ability = selectedMagic(state);
   let blood = { mana: 0, hp: 0 };
-  const bloodPower = glyphPower(state, ability, 'blood');
-  const cost = bloodPower ? castManaCost(state, ability) : null;
+  const cost = hasGlyph(state, ability, 'blood') ? castManaCost(state, ability) : null;
   if (cost !== null && state.player.mana < cost && isMagicUnlocked(state, ability)) {
-    const tuning = glyphBalance(state).blood;
-    const mana = cost - state.player.mana, hp = mana * (bloodPower === 'full' ? tuning.hpPerMp : tuning.echoHpPerMp);
-    const covered = bloodPower === 'full' || mana <= tuning.echoMaxMp;
-    if (covered && state.player.hp > hp) { blood = { mana, hp }; state.player.mana += mana; state.player.hp -= hp; }
+    const mana = cost - state.player.mana, hp = mana * glyphBalance(state).blood.hpPerMp;
+    if (state.player.hp > hp) { blood = { mana, hp }; state.player.mana += mana; state.player.hp -= hp; }
   }
   const result = castSpell(state, ability, aim, pitchDegrees, lock);
   if (!result.ok && blood.mana > 0) { state.player.mana -= blood.mana; state.player.hp += blood.hp; }
-  const ward = result.ok ? glyphPower(state, ability, 'ward') : null;
-  if (ward) {
+  if (result.ok && hasGlyph(state, ability, 'ward')) {
     const tuning = glyphBalance(state).ward;
-    const rearm = ward === 'full' ? tuning.rearmTicks : tuning.echoRearmTicks;
-    if (state.magicShieldUntilTick === undefined || state.tick >= state.magicShieldUntilTick + rearm) {
-      state.magicShieldUntilTick = state.tick + (ward === 'full' ? tuning.shieldTicks : tuning.echoShieldTicks);
+    if (state.magicShieldUntilTick === undefined || state.tick >= state.magicShieldUntilTick + tuning.rearmTicks) {
+      state.magicShieldUntilTick = state.tick + tuning.shieldTicks;
     }
   }
   return result.ok && blood.mana > 0 ? { ok: true, message: `${result.message} · paid ${blood.hp} HP` } : result;
@@ -80,10 +76,10 @@ function castSpell(state: GameState, ability: MagicAbility, aim: { x: number; y:
     state.magicShieldUntilTick = state.tick + spells.shield.durationTicks;
     healCaster(state, shieldHealOnCast(state));
     // Shield earns XP by being raised when it matters.
-    if (inCombat(state)) grantSpellXp(state, 'shield', spellLevelBalance(state).xpPerShield);
+    if (inCombat(state)) grantCastXp(state, 'shield', spellLevelBalance(state).xpPerShield, castingRunes(state, 'shield').map(rune => rune.id));
   }
   else state.levitationPaidUntilTick = state.tick + levitationPayment(state).ticks;
-  state.actionCooldownUntilTick = state.tick + (ability === 'shield' ? spells.shield.cooldownTicks : spells.levitation.cooldownTicks);
+  state.actionCooldownUntilTick = state.tick + runeCooldown(state, ability, ability === 'shield' ? spells.shield.cooldownTicks : spells.levitation.cooldownTicks);
   return { ok: true, message: ability === 'shield'
     ? `Shield active for ${Math.round(spells.shield.durationTicks / 60 * 10) / 10} seconds`
     : `Levitating · ${spells.levitation.manaPerSecond} MP/sec · cast again to land` };

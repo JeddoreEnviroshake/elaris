@@ -1,3 +1,5 @@
+import { buildStormGate, finishSkyStone } from './stormArchitecture';
+import { buildCathedralGate, glazeStone } from './cathedralArchitecture';
 import * as THREE from 'three';
 import { CraftGeometry } from './craftGeometry';
 import { Sculpt, type Point } from './characterSculpt';
@@ -57,6 +59,7 @@ export class TempleExterior {
   private readonly inlays = new Sculpt('compact');
   private readonly fog: THREE.Mesh;
   private readonly seal = new THREE.Group();
+  private rotor?: THREE.Mesh;
   private fireState = -1;
   constructor(readonly element: TempleElement) {
     this.root.name = `temple.exterior.${element}`;
@@ -71,17 +74,17 @@ export class TempleExterior {
     const meshes = craft.finish(this.root, `temple.${element}`);
     if (element === 'earth') weatherEarthGate(meshes[0]!);
     if (element === 'fire') finishFireGate(this.root);
+    if (element === 'water') glazeStone(meshes[0]!);
+    if (element === 'air') finishSkyStone(meshes[0]!);
     const inlay=this.inlays.finish(this.root,'temple.elemental-inlays',.8,TEMPLE_COLORS[element]);
     inlay.castShadow=false;
-    if (element === 'earth' || element === 'fire') {
-      const crystal = inlay.material as THREE.MeshStandardMaterial;
-      crystal.emissive.setHex(0xffffff);
-      crystal.emissiveIntensity = element === 'earth' ? .83 : 1.6;
-      crystal.onBeforeCompile = shader => {
-        shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
-          'totalEmissiveRadiance *= vColor.rgb;');
-      };
-    }
+    const crystal = inlay.material as THREE.MeshStandardMaterial;
+    crystal.emissive.setHex(0xffffff);
+    crystal.emissiveIntensity = element === 'earth' ? .83 : 1.6;
+    crystal.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
+        'totalEmissiveRadiance *= vColor.rgb;');
+    };
     // Large shells should not consume the sun's shadow atlas.
     for (const mesh of meshes) mesh.castShadow = false;
     this.fog = this.ambient.finish(this.root, 'temple.bounded-haze', 1);
@@ -106,6 +109,7 @@ export class TempleExterior {
   }
   update(seconds: number, reducedMotion: boolean): void {
     const t = reducedMotion ? 0 : seconds;
+    if (this.rotor) this.rotor.rotation.z = t*.36;
     this.fog.position.y = Math.sin(t * .38) * .12;
   }
   private portal(c: CraftGeometry): void {
@@ -128,7 +132,8 @@ export class TempleExterior {
     }
     if(this.element==='earth') carveEarthGate(c,this.inlays,z);
     else if(this.element==='fire') buildFireGate(c,this.inlays,z);
-    else this.inlays.add(new THREE.OctahedronGeometry(.7),TEMPLE_COLORS[this.element],[0,12,z],[1,1,.25]);
+    else if(this.element==='water') buildCathedralGate(c,this.inlays,z);
+    else this.rotor=buildStormGate(this.root,c,this.inlays,z);
     for(let i=0;i<(this.element==='water'?2:7);i++) c.box([0,.025,z+2+i*1.3],[6.2,.05,1.23],i%2?0x8b907a:0x777e6c);
     if(this.element==='fire') {
       this.seal.name='temple.cold-iron-seal'; this.seal.position.set(0,0,z+.5);
@@ -256,7 +261,7 @@ export class TempleExterior {
       0xa0bdb0,[0,.12,0],[1,1,1],[Math.PI/2,0,i]);
   }
   private air(c: CraftGeometry): void {
-    c.add(new THREE.CylinderGeometry(54,56,.1,32),0x707c78,[0,.01,0]);
+    c.add(new THREE.CylinderGeometry(54,56,.05,32),0x707c78,[0,.01,0]);
     for(let i=0;i<26;i++) {
       const a=i/26*Math.PI*2,r=53+Math.sin(i*3)*4;
       if(Math.abs(Math.cos(a)*r)<12 && Math.sin(a)>0)continue;

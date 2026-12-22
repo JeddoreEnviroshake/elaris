@@ -166,8 +166,8 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     appearance: { portraitInitials: 'L', primaryColor: '#536786', accentColor: '#b8a0ed', description: 'A young shopkeeper in blue robes, with ink-stained cuffs and a silver crystal brooch.' },
     interactionRadiusTiles: 2, idleBehavior: 'arcane-study', dialogueId: 'lyra-magic-shop',
     barks: { arrival: ['Mana potions on the shelf. The staff’s in the case.'], nearby: ['Selene sends her notes from Sylvaren.',
-      'Put Chain and Storm in one Bolt. Together they do more than either does alone.',
-      'Selene wrote that a Flame Nova with Frost and Linger freezes harder than it should.'], afterService: ['Practise that one before you need it.'] },
+      'Keep two Bolts on your bar. Give one Multishot for groups and the other Damage for the big ones.',
+      'Runes wake up when you cast. The more you use one, the stronger it gets.'], afterService: ['Practise that one before you need it.'] },
   },
   {
     id: 'selene-arcanist',
@@ -309,8 +309,8 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     appearance: { portraitInitials: 'V', primaryColor: '#5a3f7a', accentColor: '#e0c8ff', description: 'A tall lector in a violet mantle, reading two books at once on a floating lectern.' },
     interactionRadiusTiles: 2, idleBehavior: 'arcane-study', dialogueId: 'vaela-lyceum',
     barks: { arrival: ['Mana lessons. One point each, flat fee.'], nearby: ['Hold it longer this time.',
-      'Bury a Flame Nova with Mine and give it Linger. The lyceum lost a courtyard to that one.',
-      'A Fireball with Ricochet and Water bounces once more than the sums allow. We checked twice.'], afterService: ['Your mana pool’s bigger now. Try a costlier spell.'] },
+      'Put Gravity in a Meteor. It drags them all into the crater.',
+      'Flame Nova with Leech gives back some of what they took from you.'], afterService: ['Your mana pool’s bigger now. Try a costlier spell.'] },
   },
   {
     id: 'corvin-champion', name: 'Corvin', title: 'The Champion',

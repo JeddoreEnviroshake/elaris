@@ -134,16 +134,16 @@ describe('spell scrolls', () => {
 });
 
 describe('resident teachers', () => {
-  it('Kael teaches Flame Nova only once he is home; Vaela teaches Chain Lightning once', () => {
+  it('Kael teaches Flame Nova only once he is home; Vaela teaches Bolt and the Ricochet rune once', () => {
     const state = world();
     expect(teachableSpell(state, 'kael-arena-master')).toBeNull();
     state.restoration.residents.kael.step = residentChapter('kael').steps.length;
     expect(teachableSpell(state, 'kael-arena-master')?.spell).toBe('flame-nova');
-    // Chain Lightning is taught as Bolt with Chain and Storm (spell-modifiers-plan.md).
-    expect(teachSpellOnMeeting(state, 'vaela-lector')?.spell).toBe('Chain and Storm for Bolt');
+    // Chain Lightning is taught as the Ricochet rune (runes-plan.md).
+    expect(teachSpellOnMeeting(state, 'vaela-lector')?.spell).toBe('the Ricochet rune');
     expect(isMagicUnlocked(state, 'chain-lightning')).toBe(false);
     expect(isMagicUnlocked(state, 'lightning')).toBe(true);
-    expect(state.learnedModifiers).toEqual(['chain', 'storm']);
+    expect(state.runeBook.learned).toEqual({ ricochet: 0 });
     expect(teachSpellOnMeeting(state, 'vaela-lector')).toBeNull();
   });
 });

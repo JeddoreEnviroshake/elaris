@@ -43,7 +43,7 @@ describe('Admin Balance tab', { timeout: 60_000 }, () => {
     button('Spells & magic').click();
     expect(shown(section('spells'))).toBe(true);
     const headings = [...section('spells').querySelectorAll('[data-admin-heading]')].map(heading => heading.textContent);
-    expect(headings).toEqual(['Bolt', 'Spells', 'Spell Modifiers', 'Masterworks', 'Spell levels', 'Wands', 'Glyphs']);
+    expect(headings).toEqual(['Bolt', 'Spells', 'Spell levels', 'Runes']);
   });
 
   it('marks a change old → new, filters to changes, resets one, and reviews before publishing', async () => {

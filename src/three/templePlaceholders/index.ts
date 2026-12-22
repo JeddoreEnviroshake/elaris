@@ -1,3 +1,4 @@
+import { TICKS_PER_SECOND } from '../../config/balance';
 import { KingdomLighting } from '../kingdomLighting';
 import { finishFoundry } from '../forgeArchitecture';
 import { EarthInhabitants } from '../earthKeepers';
@@ -7,7 +8,7 @@ import { templeVentBlowing } from '../../simulation/temples';
 import type { TemplePartDefinition, TemplePartKind } from '../../content/templeParts';
 import type { GameState } from '../../simulation/state';
 import { TILE_SIZE } from '../../config/platform';
-import type { PartPlaceholder } from './shared';
+import { greyMaterial, type PartPlaceholder } from './shared';
 import { attunementShrinePlaceholder } from './attunementShrine';
 import { bramblePlaceholder } from './bramble';
 import { brazierPlaceholder } from './brazier';
@@ -150,7 +151,7 @@ export class TemplePlaceholderScene {
   }
 
   update(state: GameState, reducedMotion=false, firstPerson=false): void {
-    updateTempleShell(this.root,firstPerson);
+    updateTempleShell(this.root,firstPerson,reducedMotion ? 0 : state.tick/TICKS_PER_SECOND);
     updateTempleElevation(this.root, state, firstPerson);
     const instance = state.templeInstance;
     if (instance && this.parts.size) {
@@ -194,11 +195,15 @@ export class TemplePlaceholderScene {
     }
     if (this.airRings) {
       const rings = state.elementalTemples.airStormRings;
-      while (this.airRings.children.length < rings.length) this.airRings.add(stormRingMesh(AIR_STORM_FIELD.ringRadiusTiles));
+      while (this.airRings.children.length < rings.length) {
+        const warning=stormRingMesh(AIR_STORM_FIELD.ringRadiusTiles);
+        warning.material=greyMaterial(0xff5337,.92,0xff3010);
+        this.airRings.add(warning);
+      }
       this.airRings.children.forEach((ring, index) => {
         const entry = rings[index];
         ring.visible = !!entry;
-        if (entry) ring.position.set(entry.x / TILE_SIZE, .06, entry.y / TILE_SIZE);
+        if (entry) ring.position.set(entry.x / TILE_SIZE, .13, entry.y / TILE_SIZE);
       });
     }
   }

@@ -3,7 +3,7 @@ import { openApp, waitForDebugHandles } from './app';
 import type { GameState } from '../../src/simulation/state';
 
 /**
- * Area spells, Phase 1 of magic-and-tools-plan.md: the four-slot rune bar,
+ * Area spells, Phase 1 of magic-and-tools-plan.md: the four magic slots,
  * the spellbook, and Bolt with Chain and Storm (what Chain Lightning became in
  * spell-modifiers-plan.md) / Flame Nova / Meteor cast through the real spell
  * button in the 3D world. Dev server only (it seeds through __game).
@@ -41,7 +41,7 @@ test('area spells cast from the rune bar and spellbook', async ({ page }) => {
     s.gameBalance.characterDefaults.manaRegenBaseHundredths = 0; s.player.attributes.manaRegen = 0;
     s.actionCooldownUntilTick = 0; s.equippedToolId = null;
     s.unlockedMagic = ['lightning', 'flame-nova', 'meteor'];
-    s.equippedMagic = ['lightning', 'flame-nova', 'meteor'];
+    s.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'flame-nova', runes: [] }, { spell: 'meteor', runes: [] }, null];
     s.selectedMagic = 'lightning';
     s.learnedModifiers = ['chain', 'storm'];
     s.spellMastery = { lightning: { xp: 300, paths: [], modifiers: ['chain', 'storm'] } };
@@ -105,15 +105,17 @@ test('area spells cast from the rune bar and spellbook', async ({ page }) => {
   await page.waitForTimeout(60);
   await page.screenshot({ path: 'output/area-spells-meteor-land.png' });
 
-  // The spellbook moves a spell off the bar and back.
+  // The spellbook empties a slot and fills it again, once nothing is chasing the player.
+  await seed(page, (state) => { state.raiders = []; });
   await page.locator('[data-spellbook-open]').click();
   const book = page.getByRole('dialog', { name: 'Spellbook' });
   await expect(book).toBeVisible();
   await expect(book.locator('[data-spellbook-spell="shield"]')).toHaveAttribute('data-locked', 'true');
   await page.screenshot({ path: 'output/area-spells-spellbook.png' });
-  await book.getByRole('button', { name: 'Remove Meteor from the rune bar' }).click();
+  await book.locator('[data-spellbook-slot="2"]').click();
+  await book.getByRole('button', { name: 'Clear slot' }).click();
   await expect(page.locator('[data-rune-slot="2"]')).toHaveAttribute('data-magic-rune', '');
-  await book.getByRole('button', { name: 'Add Meteor to the rune bar' }).click();
+  await book.locator('[data-slot-pick-spell="meteor"]').click();
   await expect(page.locator('[data-rune-slot="2"]')).toHaveAttribute('data-magic-rune', 'meteor');
   await book.getByRole('button', { name: 'Close' }).click();
   await expect(book).toBeHidden();

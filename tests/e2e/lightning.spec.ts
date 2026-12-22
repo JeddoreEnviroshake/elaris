@@ -133,10 +133,10 @@ for (const width of [1280, 390]) {
       s.wildCreatures = []; s.raiders = [];
       // Every rune is earned at an elemental temple now; this spec exercises all four.
       s.unlockedMagic = ['lightning', 'levitation', 'fireball', 'shield'];
-      s.equippedMagic = ['lightning', 'levitation', 'fireball', 'shield'];
+      s.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'levitation', runes: [] }, { spell: 'fireball', runes: [] }, { spell: 'shield', runes: [] }];
       scene.refreshHudNow();
     });
-    const runes = page.getByRole('toolbar', { name: 'Magic runes', exact: true });
+    const runes = page.getByRole('toolbar', { name: 'Magic slots', exact: true });
     const tools = page.getByRole('toolbar', { name: 'Hotbar', exact: true });
     await expect(tools).toBeVisible();
     await expect(runes).toBeHidden();

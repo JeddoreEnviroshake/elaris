@@ -14,6 +14,8 @@ import { grantSpellXp, spellLevel, spellMastery } from './spellMastery';
 import { knowsModifier, learnModifier } from './spellModifierSlots';
 import type { GameState, ResourceId, ToolDefinitionId } from './state';
 import { grantWand } from './wands';
+import { dropSpellFromSlots, runeLevel } from './runes';
+import { RUNES, RUNE_LEVEL_XP, RUNE_MAX_LEVEL, type RuneId } from '../content/runes';
 
 /**
  * Admin → Give: changes that land on the running game at once, unlike the
@@ -27,6 +29,7 @@ export type AdminGrant =
   | { kind: 'blueprint'; id: BlueprintItemId }
   | { kind: 'spell'; id: MagicAbility }
   | { kind: 'spell-level'; id: MagicAbility }
+  | { kind: 'rune'; id: RuneId }
   | { kind: 'modifier'; id: SpellModifierId }
   | { kind: 'wand' };
 
@@ -51,6 +54,7 @@ export function adminHeld(state: GameState, grant: AdminGrant): number {
     case 'blueprint': return Number(knowsBlueprint(state, grant.id));
     case 'spell': return Number(state.unlockedMagic.includes(grant.id));
     case 'spell-level': return state.unlockedMagic.includes(grant.id) ? spellLevel(state, grant.id) : 0;
+    case 'rune': return runeLevel(state, grant.id);
     case 'modifier': return Number(knowsModifier(state, grant.id));
     case 'wand': return state.wands.length;
   }
@@ -106,6 +110,12 @@ function give(state: GameState, grant: AdminGrant, amount: number): AdminUpdateR
       grantSpellXp(state, grant.id, SPELL_LEVEL_XP[next - 1]! - spellMastery(state, grant.id).xp);
       return ok(`${label} is now level ${next}`);
     }
+    case 'rune': {
+      const level = runeLevel(state, grant.id), next = Math.min(RUNE_MAX_LEVEL, level + amount);
+      if (next === level) return no(`${RUNES[grant.id].label} is already level ${RUNE_MAX_LEVEL}`);
+      state.runeBook.learned[grant.id] = RUNE_LEVEL_XP[next - 1]!;
+      return ok(`${RUNES[grant.id].label} is now level ${next}`);
+    }
     case 'modifier': {
       // File its paper too, so the world stops offering a page for something known.
       const paper = BLUEPRINT_ITEM_IDS.find(id => paperModifier(id) === grant.id);
@@ -122,7 +132,7 @@ function give(state: GameState, grant: AdminGrant, amount: number): AdminUpdateR
 
 function take(state: GameState, grant: AdminGrant, amount: number): AdminUpdateResult {
   const held = adminHeld(state, grant);
-  if (held === 0) return no(grant.kind === 'blueprint' || grant.kind === 'modifier' || grant.kind === 'spell' ? 'Not known' : 'None to take');
+  if (held === 0) return no(grant.kind === 'blueprint' || grant.kind === 'rune' || grant.kind === 'modifier' || grant.kind === 'spell' ? 'Not known' : 'None to take');
   switch (grant.kind) {
     case 'item': state.inventory[grant.id] -= Math.min(held, amount); return ok(`Took ${Math.min(held, amount)}`);
     case 'coins': state.coins -= Math.min(held, amount); return ok(`Took ${Math.min(held, amount)} coins`);
@@ -142,7 +152,7 @@ function take(state: GameState, grant: AdminGrant, amount: number): AdminUpdateR
     case 'blueprint': state.unlockedItemIds = state.unlockedItemIds.filter(id => id !== grant.id); return ok('Blueprint forgotten');
     case 'spell': {
       state.unlockedMagic = state.unlockedMagic.filter(id => id !== grant.id);
-      state.equippedMagic = state.equippedMagic.filter(id => id !== grant.id);
+      dropSpellFromSlots(state, spell => spell !== grant.id);
       const scroll = SPELL_SCROLL_FOR[grant.id];
       if (scroll) state.unlockedItemIds = state.unlockedItemIds.filter(id => id !== scroll);
       return ok(`Forgot ${magicAbility(grant.id).label}`);
@@ -153,6 +163,16 @@ function take(state: GameState, grant: AdminGrant, amount: number): AdminUpdateR
       const next = Math.max(1, held - amount);
       state.spellMastery[grant.id] = { ...spellMastery(state, grant.id), xp: SPELL_LEVEL_XP[next - 1]! };
       return ok(`${label} is now level ${next}`);
+    }
+    case 'rune': {
+      const next = held - amount;
+      if (next > 0) {
+        state.runeBook.learned[grant.id] = RUNE_LEVEL_XP[next - 1]!;
+        return ok(`${RUNES[grant.id].label} is now level ${next}`);
+      }
+      delete state.runeBook.learned[grant.id];
+      for (const slot of state.magicSlots) if (slot) slot.runes = slot.runes.filter(id => id !== grant.id);
+      return ok(`Forgot ${RUNES[grant.id].label}`);
     }
     case 'modifier': {
       state.learnedModifiers = state.learnedModifiers.filter(id => id !== grant.id);

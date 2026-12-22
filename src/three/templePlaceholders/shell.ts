@@ -1,3 +1,5 @@
+import { buildStormCrown, finishSkyStone } from '../stormArchitecture';
+import { buildCathedral, glazeStone } from '../cathedralArchitecture';
 import { buildLostCity } from '../lostCity';
 import { buildFoundry } from '../forgeArchitecture';
 import { EARTH_TEMPLE_LAYOUT } from '../../content/earthTemple';
@@ -29,27 +31,28 @@ export function createTempleShell(layout:TempleLayout):THREE.Group {
     else if(kind==='rock-wall' && !(layout===EARTH_TEMPLE_LAYOUT && layout.walls.some(r=>x>=r.x && x<r.x+r.w && z>=r.y && z<r.y+r.h)) && [[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dz])=>templeLayoutTerrain(layout,x+dx!,z+dz!)!=='rock-wall'))
       walls.push(new THREE.Vector3(x+.5,0,z+.5));
   }
-  if (!air) {
+  if (air) buildStormCrown(group); else {
     const vault = undergroundVault(fire ? 'fire' : water ? 'water' : 'earth', walls);
     if (!fire && !water) { dressChokingDeep(vault); dressBuriedKingdom(group); }
     if (layout===EARTH_TEMPLE_LAYOUT) buildLostCity(group,vault);
     if (fire) buildFoundry(vault);
+    if (water) buildCathedral(vault);
     group.add(vault);
   }
   const floor=new CraftGeometry();
   const earth = layout === EARTH_TEMPLE_LAYOUT;
-  const cutStone = earth || fire;
-  // Earth and Fire cut joints in the material. Keep the original walking surface
+  const cutStone = earth || fire || water || air;
+  // Detailed temples cut joints in the material. Keep the original walking surface
   // and wall silhouette without drawing the hidden sides of every block.
   if (cutStone) floor.add(new THREE.PlaneGeometry(),earth ? 0x999784 : 0x8b9277,[0,.0175,0],[1,1,1],[-Math.PI/2,0,0]);
   else {
     floor.box([0,-.045,0],[1,.08,1],0x475b4b);
     floor.box([0,0,0],[.965,.035,.965],0x8b9277);
   }
-  if (air || water) floor.box([-.24,.02,-.36],[.4,.004,.015],0xa0a487);
+
   batch(group,floor,floorTiles,'temple.shell.floor',false,0x8b9277,tint);
   const stone=new CraftGeometry();
-  stone.box([0,1.5,0],[1,3,1],earth ? 0x95917e : fire ? 0x828b70 : 0x67765f);
+  stone.box([0,1.5,0],[1,3,1],earth ? 0x95917e : cutStone ? 0x828b70 : 0x67765f);
   if (!cutStone) for(let row=0;row<6;row++) {
     const y=row*.5+.25;
     stone.box([0,y,0],[.984,.475,1.018],row%3?0x828b70:0x92977a);
@@ -153,11 +156,18 @@ function batch(parent:THREE.Group,craft:CraftGeometry,positions:THREE.Vector3[],
     tint?.(color, Math.floor(position.x), Math.floor(position.z), wall, base);
     mesh.setColorAt(index,color);
   });
+  if (tint === tintAirTempleTile) finishSkyStone(mesh);
+  if (tint === tintWaterTempleTile) glazeStone(mesh);
   mesh.instanceMatrix.needsUpdate=true;mesh.receiveShadow=true;mesh.castShadow=false;parent.add(mesh);
 }
 
 /** Overhead cutaway changes the visible wall height, never the collision mask. */
-export function updateTempleShell(group:THREE.Group,firstPerson:boolean):void {
+export function updateTempleShell(group:THREE.Group,firstPerson:boolean,seconds=0):void {
+  const sky=group.getObjectByName('storm-crown.skyline');
+  if (sky) {
+    sky.visible=firstPerson;
+    for (const part of sky.children) if (part.name==='storm-crown.vanes') part.rotation.z=seconds*.36;
+  }
   const vault=group.getObjectByName('underground.vault');if(vault)vault.visible=firstPerson;
   const walls=group.getObjectByName('temple.shell.walls');if(walls)walls.scale.y=firstPerson?1:.24;
 }

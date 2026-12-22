@@ -19,10 +19,11 @@ import type { GameState, RaiderState } from './state';
 import { stunTempleAdd, templeAimAssist, templeProjectileHit } from './temples';
 import { boltBalance, castingMagic, isMagicUnlocked, spellBalance } from './magicStatus';
 import { leavesCreatureCalm, levelledDamage, recordSpellDamage, siphonMana } from './spellMastery';
-import { packetPayload, scaledPacketDamage, type PacketPayload, type SpellPacket } from './spellPacket';
+import { extraPayload, packetPayload, scaledPacketDamage, type PacketExtra, type PacketPayload, type SpellPacket } from './spellPacket';
 import { castPacketSpell } from './spellTriggers';
-import { reactionsOnHit, resolvePacketEnd, resolvePacketHit, resolveReactions, spellBodyKey, spellTargetOf, startResolution, targetsInRadius } from './spellAreas';
+import { pullToward, reactionsOnHit, resolvePacketEnd, resolvePacketHit, resolveReactions, spellBodyKey, spellTargetOf, startResolution, targetsInRadius } from './spellAreas';
 import { healCaster } from './spellMastery';
+import { runeBalance, runeRangePx } from './runes';
 import { noteComboHit } from './grimoire';
 import { livingNpcsInRoom, nearestHostileNpc } from './npcPresence';
 import { PRACTICE_DUMMY_RADIUS_PX, practiceDummies, practiceDummy } from './practiceDummies';
@@ -208,7 +209,7 @@ export function fireDirectionalArrow(state: GameState, aim: { x: number; y: numb
 /** A deliberate resource/building lock takes precedence over automatic hostile aim. */
 export function autoTargetLightningAim(state: GameState, fallback: { x: number; y: number }, pitchDegrees = 0,
   preferred?: { kind: string; id: string } | null): { direction: { x: number; y: number }; pitchDegrees: number; target?: { kind: string; id: string } } {
-  const range = boltBalance(state).rangePx;
+  const range = runeRangePx(state, castingMagic(state), boltBalance(state).rangePx);
   const node = preferred?.kind === 'resource' ? state.resourceNodes.find(n => n.id === preferred.id && n.hp > 0) : null;
   const building = preferred && ['building', 'facility', 'garden', 'woodlot', 'structure'].includes(preferred.kind)
     ? state.buildings.find(b => b.id === preferred.id && structureMaxHp(b, state.gameBalance) !== null) : null;
@@ -286,18 +287,20 @@ export function launchProjectilePacket(state: GameState, packet: SpellPacket, ai
   const heading = Math.atan2(aim.y, aim.x);
   // Fork: the projectiles fan evenly across the spread; only the middle one follows a lock.
   const middle = Math.floor((packet.count - 1) / 2);
-  for (let index = 0; index < packet.count; index++) {
-    const offset = packet.count > 1 ? (index / (packet.count - 1) - 0.5) * packet.spreadDegrees * Math.PI / 180 : 0;
+  const shots: ReadonlyArray<PacketExtra | null> = [...Array.from({ length: packet.count }, () => null), ...packet.extras];
+  for (const [index, extra] of shots.entries()) {
+    const offset = (extra ? extra.degrees : packet.count > 1 ? (index / (packet.count - 1) - 0.5) * packet.spreadDegrees : 0) * Math.PI / 180;
     flight.arrows.push({ id: ++flight.nextId, kind, originX: state.player.x, originY: state.player.y,
       x: state.player.x * 1000, y: state.player.y * 1000, height: 1050 + (state.player.elevation ?? 0),
       ...((state.player.elevation ?? 0) > 0 ? { originHeight: 1050 + state.player.elevation! } : {}),
       dx: Math.round(Math.cos(heading + offset) * 1000), dy: Math.round(Math.sin(heading + offset) * 1000),
       slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
-      distance: 0, range: packet.rangePx, damage,
+      distance: 0, range: packet.rangePx, damage: extra ? scaledHp(damage, extra.damageBps) : damage,
       ...(index === middle ? homingField(lock, kind) : {}),
       ...(skip?.length ? { hitIds: [...skip] } : {}),
       // Carry rides the middle projectile only: one carried spell per cast.
-      ...(payload ? { payload: { ...(index === middle || !payload.carry ? payload : (({ carry: _carry, ...rest }) => rest)(payload)),
+      ...(payload && extra ? { payload: extraPayload(payload, extra) }
+        : payload ? { payload: { ...(index === middle || !payload.carry ? payload : (({ carry: _carry, ...rest }) => rest)(payload)),
         onHit: payload.onHit.map(effect => ({ ...effect })) } } : {}) });
   }
   return { ok: true, message: kind === 'fireball' ? 'Fireball fired' : 'Bolt fired' };
@@ -384,7 +387,7 @@ export function advancePlayerArrows(state: GameState): boolean {
     // Bolt reads its table on landing, with the cast's modifier multiplier; Fireball's figure was snapshot at the cast.
     // Against a living enemy a Fireball lands harder, with gear and staff; everything else takes the plain figure.
     const spellDamage = (target: StrikeTarget) => arrow.kind === 'fireball'
-      ? target === 'raider' || target === 'creature' ? fireballEnemyDamage(state, arrow.damage, arrow.payload?.damageBps) : arrow.damage
+      ? target === 'raider' || target === 'creature' ? scaledHp(fireballEnemyDamage(state, arrow.damage, arrow.payload?.damageBps), arrow.payload?.livingBps ?? 10_000) : arrow.damage
       : arrow.payload ? scaledHp(lightningDamage(state, target), arrow.payload.damageBps) : lightningDamage(state, target);
     const spell = arrow.kind === 'fireball' ? 'fireball' as const : 'lightning' as const;
     /** Burst, Linger, Cluster and Carry where the projectile stops, whatever stopped it. */
@@ -538,8 +541,8 @@ export function advancePlayerArrows(state: GameState): boolean {
       } else {
         const creature = state.wildCreatures.find((wild) => wild.id === hit.id)!;
         damageWildCreature(state, creature, damage + assist.damage);
-        // Quiet glyph (or Frost's echo): a quiet spell leaves wild creatures calm.
-        if (!(magicProjectile && leavesCreatureCalm(state, arrow.kind === 'fireball' ? 'fireball' : 'lightning', creature))) provokeCreature(state, creature);
+        // Quiet glyph: a quiet spell leaves wild creatures calm.
+        if (!(magicProjectile && leavesCreatureCalm(state, arrow.kind === 'fireball' ? 'fireball' : 'lightning'))) provokeCreature(state, creature);
         // Elemental temples: Lightning stuns the Stone Warden's Pebble-mites.
         if (arrow.kind === 'lightning') stunTempleAdd(state, creature);
         if (creature.hp === 0) awardCreatureDefeat(state, creature);
@@ -548,7 +551,7 @@ export function advancePlayerArrows(state: GameState): boolean {
       // The combo's best hit is its own: a companion's share is left out.
       if (magicProjectile) noteComboHit(state, arrow.payload?.combo ?? spell, Math.min(hp - entity.hp, dealt));
       // XP for the HP the spell itself took; a companion's share earns none.
-      if (magicProjectile) recordSpellDamage(state, spell, Math.min(hp - entity.hp, dealt), entity.hp === 0);
+      if (magicProjectile) recordSpellDamage(state, spell, Math.min(hp - entity.hp, dealt), entity.hp === 0, arrow.payload?.runes);
       if (magicProjectile && hp > 0 && entity.hp === 0) siphonMana(state, arrow.kind === 'fireball' ? 'fireball' : 'lightning');
       const hits = hitEvents.get(state) ?? [];
       hitEvents.set(state, hits);
@@ -581,10 +584,11 @@ function carryOn(state: GameState, arrow: PlayerArrow, spell: 'lightning' | 'fir
   const payload = arrow.payload!;
   const key = spellBodyKey({ kind, id });
   const hitIds = [...(arrow.hitIds ?? []), key];
-  const resolution = startResolution(spell, payload, hitIds);
+  const resolution = startResolution(spell, payload, hitIds, hitIds.length - 1);
   const target = spellTargetOf(state, kind, id);
   const point = { x: arrow.originX + arrow.dx * distance / 1000, y: arrow.originY + arrow.dy * distance / 1000 };
   let heal = target ? resolvePacketHit(state, resolution, target, damage, point, true) : 0;
+  if (target) pullToward(state, payload, target);
   // Pierce: fly on through, never hitting the same body twice.
   if ((payload.pierce ?? 0) > 0) {
     payload.pierce = payload.pierce! - 1;
@@ -599,7 +603,7 @@ function carryOn(state: GameState, arrow: PlayerArrow, spell: 'lightning' | 'fir
   }
   // Ricochet: turn toward the nearest enemy it has not hit, and fly a fresh leg at it.
   if ((payload.bounces ?? 0) > 0 && target) {
-    const next = targetsInRadius(state, target.x, target.y, state.gameBalance.modifiers.ricochet.seekPx, 64)
+    const next = targetsInRadius(state, target.x, target.y, payload.runes ? runeBalance(state).ricochet.seekPx : state.gameBalance.modifiers.ricochet.seekPx, 64)
       .find(candidate => !resolution.touched.has(spellBodyKey(candidate)));
     if (next) {
       const dx = next.x - point.x, dy = next.y - point.y, length = Math.hypot(dx, dy) || 1;

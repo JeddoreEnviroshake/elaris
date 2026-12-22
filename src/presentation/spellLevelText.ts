@@ -1,7 +1,9 @@
-import { SPELL_MAX_LEVEL, levelForSlot, slotsAtLevel } from '../content/spellLevels';
+import { RUNES, runeSummary } from '../content/runes';
+import { runeBalance, type RuneEvent } from '../simulation/runes';
+import { SPELL_MAX_LEVEL } from '../content/spellLevels';
 import { MASTERY_SPELL_IDS, type MasterySpellId } from '../content/spellPaths';
 import { magicAbility } from '../simulation/magicStatus';
-import { spellCustomName, spellLevel, spellLevelBalance, type SpellLevelUp } from '../simulation/spellMastery';
+import { spellLevel, spellLevelBalance, type SpellLevelUp } from '../simulation/spellMastery';
 import type { GameState } from '../simulation/state';
 
 const percent = (bps: number) => `${Math.round(bps / 10) / 10}%`;
@@ -16,16 +18,16 @@ export function spellLevelBonus(state: GameState, spell: MasterySpellId, level =
 }
 
 /** The level-up banner: the headline, then what it brought. */
-export function spellLevelUpText(state: GameState, { spell, level, newSlot }: SpellLevelUp): { title: string; detail: string } {
-  const name = spellCustomName(state, spell) ?? magicAbility(spell).label;
+export function spellLevelUpText(state: GameState, { spell, level }: SpellLevelUp): { title: string; detail: string } {
+  const name = magicAbility(spell).label;
   return { title: `${name} reached level ${level}${level >= SPELL_MAX_LEVEL ? ' · mastered' : ''}`,
-    detail: [spellLevelBonus(state, spell, level), newSlot ? `modifier slot ${slotsAtLevel(level)} is open in the Magic tab` : null].filter(Boolean).join(' · ') };
+    detail: spellLevelBonus(state, spell, level) ?? '' };
 }
 
-/** Where the next modifier slot comes from, or null once all are open. */
-export function nextSlotText(level: number): string | null {
-  const slots = slotsAtLevel(level);
-  return slots >= slotsAtLevel(SPELL_MAX_LEVEL) ? null : `slot ${slots + 1} at level ${levelForSlot(slots)}`;
+/** The banner for a rune level, or for a rune choice waiting in the menu. */
+export function runeEventText(state: GameState, event: RuneEvent): { title: string; detail: string } {
+  if (event.kind === 'choice') return { title: 'You can unlock a new rune', detail: 'Choose it in Menu → Magic → Runes' };
+  return { title: `${RUNES[event.rune].label} rune reached level ${event.level}`, detail: runeSummary(runeBalance(state), event.rune, event.level) };
 }
 
 /** Whether XP is earned by damage; Shield and Levitation earn it by use. */

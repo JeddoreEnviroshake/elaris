@@ -5,7 +5,7 @@ import { AREA_SPELLS, SPELL_BURN_PULSE_TICKS } from '../../src/content/spells';
 import { migrateToCurrent } from '../../src/persistence/migrations';
 import { castSelectedMagic } from '../../src/simulation/magicAbilities';
 import {
-  boltBalance, equipMagic, equippedMagic, magicDescription, magicForRuneKey, selectedMagic, unequipMagic, unlockMagic,
+  boltBalance, equipMagic, equippedMagic, magicDescription, selectedMagic, clearMagicSlot, unlockMagic,
 } from '../../src/simulation/magicStatus';
 import { advanceRoamers } from '../../src/simulation/raids';
 import { advanceSpellField, areaSpellDamage, groundSpellPoint } from '../../src/simulation/spellAreas';
@@ -48,12 +48,12 @@ describe('spellbook loadout', () => {
     learn(state, 'lightning', 'fireball', 'levitation', 'shield', 'meteor');
     expect(state.unlockedMagic).toHaveLength(5);
     expect(equippedMagic(state)).toEqual(['lightning', 'fireball', 'levitation', 'shield']);
-    expect(magicForRuneKey(state, 1)).toBe('fireball');
+    expect(state.magicSlots[1]?.spell).toBe('fireball');
     expect(equipMagic(state, 'meteor').ok).toBe(false);
-    expect(unequipMagic(state, 'fireball').ok).toBe(true);
+    expect(clearMagicSlot(state, 1).ok).toBe(true);
     expect(equipMagic(state, 'meteor').ok).toBe(true);
-    expect(equippedMagic(state)).toEqual(['lightning', 'levitation', 'shield', 'meteor']);
-    expect(magicForRuneKey(state, 3)).toBe('meteor');
+    expect(equippedMagic(state)).toEqual(['lightning', 'meteor', 'levitation', 'shield']);
+    expect(state.magicSlots[1]?.spell).toBe('meteor');
   });
 
   it('puts a spell into a chosen slot, replacing what was there', () => {
@@ -68,7 +68,7 @@ describe('spellbook loadout', () => {
     learn(state, 'lightning');
     expect(equipMagic(state, 'meteor').ok).toBe(false);
     learn(state, 'meteor');
-    unequipMagic(state, 'meteor');
+    clearMagicSlot(state, 0);
     state.raiders.push(raider('r', 900, 900, 50, { chasingPlayer: true }));
     const result = equipMagic(state, 'meteor');
     expect(result.ok).toBe(false);
@@ -79,7 +79,7 @@ describe('spellbook loadout', () => {
     const state = world();
     learn(state, 'lightning', 'fireball');
     state.selectedMagic = 'fireball';
-    unequipMagic(state, 'fireball');
+    clearMagicSlot(state, 1);
     expect(selectedMagic(state)).toBe('lightning');
   });
 
@@ -96,32 +96,30 @@ describe('spellbook loadout', () => {
     old['unlockedMagic'] = ['lightning', 'levitation', 'fireball', 'shield'];
     delete old['equippedMagic']; delete old['spellField'];
     const migrated = migrateToCurrent(portable(old, 117)).save.state as GameState;
-    expect(migrated.equippedMagic).toEqual(['lightning', 'levitation', 'fireball', 'shield']);
+    expect(migrated.magicSlots.map(slot => slot?.spell)).toEqual(['lightning', 'levitation', 'fireball', 'shield']);
     expect(migrated.spellField).toBeNull();
-    expect(() => migrateToCurrent(portable({ ...state, equippedMagic: ['flame-nova'] }))).toThrow();
+    expect(() => migrateToCurrent(portable({ ...state, magicSlots: [{ spell: 'flame-nova', runes: [] }, null, null, null] }))).toThrow();
   });
 });
 
-describe('Chain Lightning, now Bolt with Chain and Storm', () => {
+describe('Chain Lightning, now Bolt and the Ricochet rune', () => {
   function fly(state: GameState, ticks = 30): void {
     for (let i = 0; i < ticks; i++) { state.tick += 1; advancePlayerArrows(state); advanceSpellField(state); }
   }
 
-  it('learning it teaches Bolt, Chain and Storm, and slots them where Bolt has room', () => {
+  it('learning it teaches Bolt and Ricochet', () => {
     const state = world();
     learn(state, 'chain-lightning');
     expect(state.unlockedMagic).toEqual(['lightning']);
-    expect(state.learnedModifiers).toEqual(['chain', 'storm']);
-    // Rank I has one slot: Chain takes it, Storm waits in the book.
-    expect(state.spellMastery.lightning?.modifiers).toEqual(['chain']);
+    expect(state.runeBook.learned).toEqual({ ricochet: 0 });
     expect(unlockMagic(state, 'chain-lightning')).toBe(false);
   });
 
-  it('a Bolt that lands jumps through nearby enemies with falloff, shocks them, and spends MP once', () => {
+  it('the dormant Chain and Storm modifiers still work: a Bolt that lands jumps through nearby enemies with falloff, shocks them, and spends MP once', () => {
     const state = world();
     recordUses(state);
-    learn(state, 'chain-lightning'); state.selectedMagic = 'lightning';
-    expect(state.spellMastery.lightning?.modifiers).toEqual(['chain', 'storm']);
+    learn(state, 'lightning'); state.selectedMagic = 'lightning';
+    state.spellMastery.lightning!.modifiers = ['chain', 'storm'];
     // Drifters stand tall enough for a level Bolt; a Scavenger is knee-high.
     const drifter = { kindId: 'drifter' as const };
     state.raiders.push(raider('a', 600 + TILE_SIZE * 2, 600, 200, drifter), raider('b', 600 + TILE_SIZE * 4, 600, 200, drifter),

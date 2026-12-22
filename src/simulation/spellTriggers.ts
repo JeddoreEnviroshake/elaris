@@ -3,9 +3,10 @@ import { MAX_SPELL_MINES, type CoreModifierId, type SpellModifierId } from '../c
 import { launchProjectilePacket } from './playerArrows';
 import { areaSpellDamage, groundSpellPoint, launchAreaPacket, pushVisual, targetsInRadius } from './spellAreas';
 import {
-  CARRIED_DROPS, buildSpellPacket, castWithPacket, preparePacket, type CastResult, type PacketSpell, type SpellPacket,
+  CARRIED_DROPS, buildSpellPacket, castWithPacket, preparePacket, type CastResult, type PacketRepeat, type PacketSpell, type SpellPacket,
 } from './spellPacket';
 import { parseCombo } from '../content/masterworks';
+import { castingRunes, type ActiveRune } from './runes';
 import { castIntoGrimoire } from './grimoire';
 import type { SpellDeferredCast, SpellFieldState, SpellMine } from './spellStatus';
 import type { GameState } from './state';
@@ -18,7 +19,9 @@ import type { GameState } from './state';
  * cast runs through the ordinary launchers with the player's position briefly
  * moved to the point, so a triggered spell behaves exactly like a cast one.
  *
- * Depth is bounded: an echoed cast never echoes, a carried cast never carries
+ * The Double Shot rune (runes-plan.md) books its second shot here too.
+ *
+ * Depth is bounded: a second shot never fires another, an echoed cast never echoes, a carried cast never carries
  * or echoes, and a mine's cast never lays a mine or echoes. Cluster lives in
  * spellAreas.ts (resolvePacketEnd); its bomblets carry no trigger at all.
  */
@@ -31,8 +34,10 @@ export const MINE_PULSE_TICKS = 60;
 const ECHO_DROPS: ReadonlySet<CoreModifierId> = new Set<CoreModifierId>(['echo']);
 const MINE_DROPS: ReadonlySet<CoreModifierId> = new Set<CoreModifierId>(['mine', 'echo']);
 
-function packetFor(state: GameState, spell: PacketSpell, without?: ReadonlySet<CoreModifierId>, modifiers?: readonly SpellModifierId[]): SpellPacket {
-  return preparePacket(state, buildSpellPacket(state, spell, definition => areaSpellDamage(state, definition)), without, modifiers ? { modifiers } : {});
+function packetFor(state: GameState, spell: PacketSpell, without?: ReadonlySet<CoreModifierId>, modifiers?: readonly SpellModifierId[],
+  runes?: readonly ActiveRune[]): SpellPacket {
+  return preparePacket(state, buildSpellPacket(state, spell, definition => areaSpellDamage(state, definition)), without,
+    { ...(modifiers ? { modifiers } : {}), ...(runes ? { runes } : {}) });
 }
 
 /** A Fireball's hit from the MP it is about to spend; null for spells with a fixed hit. */
@@ -70,8 +75,32 @@ export function castPacketSpell(state: GameState, spell: PacketSpell, aim: { x: 
         aimX: direction.x, aimY: direction.y, pitch: Math.round(Math.max(-60, Math.min(60, pitchDegrees))), combo: prepared.combo });
       field(state).casts = casts;
     }
+    if (result.ok && prepared.repeat) bookDoubleShot(state, prepared, prepared.repeat, aim, pitchDegrees, hp, lock);
     return result;
   }));
+}
+
+/** Double Shot: the same volley once more after a moment, already paid for, with the runes the slot had. */
+function bookDoubleShot(state: GameState, packet: SpellPacket, repeat: PacketRepeat, aim: { x: number; y: number }, pitchDegrees: number,
+  hp: number | undefined, lock?: { kind: string; id: string } | null): void {
+  const spellField = field(state), casts = spellField.casts ?? [], direction = thousandths(aim);
+  if (casts.length >= 16) return;
+  casts.push({ id: ++spellField.nextId, from: 'double', spell: packet.spell, ...(hp !== undefined ? { hp } : {}),
+    atTick: state.tick + Math.max(1, repeat.delayTicks), x: Math.round(state.player.x), y: Math.round(state.player.y),
+    aimX: direction.x, aimY: direction.y, pitch: Math.round(Math.max(-60, Math.min(60, pitchDegrees))), combo: packet.combo,
+    runes: castingRunes(state, packet.spell).filter(rune => rune.id !== 'double-shot'), damageBps: repeat.damageBps,
+    ...(lock ? { lock: { kind: lock.kind, id: lock.id } } : {}) });
+  spellField.casts = casts;
+}
+
+/** The second shot leaves from wherever the player is now, along the first one's aim. It never heals: Leech counts once a cast. */
+function launchDoubleShot(state: GameState, cast: SpellDeferredCast): void {
+  if (state.pendingRespawn) return;
+  const packet = packetFor(state, cast.spell, MINE_DROPS, cast.combo !== undefined ? parseCombo(cast.combo)?.modifiers : undefined, cast.runes ?? []);
+  launchPacket(state, { ...packet, repeat: null, spendsAllMana: false,
+    ...(packet.damage.kind === 'per-mana' ? { damage: { kind: 'flat' as const, hp: cast.hp ?? perManaHp(state, packet)! } } : {}),
+    damageBps: Math.max(1, Math.floor(packet.damageBps * (cast.damageBps ?? 10_000) / 10_000)),
+    onHit: packet.onHit.filter(effect => effect.kind !== 'heal-caster') }, { x: cast.aimX / 1000, y: cast.aimY / 1000 }, cast.pitch, cast.lock);
 }
 
 function launchPacket(state: GameState, packet: SpellPacket, aim: { x: number; y: number }, pitchDegrees: number,
@@ -150,7 +179,7 @@ export function advanceSpellTriggers(state: GameState): boolean {
   if (due.length) {
     const waiting = (saved.casts ?? []).filter(cast => cast.atTick > state.tick);
     if (waiting.length) saved.casts = waiting; else delete saved.casts;
-    for (const cast of due) launchDeferred(state, cast);
+    for (const cast of due) if (cast.from === 'double') launchDoubleShot(state, cast); else launchDeferred(state, cast);
     changed = true;
   }
   const spellField = state.spellField;

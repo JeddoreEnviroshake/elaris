@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TILE_SIZE } from '../../src/config/platform';
 import { APP_VERSION, CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
-import { GLYPH_RECIPE_IDS } from '../../src/content/glyphs';
+import { GLYPH_RECIPE_IDS, createDefaultGlyphBalance } from '../../src/content/glyphs';
 import { SPELL_MASTERY } from '../../src/content/spellPaths';
 import { blueprintsOfQuality } from '../../src/content/blueprintQuality';
 import { ceilingBlueprintPool } from '../../src/content/blueprintPools';
@@ -10,8 +10,7 @@ import { unknownBlueprintIds } from '../../src/simulation/blueprintKnowledge';
 import { registerCarriedBlueprint, tryCarryBlueprint } from '../../src/simulation/carriedBlueprints';
 import { castSelectedMagic } from '../../src/simulation/magicAbilities';
 import { boltBalance, unlockMagic } from '../../src/simulation/magicStatus';
-import { knowsGlyph, setSpellName, setSpellTint, signatureTintUnlocked } from '../../src/simulation/spellGlyphs';
-import { leavesCreatureCalm, grantSpellXp, spellMastery, spellTint } from '../../src/simulation/spellMastery';
+import { grantSpellXp, spellMastery } from '../../src/simulation/spellMastery';
 import { SPELL_LEVEL_XP, SPELL_SLOT_LEVELS } from '../../src/content/spellLevels';
 import { learnModifier, slotModifier, unslotModifier } from '../../src/simulation/spellModifierSlots';
 import type { GlyphId } from '../../src/content/glyphs';
@@ -40,7 +39,7 @@ function slotGlyph(state: GameState, spell: keyof typeof SPELL_MASTERY, glyph: G
 }
 
 describe('glyphs as modifiers', () => {
-  it('recipes are found paper only, and filing one teaches the glyph for good', () => {
+  it('recipes are found paper only, and filing one feeds the magic bar', () => {
     const state = world();
     for (const recipe of GLYPH_RECIPE_IDS) {
       expect(unknownBlueprintIds(state)).not.toContain(recipe);
@@ -49,9 +48,9 @@ describe('glyphs as modifiers', () => {
     }
     bench(state);
     const carried = tryCarryBlueprint(state, 'siphon-glyph')!;
-    expect(registerCarriedBlueprint(state, carried.instanceId).message).toContain('Learned Siphon');
-    expect(knowsGlyph(state, 'siphon')).toBe(true);
-    expect(state.learnedModifiers).toEqual(['siphon']);
+    expect(registerCarriedBlueprint(state, carried.instanceId).message).toContain('+100 XP');
+    expect(state.runeBook.xp).toBe(100);
+    expect(state.learnedModifiers).toEqual([]);
   });
 
   it('one slot per rank, misfits refused, and slots change anywhere', () => {
@@ -107,29 +106,11 @@ describe('glyphs as modifiers', () => {
   });
 });
 
-describe('signatures', () => {
-  it('tints unlock from deeds and colour the spell; names are checked', () => {
-    const state = world();
-    unlockMagic(state, 'meteor');
-    expect(signatureTintUnlocked(state, 'ember')).toBe(false);
-    expect(setSpellTint(state, 'meteor', 'ember').ok).toBe(false);
-    state.elementalTemples.temples.fire.bossDefeated = true;
-    expect(setSpellTint(state, 'meteor', 'ember').ok).toBe(true);
-    expect(spellTint(state, 'meteor', 0x123456)).toBe(0xff5a1f);
-    rankUp(state, 'meteor', 3);
-    expect(signatureTintUnlocked(state, 'gilded')).toBe(true);
-    expect(setSpellName(state, 'meteor', '<b>bad</b>').ok).toBe(false);
-    expect(setSpellName(state, 'meteor', '  Ash   Rain ').ok).toBe(true);
-    expect(spellMastery(state, 'meteor').name).toBe('Ash Rain');
-    expect(setSpellName(state, 'meteor', '').ok).toBe(true);
-    expect(spellMastery(state, 'meteor').name).toBeUndefined();
-  });
-
-  it('saves modifiers, tint and name, and rejects a bad slot list', () => {
+describe('saves', () => {
+  it('saves modifiers, and rejects a bad slot list', () => {
     const state = world();
     unlockMagic(state, 'meteor');
     slotGlyph(state, 'meteor', 'reach');
-    setSpellName(state, 'meteor', 'Ash Rain');
     const portable = (s: unknown, version = SAVE_SCHEMA_VERSION) => ({
       meta: { saveVersion: version, worldGenVersion: WORLD_GEN_VERSION, contentVersion: CONTENT_VERSION, appVersion: APP_VERSION, savedAt: 0 }, state: s });
     expect(migrateToCurrent(portable(state)).save.state).toEqual(state);
@@ -141,64 +122,13 @@ describe('signatures', () => {
     delete old['glyphStash'];
     expect((migrateToCurrent(portable(old, 139)).save.state as GameState).glyphStash).toEqual({});
   });
-});
 
-describe('colour echoes', () => {
-  function tinted(spell: keyof typeof SPELL_MASTERY, tint: 'verdant' | 'ember' | 'frost' | 'storm' | 'gilded'): GameState {
-    const state = world();
-    unlockMagic(state, spell);
-    state.spellMastery[spell] = { xp: 0, paths: [], tint };
-    state.selectedMagic = spell;
-    return state;
-  }
-
-  it('Gilded gives 1 MP for a defeat; a socketed Siphon replaces the echo rather than adding to it', () => {
-    const state = tinted('flame-nova', 'gilded');
-    state.raiders.push(raider('weak', 600 + TILE_SIZE, 600, 1));
-    state.player.mana = 30;
-    castSelectedMagic(state, { x: 1, y: 0 });
-    takeSpellHits(state);
-    expect(state.player.mana).toBe(30 - 10 + 1);
-    slotGlyph(state, 'flame-nova', 'siphon');
-    state.raiders.push(raider('weak2', 600 + TILE_SIZE, 600, 1));
-    state.player.mana = 30; state.actionCooldownUntilTick = 0; state.tick += 600;
-    castSelectedMagic(state, { x: 1, y: 0 });
-    takeSpellHits(state);
-    expect(state.player.mana).toBe(30 - 10 + 2);
-  });
-
-  it('Ember covers a shortfall of up to 2 MP at 3 HP each, and no more', () => {
-    const state = tinted('flame-nova', 'ember');
-    state.player.mana = 8; state.player.hp = 50;
-    const cast = castSelectedMagic(state, { x: 1, y: 0 });
-    expect(cast.message).toContain('paid 6 HP');
-    expect(state.player.hp).toBe(44);
-    state.player.mana = 7; state.actionCooldownUntilTick = 0;
-    expect(castSelectedMagic(state, { x: 1, y: 0 }).ok).toBe(false);
-    expect(state.player.hp).toBe(44);
-  });
-
-  it('Verdant shields for 12 ticks after a cast, then rests 6 seconds; it works on Bolt and Levitation too', () => {
-    const state = tinted('flame-nova', 'verdant');
-    state.player.mana = 60;
-    expect(castSelectedMagic(state, { x: 1, y: 0 }).ok).toBe(true);
-    expect(state.magicShieldUntilTick).toBe(state.tick + 12);
-    state.tick += 200; state.actionCooldownUntilTick = 0;
-    castSelectedMagic(state, { x: 1, y: 0 });
-    expect(state.magicShieldUntilTick).toBe(state.tick - 200 + 12);
-    const levitating = tinted('levitation', 'verdant');
-    levitating.player.mana = 60;
-    expect(castSelectedMagic(levitating, { x: 1, y: 0 }).ok).toBe(true);
-    expect(levitating.magicShieldUntilTick).toBe(levitating.tick + 12);
-  });
-
-  it('Storm adds 10% range to Bolt; Frost leaves only far-off creatures calm', () => {
-    const plain = world(); unlockMagic(plain, 'lightning');
-    const storm = tinted('lightning', 'storm');
-    expect(boltBalance(storm).rangePx).toBe(Math.round(boltBalance(plain).rangePx * 1.1));
-    const frost = tinted('lightning', 'frost');
-    expect(leavesCreatureCalm(frost, 'lightning', { x: 600 + 3 * TILE_SIZE, y: 600 })).toBe(false);
-    expect(leavesCreatureCalm(frost, 'lightning', { x: 600 + 5 * TILE_SIZE, y: 600 })).toBe(true);
-    expect(leavesCreatureCalm(frost, 'shield', { x: 600 + 5 * TILE_SIZE, y: 600 })).toBe(false);
+  it('a 166 save loses spell colours, custom names and the colour bonuses, and keeps its XP', () => {
+    const old = world() as unknown as Record<string, any>;
+    old['spellMastery'] = { meteor: { xp: 300, paths: [], tint: 'ember', name: 'Ash Rain' } };
+    old['gameBalance'].glyphs.blood.echoHpPerMp = 3;
+    const state = migrateToCurrent({ meta: { saveVersion: 166, worldGenVersion: WORLD_GEN_VERSION, contentVersion: CONTENT_VERSION, appVersion: APP_VERSION, savedAt: 0 }, state: old }).save.state as GameState;
+    expect(state.spellMastery.meteor).toEqual({ xp: 300, paths: [] });
+    expect(state.gameBalance.glyphs).toEqual(createDefaultGlyphBalance());
   });
 });

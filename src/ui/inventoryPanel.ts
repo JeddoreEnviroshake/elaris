@@ -11,6 +11,7 @@ import { durabilityColor, inventorySlotEntries } from './inventorySlots';
 import { createUiIcon, setUiIcon, type UiIconName } from './icons';
 import { RESOURCE_ART } from './resourceArt';
 import { characterPortrait } from './portraits';
+import { createFullscreenControl } from './fullscreenControl';
 import { createGraphicsControl } from './graphicsControl';
 import { createSoundControl } from './soundControl';
 import { setKeyHint } from './inputModality';
@@ -48,7 +49,7 @@ export interface InventoryPanelActions extends EquipmentPanelActions {
   onSaveNow?: () => Promise<string>;
 }
 
-export type MenuTabId = 'settings' | 'codex' | 'bag' | 'equipment' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'goals' | 'restoration' | 'magic' | 'grimoire';
+export type MenuTabId = 'settings' | 'codex' | 'bag' | 'equipment' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'goals' | 'restoration' | 'magic' | 'runes';
 
 interface MenuTab {
   label:string;
@@ -59,11 +60,11 @@ interface MenuTab {
 }
 
 const TAB_ART:Record<MenuTabId,{icon:UiIconName;description:string}>={
-  settings:{icon:'gear',description:'Save, sound & graphics'},
+  settings:{icon:'gear',description:'Save, fullscreen, sound & graphics'},
   codex:{icon:'quest',description:'Discoveries, uses & creature foods'},
   restoration:{icon:'shelter',description:'Bring the people of Elaris home'},
-  magic:{icon:'staff',description:'Spells, ranks & modifiers'},
-  grimoire:{icon:'quest',description:'Masterworks & every combo you have cast'},
+  magic:{icon:'staff',description:'Spell slots, spells & levels'},
+  runes:{icon:'mana',description:'Unlock runes & see their levels'},
   bag:{icon:'bag',description:'Equipment & supplies'},equipment:{icon:'crest',description:'Wear, compare & craft gear'},craft:{icon:'craft',description:'Tools, equipment & supplies'},build:{icon:'build',description:'Structures, furniture & workstations'},
   blueprints:{icon:'blueprint',description:'Your collected knowledge'},quests:{icon:'quest',description:'Stories worth following'},
   creatures:{icon:'creature',description:'Wild hearts, shared paths'},character:{icon:'character',description:'Grow into your journey'},
@@ -89,10 +90,10 @@ interface MenuGroup {
 export const MENU_GROUPS: readonly MenuGroup[] = [
   { id: 'bag', label: 'Bag', icon: 'bag', description: 'Items, gear & stats', sections: ['bag', 'equipment', 'character'] },
   { id: 'make', label: 'Make', icon: 'craft', description: 'Craft, build & blueprints', sections: ['craft', 'build', 'blueprints'] },
-  { id: 'magic', label: 'Magic', icon: 'staff', description: 'Spells, ranks & modifiers', sections: ['magic', 'grimoire'] },
+  { id: 'magic', label: 'Magic', icon: 'staff', description: 'Spells & runes', sections: ['magic', 'runes'] },
   { id: 'journal', label: 'Journal', icon: 'quest', description: 'Quests, Elaris & discoveries', sections: ['quests', 'shelter', 'supply-run', 'garden', 'goals', 'restoration', 'codex'] },
   { id: 'companions', label: 'Companions', icon: 'creature', description: 'Creatures & paddock', sections: ['creatures', 'paddock'] },
-  { id: 'settings', label: 'Settings', icon: 'gear', description: 'Save, sound & graphics', sections: ['settings'] },
+  { id: 'settings', label: 'Settings', icon: 'gear', description: 'Save, fullscreen, sound & graphics', sections: ['settings'] },
 ];
 
 const GROUP_OF = new Map<MenuTabId, MenuGroup>(MENU_GROUPS.flatMap((group) => group.sections.map((section) => [section, group] as const)));
@@ -133,7 +134,6 @@ export const KEYBOARD_REFERENCE: readonly (readonly [string, string])[] = [
   ['E', 'Act on what is ahead'],
   ['1–5 · 0', 'Hotbar slots (tools or items) · bare hands'],
   ['6–9', 'Spell runes'],
-  ['X', 'Draw the next wand · after the last one, put it away'],
   ['Tab', 'Switch the hotbar: Tools, Magic, Items'],
   ['F', 'Throw a snare'],
   ['G', 'Close a temple sign · collect a finished quest\u2019s reward'],
@@ -365,12 +365,13 @@ export class InventoryPanel {
     const graphicsHint = document.createElement('p');
     graphicsHint.textContent = 'Automatic chooses Performance when software rendering is detected. Choose Performance on slower computers for a softer world image, simpler effects and up to 30 FPS. Interface text, controls and gameplay stay the same.';
     Object.assign(graphicsHint.style, { lineHeight: '1.6', maxWidth: '520px' });
+    const displayHeading = document.createElement('h2'); displayHeading.textContent = 'Display';
     const soundHeading = document.createElement('h2'); soundHeading.textContent = 'Sound';
     if (gameActions.childElementCount) {
       const gameHeading = document.createElement('h2'); gameHeading.textContent = 'Game';
       settings.append(gameHeading, gameActions);
     }
-    settings.append(soundHeading, createSoundControl(), graphicsHeading, createGraphicsControl(), graphicsHint);
+    settings.append(displayHeading, createFullscreenControl(), soundHeading, createSoundControl(), graphicsHeading, createGraphicsControl(), graphicsHint);
     // Keyboard and mouse reference; phones never see a keyboard, so only fine pointers get it.
     if (window.matchMedia?.('(pointer: fine)').matches) settings.append(...keyboardReference());
     this.registerTab('settings', 'Settings', settings);

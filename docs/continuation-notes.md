@@ -1,5 +1,18 @@
 # Elaris development checkpoint
 
+## Spells and Runes — December 21, 2026 (built locally, not committed or deployed)
+
+Plan, rules and tuning: `runes-plan.md`.
+
+- **Slots:** keys 6–9 each hold one spell and up to three runes. The same spell can fill several slots. `state.magicSlots` replaces `equippedMagic`.
+- **Runes:** 11, levels 1–5, levelled by the casts they are in. Any spell fills one magic bar, and each fill is a rune of the player's choice.
+- **Menu:** Magic → Spells (slots, spells) and Magic → Runes (bar, unlocks, levels).
+- **Switched off, still in code:** old modifiers, reactions, Masterworks, Grimoire, wands (`OLD_MODIFIERS_ENABLED`).
+- **Double Shot:** fires a second time 0.2 s later (booked in `spellTriggers.ts`); levels raise that shot's damage. Save v166 swaps its numbers.
+- **Save v165 / content 131:** old modifiers become runes or free choices.
+- **Removed (save v167):** spell colours, the small bonus each colour gave, and custom spell names, with the spellbook's Edit panel. Every spell keeps its own colour and name. Admin's Glyphs section is hidden with the other old modifiers.
+- **Next:** the user's play test, then tune the numbers in Admin.
+
 ## Deploy: whole tree — December 21, 2026 (deployed as `index-DGyp7BL7.js`, commit ef6a349)
 
 Committed and deployed at the user's request to Firebase Hosting (https://elaris-abb6d.web.app). SHA-256 `ca2eb8c0a10b1cf3b470dadb9af356282ed04e34bfe3f010a9d4ddef273bdbf8`; the live entry, bundle and sw.js match the build. Typecheck clean, 2,579 unit tests passed (16 skipped); the browser (e2e) tests were not run. Not pushed to GitHub. Waiting on the user's phone test.

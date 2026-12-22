@@ -122,7 +122,7 @@ describe('Carry', () => {
     const state = world();
     equip(state, 'flame-nova');
     equip(state, 'lightning', 'carry');
-    state.equippedMagic = ['lightning', 'flame-nova'];
+    state.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'flame-nova', runes: [] }, null, null];
     const boltOnly = preparePacket(state, buildSpellPacket(state, 'lightning'), new Set(['carry'])).manaCost;
     expect(packetManaCost(state, 'lightning')).toBe(boltOnly);
     // Out of the bolt's 3-tile reach, one tile past its target: only the carried Nova reaches it.
@@ -137,7 +137,7 @@ describe('Carry', () => {
     const state = world();
     equip(state, 'flame-nova');
     equip(state, 'lightning', 'carry', 'fork');
-    state.equippedMagic = ['lightning', 'flame-nova'];
+    state.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'flame-nova', runes: [] }, null, null];
     // Just past the bolt's reach, where the bolts fade.
     state.raiders.push(drifter('far', 600 + TILE_SIZE * 3 + 8));
     castSelectedMagic(state, aim);
@@ -155,7 +155,7 @@ describe('Carry', () => {
     const state = world();
     equip(state, 'flame-nova', 'carry');
     equip(state, 'lightning', 'carry');
-    state.equippedMagic = ['lightning', 'flame-nova'];
+    state.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'flame-nova', runes: [] }, null, null];
     state.raiders.push(drifter('hit', 600 + TILE_SIZE * 2));
     castSelectedMagic(state, aim);
     fly(state, 60);
@@ -167,7 +167,7 @@ describe('Carry', () => {
   it('with nothing else on the bar it carries nothing and costs only itself', () => {
     const state = world();
     equip(state, 'lightning', 'carry');
-    state.equippedMagic = ['lightning'];
+    state.magicSlots = [{ spell: 'lightning', runes: [] }, null, null, null];
     const packet = preparePacket(state, buildSpellPacket(state, 'lightning'));
     expect(packet.carry).toEqual({ spell: null });
     expect(packet.manaCost).toBe(preparePacket(state, buildSpellPacket(state, 'lightning'), new Set(['carry'])).manaCost);

@@ -1,16 +1,16 @@
+import { RUNE_IDS, RUNE_MAX_LEVEL } from '../../src/content/runes';
+import { runeLevel } from '../../src/simulation/runes';
 import { describe, expect, it } from 'vitest';
 import { BAG_ITEM_IDS } from '../../src/config/balance';
-import { SPELL_MODIFIER_IDS } from '../../src/content/spellModifiers';
 import { applyLocalAdminUpdate, createAdminDraft } from '../../src/simulation/admin';
 import { GIVEABLE_BLUEPRINT_IDS, carryIntoDraft, snapshotDraftFields } from '../../src/simulation/adminGive';
 import { ADMIN_PRESETS, ADMIN_TELEPORTS, adminTeleport, applyAdminPreset } from '../../src/simulation/adminPresets';
-import { knowsModifier } from '../../src/simulation/spellModifierSlots';
 import { spellLevel } from '../../src/simulation/spellMastery';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
 import { createOrdinaryState } from './helpers/ordinaryWorld';
 
 describe('Admin presets', () => {
-  it('Max everything fills vitals, items, coins and every recipe, spell and modifier', () => {
+  it('Max everything fills vitals, items, coins and every recipe, spell and rune', () => {
     const state = createOrdinaryState(11);
     state.player.hp = 1; state.player.mana = 0;
     expect(applyAdminPreset(state, 'max-everything').ok).toBe(true);
@@ -19,7 +19,7 @@ describe('Admin presets', () => {
     for (const item of BAG_ITEM_IDS) expect(state.inventory[item]).toBeGreaterThanOrEqual(999);
     expect(state.coins).toBeGreaterThanOrEqual(999_999);
     for (const id of GIVEABLE_BLUEPRINT_IDS) expect(state.unlockedItemIds).toContain(id);
-    for (const id of SPELL_MODIFIER_IDS) expect(knowsModifier(state, id)).toBe(true);
+    for (const id of RUNE_IDS) expect(runeLevel(state, id)).toBe(RUNE_MAX_LEVEL);
     expect(state.unlockedMagic).toContain('fireball');
     expect(spellLevel(state, 'fireball')).toBe(10);
     // Saved state holds whole numbers only.

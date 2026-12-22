@@ -18,7 +18,7 @@ test('Balance groups values by category, marks changes and reviews them', async 
 
   await adminCategory(page, 'Spells & magic');
   await expect(admin.getByText('Bag weight', { exact: true })).toBeHidden();
-  for (const heading of ['Bolt', 'Spells', 'Spell Modifiers', 'Masterworks', 'Spell levels', 'Wands', 'Glyphs']) {
+  for (const heading of ['Bolt', 'Spells', 'Spell levels', 'Runes']) {
     await expect(admin.locator('[data-admin-heading]:visible').filter({ hasText: new RegExp(`^${heading}$`) })).toHaveCount(1);
   }
   const bolt = admin.locator('[data-admin-card="Bolt"]');

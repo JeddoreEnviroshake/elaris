@@ -98,7 +98,7 @@ describe('earning XP', () => {
   it('names what a level brought', () => {
     const state = world('lightning', 'shield');
     expect(spellLevelUpText(state, { spell: 'lightning', level: 3, newSlot: true }))
-      .toEqual({ title: 'Bolt reached level 3', detail: '+20% damage · modifier slot 2 is open in the Magic tab' });
+      .toEqual({ title: 'Bolt reached level 3', detail: '+20% damage' });
     expect(spellLevelUpText(state, { spell: 'shield', level: 10, newSlot: false }))
       .toEqual({ title: 'Shield reached level 10 · mastered', detail: 'lasts 45% longer' });
   });
@@ -117,12 +117,15 @@ describe('saves from before spell levels', () => {
 
   it('a save and published values take the new fields; a bad number is refused', () => {
     const state = world('lightning');
-    state.spellMastery = { lightning: { xp: xpFromRankUses(95, [40, 150]), paths: [], modifiers: ['reach'], name: 'Zap' } };
+    state.spellMastery = { lightning: { xp: xpFromRankUses(95, [40, 150]), paths: [], modifiers: ['reach'] } };
     const raw = structuredClone(state) as unknown as Record<string, unknown>;
     raw['spellMastery'] = { lightning: { uses: 95, paths: [], modifiers: ['reach'], name: 'Zap' } };
+    raw['equippedMagic'] = ['lightning'];
     delete (raw['gameBalance'] as Record<string, unknown>)['spellLevels'];
     const save = { meta: { saveVersion: 151, worldGenVersion: WORLD_GEN_VERSION, contentVersion: 121, appVersion: APP_VERSION, savedAt: 0 }, state: raw };
-    expect(migrateToCurrent(save).save.state).toEqual(state);
+    // The rune step (save 165) then clears the old modifiers and banks the spell's XP for rune choices.
+    expect(migrateToCurrent(save).save.state).toEqual({ ...state, spellMastery: { lightning: { xp: 1_050, paths: [] } },
+      runeBook: { xp: 1_050, chosen: 0, learned: {} } });
     expect(state.spellMastery.lightning!.xp).toBe(1_050);
     expect(fillMissingBalanceFields({ ...(raw['gameBalance'] as object), contentVersion: 121 })).toEqual(createDefaultGameBalance());
     const bad = createDefaultGameBalance();

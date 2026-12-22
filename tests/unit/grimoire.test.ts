@@ -1,3 +1,4 @@
+import { OLD_MODIFIERS_ENABLED } from '../../src/content/runes';
 import { describe, expect, it } from 'vitest';
 import { TILE_SIZE } from '../../src/config/platform';
 import { APP_VERSION, CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
@@ -87,7 +88,7 @@ describe('a cast keeps the modifiers it was paid for', () => {
     const state = world();
     equip(state, 'flame-nova', 'frost');
     equip(state, 'lightning', 'carry');
-    state.equippedMagic = ['lightning', 'flame-nova'];
+    state.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'flame-nova', runes: [] }, null, null];
     state.raiders.push(drifter('r', 600 + TILE_SIZE * 2));
     castSelectedMagic(state, aim);
     expect(state.playerArrowFlight!.arrows[0]!.payload!.carry!.combo).toBe('flame-nova:frost');
@@ -306,7 +307,7 @@ describe('wands', () => {
     expect(state.inventory['arcane-dust']).toBe(6);
   });
 
-  it('about every 25th raider drops one, but never before the first spell', () => {
+  it.skipIf(!OLD_MODIFIERS_ENABLED)('about every 25th raider drops one, but never before the first spell', () => {
     const state = world();
     for (let i = 0; i < 100; i++) rollRaiderWand(state);
     expect(state.wandsFound).toBe(0);
@@ -332,7 +333,7 @@ describe('finding wands', () => {
     return { state, message: result.message };
   };
 
-  it('a storm cache hands one over and names it; other caches and players without magic get none', () => {
+  it.skipIf(!OLD_MODIFIERS_ENABLED)('a storm cache hands one over and names it; other caches and players without magic get none', () => {
     const found = openCache('storm-cache', 10_000);
     expect(found.state.wands).toHaveLength(1);
     expect(found.message).toContain('a wand (');

@@ -5,6 +5,8 @@ import { meteorCount, levelledDamage, novaHealPerHit, spellSlots } from './spell
 import { METEOR_SHOWER_SPREAD_TILES, isMasterySpell } from '../content/spellPaths';
 import { TILE_SIZE } from '../config/platform';
 import { comboKey, createDefaultMasterworkBalance, masterworkFor, type MasterworkId } from '../content/masterworks';
+import { doubleShotBps, type RuneBalance, type RuneId } from '../content/runes';
+import { castingRunes, runeBalance, speedTicks, type ActiveRune } from './runes';
 import { CORE_MODIFIERS, createDefaultModifierBalance, isCoreModifierId, type CoreModifierId, type ModifierBalance, type SpellModifierId } from '../content/spellModifiers';
 
 /**
@@ -104,8 +106,22 @@ export interface SpellPacket {
   readonly combo: string;
   /** The Masterwork the combo holds; its bonus is already in the numbers. */
   readonly masterwork: MasterworkId | null;
+  /** The runes it was cast with (runes.ts); they earn its XP. */
+  readonly runes: readonly RuneId[];
+  /** Extra shots beside the first, each at its own share of the hit. */
+  readonly extras: readonly PacketExtra[];
+  /** Double Shot: everything it fired, fired once more after a moment (spellTriggers.ts books it). */
+  readonly repeat: PacketRepeat | null;
+  /** Pulls nearby enemies toward where it hits. */
+  readonly gravity: PacketGravity | null;
+  /** Fireball's Damage rune: on living enemies only, so temple seals read the plain figure. */
+  readonly livingBps: number;
 }
 
+/** `degrees` turns the shot off the aim. A ground spell only counts them. */
+export interface PacketExtra { readonly degrees: number; readonly damageBps: number }
+export interface PacketRepeat { readonly delayTicks: number; readonly damageBps: number }
+export interface PacketGravity { readonly radiusPx: number; readonly px: number }
 export interface PacketCluster { readonly count: number; readonly radiusPx: number; readonly spreadPx: number; readonly damageBps: number; readonly delayTicks: number }
 export interface PacketMine { readonly triggerPx: number; readonly armTicks: number; readonly lifeTicks: number }
 /** `hp`: only on casts saved before content 121, when a Fireball could still be carried. */
@@ -141,12 +157,16 @@ export interface PacketPayload {
   combo?: string;
   /** Its colour on everything the cast draws. */
   masterwork?: MasterworkId;
+  runes?: RuneId[];
+  gravity?: PacketGravity;
+  livingBps?: number;
 }
 
 /** The payload a packet leaves behind, or null when it carries nothing beyond the old spell. */
 export function packetPayload(packet: SpellPacket): PacketPayload | null {
   const plain = !packet.chain && !packet.arc && !packet.burst && !packet.linger && !packet.cluster && !packet.carry?.spell
-    && packet.pierce === 0 && packet.bounces === 0 && packet.combo === packet.spell;
+    && packet.pierce === 0 && packet.bounces === 0 && packet.combo === packet.spell
+    && packet.runes.length === 0;
   if (plain && packet.shape === 'projectile' && packet.onHit.length === 0 && packet.damageBps === 10_000) return null;
   return {
     spell: packet.spell, element: packet.element, damageBps: packet.damageBps, onHit: packet.onHit.map(effect => ({ ...effect })),
@@ -157,6 +177,8 @@ export function packetPayload(packet: SpellPacket): PacketPayload | null {
     ...(packet.carry?.spell ? { carry: { spell: packet.carry.spell, ...(packet.carry.hp !== undefined ? { hp: packet.carry.hp } : {}),
       ...(packet.carry.combo !== undefined ? { combo: packet.carry.combo } : {}) } } : {}),
     combo: packet.combo, ...(packet.masterwork ? { masterwork: packet.masterwork } : {}),
+    ...(packet.runes.length ? { runes: [...packet.runes] } : {}), ...(packet.gravity ? { gravity: { ...packet.gravity } } : {}),
+    ...(packet.livingBps !== 10_000 ? { livingBps: packet.livingBps } : {}),
   };
 }
 
@@ -194,7 +216,11 @@ export function enforceBudget(packet: SpellPacket): SpellPacket {
   const count = Math.max(1, Math.min(packet.count, SPELL_PACKET_BUDGET.maxEmissions));
   const damageBps = count < packet.count ? Math.max(1, Math.floor(packet.damageBps * packet.count / count)) : packet.damageBps;
   const maxHits = Math.max(1, Math.min(packet.maxHits, SPELL_PACKET_BUDGET.maxHits));
-  return count === packet.count && maxHits === packet.maxHits ? packet : { ...packet, count, damageBps, maxHits };
+  // Extra shots past the cap hand their share to the ones that fly.
+  const room = SPELL_PACKET_BUDGET.maxEmissions - count;
+  const extras = packet.extras.length <= room ? packet.extras : packet.extras.slice(0, room)
+    .map(extra => ({ ...extra, damageBps: Math.floor(extra.damageBps * packet.extras.length / Math.max(1, room)) }));
+  return count === packet.count && maxHits === packet.maxHits && extras === packet.extras ? packet : { ...packet, count, damageBps, maxHits, extras };
 }
 
 /** A whole-HP figure with the packet's multiplier applied. */
@@ -234,7 +260,7 @@ const AREA_CORE: Readonly<Record<AreaSpellId, { core: SpellCoreId; shape: Packet
 export function buildSpellPacket(state: GameState, spell: PacketSpell, areaDamage?: (definition: AreaSpellDefinition) => number): SpellPacket {
   const base = { damageBps: 10_000, count: 1, spreadPx: 0, maxHits: 1, hopFalloffBps: 10_000, delayTicks: 0, radiusPx: 0, onHit: [],
     chain: null, arc: null, pierce: 0, bounces: 0, spreadDegrees: 0, burst: null, linger: null,
-    cluster: null, echo: null, mine: null, carry: null, combo: spell, masterwork: null };
+    cluster: null, echo: null, mine: null, carry: null, combo: spell, masterwork: null, runes: [], extras: [], repeat: null, gravity: null, livingBps: 10_000 };
   if (spell === 'lightning') {
     const bolt = boltBalance(state);
     return { ...base, core: 'bolt', spell, shape: 'projectile', element: 'arcane', manaCost: bolt.manaCost, spendsAllMana: false,
@@ -354,9 +380,57 @@ const MASTERWORK_RULES: Readonly<Record<MasterworkId, (packet: SpellPacket, n: n
   tidebreaker: (packet, n) => ({ ...packet, onHit: packet.onHit.map(effect => effect.kind === 'knockback' ? { kind: 'knockback' as const, px: effect.px + n } : effect) }),
 };
 
+/** 1, -1, 2, -2, 3…: extra shots alternate sides, so the first always flies straight. */
+const eachSide = (index: number): number => (index % 2 === 0 ? 1 : -1) * (Math.floor(index / 2) + 1);
+
+/** Every rune of a slot worked into its packet. Runes never touch MP. */
+export function applyRunes(packet: SpellPacket, runes: readonly ActiveRune[], N: RuneBalance): SpellPacket {
+  if (!runes.length) return packet;
+  let next: SpellPacket = { ...packet, runes: runes.map(rune => rune.id) };
+  for (const { id, level } of runes) {
+    switch (id) {
+      case 'damage': {
+        const bps = 10_000 + level * N.damage.perLevelBps;
+        next = next.core === 'fireball' ? { ...next, livingBps: bps } : { ...next, damageBps: scaleBps(next.damageBps, bps) };
+        break;
+      }
+      case 'speed': next = { ...next, cooldownTicks: speedTicks(N, level, next.cooldownTicks) }; break;
+      case 'range': {
+        const bps = 10_000 + level * N.range.perLevelBps;
+        // A burst around the caster has no range of its own: its ring grows instead.
+        next = next.shape === 'self' ? { ...next, radiusPx: scaleBps(next.radiusPx, bps) } : { ...next, rangePx: scaleBps(next.rangePx, bps) };
+        break;
+      }
+      case 'multishot': next = { ...next, extras: [...next.extras, ...Array.from({ length: level * N.multishot.shotsPerLevel }, (_, index) =>
+        ({ degrees: eachSide(index) * N.multishot.spreadDegrees, damageBps: N.multishot.damageBps }))] }; break;
+      case 'double-shot': next = { ...next, repeat: { delayTicks: N['double-shot'].delayTicks, damageBps: doubleShotBps(N, level) } }; break;
+      case 'ricochet': next = { ...next, bounces: Math.min(16, next.bounces + level * N.ricochet.jumpsPerLevel) }; break;
+      case 'piercing': next = { ...next, pierce: Math.min(16, next.pierce + level * N.piercing.enemiesPerLevel) }; break;
+      case 'stun': {
+        const own = next.onHit.find((effect): effect is Extract<PacketEffect, { kind: 'stun' }> => effect.kind === 'stun')?.ticks ?? 0;
+        if (level * N.stun.ticksPerLevel > own) next = withEffect(next, { kind: 'stun', ticks: level * N.stun.ticksPerLevel });
+        break;
+      }
+      case 'knockback': next = withEffect(next, { kind: 'knockback', px: level * N.knockback.pxPerLevel }); break;
+      case 'gravity': next = { ...next, gravity: { radiusPx: N.gravity.radiusPx, px: level * N.gravity.pxPerLevel } }; break;
+      case 'leech': next = withEffect(next, { kind: 'heal-caster', hp: level * N.leech.hpPerLevel }); break;
+    }
+  }
+  return next;
+}
+
+/** The payload of an extra shot: its share of the hit, and no Leech of its own. */
+export function extraPayload(payload: PacketPayload, extra: PacketExtra): PacketPayload {
+  const { carry: _carry, ...rest } = payload;
+  return { ...rest, damageBps: scaleBps(payload.damageBps, extra.damageBps),
+    onHit: payload.onHit.filter(effect => effect.kind !== 'heal-caster').map(effect => ({ ...effect })) };
+}
+
 export interface PrepareOptions {
   /** The modifiers it was cast with (a wand, or a cast booked earlier); the spell's own slots otherwise. */
   readonly modifiers?: readonly SpellModifierId[];
+  /** The runes it is cast with; the slot in hand's otherwise. A wand or a booked cast has none. */
+  readonly runes?: readonly ActiveRune[];
   /** The editor leaves a Masterwork's bonus out until it has been found. */
   readonly hideMasterwork?: boolean;
 }
@@ -375,7 +449,8 @@ export function preparePacket(state: GameState, packet: SpellPacket, without?: R
     const bonus = (state.gameBalance.masterworks ?? createDefaultMasterworkBalance())[masterwork];
     shaped = MASTERWORK_RULES[masterwork](shaped, bonus, state.gameBalance.modifiers ?? createDefaultModifierBalance());
   }
-  return withCarry(state, enforceBudget(shaped));
+  const runes = options.runes ?? (options.modifiers ? [] : castingRunes(state, packet.spell));
+  return withCarry(state, enforceBudget(applyRunes(shaped, runes, runeBalance(state))));
 }
 
 /** What a carried spell drops: it never carries again (depth 1) and never echoes. */

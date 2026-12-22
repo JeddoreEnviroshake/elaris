@@ -210,7 +210,7 @@ test('Warden arena charges, exposed veins and final core', async ({page},info)=>
   await page.evaluate(()=>{
     const state=(globalThis as any).__game.scene.getScene('world').state;
     state.unlockedMagic=['lightning','fireball'];
-    state.equippedMagic=['lightning','fireball'];
+    state.magicSlots= [{ spell: 'lightning', runes: [] }, { spell: 'fireball', runes: [] }, null, null];
     state.selectedMagic='fireball';
     state.player.mana=state.player.maxMana;
   });

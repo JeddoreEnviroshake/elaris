@@ -6,7 +6,7 @@ import type { GameState } from '../../src/simulation/state';
 /**
  * Practice dummies (spell-modifiers-plan.md): the arena's training posts and
  * a built Practice Dummy take a modified Bolt, show its statuses and keep
- * standing; Admin → Global Values tunes every modifier. Dev server only (it
+ * standing; Admin → Balance tunes every rune. Dev server only (it
  * seeds through __game).
  */
 type Scene = { state: GameState; lastAim: { x: number; y: number }; stickyTarget: unknown; refreshHudNow(): void; aimForward(): { x: number; y: number } };
@@ -26,7 +26,7 @@ async function readyBolt(page: Page): Promise<void> {
   await seed(page, `
     state.player.mana = 60; state.player.maxMana = 60; state.actionCooldownUntilTick = 0; state.equippedToolId = null;
     state.wildCreatures = []; state.raiders = [];
-    state.unlockedMagic = ['lightning']; state.equippedMagic = ['lightning']; state.selectedMagic = 'lightning';
+    state.unlockedMagic = ['lightning']; state.magicSlots = [{ spell: 'lightning', runes: [] }, null, null, null]; state.selectedMagic = 'lightning';
     state.learnedModifiers = ['storm', 'stun'];
     state.spellMastery = { lightning: { xp: 300, paths: [], modifiers: ['storm', 'stun'] } };`);
 }
@@ -111,7 +111,7 @@ test('a Bolt with Carry casts the next rune-bar spell, a Flame Nova, where it hi
   const banner = page.getByTestId('quest-complete-banner'); if (await banner.isVisible()) await banner.click();
   await readyBolt(page);
   await seed(page, `
-    state.unlockedMagic = ['lightning', 'flame-nova']; state.equippedMagic = ['lightning', 'flame-nova'];
+    state.unlockedMagic = ['lightning', 'flame-nova']; state.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'flame-nova', runes: [] }, null, null];
     state.learnedModifiers = ['carry'];
     state.spellMastery = { lightning: { xp: 300, paths: [], modifiers: ['carry'] }, 'flame-nova': { xp: 300, paths: [] } };
     const f = scene.aimForward();
@@ -129,7 +129,7 @@ test('a Bolt with Carry casts the next rune-bar spell, a Flame Nova, where it hi
   expect(errors).toEqual([]);
 });
 
-test('Admin Balance tunes every spell modifier', async ({ page }) => {
+test('Admin Balance tunes every rune', async ({ page }) => {
   test.setTimeout(120_000);
   await openApp(page, '', 45_000); await waitForDebugHandles(page);
   const banner = page.getByTestId('quest-complete-banner'); if (await banner.isVisible()) await banner.click();
@@ -137,14 +137,14 @@ test('Admin Balance tunes every spell modifier', async ({ page }) => {
   const admin = page.getByRole('dialog', { name: 'Admin stat editor' });
   await admin.getByRole('tab', { name: 'Balance' }).click();
   await admin.getByRole('navigation', { name: 'Balance categories' }).getByRole('button', { name: 'Spells & magic', exact: true }).click();
-  await expect(admin.locator('[data-admin-modifier]')).toHaveCount(19);
-  const fork = admin.locator('[data-admin-modifier="fork"]');
-  await fork.locator('summary').click();
-  await expect(fork.getByLabel('Projectiles', { exact: true })).toHaveValue('3');
-  await expect(fork.getByLabel('Damage each (%)', { exact: true })).toHaveValue('50');
-  const chain = admin.locator('[data-admin-modifier="chain"]');
-  await chain.locator('summary').click();
-  await expect(chain.getByLabel('Jump reach (tiles)', { exact: true })).toHaveValue('3');
-  await fork.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: 'output/admin-modifiers.png' });
+  await expect(admin.locator('[data-admin-rune]')).toHaveCount(11);
+  const multishot = admin.locator('[data-admin-rune="multishot"]');
+  await multishot.locator('summary').click();
+  await expect(multishot.getByLabel('Extra shots per level', { exact: true })).toHaveValue('1');
+  await expect(multishot.getByLabel('Damage of each extra shot (%)', { exact: true })).toHaveValue('50');
+  const ricochet = admin.locator('[data-admin-rune="ricochet"]');
+  await ricochet.locator('summary').click();
+  await expect(ricochet.getByLabel('Jumps within (tiles)', { exact: true })).toHaveValue('6');
+  await multishot.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'output/admin-runes.png' });
 });

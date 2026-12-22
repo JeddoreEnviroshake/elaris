@@ -17,11 +17,13 @@ import {
 import { solidBoundaryBetween } from './buildingCollision';
 import { dungeonBossFor, dungeonPathClear } from '../content/dungeons';
 import type { GameState } from './state';
+import type { RuneId } from '../content/runes';
+import { runeBalance } from './runes';
 import { noteComboHit } from './grimoire';
 import type { MasterworkId } from '../content/masterworks';
 import { leavesCreatureCalm, healCaster, recordSpellDamage, siphonMana } from './spellMastery';
 import {
-  SPELL_PACKET_BUDGET, areaSpellDefinition, packetPayload, scaledPacketDamage,
+  SPELL_PACKET_BUDGET, areaSpellDefinition, extraPayload, packetPayload, scaledPacketDamage,
   type CastResult, type PacketEffect, type PacketPayload, type PacketSpell, type SpellElement, type SpellPacket,
 } from './spellPacket';
 import { CLUSTER_MAX_TARGETS, MAX_LINGER_ZONES } from '../content/spellModifiers';
@@ -166,11 +168,12 @@ function ensureField(state: GameState): SpellFieldState {
  * XP, and counts and toward the best hit of the `combo` that dealt it
  * (burns and reactions belong to none).
  */
-function strike(state: GameState, spell: PacketSpell, target: SpellTarget, damage: number, burn = false, combo?: string): void {
+function strike(state: GameState, spell: PacketSpell, target: SpellTarget, damage: number, burn = false, combo?: string,
+  runes?: readonly RuneId[]): void {
   const removed = strikeBody(state, spell, target, damage, burn);
   if (combo !== undefined) noteComboHit(state, combo, target.kind === 'dummy' ? damage : removed);
   // A burn is nobody's in particular (every one is credited to Flame Nova), so it earns no XP.
-  if (!burn) recordSpellDamage(state, spell, removed, !stillAlive(state, target));
+  if (!burn) recordSpellDamage(state, spell, removed, !stillAlive(state, target), runes);
   // Siphon glyph: a defeat pays mana back.
   if (removed > 0 && !stillAlive(state, target)) siphonMana(state, spell);
 }
@@ -200,8 +203,8 @@ function strikeBody(state: GameState, spell: PacketSpell, target: SpellTarget, d
   if (!creature || creature.hp <= 0) return 0;
   const before = creature.hp, x = creature.x, y = creature.y;
   damageWildCreature(state, creature, damage, !burn);
-  // Quiet glyph (or Frost's echo): the spell's hits leave wild creatures calm.
-  if (!leavesCreatureCalm(state, spell, creature)) provokeCreature(state, creature);
+  // Quiet glyph: the spell's hits leave wild creatures calm.
+  if (!leavesCreatureCalm(state, spell)) provokeCreature(state, creature);
   const removed = before - creature.hp;
   const killed = creature.hp === 0;
   if (killed) awardCreatureDefeat(state, creature);
@@ -353,10 +356,12 @@ export function applySpellEffect(state: GameState, effect: PacketEffect, target:
  * chain, arc or burst never takes the same body twice, and the hits it has
  * left under SPELL_PACKET_BUDGET.
  */
-export interface PacketResolution { spell: PacketSpell; payload: PacketPayload; touched: Set<string>; hitsLeft: number }
+export interface PacketResolution { spell: PacketSpell; payload: PacketPayload; touched: Set<string>; hitsLeft: number;
+  /** Enemies it has healed the caster from (Leech stops at its cap). */
+  healedFrom: number }
 
-export function startResolution(spell: PacketSpell, payload: PacketPayload, touched: Iterable<string> = []): PacketResolution {
-  return { spell, payload, touched: new Set(touched), hitsLeft: SPELL_PACKET_BUDGET.maxHits };
+export function startResolution(spell: PacketSpell, payload: PacketPayload, touched: Iterable<string> = [], healedFrom = 0): PacketResolution {
+  return { spell, payload, touched: new Set(touched), hitsLeft: SPELL_PACKET_BUDGET.maxHits, healedFrom };
 }
 
 export const spellBodyKey = (target: { kind: string; id: string }): string => `${target.kind}:${target.id}`;
@@ -412,10 +417,15 @@ function landOne(state: GameState, resolution: PacketResolution, target: SpellTa
   const reactions = reactionsOnHit(state, resolution.payload.element, target);
   if (!struck) {
     resolution.hitsLeft--;
-    strike(state, resolution.spell, target, damage, false, resolution.payload.combo);
+    strike(state, resolution.spell, target, damage, false, resolution.payload.combo, resolution.payload.runes);
   }
   let heal = 0;
-  for (const effect of resolution.payload.onHit) heal += applySpellEffect(state, effect, target, from);
+  for (const effect of resolution.payload.onHit) {
+    const healed = applySpellEffect(state, effect, target, from);
+    if (healed <= 0 || resolution.healedFrom >= runeBalance(state).leech.maxBodies) continue;
+    resolution.healedFrom++;
+    heal += healed;
+  }
   resolveReactions(state, resolution.spell, reactions, target, damage);
   // Elemental temples: lightning stuns the Stone Warden's Pebble-mites, however it arrives.
   const creature = resolution.payload.element === 'storm' && target.kind === 'creature' ? state.wildCreatures.find(entry => entry.id === target.id) : null;
@@ -432,8 +442,17 @@ function arcFrom(state: GameState, resolution: PacketResolution, source: SpellTa
   resolution.touched.add(spellBodyKey(next));
   resolution.hitsLeft--;
   pushVisual(state, { spell: resolution.spell, kind: 'arc', points: [at(source), at(next)], radiusPx: 0, ...elementOf(resolution) });
-  strike(state, resolution.spell, next, scaleHp(damage, arc.damageBps), false, resolution.payload.combo);
+  strike(state, resolution.spell, next, scaleHp(damage, arc.damageBps), false, resolution.payload.combo, resolution.payload.runes);
   for (const effect of resolution.payload.onHit) if (effect.kind === 'shock') applySpellEffect(state, effect, next, source);
+}
+
+/** Gravity: drags the nearest enemies around a point toward it, never past it. */
+export function pullToward(state: GameState, payload: PacketPayload, point: { x: number; y: number }): void {
+  const { gravity } = payload;
+  if (!gravity) return;
+  for (const target of targetsInRadius(state, point.x, point.y, gravity.radiusPx, SPELL_PACKET_BUDGET.maxHits)) {
+    applyShove(state, target, point, -gravity.px);
+  }
 }
 
 /**
@@ -685,9 +704,10 @@ function castNova(state: GameState, packet: SpellPacket): CastResult {
     // Modifiers: every body in the ring first, so a Storm arc reaches past the ring rather than double-hitting it.
     const resolution = startResolution(spell, payload, targets.map(spellBodyKey));
     for (const target of targets) {
-      strike(state, spell, target, damage, false, packet.combo);
+      strike(state, spell, target, damage, false, packet.combo, packet.runes);
       heal += resolvePacketHit(state, resolution, target, damage, { x, y }, true);
     }
+    pullToward(state, payload.gravity ? { ...payload, gravity: { ...payload.gravity, radiusPx: payload.gravity.radiusPx + packet.radiusPx } } : payload, { x, y });
     heal += resolvePacketEnd(state, resolution, { x, y }, damage);
   } else {
     for (const target of targets) {
@@ -735,12 +755,15 @@ function castGround(state: GameState, packet: SpellPacket, aim: { x: number; y: 
   const point = groundAt ? at(groundAt) : groundSpellPoint(state, { rangePx: packet.rangePx }, aim, pitchDegrees);
   if (!point) return { ok: false, message: 'Choose a direction to cast' };
   const field = ensureField(state);
-  const count = packet.count;
+  const { extras } = packet;
+  const count = packet.count + extras.length;
   if (field.impacts.length + count > 16) return { ok: false, message: 'Too many spells already falling' };
   // Extra impacts fall evenly round the aim, a fixed spread, so a replay lands them identically.
   const spread = packet.spreadPx;
+  // Multishot keeps its first on the aim and rings the extras round it.
   const points = count <= 1 ? [point] : Array.from({ length: count }, (_, index) => {
-    const angle = (index / count) * Math.PI * 2;
+    if (extras.length && index === 0) return point;
+    const angle = (extras.length ? (index - 1) / extras.length : index / count) * Math.PI * 2;
     return { x: Math.max(0, Math.min(WORLD_PX - 1, Math.round(point.x + Math.cos(angle) * spread))),
       y: Math.max(0, Math.min(WORLD_PX - 1, Math.round(point.y + Math.sin(angle) * spread))) };
   });
@@ -748,9 +771,10 @@ function castGround(state: GameState, packet: SpellPacket, aim: { x: number; y: 
   const payload = packetPayload(packet);
   points.forEach((spot, index) => {
     // Carry goes with the first meteor only: one carried spell per cast.
-    const own = payload && index > 0 && payload.carry ? (({ carry: _carry, ...rest }) => rest)(payload) : payload;
+    const extra = extras[index - packet.count];
+    const own = payload && extra ? extraPayload(payload, extra) : payload && index > 0 && payload.carry ? (({ carry: _carry, ...rest }) => rest)(payload) : payload;
     field.impacts.push({ id: ++field.nextId, spell, x: spot.x, y: spot.y,
-      castAtTick: state.tick, landsAtTick: state.tick + packet.delayTicks, radiusPx: packet.radiusPx, damage,
+      castAtTick: state.tick, landsAtTick: state.tick + packet.delayTicks, radiusPx: packet.radiusPx, damage: extra ? scaleHp(damage, extra.damageBps) : damage,
       ...(own ? { payload: { ...own, onHit: own.onHit.map(effect => ({ ...effect })) } } : {}) });
     pushVisual(state, { spell, kind: 'meteor-cast', points: [spot], radiusPx: packet.radiusPx });
   });
@@ -778,7 +802,7 @@ export function advanceSpellField(state: GameState): boolean {
         const resolution = startResolution(impact.spell, impact.payload, bomblet.map(spellBodyKey));
         let heal = 0;
         for (const target of bomblet) {
-          strike(state, impact.spell, target, impact.damage, false, impact.payload.combo);
+          strike(state, impact.spell, target, impact.damage, false, impact.payload.combo, impact.payload.runes);
           heal += resolvePacketHit(state, resolution, target, impact.damage, { x: impact.x, y: impact.y }, true);
         }
         healCaster(state, heal);
@@ -794,9 +818,11 @@ export function advanceSpellField(state: GameState): boolean {
         const point = { x: impact.x, y: impact.y };
         let heal = 0;
         for (const target of targets) {
-          strike(state, spell.id, target, impact.damage, false, impact.payload.combo);
+          strike(state, spell.id, target, impact.damage, false, impact.payload.combo, impact.payload.runes);
           heal += resolvePacketHit(state, resolution, target, impact.damage, point, true);
         }
+        pullToward(state, impact.payload.gravity
+          ? { ...impact.payload, gravity: { ...impact.payload.gravity, radiusPx: impact.payload.gravity.radiusPx + impact.radiusPx } } : impact.payload, point);
         heal += resolvePacketEnd(state, resolution, point, impact.damage);
         healCaster(state, heal);
         continue;

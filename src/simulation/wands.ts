@@ -1,6 +1,7 @@
 import { comboName, masterworkFor } from '../content/masterworks';
 import { CORE_MODIFIER_IDS, ELEMENT_MODIFIERS, modifierDefinition } from '../content/spellModifiers';
 import { MAX_WANDS, WAND_SPELLS, wandModifiers, type SpellWand, type WandSpell } from '../content/wands';
+import { OLD_MODIFIERS_ENABLED } from '../content/runes';
 import { coordinateHash } from './biomes';
 import { advanceBlueprintProgress, foldedRoll } from './blueprintFinds';
 import { addGroundDrop, tryAddResource } from './gameplayCommands';
@@ -80,9 +81,9 @@ function giveDust(state: GameState): void {
   if (dust > 0 && !tryAddResource(state, 'arcane-dust', dust)) addGroundDrop(state, 'arcane-dust', dust, state.player.x, state.player.y);
 }
 
-/** Wands wait for the player's first spell: before that there is no MP to learn with. */
+/** Wands are switched off with the old modifiers (content/runes.ts). Otherwise they wait for the player's first spell: before that there is no MP to learn with. */
 export function wandsTurnUp(state: GameState): boolean {
-  return state.unlockedMagic.length > 0;
+  return OLD_MODIFIERS_ENABLED && state.unlockedMagic.length > 0;
 }
 
 /** Count one defeated raider; about every 25th drops a wand. */

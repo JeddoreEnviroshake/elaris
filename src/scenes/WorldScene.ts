@@ -2,18 +2,19 @@ import { itemWord } from '../content/townSupplies';
 import { takeHammerHit, takeSealBreak } from '../simulation/earthKeepers';
 import { castSelectedMagic } from '../simulation/magicAbilities';
 import { commissionTitle, isCommissionReady } from '../simulation/commissions';
-import { boltBalance, isLevitating, magicAbility, castingMagic, drawnWand, selectMagic } from '../simulation/magicStatus';
+import { boltBalance, isLevitating, magicAbility, castingMagic, drawnWand, selectMagicSlot } from '../simulation/magicStatus';
 import { pushVisual, takeSpellHits, takeSpellReactions } from '../simulation/spellAreas';
 import { SPELL_REACTIONS } from '../content/spellReactions';
 import { PracticeReadout } from '../presentation/practiceReadout';
 import { spellStatusesOn } from '../simulation/spellStatus';
 import { MASTERWORKS, masterworkFor, masterworkSummary } from '../content/masterworks';
 import { takeMasterworkDiscoveries } from '../simulation/grimoire';
+import { runeRangePx, takeRuneEvents } from '../simulation/runes';
 import { cycleWand, takeWandEvents } from '../simulation/wands';
 import { comboModifiers, type PacketSpell } from '../simulation/spellPacket';
-import { spellCustomName, spellTint, takeSpellLevelUps } from '../simulation/spellMastery';
+import { takeSpellLevelUps } from '../simulation/spellMastery';
 import { CAST_COLORS, isAreaSpell } from '../content/spells';
-import { spellLevelUpText } from '../presentation/spellLevelText';
+import { runeEventText, spellLevelUpText } from '../presentation/spellLevelText';
 import { isPacketSpell } from '../simulation/spellPacket';
 import { LabStepSmoother } from '../three/movementLabMotion';
 import { MILLIBLOCKS } from '../simulation/verticalMovement';
@@ -817,10 +818,10 @@ export class WorldScene extends Phaser.Scene {
         this.onCriticalChanged();
         this.refreshHudNow();
       },
-      onSelectMagic: (ability) => {
+      onSelectMagic: (slot) => {
         if (this.state.pendingRespawn || !this.interiorSession.allowsWorldInteraction) return;
         // Elemental temples: locked runes explain where they are earned instead of selecting.
-        const selection = selectMagic(this.state, ability);
+        const selection = selectMagicSlot(this.state, slot);
         if (!selection.ok) { this.hud.showFeedback(selection.message, false); return; }
         this.onCriticalChanged();
         this.refreshHudNow();
@@ -1216,7 +1217,7 @@ export class WorldScene extends Phaser.Scene {
       for (const hit of spellHits) this.spawnFloatingText(hit.x, hit.y, `${hit.countered ? 'Counter! ' : ''}−${hit.damage}${hit.burn ? ' 🔥' : ''}${hit.killed ? ' · Down!' : ''}`);
       const downs = spellHits.filter(hit => hit.killed).length;
       if (downs) this.hud.showFeedback(downs > 1 ? `${downs} targets down` : 'Target down', true);
-      else if (!spellHits.every(hit => hit.burn)) this.hud.showFeedback(`${spellCustomName(this.state, spellHits[0]!.spell) ?? magicAbility(spellHits[0]!.spell).label} hit ${new Set(spellHits.map(hit => hit.id)).size}`, true);
+      else if (!spellHits.every(hit => hit.burn)) this.hud.showFeedback(`${magicAbility(spellHits[0]!.spell).label} hit ${new Set(spellHits.map(hit => hit.id)).size}`, true);
       this.syncGroundDrops();
       if (downs) this.onCriticalChanged();
       this.refreshHudNow();
@@ -1240,6 +1241,13 @@ export class WorldScene extends Phaser.Scene {
       this.hud.showSpellLevelUp(spellLevelUpText(this.state, last));
       if (isPacketSpell(last.spell)) pushVisual(this.state, { spell: last.spell, kind: 'nova', radiusPx: TILE_SIZE * 2,
         points: [{ x: Math.round(this.state.player.x), y: Math.round(this.state.player.y) }] });
+      this.onCriticalChanged();
+    }
+    // Runes: one ready to unlock, or one that grew. A choice matters more, so it is the one shown.
+    const runeEvents = takeRuneEvents(this.state);
+    if (runeEvents.length) {
+      this.soundEffects.play('level-up');
+      this.hud.showSpellLevelUp(runeEventText(this.state, runeEvents.find(event => event.kind === 'choice') ?? runeEvents[runeEvents.length - 1]!));
       this.onCriticalChanged();
     }
     // Wands (a raider's drop, one crumbling), then a Masterwork found, which matters most.
@@ -3201,8 +3209,8 @@ export class WorldScene extends Phaser.Scene {
     if (this.openingPanel.isOpen || this.adminPanel.open || this.navigator.largeMapOpen
       || this.buildMenu.isBuildMode || this.interiorSession.ownsOverlayInput
       || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
-    const range = boltBalance(this.state).rangePx;
     const spell = castingMagic(this.state);
+    const range = runeRangePx(this.state, spell, boltBalance(this.state).rangePx);
     // Read before the cast: a wand's last charge takes it off the belt.
     const masterwork = masterworkFor(spell, drawnWand(this.state)?.modifiers ?? comboModifiers(this.state, spell as PacketSpell));
     const aim = this.projectileAim(range, spell === 'fireball' ? 'fireball' : 'lightning',
@@ -3215,7 +3223,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     this.playerActionVisual = { kind: 'magic', startedAt: this.time.now,
-      castColor: masterwork ? MASTERWORKS[masterwork].color : spell === 'gale' ? CAST_COLORS.gale : spellTint(this.state, spell, CAST_COLORS[spell]),
+      castColor: masterwork ? MASTERWORKS[masterwork].color : CAST_COLORS[spell],
       x: this.state.player.x + aim.direction.x * range,
       y: this.state.player.y + aim.direction.y * range, arrowTracked: true };
     this.onCriticalChanged();

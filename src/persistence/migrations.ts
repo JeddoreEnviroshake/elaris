@@ -62,17 +62,21 @@ import { legacyCharterOrder, reconcileDistrictGround } from '../simulation/civic
 import { PROTECTION_CHAPTERS, createProtectionChapters } from '../content/elarisProtections';
 
 const PROTECTION_CIVIC_IDS = PROTECTION_CHAPTERS.map(chapter => chapter.civicId);
-import { MAGIC_ABILITY_IDS, MAGIC_LOADOUT_SLOTS } from '../simulation/magicStatus';
+import { MAGIC_ABILITY_IDS } from '../simulation/magicStatus';
 import { AREA_SPELL_IDS, SPELL_SCROLL_FOR, isAreaSpell } from '../content/spells';
 import { SPELL_STATUS_KINDS } from '../simulation/spellStatus';
 import { SPELL_MASTERY, isMasterySpell } from '../content/spellPaths';
-import { GLYPHS, GLYPH_IDS, GLYPH_STASH_CAP, REATTUNE_COINS_PER_PATH, SPELL_NAME_PATTERN, isGlyphId, isSignatureTintId } from '../content/glyphs';
+import { GLYPHS, GLYPH_IDS, GLYPH_STASH_CAP, REATTUNE_COINS_PER_PATH, isGlyphId } from '../content/glyphs';
 import { MASTERWORK_IDS, isMasterworkId, parseCombo } from '../content/masterworks';
 import { MAX_WANDS, MAX_WAND_CHARGES, WAND_BALANCE_KEYS, WAND_CHARGE_KEYS, WAND_MODIFIER_COUNT, WAND_SPELLS, wandModifiers } from '../content/wands';
 import { GRIMOIRE_MAX_COMBOS, GRIMOIRE_MAX_COUNT } from '../simulation/grimoire';
 import {
   CORE_MODIFIER_IDS, ELEMENT_MODIFIERS, MAX_LINGER_ZONES, MAX_SPELL_MINES, MODIFIER_NUMBERS, MODIFIER_POSITIVE_KEYS, PATH_TO_MODIFIER, SPELL_MODIFIER_IDS, isSpellModifierId, modifierDefinition, type SpellModifierId,
 } from '../content/spellModifiers';
+import {
+  MAGIC_BAR_MAX_XP, MAGIC_SLOTS, MODIFIER_TO_RUNE, RUNES_PER_SLOT, RUNE_CHOICE_XP, RUNE_IDS, RUNE_LEVEL_XP, RUNE_MAX_LEVEL, RUNE_MAX_XP, RUNE_NUMBERS,
+  createDefaultRuneBalance, isRuneId, runeFits, type RuneId,
+} from '../content/runes';
 import { SPELL_ELEMENTS } from '../simulation/spellPacket';
 import {
   SPELL_LEVEL_BALANCE_KEYS, createDefaultSpellLevelBalance, levelForXp, slotsAtLevel, xpFromRankUses,
@@ -95,6 +99,25 @@ import { areaGiantObject, giantObjectClearingKey, giantObjectCovers, type GiantO
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Spell colours, their small effects and custom spell names are gone; runes took their place.
+  166: raw => {
+    const state = asRecord(raw['state']), balance = asRecord(state['gameBalance']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 167 }, state: { ...state,
+      spellMastery: Object.fromEntries(Object.entries(asRecord(state['spellMastery'])).map(([spell, entry]) => {
+        const { tint: _tint, name: _name, ...kept } = asRecord(entry);
+        return [spell, kept];
+      })),
+      gameBalance: { ...balance, glyphs: Object.fromEntries(Object.entries(asRecord(balance['glyphs'])).map(([glyph, tuning]) =>
+        [glyph, Object.fromEntries(Object.entries(asRecord(tuning)).filter(([key]) => !key.startsWith('echo')))])) } } };
+  },
+  // Double Shot fires again a moment later instead of side by side, so its numbers changed.
+  165: raw => {
+    const state = asRecord(raw['state']), balance = asRecord(state['gameBalance']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 166 },
+      state: { ...state, gameBalance: { ...balance, runes: { ...asRecord(balance['runes']), 'double-shot': createDefaultRuneBalance()['double-shot'] } } } };
+  },
+  // Runes (runes-plan.md): modifiers move from the spell to the hotbar slot.
+  164: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 165, contentVersion: 131 }, state: migrateRunes(asRecord(raw['state'])) }),
   // The Teleporter (simulation/teleporter.ts) joins the bag, empty.
   163: raw => {
     const state = asRecord(raw['state']);
@@ -4209,6 +4232,7 @@ function validateGameBalance(raw: unknown): void {
     for (const key of Object.keys(MODIFIER_NUMBERS[id])) requireNonNegativeInteger(tuning, key);
     for (const key of MODIFIER_POSITIVE_KEYS[id]) requirePositiveInteger(tuning, key);
   }
+  for (const id of RUNE_IDS) for (const key of Object.keys(RUNE_NUMBERS[id])) requireNonNegativeInteger(asRecord(asRecord(balance['runes'])[id]), key);
   for (const id of MASTERWORK_IDS) requireNonNegativeInteger(asRecord(balance['masterworks']), id);
   for (const key of WAND_BALANCE_KEYS) requireNonNegativeInteger(asRecord(balance['wands']), key);
   for (const key of WAND_CHARGE_KEYS) requirePositiveInteger(asRecord(balance['wands']), key);
@@ -4954,7 +4978,7 @@ function validateSpellField(field: unknown): void {
   if (casts !== undefined) {
     if (!Array.isArray(casts) || casts.length === 0 || casts.length > 16) throw new SaveValidationError('invalid spell casts');
     for (const cast of casts as unknown[]) {
-      if (!isRecord(cast) || (cast['from'] !== 'echo' && cast['from'] !== 'carry') || typeof cast['spell'] !== 'string'
+      if (!isRecord(cast) || !['echo', 'carry', 'double'].includes(cast['from'] as string) || typeof cast['spell'] !== 'string'
         || !PACKET_SPELL_SET.has(cast['spell'])) throw new SaveValidationError('invalid spell cast');
       for (const key of ['id', 'atTick', 'x', 'y']) requireNonNegativeInteger(cast, key);
       for (const key of ['aimX', 'aimY', 'pitch']) {
@@ -4962,6 +4986,11 @@ function validateSpellField(field: unknown): void {
       }
       if (cast['hp'] !== undefined) requirePositiveInteger(cast, 'hp');
       validateComboField(cast);
+      if (cast['damageBps'] !== undefined) requirePositiveInteger(cast, 'damageBps');
+      const lock = cast['lock'], runes = cast['runes'];
+      if (lock !== undefined && (!isRecord(lock) || typeof lock['kind'] !== 'string' || typeof lock['id'] !== 'string')) throw new SaveValidationError('invalid spell cast');
+      if (runes !== undefined && (!Array.isArray(runes) || runes.length > RUNES_PER_SLOT || !runes.every(rune => isRecord(rune) && isRuneId(rune['id'])
+        && Number.isInteger(rune['level']) && (rune['level'] as number) >= 1 && (rune['level'] as number) <= RUNE_MAX_LEVEL))) throw new SaveValidationError('invalid spell cast');
       const skip = cast['skip'];
       if (skip !== undefined && (!Array.isArray(skip) || skip.length === 0 || skip.length > 16 || skip.some(key => typeof key !== 'string'))) {
         throw new SaveValidationError('invalid spell cast');
@@ -5148,6 +5177,11 @@ function validatePacketPayload(raw: unknown): void {
   if (isRecord(carry)) validateComboField(carry);
   if (carry !== undefined && (!isRecord(carry) || typeof carry['spell'] !== 'string' || !PACKET_SPELL_SET.has(carry['spell'])
     || (carry['hp'] !== undefined && (!bounded(carry['hp'], 1_000_000) || (carry['hp'] as number) < 1)))) fail();
+  const runes = record['runes'];
+  if (runes !== undefined && (!Array.isArray(runes) || runes.length > RUNES_PER_SLOT || !runes.every(isRuneId))) fail();
+  const gravity = record['gravity'];
+  if (gravity !== undefined && (!isRecord(gravity) || !bounded(gravity['radiusPx'], 100_000) || !bounded(gravity['px'], 100_000))) fail();
+  if (record['livingBps'] !== undefined && (!bounded(record['livingBps'], 1_000_000) || (record['livingBps'] as number) < 1)) fail();
   for (const counter of ['pierce', 'bounces']) {
     if (record[counter] !== undefined && (!bounded(record[counter], 16) || (record[counter] as number) < 1)) fail();
   }
@@ -5178,8 +5212,6 @@ function validateSpellMastery(raw: unknown): void {
       || modifiers.filter(id => ELEMENT_MODIFIERS.has(id as SpellModifierId)).length > 1)) {
       throw new SaveValidationError('invalid spell modifiers');
     }
-    if (entry['tint'] !== undefined && (typeof entry['tint'] !== 'string' || !isSignatureTintId(entry['tint']))) throw new SaveValidationError('invalid spell tint');
-    if (entry['name'] !== undefined && (typeof entry['name'] !== 'string' || !SPELL_NAME_PATTERN.test(entry['name']))) throw new SaveValidationError('invalid spell name');
   }
 }
 
@@ -5191,15 +5223,65 @@ function validateGlyphStash(raw: unknown): void {
   }
 }
 
+/**
+ * Save 165: each spell on the bar takes a slot, with the modifiers it held as
+ * runes. A learned modifier that is now a rune is unlocked at level 2; every
+ * other one, and the XP spells already have, becomes free rune choices.
+ */
+function migrateRunes(state: Record<string, unknown>): Record<string, unknown> {
+  const mastery = asRecord(state['spellMastery']);
+  const toRunes = (ids: unknown, spell?: string): RuneId[] => [...new Set((Array.isArray(ids) ? ids as SpellModifierId[] : [])
+    .flatMap(id => MODIFIER_TO_RUNE[id] ?? []))].filter(rune => spell === undefined || runeFits(rune, spell));
+  const learned = Array.isArray(state['learnedModifiers']) ? state['learnedModifiers'] as string[] : [];
+  const known = toRunes(learned);
+  const equipped = Array.isArray(state['equippedMagic']) ? state['equippedMagic'] as string[] : [];
+  const magicSlots = Array.from({ length: MAGIC_SLOTS }, (_, index) => {
+    const spell = equipped[index];
+    return spell === undefined ? null
+      : { spell, runes: toRunes(asRecord(mastery[spell])['modifiers'], spell).filter(rune => known.includes(rune)).slice(0, RUNES_PER_SLOT) };
+  });
+  const earned = Object.values(mastery).reduce<number>((sum, entry) => sum + Number(asRecord(entry)['xp'] ?? 0), 0);
+  const owed = learned.length ? RUNE_CHOICE_XP[Math.min(learned.length, RUNE_CHOICE_XP.length) - 1]! : 0;
+  const { equippedMagic: _equipped, ...rest } = state;
+  const balance = asRecord(state['gameBalance']);
+  return { ...rest, magicSlots,
+    runeBook: { xp: Math.min(MAGIC_BAR_MAX_XP, Math.max(earned, owed)), chosen: known.length,
+      learned: Object.fromEntries(known.map(rune => [rune, RUNE_LEVEL_XP[1]!])) },
+    spellMastery: Object.fromEntries(Object.entries(mastery).map(([spell, entry]) => {
+      const { modifiers: _modifiers, ...kept } = asRecord(entry);
+      return [spell, kept];
+    })),
+    learnedModifiers: [], drawnWandId: null,
+    gameBalance: { ...balance, runes: isRecord(balance['runes']) ? balance['runes'] : createDefaultRuneBalance() } };
+}
+
+function validateRunes(state: Record<string, unknown>, unlocked: readonly unknown[]): void {
+  const fail = (): never => { throw new SaveValidationError('invalid runes'); };
+  const book = state['runeBook'];
+  if (!isRecord(book) || !isRecord(book['learned'])) return fail();
+  requireNonNegativeInteger(book, 'xp');
+  requireNonNegativeInteger(book, 'chosen');
+  for (const [rune, xp] of Object.entries(book['learned'])) {
+    if (!isRuneId(rune) || !Number.isSafeInteger(xp) || (xp as number) < 0 || (xp as number) > RUNE_MAX_XP) fail();
+  }
+  const slots = state['magicSlots'];
+  if (!Array.isArray(slots) || slots.length !== MAGIC_SLOTS) return fail();
+  for (const slot of slots) {
+    if (slot === null) continue;
+    if (!isRecord(slot) || typeof slot['spell'] !== 'string' || !unlocked.includes(slot['spell'])) throw new SaveValidationError('invalid magic slot');
+    const runes = slot['runes'];
+    if (!Array.isArray(runes) || runes.length > RUNES_PER_SLOT || !runes.every(isRuneId) || new Set(runes).size !== runes.length) fail();
+  }
+  const selected = state['selectedMagicSlot'];
+  if (selected !== undefined && (!Number.isInteger(selected) || (selected as number) < 0 || (selected as number) >= MAGIC_SLOTS)) fail();
+}
+
 /** Spell unlocks, per-player temple progress, and the temple instance (if any). */
 function validateElementalTemples(state: Record<string, unknown>): void {
   const unlocked = state['unlockedMagic'];
   if (!Array.isArray(unlocked) || unlocked.some(id => typeof id !== 'string' || !MAGIC_IDS.has(id))
     || new Set(unlocked).size !== unlocked.length) throw new SaveValidationError('invalid unlocked magic');
-  const equipped = state['equippedMagic'];
-  if (!Array.isArray(equipped) || equipped.length > MAGIC_LOADOUT_SLOTS
-    || equipped.some(id => typeof id !== 'string' || !unlocked.includes(id))
-    || new Set(equipped).size !== equipped.length) throw new SaveValidationError('invalid equipped magic');
+  validateRunes(state, unlocked);
   validateSpellField(state['spellField']);
   validateSpellMastery(state['spellMastery']);
   validateGlyphStash(state['glyphStash']);

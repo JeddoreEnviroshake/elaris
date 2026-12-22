@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openApp, waitForDebugHandles } from './app';
+import { openMenuTab } from './menu';
 import type { GameState } from '../../src/simulation/state';
 
 /**
- * Spell modifiers (spell-modifiers-plan.md, Phase 3): the spellbook editor
- * slots learned modifiers anywhere, mid-fight included, and the next cast
- * changes (Fork fires three Bolts). Dev server only (it seeds through __game).
+ * Spells and Runes (runes-plan.md): the spellbook edits the four magic slots,
+ * runes included, mid-fight too, and the next cast changes (Multishot II fires
+ * three Bolts). Then spell levels, colours and names. Dev server only (it seeds through __game).
  */
 type Scene = { state: GameState; lastAim: { x: number; y: number }; stickyTarget: unknown; refreshHudNow(): void; aimForward(): { x: number; y: number } };
 type Debug = { __game: { scene: { getScene(key: string): Scene } } };
@@ -25,7 +26,7 @@ async function seed(page: Page, change: (state: GameState, tile: number, at: Pla
 
 const arrowsInFlight = (page: Page) => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.playerArrowFlight?.arrows.length ?? 0);
 
-test('the editor slots a modifier mid-fight, with no workbench, and the next Bolt forks', async ({ page }) => {
+test('two Bolts with different runes: change one mid-fight and the next cast fans out', async ({ page }) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -36,12 +37,13 @@ test('the editor slots a modifier mid-fight, with no workbench, and the next Bol
     s.player.mana = 60; s.player.maxMana = 60;
     s.actionCooldownUntilTick = 0; s.equippedToolId = null;
     s.unlockedMagic = ['lightning', 'meteor'];
-    s.equippedMagic = ['lightning', 'meteor'];
+    s.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'meteor', runes: [] }, null, null];
     s.selectedMagic = 'lightning';
     s.wildCreatures = [];
     s.spellMastery = { lightning: { xp: 300, paths: [] } };
-    s.learnedModifiers = ['fork', 'storm', 'reach'];
-    // An enemy close by: changing modifiers is allowed mid-fight.
+    s.magicSlots[2] = { spell: 'lightning', runes: ['damage', 'double-shot'] };
+    s.runeBook = { xp: 50, chosen: 0, learned: { damage: 0, multishot: 200, stun: 0, range: 0, 'double-shot': 0 } };
+    // An enemy close by: changing runes is allowed mid-fight.
     const point = place(12, 0);
     s.raiders = [{ id: 'c', kindId: 'drifter', ...point, hp: 999, maxHp: 999, level: 1, targetBuildingId: null,
       nextAttackTick: 1e9, roaming: true, homeX: point.x, homeY: point.y }];
@@ -50,28 +52,49 @@ test('the editor slots a modifier mid-fight, with no workbench, and the next Bol
   await page.locator('[data-hotbar-page-toggle]').click();
   await page.locator('[data-spellbook-open]').click();
   const book = page.getByRole('dialog', { name: 'Spellbook' });
-  const bolt = book.locator('[data-spellbook-spell="lightning"]');
-  await expect(bolt.locator('[data-spellbook-level]')).toContainText(/Level 3 · \+20% damage · hits for 10 · 2 modifier slots.*0\/350 XP to level 4 · slot 3 at level 6/);
-  await bolt.locator('[data-spellbook-customise]').click();
-  await expect(bolt.locator('[data-spellbook-empty-slot]')).toHaveCount(2);
-  await bolt.locator('[data-spellbook-slot-modifier="fork"]').click();
-  await expect(bolt.locator('[data-spellbook-unslot="fork"]')).toBeVisible();
-  await expect(bolt.locator('[data-spellbook-cast="lightning"]')).toContainText('3 at once');
-  await bolt.locator('[data-spellbook-slot-modifier="storm"]').click();
-  await expect(bolt.locator('[data-spellbook-empty-slot]')).toHaveCount(0);
-  await expect(bolt.locator('[data-spellbook-slot-modifier="reach"]')).toBeDisabled();
-  await expect(bolt.locator('[data-spellbook-modifiers]')).toHaveAttribute('data-spellbook-modifiers', 'fork,storm');
-  await page.screenshot({ path: 'output/spell-modifiers-editor.png' });
+  await expect(book.locator('[data-spellbook-spell="lightning"] [data-spellbook-level]')).toContainText(/Level 3 · \+20% damage · hits for 10.*0\/350 XP to level 4/);
+  await book.locator('[data-spellbook-slot="0"]').click();
+  await expect(book.locator('[data-slot-blank]')).toHaveCount(3);
+  await book.locator('[data-slot-add-rune="multishot"]').click();
+  await expect(book.locator('[data-spellbook-cast]')).toContainText('3 shots');
+  await book.locator('[data-slot-add-rune="stun"]').click();
+  await expect(book.locator('[data-slot-editor]')).toContainText('Slot 6 · Bolt + Multishot II + Stun I');
+  await expect(book.locator('[data-slot-pick-spell="meteor"]')).toBeEnabled();
+  // The magic bar has filled once: pick any rune.
+  await book.locator('[data-rune-choose]').click();
+  await book.getByRole('button', { name: 'Unlock the Leech rune' }).click();
+  await expect(book.locator('[data-rune-choices]')).toHaveCount(0);
+  await book.locator('[data-slot-add-rune="leech"]').click();
+  await expect(book.locator('[data-slot-blank]')).toHaveCount(0);
+  await expect(book.locator('[data-slot-add-rune="damage"]')).toBeDisabled();
+  await page.screenshot({ path: 'output/runes-spellbook.png' });
   await book.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.locator('[data-rune-slot="0"]')).toHaveAttribute('data-slot-runes', 'multishot,stun,leech');
+  await expect(page.locator('[data-rune-slot="2"]')).toHaveAttribute('data-slot-runes', 'damage,double-shot');
 
+  await page.keyboard.press('6');
   await page.getByRole('button', { name: 'Cast Bolt' }).click();
   await expect.poll(() => arrowsInFlight(page)).toBe(3);
   await page.waitForTimeout(120);
-  await page.screenshot({ path: 'output/spell-modifiers-fork.png' });
+  await page.screenshot({ path: 'output/runes-multishot.png' });
+  // Slot 8 is a different Bolt.
+  await seed(page, (state) => { state.actionCooldownUntilTick = 0; state.playerArrowFlight = null; });
+  await page.keyboard.press('8');
+  await expect(page.locator('[data-rune-slot="2"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-rune-slot="0"]')).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Cast Bolt' }).click();
+  // Double Shot: one Bolt now, a second a moment later, for one payment.
+  // The first may land or fade before the second leaves, so count shots fired rather than in flight.
+  const fired = () => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.playerArrowFlight?.nextId ?? 0);
+  await expect.poll(fired, { intervals: [10] }).toBe(1);
+  await expect.poll(fired, { intervals: [10] }).toBe(2);
+  await page.screenshot({ path: 'output/runes-double-shot.png' });
+  await page.waitForTimeout(600);
+  expect(await fired()).toBe(2);
   expect(errors).toEqual([]);
 });
 
-test('a glyph slots like any modifier, and the spell takes a tint and a name', async ({ page }) => {
+test('the Magic menu: every spell on Spells, every rune and its level on Runes', async ({ page }) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -80,104 +103,33 @@ test('a glyph slots like any modifier, and the spell takes a tint and a name', a
   await waitForDebugHandles(page);
   await seed(page, (s) => {
     s.unlockedMagic = ['lightning', 'meteor'];
-    s.equippedMagic = ['lightning', 'meteor'];
-    s.selectedMagic = 'meteor';
+    s.magicSlots = [{ spell: 'lightning', runes: [] }, { spell: 'meteor', runes: [] }, null, null];
     s.wildCreatures = []; s.raiders = [];
-    s.spellMastery = { meteor: { xp: 0, paths: [] } };
-    s.learnedModifiers = ['reach'];
-    s.elementalTemples.temples.fire.bossDefeated = true;
-  });
-
-  await page.locator('[data-hotbar-page-toggle]').click();
-  await page.locator('[data-spellbook-open]').click();
-  const book = page.getByRole('dialog', { name: 'Spellbook' });
-  const meteor = book.locator('[data-spellbook-spell="meteor"]');
-  await meteor.locator('[data-spellbook-customise]').click();
-  await meteor.locator('[data-spellbook-slot-modifier="reach"]').click();
-  await expect(meteor.locator('[data-spellbook-unslot="reach"]')).toBeVisible();
-  await expect(meteor.locator('[data-spellbook-modifiers]')).toHaveAttribute('data-spellbook-modifiers', 'reach');
-  await expect(meteor.locator('[data-spellbook-tint="frost"]')).toBeDisabled();
-  await meteor.locator('[data-spellbook-tint="ember"]').click();
-  await expect(meteor.locator('[data-spellbook-tint="ember"]')).toHaveAttribute('aria-pressed', 'true');
-  await meteor.locator('[data-spellbook-name]').fill('Ash Rain');
-  await meteor.locator('[data-spellbook-name-save]').click();
-  await expect(meteor.locator('[data-spellbook-modifiers]')).toContainText('Ash Rain');
-  await page.screenshot({ path: 'output/spell-glyphs-customise.png' });
-  await book.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Cast Meteor' })).toContainText('Ash Rain');
-  expect(errors).toEqual([]);
-});
-
-test('the menu Magic tab lists every spell, every modifier and every colour', async ({ page }) => {
-  test.setTimeout(180_000);
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await openApp(page, 'render=3d', 60_000);
-  await waitForDebugHandles(page);
-  await seed(page, (s) => {
-    s.unlockedMagic = ['lightning', 'meteor'];
-    s.equippedMagic = ['lightning', 'meteor'];
-    s.wildCreatures = []; s.raiders = [];
-    s.spellMastery = { meteor: { xp: 300, paths: [], modifiers: ['storm'] } };
-    s.learnedModifiers = ['storm', 'chain'];
+    s.runeBook = { xp: 60, chosen: 0, learned: { ricochet: 320, damage: 3000 } };
   });
 
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.locator('[data-menu-group="magic"]').click();
   const tab = page.locator('[data-menu-view="magic"]');
   await expect(tab).toBeVisible();
-  // Chain Lightning lives on as Bolt with Chain and Storm, so the book never lists it.
+  // Chain Lightning lives on as the Ricochet rune, so the book never lists it.
   await expect(tab.locator('[data-spellbook-spell="chain-lightning"]')).toHaveCount(0);
-  await expect(tab.locator('[data-magic-modifier]')).toHaveCount(24);
-  await expect(tab.locator('[data-magic-reaction]')).toHaveCount(7);
-  await expect(tab.locator('[data-magic-modifier="chain"]')).toHaveAttribute('data-learned', 'true');
-  await expect(tab.locator('[data-magic-modifier="fork"]')).toHaveAttribute('data-learned', 'false');
-  await expect(tab.locator('[data-magic-tint="gilded"]')).toContainText('Bring any spell to level 6');
-  const meteor = tab.locator('[data-spellbook-spell="meteor"]');
-  await expect(meteor.locator('[data-spellbook-modifiers]')).toContainText('Storm');
+  await expect(tab.locator('[data-spellbook-spell="lightning"]')).toContainText('Level 1');
+  await expect(tab.getByRole('button', { name: 'Edit' })).toHaveCount(0);
   await page.screenshot({ path: 'output/magic-tab.png' });
-  expect(errors).toEqual([]);
-});
-
-test('signature colours tint Bolt, Shield and Levitation, and the spellbook names each echo', async ({ page }) => {
-  test.setTimeout(180_000);
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await openApp(page, 'render=3d', 60_000);
-  await waitForDebugHandles(page);
-  await seed(page, (s) => {
-    s.player.mana = 60; s.player.maxMana = 60;
-    s.unlockedMagic = ['lightning', 'shield', 'levitation'];
-    s.equippedMagic = ['lightning', 'shield', 'levitation'];
-    s.wildCreatures = []; s.raiders = [];
-    s.elementalTemples.temples.fire.bossDefeated = true;
-    s.spellMastery = {
-      lightning: { xp: 1_800, paths: [], tint: 'gilded' },
-      shield: { xp: 0, paths: [], tint: 'ember' },
-      levitation: { xp: 0, paths: [], tint: 'verdant' },
-    };
-  });
-
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.locator('[data-menu-group="magic"]').click();
-  const tab = page.locator('[data-menu-view="magic"]');
-  await expect(tab.locator('[data-magic-tint="verdant"]')).toContainText('Echo of Ward');
-  const shield = tab.locator('[data-spellbook-spell="shield"]');
-  await shield.locator('[data-spellbook-customise]').click();
-  await expect(shield.locator('[data-spellbook-echo]')).toContainText('Echo of Blood');
-  await page.screenshot({ path: 'output/echo-spellbook.png' });
-  await page.keyboard.press('Escape');
-
-  await seed(page, (s) => { s.selectedMagic = 'shield'; s.actionCooldownUntilTick = 0; });
-  await page.getByRole('button', { name: 'Cast Shield' }).click();
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: 'output/echo-shield-ember.png' });
-  await seed(page, (s) => { s.selectedMagic = 'levitation'; s.actionCooldownUntilTick = 0; s.magicShieldUntilTick = 0; });
-  await page.getByRole('button', { name: 'Cast Levitation' }).click();
-  await page.waitForTimeout(900);
-  await page.screenshot({ path: 'output/echo-levitation-verdant.png' });
+  await openMenuTab(page, 'Runes');
+  const runes = page.locator('[data-menu-view="runes"]');
+  await expect(runes.locator('[data-rune]')).toHaveCount(11);
+  await expect(runes.locator('[data-rune="ricochet"]')).toContainText(/Ricochet II.*120\/400 XP/);
+  await expect(runes.locator('[data-rune="damage"]')).toContainText('Top level');
+  await runes.getByRole('button', { name: 'Unlock the Stun rune' }).click();
+  await expect(runes.locator('[data-rune="stun"]')).toHaveAttribute('data-level', '1');
+  await expect(runes.getByRole('button', { name: 'Unlock the Leech rune' })).toBeDisabled();
+  await page.screenshot({ path: 'output/runes-tab.png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: 'output/runes-tab-390.png' });
+  await openMenuTab(page, 'Spells');
+  await page.screenshot({ path: 'output/magic-tab-390.png' });
   expect(errors).toEqual([]);
 });
 
@@ -192,7 +144,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) 
     await seed(page, (s, _tile, place) => {
       s.player.mana = 60; s.player.maxMana = 60;
       s.actionCooldownUntilTick = 0; s.equippedToolId = null;
-      s.unlockedMagic = ['lightning']; s.equippedMagic = ['lightning']; s.selectedMagic = 'lightning';
+      s.unlockedMagic = ['lightning']; s.magicSlots = [{ spell: 'lightning', runes: [] }, null, null, null]; s.selectedMagic = 'lightning';
       s.wildCreatures = [];
       s.spellMastery = { lightning: { xp: 285, paths: [] } };
       const point = place(2, 0);
@@ -204,7 +156,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) 
     const banner = page.locator('[data-spell-level-up]');
     await expect(banner).toHaveCSS('opacity', '1');
     await expect(banner).toContainText('Bolt reached level 3');
-    await expect(banner).toContainText('+20% damage · modifier slot 2 is open in the Magic tab');
+    await expect(banner).toContainText('+20% damage');
     await page.screenshot({ path: `output/spell-level-up-${size.width}.png` });
     await expect(page.locator('[data-magic-xp]')).toHaveAttribute('data-magic-xp', 'lightning:3:0');
     await page.locator('[data-hotbar-page-toggle]').click();

@@ -40,7 +40,7 @@ const MENU_GROUP_OF: Record<string, string> = {
   Items: 'Bag', Equipment: 'Bag', Stats: 'Bag',
   Craft: 'Make', Build: 'Make', Blueprints: 'Make',
   Quests: 'Journal', 'Rebuild Elaris': 'Journal', Codex: 'Journal', Shelter: 'Journal', 'Supply Run': 'Journal', Garden: 'Journal', Goals: 'Journal',
-  Spells: 'Magic', Grimoire: 'Magic',
+  Spells: 'Magic', Runes: 'Magic',
   Creatures: 'Companions', Paddock: 'Companions',
 };
 

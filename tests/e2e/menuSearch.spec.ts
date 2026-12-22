@@ -80,10 +80,6 @@ test('each menu page narrows by search and chips, and never reveals the undiscov
 
   await openMenuTab(page, 'Spells');
   const spells = search(page, 'Spells');
-  await spells.chip('Modifiers').click();
-  await expect(menu(page).locator('[data-spellbook-spell]:visible')).toHaveCount(0);
-  await expect(menu(page).locator('[data-magic-modifier]:visible').first()).toBeVisible();
-  await spells.chip('All').click();
   await spells.input.fill('fire');
   await expect(menu(page).locator('[data-spellbook-spell]:visible').first()).toBeVisible();
   await expect(menu(page).locator('[data-spellbook-spell][data-element="frost"]:visible')).toHaveCount(0);

@@ -19,6 +19,7 @@ import { createDefaultEquipmentBalance } from '../content/equipment';
 import { createDefaultGlyphBalance } from '../content/glyphs';
 import { createDefaultModifierBalance } from '../content/spellModifiers';
 import { createDefaultMasterworkBalance } from '../content/masterworks';
+import { createDefaultRuneBalance } from '../content/runes';
 import { createDefaultWandBalance } from '../content/wands';
 import { createDefaultSpellLevelBalance } from '../content/spellLevels';
 import { TOWN_SUPPLY_DEFINITIONS, TOWN_SUPPLY_IDS } from '../content/townSupplies';
@@ -917,6 +918,7 @@ export function createDefaultGameBalance(): GameBalanceState {
     equipment: createDefaultEquipmentBalance(),
     glyphs: createDefaultGlyphBalance(),
     modifiers: createDefaultModifierBalance(),
+    runes: createDefaultRuneBalance(),
     masterworks: createDefaultMasterworkBalance(),
     wands: createDefaultWandBalance(),
     spellLevels: createDefaultSpellLevelBalance(),

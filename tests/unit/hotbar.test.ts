@@ -71,7 +71,7 @@ describe('hotbar hold-and-drag editing', () => {
     addTool(state, 'axe-1', 'stone-axe');
     const hotbar = new Hotbar(document.body, state, actions);
     const tools = document.querySelector<HTMLElement>('[aria-label="Hotbar"]')!;
-    const magic = document.querySelector<HTMLElement>('[aria-label="Magic runes"]')!;
+    const magic = document.querySelector<HTMLElement>('[aria-label="Magic slots"]')!;
     expect(tools.style.display).toBe('flex');
     expect(magic.style.display).toBe('none');
     pointer(slots()[0]!, 'pointerdown', 120, 120);
@@ -96,7 +96,7 @@ describe('hotbar hold-and-drag editing', () => {
 
   it('supports swiping empty slots and an accessible toggle while ignoring vertical or cancelled swipes', () => {
     const hotbar = new Hotbar(document.body, createInitialState(7), { onEquipTool: vi.fn(), onEquipBareHands: vi.fn() });
-    const magic = document.querySelector<HTMLElement>('[aria-label="Magic runes"]')!;
+    const magic = document.querySelector<HTMLElement>('[aria-label="Magic slots"]')!;
     press(slots()[0]!);
     pointer(window, 'pointerup', 24, 180);
     expect(magic.style.display).toBe('none');
@@ -116,7 +116,7 @@ describe('hotbar hold-and-drag editing', () => {
 
   it('turns Tools, Magic, Items from the desktop Tab key, which the toggle wears as its badge', () => {
     const hotbar = new Hotbar(document.body, createInitialState(7), { onEquipTool: vi.fn(), onEquipBareHands: vi.fn() });
-    const magic = document.querySelector<HTMLElement>('[aria-label="Magic runes"]')!;
+    const magic = document.querySelector<HTMLElement>('[aria-label="Magic slots"]')!;
     const toggle = document.querySelector<HTMLElement>('[data-hotbar-page-toggle]')!;
     expect(toggle.dataset.keyHint).toBe('Tab');
     hotbar.togglePage();

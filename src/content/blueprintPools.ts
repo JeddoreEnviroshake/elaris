@@ -1,6 +1,8 @@
 import { CREATURE_DEFINITIONS, creatureDefinition } from './creatures';
 import { blueprintQuality, type BlueprintQuality } from './blueprintQuality';
-import { isFoundOnlyMagicPaper } from './glyphs';
+import { isFoundOnlyMagicPaper, isGlyphRecipeId } from './glyphs';
+import { isModifierPageId } from './modifierPages';
+import { OLD_MODIFIERS_ENABLED } from './runes';
 import { BLUEPRINT_ITEM_IDS, isBlueprintItemId } from '../simulation/blueprintKnowledge';
 import type { AreaThemeId, SpeciesId } from '../simulation/state';
 
@@ -185,6 +187,11 @@ export function withinCeiling(id: string, ceiling: BlueprintQuality): boolean {
   return QUALITY_RANK[blueprintQuality(id)] <= QUALITY_RANK[ceiling];
 }
 
+/** Pages, glyph recipes and the Chain Lightning scroll taught the old modifiers; nothing drops them now. */
+function isRetiredMagicPaper(id: string): boolean {
+  return !OLD_MODIFIERS_ENABLED && (isGlyphRecipeId(id) || isModifierPageId(id) || id === 'chain-lightning-scroll');
+}
+
 /** Every blueprint a source could ever produce, ceiling included. */
 export function sourceBlueprintPool(
   kind: BlueprintSourceKind,
@@ -202,7 +209,7 @@ export function sourceBlueprintPool(
           ? SITE_BLUEPRINT_POOL
           // The cellar's pool *is* its ceiling — see SOURCE_QUALITY_CEILING.
           : ceilingBlueprintPool('cellar');
-  return base.filter((id) => withinCeiling(id, SOURCE_QUALITY_CEILING[kind]));
+  return base.filter((id) => withinCeiling(id, SOURCE_QUALITY_CEILING[kind]) && !isRetiredMagicPaper(id));
 }
 
 /**

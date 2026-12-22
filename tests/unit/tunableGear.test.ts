@@ -2,13 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createDefaultGameBalance } from '../../src/config/balance';
 import { CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
 import { EQUIPMENT, EQUIPMENT_BONUS_KEYS, createDefaultEquipmentBalance } from '../../src/content/equipment';
-import { createDefaultGlyphBalance, echoSummary, glyphSummary } from '../../src/content/glyphs';
+import { createDefaultGlyphBalance, glyphSummary } from '../../src/content/glyphs';
 import { migrateToCurrent } from '../../src/persistence/migrations';
 import { fillMissingBalanceFields } from '../../src/platform/globalBalance';
 import { validateGameBalance } from '../../src/simulation/admin';
 import { equipEquipment, equipmentBonuses, equipmentStats, grantEquipment } from '../../src/simulation/equipment';
-import { castSelectedMagic } from '../../src/simulation/magicAbilities';
-import { unlockMagic } from '../../src/simulation/magicStatus';
 import { createInitialState } from '../../src/simulation/state';
 import { craftEquipment } from '../../src/simulation/supplyCrafting';
 
@@ -56,21 +54,9 @@ describe('glyph tuning (Global Values)', () => {
     expect(glyphSummary(balance, 'siphon')).toBe('+2 MP back for every enemy the spell defeats');
     expect(glyphSummary(balance, 'ward')).toBe('Casting shields you for 0.5 s · at most once every 3 s');
     expect(glyphSummary(balance, 'reach')).toBe('25% more range');
-    expect(echoSummary(balance, 'blood')).toBe('Echo of Blood: up to 2 MP short, pay the rest at 3 HP each');
-    balance.siphon.manaPerDefeat = 5; balance.reach.echoRangeBps = 13_000;
+    balance.siphon.manaPerDefeat = 5; balance.reach.rangeBps = 13_000;
     expect(glyphSummary(balance, 'siphon')).toBe('+5 MP back for every enemy the spell defeats');
-    expect(echoSummary(balance, 'reach')).toBe('Echo of Reach: 30% more range');
-  });
-
-  it('a tuned Blood echo changes what a short cast costs', () => {
-    const state = createInitialState(91);
-    state.player.x = 600; state.player.y = 600; state.wildCreatures = []; state.raiders = []; state.resourceNodes = [];
-    unlockMagic(state, 'flame-nova');
-    state.spellMastery['flame-nova'] = { xp: 0, paths: [], tint: 'ember' };
-    state.selectedMagic = 'flame-nova';
-    state.gameBalance.glyphs.blood.echoHpPerMp = 5;
-    state.player.mana = 8; state.player.maxMana = 60; state.player.hp = 50;
-    expect(castSelectedMagic(state, { x: 1, y: 0 }).message).toContain('paid 10 HP');
+    expect(glyphSummary(balance, 'reach')).toBe('30% more range');
   });
 
 });

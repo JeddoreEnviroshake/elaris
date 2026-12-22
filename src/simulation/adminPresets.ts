@@ -2,7 +2,7 @@ import { BAG_ITEM_IDS } from '../config/balance';
 import { TILE_SIZE, WORLD_PX, WORLD_TILES } from '../config/platform';
 import { REGIONAL_IDENTITIES } from '../content/regions';
 import { SPELL_MAX_LEVEL } from '../content/spellLevels';
-import { SPELL_MODIFIER_IDS } from '../content/spellModifiers';
+import { RUNE_IDS, RUNE_MAX_LEVEL } from '../content/runes';
 import { isMasterySpell } from '../content/spellPaths';
 import { AUTHORED_WORLD_AREAS } from '../content/world';
 import type { AdminUpdateResult } from './admin';
@@ -18,14 +18,14 @@ import { ELARIS_SANCTUARY_TILE } from './survivalCycle';
  */
 export type AdminPresetId =
   | 'refill' | 'max-everything' | 'learn-spells' | 'max-spell-levels'
-  | 'learn-modifiers' | 'learn-blueprints' | 'fill-bag' | 'empty-bag';
+  | 'max-runes' | 'learn-blueprints' | 'fill-bag' | 'empty-bag';
 
 export const ADMIN_PRESETS: readonly { id: AdminPresetId; label: string; detail: string }[] = [
-  { id: 'max-everything', label: 'Max everything', detail: 'Full HP, SP and MP, 999 of every item, 999,999 coins, every blueprint, spell and modifier, spells at level 10' },
+  { id: 'max-everything', label: 'Max everything', detail: 'Full HP, SP and MP, 999 of every item, 999,999 coins, every blueprint, spell and rune, spells at level 10, runes at level 5' },
   { id: 'refill', label: 'Refill HP, SP, MP', detail: 'Health, stamina and mana to full' },
   { id: 'learn-spells', label: 'Learn all spells', detail: 'Every spell, at its current level' },
   { id: 'max-spell-levels', label: 'Spells to level 10', detail: 'Every known spell to the top level' },
-  { id: 'learn-modifiers', label: 'Learn all modifiers', detail: 'Every spell modifier and glyph' },
+  { id: 'max-runes', label: 'Max all runes', detail: `Every rune, at level ${RUNE_MAX_LEVEL}` },
   { id: 'learn-blueprints', label: 'Learn all blueprints', detail: 'Every building and crafting recipe' },
   { id: 'fill-bag', label: '999 of every item', detail: 'Tops every bag item up to 999; bag weight is ignored' },
   { id: 'empty-bag', label: 'Empty the bag', detail: 'Takes every bag item. Coins, tools and gear stay' },
@@ -33,7 +33,7 @@ export const ADMIN_PRESETS: readonly { id: AdminPresetId; label: string; detail:
 
 const FILL_TO = 999;
 const COINS_TO = 999_999;
-/** Retired as a spell: its Chain and Storm are modifiers now. */
+/** Retired as a spell: it lives on as the Ricochet rune. */
 const LEARNABLE_SPELLS = MAGIC_ABILITIES.filter(spell => spell.id !== 'chain-lightning').map(spell => spell.id);
 
 export function applyAdminPreset(state: GameState, id: AdminPresetId): AdminUpdateResult {
@@ -41,7 +41,7 @@ export function applyAdminPreset(state: GameState, id: AdminPresetId): AdminUpda
     case 'refill': refill(state); return { ok: true, message: 'HP, stamina and mana are full' };
     case 'learn-spells': return counted(learnSpells(state), 'Learned {n} spell(s)', 'Every spell is already known');
     case 'max-spell-levels': return counted(maxSpellLevels(state), 'Raised {n} spell(s) to level 10', 'Every known spell is already level 10');
-    case 'learn-modifiers': return counted(learnModifiers(state), 'Learned {n} modifier(s)', 'Every modifier is already known');
+    case 'max-runes': return counted(maxRunes(state), 'Maxed {n} rune(s)', 'Every rune is already at its top level');
     case 'learn-blueprints': return counted(learnBlueprints(state), 'Learned {n} blueprint(s)', 'Every blueprint is already known');
     case 'fill-bag': fillBag(state); return { ok: true, message: `Every bag item is at ${FILL_TO} or more` };
     case 'empty-bag': {
@@ -55,9 +55,9 @@ export function applyAdminPreset(state: GameState, id: AdminPresetId): AdminUpda
       state.coins = Math.max(state.coins, COINS_TO);
       learnBlueprints(state);
       learnSpells(state);
-      learnModifiers(state);
+      maxRunes(state);
       maxSpellLevels(state);
-      return { ok: true, message: 'Everything maxed: full vitals, items, coins, blueprints, spells and modifiers' };
+      return { ok: true, message: 'Everything maxed: full vitals, items, coins, blueprints, spells and runes' };
     }
   }
 }
@@ -87,8 +87,8 @@ function maxSpellLevels(state: GameState): number {
     && applyAdminGrant(state, { kind: 'spell-level', id }, SPELL_MAX_LEVEL).ok).length;
 }
 
-function learnModifiers(state: GameState): number {
-  return SPELL_MODIFIER_IDS.filter(id => applyAdminGrant(state, { kind: 'modifier', id }).ok).length;
+function maxRunes(state: GameState): number {
+  return RUNE_IDS.filter(id => applyAdminGrant(state, { kind: 'rune', id }, RUNE_MAX_LEVEL).ok).length;
 }
 
 function learnBlueprints(state: GameState): number {

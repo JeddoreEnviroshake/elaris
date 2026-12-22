@@ -1097,10 +1097,12 @@ export interface GameBalanceState {
   spells: EditableSpellBalance;
   /** Every equipment piece's bonuses (and crafted pieces' costs), keyed by definition id. */
   equipment: EquipmentBalance;
-  /** Glyph and echo numbers plus glyph costs. */
+  /** Glyph numbers plus glyph costs. */
   glyphs: GlyphBalance;
   /** Every core spell modifier's numbers and the MP it adds (spell-modifiers-plan.md). */
   modifiers: import('../content/spellModifiers').ModifierBalance;
+  /** What each rune does per level (content/runes.ts). */
+  runes: import('../content/runes').RuneBalance;
   /** Each Masterwork's bonus (content/masterworks.ts). */
   masterworks: import('../content/masterworks').MasterworkBalance;
   /** Wand charges and how often wands turn up (content/wands.ts). */
@@ -1595,10 +1597,6 @@ export interface SpellMasteryState {
   paths: number[];
   /** Slotted modifiers, at most one per slot its level opens (spell-modifiers-plan.md, Phase 3). */
   modifiers?: import('../content/spellModifiers').SpellModifierId[];
-  /** Signature tint for the spell's rings and arcs; absent is the spell's own colour. */
-  tint?: import('../content/glyphs').SignatureTintId;
-  /** The player's own name for the spell; absent is its book name. */
-  name?: string;
 }
 
 export interface GameState {
@@ -1755,8 +1753,12 @@ export interface GameState {
    * Fireball, Levitation and Shield are earned at the elemental temples.
    */
   unlockedMagic: import('./magicStatus').MagicAbility[];
-  /** The rune bar: up to four earned spells, in slot order (magic-and-tools-plan.md). */
-  equippedMagic: import('./magicStatus').MagicAbility[];
+  /** The magic hotbar: exactly four slots, each a spell with its own runes, or empty (runes.ts). */
+  magicSlots: (import('./runes').MagicSlot | null)[];
+  /** The slot in hand; it counts only while it holds `selectedMagic`. */
+  selectedMagicSlot?: number;
+  /** Unlocked runes, their XP, and the magic bar that unlocks them (runes.ts). */
+  runeBook: import('./runes').RuneBook;
   /**
    * Spell mastery (magic-and-tools-plan.md, "Spell upgrades"): per spell, the
    * uses counted toward its next rank and the path picked at each rank so far
@@ -1907,7 +1909,8 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     raiders: [],
     playerArrowFlight: null,
     unlockedMagic: [],
-    equippedMagic: [],
+    magicSlots: [null, null, null, null],
+    runeBook: { xp: 0, chosen: 0, learned: {} },
     spellMastery: {},
     glyphStash: {},
     learnedModifiers: [],
