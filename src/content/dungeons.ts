@@ -372,7 +372,7 @@ export const RIMEGATE_BASTION: DungeonDefinition = {
   evidence: {
     questId: 'hollow-rimegate-keystone', x: 46, y: 28, title: 'The Stolen Keystone',
     action: 'Ground the keystone',
-    clue: 'It’s the Ward’s stolen keystone, its broken mounting pins still attached. You turn the old grounding ring and its surges settle to a steady glow. One branch of the ring points past the mapped trade roads.',
+    clue: 'It’s the Ward’s stolen keystone, its broken mounting pins still attached. You turn the old grounding ring and its surges settle to a steady glow.',
   },
   map: expandDungeonMap({
     x: 26, y: 24,

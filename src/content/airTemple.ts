@@ -127,7 +127,7 @@ export const AIR_TEMPLE_LAYOUT: TempleLayout = {
   ],
   chambers: [
     { id: 'vestibule', name: 'The Storm Gate', rooms: [{ x: 74, y: 146, w: 13, h: 8 }],
-      goal: 'Everything you have learned, in moving air. Attune at the shrine and climb the Storm Stair north.' },
+      goal: 'Attune at the shrine and climb the Storm Stair north. Every puzzle here uses the spells from the other three temples.' },
     { id: 'stair', name: 'The Storm Stair', rooms: [{ x: 78, y: 118, w: 5, h: 28 }],
       goal: 'The first two rings strike together every 2 s: wait on the stone between them, then go. The long gallery strikes every 1.5 s, faster than anyone can cross it: raise a Shield (10 MP, 5 s) at its edge and walk.' },
     { id: 'hub', name: 'The Hollow Spire', rooms: [{ x: 64, y: 96, w: 33, h: 22 }],

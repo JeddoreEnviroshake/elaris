@@ -4,6 +4,9 @@ import { createInitialState, type GameState } from '../../src/simulation/state';
 
 function reorderedCopy(state: GameState): GameState {
   return {
+    regionHeat: structuredClone(state.regionHeat),
+    activeRecall: structuredClone(state.activeRecall),
+    publicStorage: structuredClone(state.publicStorage),
     equipment: structuredClone(state.equipment),
     equippedEquipment: structuredClone(state.equippedEquipment),
     equipmentDrops: structuredClone(state.equipmentDrops),
@@ -146,7 +149,7 @@ function reorderedCopy(state: GameState): GameState {
       'greater-mana-potion': state.inventory['greater-mana-potion'], 'greater-stamina-potion': state.inventory['greater-stamina-potion'],
       'greater-health-potion': state.inventory['greater-health-potion'], 'minor-mana-potion': state.inventory['minor-mana-potion'],
       'minor-stamina-potion': state.inventory['minor-stamina-potion'], 'minor-health-potion': state.inventory['minor-health-potion'],
-      cornerstone: state.inventory.cornerstone,
+      cornerstone: state.inventory.cornerstone, teleporter: state.inventory.teleporter,
     },
     inventoryStacks: structuredClone(state.inventoryStacks),
     expeditions: state.expeditions.map((expedition) => ({
@@ -169,7 +172,9 @@ function reorderedCopy(state: GameState): GameState {
     fishing: structuredClone(state.fishing),
     questChallenges: structuredClone(state.questChallenges),
     ruinsArrival: structuredClone(state.ruinsArrival),
+    keeper: structuredClone(state.keeper),
     siteProgress: structuredClone(state.siteProgress),
+    supplyRuns: { completed: 0, route: 0, active: null, readyAtTick: 0, lastAreaKey: null },
     commissions: structuredClone(state.commissions),
     coins: state.coins,
     resourcesSold: state.resourcesSold,

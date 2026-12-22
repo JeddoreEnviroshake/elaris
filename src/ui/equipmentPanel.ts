@@ -1,3 +1,4 @@
+import { shownInline } from './shownInline';
 import { EQUIPMENT_RECIPES, EQUIPMENT_SLOTS, EQUIPMENT_SLOT_LABELS, equipmentDefinition, formatEquipmentBonus, type EquipmentSlot, type EquipmentBonuses } from '../content/equipment';
 import { equipmentBonuses, equipmentCraftCost, equipmentStats, spareEquipment, wornEquipment, type EquipmentInstance } from '../simulation/equipment';
 import type { GameState } from '../simulation/state';
@@ -28,6 +29,8 @@ export class EquipmentPanel {
     this.refresh();
   }
   refresh(): void {
+    // Rebuilt only while its page shows; opening the menu refreshes it again.
+    if (!shownInline(this.root)) return;
     const recipeStock = EQUIPMENT_RECIPES.map(recipe => Object.keys(recipe.cost).map(resource => this.state.inventory[resource as keyof typeof recipe.cost]));
     // A published Global Values revision swaps the whole balance object, so identity is enough to notice it.
     if (this.state.gameBalance.equipment !== this.balanceSeen) { this.balanceSeen = this.state.gameBalance.equipment; this.signature = ''; }
@@ -57,7 +60,7 @@ export class EquipmentPanel {
     totals.dataset.equipmentTotals = '';
     const bonuses = equipmentBonuses(this.state);
     const lines = Object.entries(bonuses).filter(([, value]) => value !== 0).map(([key, value]) => formatEquipmentBonus(key as keyof EquipmentBonuses, value));
-    totals.textContent = `Equipment bonuses: ${lines.length ? lines.join(' · ') : 'None yet'}. Permanent attributes are on the Stats tab. Physical protection reduces each physical hit; it does not protect against fog or storms.`;
+    totals.textContent = `Equipment bonuses: ${lines.length ? lines.join(' · ') : 'None yet'}. Permanent attributes are on the Stats tab. Physical protection reduces each physical hit; it does not protect against the Whiteout or the Shake.`;
     this.root.append(title, hint, slots, totals);
     const current = wornEquipment(this.state, this.selectedSlot);
     const heading = document.createElement('h3'); heading.textContent = `${EQUIPMENT_SLOT_LABELS[this.selectedSlot]} · Choose equipment`; heading.style.fontSize = '14px';

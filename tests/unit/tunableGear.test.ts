@@ -30,7 +30,7 @@ describe('equipment tuning (Global Values)', () => {
     tunic.craftCost = { fiber: 2, wood: 1, stone: 0, 'iron-ingot': 0 };
     expect(equipmentStats(state, 'cloth-tunic')).toEqual({ armour: 4, melee: -1 });
     state.inventory.fiber = 2;
-    expect(craftEquipment(state, 'cloth-tunic')).toMatchObject({ ok: false, message: 'Need 1 more wood' });
+    expect(craftEquipment(state, 'cloth-tunic')).toMatchObject({ ok: false, message: 'Need 1 more Wood' });
     state.inventory.wood = 1;
     expect(craftEquipment(state, 'cloth-tunic').ok).toBe(true);
     expect([state.inventory.fiber, state.inventory.wood]).toEqual([0, 0]);

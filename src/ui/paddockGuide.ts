@@ -27,7 +27,7 @@ export class PaddockGuide {
     this.signature = key; this.panel.replaceChildren();
     const heading = document.createElement('h2'); heading.textContent = 'A place to work'; this.panel.append(heading);
     const intro = document.createElement('p');
-    intro.textContent = !active ? 'Weather the first fog to unlock the paddock lesson. Existing housing and work remain available in Creatures.'
+    intro.textContent = !active ? 'Weather the first Whiteout to unlock the paddock lesson. Existing housing and work remain available in Creatures.'
       : chapter.completedMilestoneIds.includes('return-to-follow') ? 'Ready to travel together. Your Tuftle’s housing is reserved, and its stored output stays safe. Open Supply Run to find the lost cart on Elaris’s west road.'
         : 'Give your Tuftle a home job, collect its first delivery, then choose Follow again. Work makes fiber at home; Follow helps you gather while travelling.';
     this.panel.append(intro);

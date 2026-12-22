@@ -6,6 +6,7 @@ import {
   provokeCreature,
 } from '../../src/simulation/creatureCombat';
 import { newWildCreature } from '../../src/simulation/worldGeneration';
+import { PROVOKED_CHASE_TICKS } from '../../src/simulation/raids';
 import { CREATURE_DEFINITIONS, creatureDefinition } from '../../src/content/creatures';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
 import { beginPlayerDefeat } from '../../src/simulation/survivalCycle';
@@ -246,6 +247,8 @@ describe('wild creature overworld behavior', () => {
     it('gives up only beyond the player escape distance, then walks home', () => {
       const { state, creature } = worldWith('craghopper', 20);
       provokeCreature(state, creature);
+      // A chase it started itself: the hit's chase-past-the-leash window is over.
+      delete creature.provokedUntilTick;
       creature.x = creature.homeX + 400;
       const leash = creatureDefinition('craghopper').encounter.leashPx;
       state.player.x = creature.x + leash;
@@ -258,6 +261,24 @@ describe('wild creature overworld behavior', () => {
       state.player.y = 2_000;
       run(state, 800);
       expect(homeDistance(creature)).toBeLessThanOrEqual(wanderRadius('craghopper'));
+    });
+
+    it('chases a player who hit it from beyond the leash, then gives up when the window ends', () => {
+      const leash = creatureDefinition('tuftle').encounter.leashPx;
+      const { state, creature } = worldWith('tuftle', leash + 200);
+      provokeCreature(state, creature);
+      const before = Math.abs(creature.x - state.player.x);
+      run(state, 30);
+      expect(Math.abs(creature.x - state.player.x)).toBeLessThan(before);
+      expect(creature.aggroUntilTick).toBeGreaterThan(state.tick);
+
+      // The player keeps out of reach until the window closes: it drops the chase.
+      for (let tick = 0; tick < PROVOKED_CHASE_TICKS; tick += 1) {
+        state.player.x = creature.x - leash - 400;
+        run(state, 1);
+      }
+      expect(creature.aggroUntilTick).toBe(0);
+      expect(creature.provokedUntilTick).toBeUndefined();
     });
 
     it('regenerates only once it is idle back at home', () => {

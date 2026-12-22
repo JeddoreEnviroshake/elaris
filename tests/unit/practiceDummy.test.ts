@@ -9,6 +9,8 @@ import { castSelectedMagic } from '../../src/simulation/magicAbilities';
 import { boltBalance, unlockMagic } from '../../src/simulation/magicStatus';
 import { advancePlayerArrows, playerArrows, takePlayerArrowHits } from '../../src/simulation/playerArrows';
 import { practiceDummies } from '../../src/simulation/practiceDummies';
+import { strikePracticeDummy } from '../../src/simulation/dummyStrike';
+import { strikeProfile } from '../../src/simulation/strike';
 import { advanceSpellField, takeSpellHits } from '../../src/simulation/spellAreas';
 import { grantSpellXp } from '../../src/simulation/spellMastery';
 import { SPELL_LEVEL_XP, SPELL_SLOT_LEVELS } from '../../src/content/spellLevels';
@@ -88,6 +90,39 @@ describe('practice dummies', () => {
     fly(chained, 20);
     expect(new Set([...takePlayerArrowHits(chained), ...takeSpellHits(chained)].filter(hit => hit.kind === 'dummy').map(hit => hit.id)))
       .toEqual(new Set([first, second]));
+  });
+});
+
+describe('practice dummy melee', () => {
+  it('takes a bare-handed swing and any tool swing at its creature damage, spending stamina but no durability', () => {
+    const state = world();
+    const id = dummy(state, 'd', 0, 1);
+    state.player.x = (Math.floor(600 / TILE_SIZE) + 0.5) * TILE_SIZE; state.player.y = (Math.floor(600 / TILE_SIZE) + 0.5) * TILE_SIZE;
+    state.tools = []; state.equippedToolId = null; state.actionCooldownUntilTick = 0;
+    const fists = strikePracticeDummy(state, id);
+    expect(fists.ok).toBe(true);
+    expect(fists.damage).toBe(strikeProfile(state, 'creature').damage);
+
+    state.tools.push({ instanceId: 'sword', definitionId: 'stone-sword', durability: 10, maxDurability: 10,
+      powerRank: 0, speedRank: 0, durabilityRank: 0 });
+    state.equippedToolId = 'sword';
+    state.actionCooldownUntilTick = 0;
+    const stamina = state.player.stamina;
+    const sword = strikePracticeDummy(state, id);
+    expect(sword.ok).toBe(true);
+    expect(sword.damage).toBe(strikeProfile(state, 'creature').damage);
+    expect(sword.damage).toBeGreaterThan(fists.damage!);
+    expect(state.tools[0]!.durability).toBe(10);
+    expect(state.player.stamina).toBeLessThan(stamina);
+    expect(strikePracticeDummy(state, id).message).toBe('Not ready yet');
+  });
+
+  it('refuses a dummy out of reach, and the armoury dummy takes hits like the arena posts', () => {
+    const state = world();
+    const id = dummy(state, 'far', 6);
+    state.actionCooldownUntilTick = 0;
+    expect(strikePracticeDummy(state, id).message).toBe('Too far — move closer');
+    expect(practiceDummies(createInitialState(91)).some(entry => entry.id.startsWith('armoury:'))).toBe(true);
   });
 });
 

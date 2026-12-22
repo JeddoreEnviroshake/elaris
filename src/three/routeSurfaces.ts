@@ -49,24 +49,23 @@ export function onSilverfallRoute(areaKey: string, x: number, z: number): boolea
  * distant gravel from shimmering. Performance mode retains colour only. */
 export function finishRouteSurface(material: THREE.MeshStandardMaterial, options: SurfaceOptions): THREE.MeshStandardMaterial {
   const { kind, cell = { x: 0, y: -1 }, origin = new THREE.Vector2(), bounded = false } = options;
-  const reach=hollowLandscape && cell.x===1 && cell.y===0;
-  // The Silverfall atlas has no coverage in Verdant Reach. Attach only
-  // the Elaris river scans here, avoiding two unused samplers and varyings.
-  if (reach && bounded) {
+  // Only the Elaris-Silverfall corridor uses the extra route atlas.
+  const corridor = cell.x === 0 && (cell.y === 0 || cell.y === -1);
+  if (bounded && !corridor) {
+    if (!hollowLandscape && cell.x === 1 && cell.y === 0) return material;
     if (riverLook && (kind==='ground' || kind==='gravel')) {
       const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
       material.onBeforeCompile=(shader,renderer)=>{
         compile.call(material,shader,renderer);
         if(shader.uniforms.uWoodlandSurface)
-          finishRiverGround(shader,kind==='gravel',shader.fragmentShader.includes('#include <roughnessmap_fragment>'));
+          finishRiverGround(shader,kind==='gravel',shader.fragmentShader.includes('#include <roughnessmap_fragment>'),true);
       };
-      material.customProgramCacheKey=()=>key+':reach-'+kind;
+      material.customProgramCacheKey=()=>key+':regional-'+kind;
     }
     return material;
   }
-  if (bounded && (cell.x !== 0 || (cell.y !== 0 && cell.y !== -1))) return material;
   const atlas = surfaceMaps(), compile = material.onBeforeCompile, key = material.customProgramCacheKey();
-  const river = riverLook && bounded && cell.y === 0 && (kind === 'ground' || kind === 'gravel');
+  const river = riverLook && bounded && (kind === 'ground' || kind === 'gravel');
   const tile = kind === 'ground' ? 0 : kind === 'rock' ? 2 : kind === 'paving' ? 3 : 1;
   const scale = kind === 'rock' ? .55 : kind === 'paving' ? .25 : .42;
   material.userData.routeSurface = kind;
@@ -148,8 +147,8 @@ export function finishRouteSurface(material: THREE.MeshStandardMaterial, options
           routeN.xy*=.72*routeMix;
           normal=normalize(routeS*routeInv*routeN.x+routeT*routeInv*routeN.y+normal*routeN.z);`);
     }
-    if (river && shader.uniforms.uWoodlandSurface) finishRiverGround(shader,kind==='gravel',physical);
+    if (river && shader.uniforms.uWoodlandSurface) finishRiverGround(shader,kind==='gravel',physical,cell.y===-1);
   };
-  material.customProgramCacheKey = () => `${key}:route-surfaces-v2:${kind}:${bounded}:${river}`;
+  material.customProgramCacheKey = () => `${key}:route-surfaces-v2:${kind}:${bounded}:${river}:${cell.y===-1}`;
   return material;
 }

@@ -54,6 +54,20 @@ function footprint(kind: HighlandFormationKind, v: HighlandVariant): { w: number
 /** Adjacent generated highlands use different compositions. Cinderpost gets
  * darker volcanic-looking stone, without adding lava or changing its services. */
 export function regionalHighlandPlan(seed: number, area: HighlandArea): RegionalHighlandPlan {
+  const steps = regionalHighlandPlanSteps(seed, area);
+  for (;;) { const next = steps.next(); if (next.done) return next.value; }
+}
+
+/**
+ * Lay out an area's highland plan over several steps, so build-ahead can warm
+ * the cache before anything needs it. A first plan is ~35 ms at phone speed,
+ * almost all of it the tile mask; once cached, `regionalHighlandPlan` is free.
+ */
+export function* prepareRegionalHighlandPlanSteps(seed: number, area: HighlandArea): Generator<void, void> {
+  yield* regionalHighlandPlanSteps(seed, area);
+}
+
+function* regionalHighlandPlanSteps(seed: number, area: HighlandArea): Generator<void, RegionalHighlandPlan> {
   const key = `${seed}:${area.x},${area.y}`, old = plans.get(key); if (old) return old;
   const cinderpost = area.x === -3 && area.y === 0;
   const offset = Math.floor(geographyHash(seed ^ 0x7f3101, 0, 0) * 4);
@@ -75,6 +89,7 @@ export function regionalHighlandPlan(seed: number, area: HighlandArea): Regional
   const precinct = townPrecinctForArea(`${area.x},${area.y}`), stride = 161;
   const mask = new Int32Array(stride * stride);
   for (let y = 0; y < 160; y++) for (let x = 0; x < 160; x++) {
+    if (x === 0 && y > 0 && y % 8 === 0) yield;
     const blocked = isRoadPosition(`${area.x},${area.y}`, x, y, 3)
       || isRegionalLandmarkTileClear(`${area.x},${area.y}`, x, y, 5)
       || (precinct.tilesWide > 0 && x >= precinct.tileX - 4 && x <= precinct.tileX + precinct.tilesWide + 4
@@ -94,6 +109,7 @@ export function regionalHighlandPlan(seed: number, area: HighlandArea): Regional
   let selected: RegionalHighlandPlot[] = [];
   // Fit the intended composition first; very wet seeds get fewer/smaller
   // formations rather than losing a river or cutting a road/service entrance.
+  yield;
   for (let count = requested.length; count > 0 && !selected.length; count--) {
     for (const scale of [1, .85, .7, .55]) {
       const choices = requested.slice(0, count).map((request, i) => {
@@ -113,8 +129,11 @@ export function regionalHighlandPlan(seed: number, area: HighlandArea): Regional
         return false;
       };
       if (place(0)) { selected = chosen; break; }
+      yield;
     }
   }
+  // Another caller may have finished the same plan while this one was paused.
+  const done = plans.get(key); if (done) return done;
   const plan = { ...result, plots: selected };
   if (plans.size >= 128) plans.delete(plans.keys().next().value!);
   plans.set(key, plan); return plan;

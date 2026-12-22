@@ -267,7 +267,23 @@ describe('hotbar items', () => {
     expect(state.inventory.stone).toBe(0);
     state.wildCreatures = [];
     state.inventory.berry = 1;
-    expect(useHotbarItem(state, 'berry', aim(0, 1)).message).toBe('No creature close enough to feed');
+    expect(useHotbarItem(state, 'berry', aim(0, 1)).message).toBe('No creature close enough to feed, and your health is full');
+    expect(state.inventory.berry).toBe(1);
+  });
+
+  it('feeds a creature in reach before healing, and with none about eats the berry on the potion cooldown', () => {
+    const { state, wild } = field('tuftle');
+    state.inventory.berry = 3; state.inventory['minor-health-potion'] = 1;
+    state.player.hp = 1;
+    expect(useHotbarItem(state, 'berry', aim(0, 1))).toMatchObject({ ok: true, fed: true, creatureId: wild.id });
+    expect(state.player.hp).toBe(1);
+    state.wildCreatures = [];
+    expect(useHotbarItem(state, 'berry', aim(0, 1)).ok).toBe(true);
+    expect(state.player.hp).toBe(1 + Math.floor(state.player.maxHp * 0.3));
+    expect(state.inventory.berry).toBe(1);
+    expect(useHotbarItem(state, 'berry', aim(0, 1)).message).toMatch(/You can eat again in 15 s/);
+    expect(useHotbarItem(state, 'minor-health-potion', aim(0, 1)).ok).toBe(false);
+    expect(state.inventory.berry).toBe(1);
   });
 
   it('teaches the tutorial with the same controls: the berry, then the snare the player crafted', () => {

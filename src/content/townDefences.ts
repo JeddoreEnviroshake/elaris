@@ -26,7 +26,15 @@ export const TOWN_PERIMETER_POINTS: readonly TownPerimeterPoint[] = [
 /** Elaris has one permanent purifier, beside the eastern waystone plaza. */
 export const TOWN_AIR_PURIFIERS: readonly TownPerimeterPoint[] = [];
 export const ELARIS_WAYSTONE_TILE = { x: 114, y: 77 } as const;
-export const PERMANENT_AIR_PURIFIER: TownPerimeterPoint = { x: ELARIS_WAYSTONE_TILE.x - 2, y: ELARIS_WAYSTONE_TILE.y } as const;
+export const PERMANENT_AIR_PURIFIER: TownPerimeterPoint = { x: ELARIS_WAYSTONE_TILE.x - 3, y: ELARIS_WAYSTONE_TILE.y + 3 } as const;
+
+// Plants are placed at fractional world positions. Leave room for their leaves
+// beyond the edges of the terrace and the separate purifier footing.
+export function inWaystoneClearing(x: number, z: number): boolean {
+  return isElarisWaystonePlaza(Math.floor(x), Math.floor(z))
+    || (Math.abs(x - (PERMANENT_AIR_PURIFIER.x + .5)) < 1.45
+      && Math.abs(z - (PERMANENT_AIR_PURIFIER.y + .5)) < 1.45);
+}
 
 /** The monument's walkable plaza, including its southern approach. */
 export function isElarisWaystonePlaza(tileX: number, tileY: number): boolean {

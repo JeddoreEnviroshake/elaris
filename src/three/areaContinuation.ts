@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { WORLD_TILES } from '../config/platform';
 import { canTravelToWorldArea } from '../content/world';
+import { isBeyondGlobeRim } from '../content/snowGlobe';
 import { isRoadPosition } from '../content/roads';
 import { describeArea } from '../simulation/areas';
 import { terrainAtWithBuildings, type TerrainKind } from '../simulation/landscape';
+import { giantObjectSolidAt } from '../simulation/giantObjects';
 import type { AreaThemeId, GameState } from '../simulation/state';
 import { REGIONAL_ART, REGIONAL_SCENE_PALETTE } from './regionalPalette';
 import { meadowMaterial, entranceRoadMaterial } from './townEntrance';
@@ -90,7 +92,7 @@ export function buildAreaContinuation(state: GameState, currentSurface: THREE.Te
 
 /** `buildAreaContinuation`, yielding between pieces so it can be spread over frames. */
 export function* buildAreaContinuationSteps(state: GameState, currentSurface: THREE.Texture,
-  relief?: TerrainRelief): Generator<void, THREE.Group> {
+  relief?: TerrainRelief, globe = false): Generator<void, THREE.Group> {
   const root = new THREE.Group();
   root.name = 'landscape.area-continuation';
   // The current area's own skirts stay when a real neighbour replaces a stand-in strip.
@@ -136,8 +138,11 @@ export function* buildAreaContinuationSteps(state: GameState, currentSurface: TH
     const buildings = state.visitedAreas[area.key]?.buildings ?? [];
     yield;
     for (let y = minY; y < maxY; y++) for (let x = minX; x < maxX; x++) {
-      if (x === minX && (y - minY) % 40 === 39) yield;
+      if (x === minX && (y - minY) % 8 === 7) yield;
       const kind = terrainAtWithBuildings(state.seed, area, buildings, x, y);
+      if (globe && kind === 'rock-wall' && isBeyondGlobeRim(area.x, area.y, x, y)) continue;
+      // A giant fallen object is solid but is not rock; previews leave its ground bare.
+      if (kind === 'rock-wall' && giantObjectSolidAt(state.seed, area, x, y)) continue;
       if (kind !== 'ground') tiles[kind].push({ x, y });
       else if (isRoadPosition(area.key, x+.5, y+.5, .95)) tiles.road.push({ x, y });
     }

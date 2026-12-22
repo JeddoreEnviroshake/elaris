@@ -162,7 +162,7 @@ function consumableEntries(): BlueprintEntry[] {
       category: 'utility',
       station: 'hand',
       cost: CLOTH_MASK_CRAFT_COST,
-      description: `Filters poison fog for ${CLOTH_MASK_PROTECTION_SECONDS}s. Stacks; one is used automatically.`,
+      description: `Filters the Whiteout for ${CLOTH_MASK_PROTECTION_SECONDS}s. Stacks; one is used automatically.`,
       icon: 'craft',
       unlockId: 'cloth-mask',
     },

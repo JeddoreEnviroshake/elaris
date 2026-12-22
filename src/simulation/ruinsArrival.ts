@@ -1,3 +1,4 @@
+import { RESPAWN_FIRST, staleQuestStepMessage } from './questStepGuard';
 import { RUINS_ARRIVAL_DONE, RUINS_ARRIVAL_STEPS, type RuinsArrivalStep } from '../content/ruinsArrival';
 import { hasElarisFallen } from './elarisFall';
 import { protectionChapterOpen, withinRestorationTarget } from './restoration';
@@ -40,8 +41,9 @@ export function nearbyRuinsArrivalStep(state: GameState): RuinsArrivalStep | nul
 /** Expected step makes a replayed tap or a stale panel harmless. */
 export function performRuinsArrival(state: GameState, action: RuinsArrivalAction): { ok: boolean; message: string } {
   const step = ruinsArrivalStep(state);
-  if (!step || state.pendingRespawn || action.ruins !== state.ruinsArrival.step) {
-    return { ok: false, message: 'That part of the walk through Elaris is already done.' };
+  if (state.pendingRespawn) return { ok: false, message: RESPAWN_FIRST };
+  if (!step || action.ruins !== state.ruinsArrival.step) {
+    return { ok: false, message: staleQuestStepMessage(action.ruins, state.ruinsArrival.step, step?.objective ?? null) };
   }
   if (!withinRestorationTarget(state, step.target)) {
     return { ok: false, message: `Move closer to ${step.target.label} (X ${step.target.tileX}, Y ${step.target.tileY}).` };

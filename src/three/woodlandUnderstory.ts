@@ -1,6 +1,8 @@
-import { isElarisWaystonePlaza } from '../content/townDefences';
+import { inCivicCourtyard } from '../content/elarisLots';
+import { inWaystoneClearing } from '../content/townDefences';
 import { hollowLandscape } from './hollowStage';
 import * as THREE from 'three';
+import { shareMaterial } from './sharedMaterials';
 import { isRoadPosition } from '../content/roads';
 import { terrainAt } from '../simulation/landscape';
 import type { GameState } from '../simulation/state';
@@ -17,10 +19,17 @@ export function updateUnderstory(time: number, reducedMotion: boolean): void {
 }
 
 export function understoryPlacements(state: GameState, footprints: readonly EnvironmentFootprint[]): THREE.Vector3[] {
+  const steps = understoryPlacementSteps(state, footprints);
+  for (;;) { const next = steps.next(); if (next.done) return next.value; }
+}
+
+/** `understoryPlacements`, yielding every few hundred candidates: 3,900 road and terrain tests ran ~30 ms at phone speed. */
+export function* understoryPlacementSteps(state: GameState, footprints: readonly EnvironmentFootprint[]): Generator<void, THREE.Vector3[]> {
   const occupied = [...footprints, ...state.buildings.map(building => ({ tileX: building.tileX, tileY: building.tileY,
     ...effectiveBuildingDimensions(building) }))];
   const result: THREE.Vector3[] = [];
   for (let i = 0; i < 3900; i++) {
+    if (i % 500 === 499) yield;
     // Carry the grove across the western approach, concentrating a share
     // of the existing tufts along both shoulders of the main road.
     const x = 24 + artNoise(state.seed ^ 0x47524f56, i, 1) * 59;
@@ -28,7 +37,7 @@ export function understoryPlacements(state: GameState, footprints: readonly Envi
     const z = x < 57 && i % 4 === 0 ? 85 + (i % 8 ? 1 : -1) * (2.72 + t * 2.3) : 69 + t * 31;
     const cluster = artNoise(state.seed, Math.floor(x / 2.5), Math.floor(z / 2.5));
     if (cluster < .40 || (x > 58 && i % 3 !== 0)) continue;
-    if (isElarisWaystonePlaza(x,z) || isRoadPosition('0,0', x, z, .6) || isInsideBufferedFootprint({ x, z }, occupied, .7)) continue;
+    if ((inWaystoneClearing(x,z) || inCivicCourtyard(x,z)) || isRoadPosition('0,0', x, z, .6) || isInsideBufferedFootprint({ x, z }, occupied, .7)) continue;
     if (terrainAt(state.seed, state.currentArea, Math.floor(x), Math.floor(z)) !== 'ground') continue;
     result.push(new THREE.Vector3(x, -.075, z));
   }
@@ -37,7 +46,12 @@ export function understoryPlacements(state: GameState, footprints: readonly Envi
 
 /** Bent, tapered blades share one draw; wind never uploads instance matrices. */
 export function buildUnderstory(parent: THREE.Group, state: GameState, footprints: readonly EnvironmentFootprint[]): void {
-  const placements = understoryPlacements(state, footprints);
+  for (const _ of buildUnderstorySteps(parent, state, footprints)) { /* run to the end */ }
+}
+
+export function* buildUnderstorySteps(parent: THREE.Group, state: GameState, footprints: readonly EnvironmentFootprint[]): Generator<void, void> {
+  const placements = yield* understoryPlacementSteps(state, footprints);
+  yield;
   buildGroundCover(parent,state,placements,'grove.wind-swept-understory');
 }
 
@@ -50,7 +64,7 @@ export function regionalCoverPlacements(state:GameState,cellX:number,cellZ:numbe
     if(x<0||x>=160||z<0||z>=160)continue;
     if(state.currentArea.key==='0,0'&&x>=24&&x<=84&&z>=69&&z<=100)continue;
     if(artNoise(state.currentArea.seed,Math.floor(x/2.8),Math.floor(z/2.8))<.27)continue;
-    if((state.currentArea.key==='0,0' && isElarisWaystonePlaza(x,z))||isRoadPosition(state.currentArea.key,x,z,.6)||isInsideBufferedFootprint({x,z},occupied,.7))continue;
+    if((state.currentArea.key==='0,0' && (inWaystoneClearing(x,z) || inCivicCourtyard(x,z)))||isRoadPosition(state.currentArea.key,x,z,.6)||isInsideBufferedFootprint({x,z},occupied,.7))continue;
     if(terrainAt(state.seed,state.currentArea,Math.floor(x),Math.floor(z))!=='ground')continue;
     result.push(new THREE.Vector3(x,-.075,z));
   }
@@ -89,13 +103,24 @@ function bladeGeometry(state:GameState, grove:boolean) {
   return geometry;
 }
 
+const coverMaterials = new Map<string, THREE.MeshStandardMaterial>();
+
 export function buildGroundCover(parent:THREE.Group,state:GameState,placements:readonly THREE.Vector3[],name:string):void {
   if (!placements.length) return;
   const grove = name === 'grove.wind-swept-understory';
-  const meadow = forestLook && (state.currentArea.theme === 'elaris' || (hollowLandscape && state.currentArea.key==='1,0'));
+  const meadow = forestLook && (hollowLandscape || state.currentArea.key !== '1,0');
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1,
     emissive: 0x547547, emissiveIntensity: .08 });
   const geometry = meadow ? meadowGrass(material) : bladeGeometry(state,grove);
+  const theme = state.currentArea.theme;
+  if (meadow && theme !== 'elaris' && theme !== 'meadow') {
+    const tall = theme === 'marsh', alpine = theme === 'mountain';
+    geometry.scale(tall ? .74 : 1, tall ? 1.6 : alpine ? .65 : 1, tall ? .74 : 1);
+    const [root, tip] = REGIONAL_ART[theme].grass;
+    material.color.setHex(tip).lerp(new THREE.Color(root), .36).multiplyScalar(1.62);
+    material.emissive.setHex(tip);
+    material.emissiveIntensity = .19;
+  }
   geometry.computeBoundingSphere();geometry.boundingSphere!.radius+=.22;
   material.onBeforeCompile = shader => {
     shader.uniforms.uUnderstoryTime = breezeTime;
@@ -119,7 +144,15 @@ export function buildGroundCover(parent:THREE.Group,state:GameState,placements:r
     shader.vertexShader = `uniform float uUnderstoryTime; uniform vec4 uBrush; uniform vec3 uGrassTrail;\n${shader.vertexShader}`.replace('#include <project_vertex>', project);
   };
   material.customProgramCacheKey = () => grove ? 'grove-understory-v4' : 'woodland-understory-v3';
-  const mesh = new THREE.InstancedMesh(geometry, material, placements.length), transform = new THREE.Object3D();
+  // Every regional cover chunk of a theme draws with one shared material (the
+  // grove's single patch keeps its own: TownEntrance replaces and disposes it).
+  let drawn: THREE.MeshStandardMaterial = material;
+  if (!grove) {
+    const id = `${name}|${meadow}`, existing = coverMaterials.get(id);
+    if (existing) { material.dispose(); drawn = existing; }
+    else coverMaterials.set(id, shareMaterial(material));
+  }
+  const mesh = new THREE.InstancedMesh(geometry, drawn, placements.length), transform = new THREE.Object3D();
   mesh.name = name; mesh.receiveShadow = true;
   mesh.userData.sharedModelTextures = meadow;
   const tint = new THREE.Color();

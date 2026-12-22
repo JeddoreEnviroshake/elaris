@@ -1,130 +1,273 @@
 import * as THREE from 'three';
 import { surface, type Point } from './characterSculpt';
-import { HandSculpt, type HandFinish } from './handSurfaces';
+import type { HandSculpt } from './handSurfaces';
 
 type Glove = 'bare' | 'leather' | 'steel' | 'silk' | 'cloth';
-const bareRings = [0,.09,.17,.23,.29,.36,.407,.44,.477,.52,.60,.67,.716,.75,.79,.84,.89,.93,.965,.987,1];
-const plateRings = [0,.14,.19,.23,.33,.375,.397,.425,.454,.476,.61,.658,.68,.71,.74,.766,.91,.948,.98,1];
+const bareRings = [.055,.1,.15,.21,.27,.33,.39,.42,.44,.46,.5,.56,.62,.67,.696,.716,.74,.75,.79,.84,.89,.93,.965,.987,1];
+const gloveRings = [.1,.18,.26,.33,.39,.414,.44,.47,.52,.61,.66,.69,.716,.74,.79,.89,.95,.98,1];
+const {smoothstep,lerp}=THREE.MathUtils;
+const range=(length:number)=>Array.from({length},(_,i)=>i);
 
-// One continuous digit, with the broad nail bed on the dorsal side. The
-// gripping fingers turn through the knuckles around the existing haft.
-export function finger(sculpt: HandSculpt, points: readonly Point[], radii: readonly number[],
-  glove: Glove, pigment: number, side: number, curled=false, scale=1) {
-  const curve = new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
+/** Build one closed skin in right-hand coordinates, then mirror the complete
+ * mesh for the left arm. The palm perimeter provides five attachment loops.
+ * Neighbouring digits share the web edge from the back through to the palm. */
+export function handBody(sculpt:HandSculpt,side:number,pose:'open'|'grip'|'fist',skin:number,glove:Glove,leather:number) {
+  const open=pose==='open';
   const bare=glove==='bare', steel=glove==='steel';
-  const rings=bare ? bareRings : plateRings, sides=bare ? 12 : 10;
-  const positions: number[]=[], uv: number[]=[], indices: number[]=[];
-  const tint=new THREE.Color(pigment), warm=new THREE.Color(0xb45f49);
-  const frame=(t:number)=>{
-    const center=curve.getPointAt(t), tangent=curve.getTangentAt(t);
-    const normal=curled ? new THREE.Vector3(-side*tangent.z,0,side*tangent.x) : new THREE.Vector3(0,0,1);
-    const across=new THREE.Vector3().crossVectors(tangent,normal).normalize();
-    normal.crossVectors(across,tangent).normalize();
-    const k=curve.getUtoTmapping(t,0)*(radii.length-1), i=Math.floor(k);
-    const radius=THREE.MathUtils.lerp(radii[i]!,radii[Math.min(i+1,radii.length-1)]!,k-i)*scale;
-    return {center,across,normal,radius};
+  const points:THREE.Vector3[]=[], uv:number[]=[];
+  const palm:number[]=[], fingers:number[]=[], nails:number[]=[];
+  const add=(p:THREE.Vector3,t=0,c=0)=>{
+    uv.push(t,c);
+    return points.push(p)-1;
   };
-  for (const [i,t] of rings.entries()) {
-    const {center,across,normal,radius}=frame(t);
-    const joint=Math.min(Math.abs(t-.44),Math.abs(t-.716));
-    const ridge=steel ? (joint<.032 ? .99 : joint<.07 ? 1.135 : 1.055)
-      : 1+.065*Math.exp(-joint*joint*230)-.027*Math.exp(-joint*joint*4300);
-    for (let j=0;j<sides;j++) {
-      const angle=j*Math.PI*2/sides, c=Math.cos(angle);
-      const z=c>0 ? Math.pow(c,.80) : c;
-      const p=center.clone().addScaledVector(across,Math.sin(angle)*radius*ridge)
-        .addScaledVector(normal,z*radius*ridge*(steel ? 1.04 : .91));
-      positions.push(p.x,p.y,p.z);
-      uv.push(t,j/sides);
-      if(i) {
-        const k=i*sides+j, next=i*sides+(j+1)%sides;
-        indices.push(k-sides,next-sides,k,k,next-sides,next);
+  const cols=open ? 24 : 12, rows=open ? 10 : 26;
+  const front:number[][]=[], back:number[][]=[];
+  for(let j=0;j<=rows;j++) {
+    const dorsal:number[]=[], volar:number[]=[];
+    const y=open ? -.094+j*.0128 : j<2 ? -.094+j*.020 : -.054+(j-2)*.00425;
+    const spread=smoothstep(y,-.073,.005);
+    for(let i=0;i<=cols;i++) {
+      const u=2*i/cols-1;
+      const x=open ? u*(.041+.012*spread) : lerp(.041*u, -.002+.033*u,spread);
+      const line=open ? Math.cos((i-3)*Math.PI/3) : Math.cos((j-5)*Math.PI/3);
+      const tendons=(line+1)*.5*spread*(open ? smoothstep(y,-.052,.024) : smoothstep(x,-.02,.024));
+      const knuckle=open ? smoothstep(y,.004,.035) : smoothstep(x,.004,.028);
+      const arch=Math.sqrt(1-(open ? .76 : .63)*u*u);
+      // The index web slopes into the thumb saddle. Avoid a square
+      // termination across the top of the clenched hand.
+      const h=open ? y-.006*u*spread : y-.022*smoothstep(y,.008,.048)*((1-u)*.5)**2;
+      const z=lerp(.015,open ? .004 : .003,spread);
+      const depth=(.032-.008*spread+.004*Number(!bare))*arch;
+      const crest=(!open && !bare) ? .009 : .005;
+      const top=z+depth+(.002+.004*knuckle)*tendons-.008*knuckle+
+        crest*spread*(1-knuckle)
+        -(open ? 0 : .013*smoothstep(y,.023,.048)+.006*u*u*spread);
+      const pad=Math.exp(-((u+.64)**2*6+((y+.016)/.039)**2));
+      dorsal.push(add(new THREE.Vector3(x,h,top)));
+      volar.push(add(new THREE.Vector3(x,h,z-depth-.012*pad+.004*knuckle-(open ? 0 : .005*spread))));
+      if(i && j) {
+        const prev=front[j-1]!, rear=back[j-1]!;
+        palm.push(prev[i-1]!,prev[i]!,dorsal[i]!, prev[i-1]!,dorsal[i]!,dorsal[i-1]!);
+        palm.push(rear[i-1]!,volar[i]!,rear[i]!,rear[i-1]!,volar[i-1]!,volar[i]!);
+      }
+    }
+    front.push(dorsal); back.push(volar);
+  }
+
+  // Trace the rim clockwise, inserting a midpoint at each side wall.
+  const rim=(i:number,j:number)=>{
+    const a=front[j]![i]!, b=back[j]![i]!;
+    const mid=points[a]!.clone().lerp(points[b]!,.5);
+    if(i===0) mid.x-=.005;
+    if(i===cols) mid.x+=.005;
+    if(j===rows) {
+      mid.y+=.004;
+      if(!open) mid.z-=.009;
+    }
+    return [a,add(mid),b] as const;
+  };
+  const left=range(rows+1).map(j=>rim(0,j));
+  const right=range(rows+1).map(j=>rim(cols,rows-j));
+  const top=[left[rows]!,...range(cols-1).map(i=>rim(i+1,rows)),right[0]!];
+  const bottom=[right[rows]!,...range(cols-1).map(i=>rim(cols-i-1,0)),left[0]!];
+  type Rim=typeof left;
+  function wall(edge:Rim) {
+    for(let i=1;i<edge.length;i++) {
+      const a=edge[i-1]!, b=edge[i]!;
+      for(let k=0;k<2;k++) palm.push(a[k]!,b[k]!,b[k+1]!,a[k]!,b[k+1]!,a[k+1]!);
+    }
+  }
+  wall(bottom);
+  if(open) wall(right);
+  else { wall(top); wall(right.slice(24)); }
+  const thumbEnd=open ? 8 : 22;
+  wall(left.slice(0,3)); wall(left.slice(thumbEnd));
+
+  // Connect loops of different resolution without duplicating the vertices
+  // along the wider base of the thumb.
+  function bridge(a:number[],b:number[],target:number[]) {
+    let i=0,j=0;
+    while(i<a.length || j<b.length) {
+      const x=a[i%a.length]!, y=b[j%b.length]!;
+      if((i+1)*b.length<=(j+1)*a.length) target.push(x,a[++i%a.length]!,y);
+      else target.push(x,b[++j%b.length]!,y);
+    }
+  }
+  function digit(edge:Rim,path:Point[],radii:number[],thumb=false) {
+    const mid=(edge.length-1)/2;
+    let loop=[...edge.slice(mid).map(e=>e[0]),edge.at(-1)![1],
+      ...edge.map(e=>e[2]).reverse(),edge[0]![1],...edge.slice(0,mid).map(e=>e[0])];
+    const curve=new THREE.CatmullRomCurve3(path.map(p=>new THREE.Vector3(...p)));
+    for(const t of bare ? bareRings : gloveRings) {
+      const center=curve.getPointAt(t);
+      if(t===1) {
+        const tip=add(center,1,0);
+        loop.forEach((a,j)=>fingers.push(a,loop[(j+1)%loop.length]!,tip));
+        break;
+      }
+      const tangent=curve.getTangentAt(t);
+      const normal=open ? new THREE.Vector3(0,0,1) :
+        new THREE.Vector3(-tangent.z,0,tangent.x).multiplyScalar(thumb ? -1 : 1);
+      // Opposition rolls the thumbnail toward the viewer as the pad
+      // settles across the fingers. Keep the base aligned with the web.
+      if(thumb && !open) normal.applyAxisAngle(tangent,.42*smoothstep(t,.28,.84));
+      const across=new THREE.Vector3().crossVectors(tangent,normal).normalize();
+      normal.crossVectors(across,tangent).normalize();
+      const f=curve.getUtoTmapping(t,0)*(radii.length-1), k=Math.floor(f);
+      const joint=Math.min(Math.abs(t-.44),Math.abs(t-.716));
+      const ridge=steel ? (joint<.032 ? .99 : joint<.07 ? 1.11 : 1.045)
+        : 1+.055*Math.exp(-joint*joint*290)-.022*Math.exp(-joint*joint*4300);
+      const r=lerp(radii[k]!,radii[k+1]!,f-k)*ridge;
+      const next=range(16).map(j=>{
+        const angle=j*Math.PI/8, c=Math.cos(angle);
+        const p=center.clone().addScaledVector(across,Math.sin(angle)*r)
+          .addScaledVector(normal,(c>0 ? c**.8 : c)*r*(steel ? 1 : .94));
+        // Compress the nail bed on the longer curled path.
+        return add(p,!open && t>.75 ? .75+.25*((t-.75)/.25)**1.45 : t,c);
+      });
+      if(bare && t>.75 && t<=.965) {
+        for(let j=0;j<16;j++) {
+          const k=(j+1)%16, target=j<3 || j>=13 ? nails : fingers;
+          target.push(loop[j]!,loop[k]!,next[j]!, next[j]!,loop[k]!,next[k]!);
+        }
+      } else bridge(loop,next,fingers);
+      loop=next;
+    }
+  }
+  for(let i=0;i<4;i++) {
+    const edge=(open ? top : right).slice(i*6,i*6+7);
+    if(open) {
+      const x=(i-1.5)*.0265,y=.034-.004*(i-1.5);
+      const length=[.081,.092,.085,.066][i]!, bend=[.024,.033,.046,.05][i]!;
+      const end=x*[1.17,1.08,1.17,1.26][i]!;
+      digit(edge,[[x,y,.004],[lerp(x,end,.25),y+length*.21,.003],
+        [lerp(x,end,.57),y+length*.46,-bend*.18],[end,y+length*.73,-bend*.53],
+        [end,y+length*.91,-bend*.81],[end,y+length*.976,-bend*.94],[end,y+length,-bend]],
+        [.015,.0132,.012,.011,.0105,.006,0].map(r=>r*[1,1,.95,.83][i]!));
+    } else if(pose==='fist') {
+      // The distal pads fold back against the palm without a shaft inside.
+      const y=.032-i*.0235, z=i===3 ? .005 : 0;
+      digit(edge,[[.025,y,.004],[.037,y,-.005],[.039,y,-.026],
+        [.031,y,-.044+z],[.012,y,-.052+z],[-.008,y,-.047+z],
+        [-.016,y,-.036+z],[-.017,y,-.028+z],[-.016,y,-.023+z]],
+        [.016,.014,.013,.0125,.012,.0115,.01,.007,0].map(r=>r*(i===3 ? .9 : 1)));
+    } else {
+      const y=.032-i*.024, reach=[.037,.038,.037,.034][i]!;
+      const curl=[-.006,-.003,-.001,.002][i]!;
+      const tip=[-.014,-.019,-.017,-.01][i]!;
+      digit(edge,[[.025,y,.004],[reach,y+.001,-.008],[reach+.001,y,-.024],
+        [.036,y+curl*.4,-.044],[.026,y+curl*.8,-.066],[.005,y+curl,-.077],
+        [tip,y+curl,-.073],[tip-.007,y+curl,-.066],[tip-.01,y+curl,-.061]],
+        [.016,.0148,.013,.0126,.012,.0118,.011,.007,0].map(r=>r*(i===3 ? .89 : 1)));
+    }
+  }
+  const base=left.slice(2,thumbEnd+1);
+  if(open) {
+    digit(base,[[-.049,-.03,.002],[-.062,-.011,-.004],[-.075,.008,-.011],
+      [-.084,.027,-.017],[-.087,.038,-.021],[-.087,.043,-.023],[-.087,.046,-.024]],
+      [.024,.019,.016,.014,.012,.008,0],true);
+  } else if(pose==='fist') {
+    // The thumb crosses the folded index and rests on the middle finger.
+    digit(base,[[-.035,-.014,.001],[-.04,.001,-.013],[-.033,.014,-.032],
+      [-.023,.018,-.049],[-.009,.014,-.061],[.001,.005,-.066],
+      [.006,-.005,-.068],[.007,-.01,-.068],[.007,-.014,-.067]],
+      [.028,.022,.017,.015,.0135,.0125,.011,.0075,0],true);
+  } else {
+    // Follow the haft up to the thumb joint, then bend over the index pad.
+    digit(base,[[-.035,-.014,.001],[-.043,.001,-.014],[-.042,.019,-.032],
+      [-.04,.034,-.051],[-.035,.04,-.067],[-.023,.037,-.082],
+      [-.013,.028,-.091],[-.008,.022,-.093],[-.005,.018,-.093]],
+      [.028,.023,.018,.0155,.0145,.013,.012,.008,0],true);
+  }
+
+  // Relax only the webs and palm. Keep the nail beds and distal pads fixed.
+  const all=[...palm,...fingers,...nails];
+  const neighbours=points.map(()=>new Set<number>());
+  for(let i=0;i<all.length;i+=3) for(let j=0;j<3;j++) {
+    const a=all[i+j]!,b=all[i+(j+1)%3]!;
+    neighbours[a]!.add(b); neighbours[b]!.add(a);
+  }
+  function relax(weights:number[],passes:number) {
+    const active:number[]=[];
+    weights.forEach((w,i)=>{ if(w>0) active.push(i); });
+    const next=active.map(()=>new THREE.Vector3());
+    for(let pass=0;pass<passes;pass++) {
+      active.forEach((i,k)=>{
+        const mean=next[k]!.set(0,0,0);
+        for(const j of neighbours[i]!) mean.add(points[j]!);
+        mean.divideScalar(neighbours[i]!.size);
+      });
+      active.forEach((i,k)=>points[i]!.lerp(next[k]!,weights[i]!));
+    }
+  }
+  relax(points.map((_,i)=>.48*(1-smoothstep(uv[i*2]!,0,.28))),5);
+  // Round the web between thumb and index. The broad palm rim narrows
+  // into the first thumb rings here. Lift the web toward the index and
+  // feather the transition on both sides, keeping the distal pads fixed.
+  const web=points.map((p,i)=>{
+    const d=open ? Math.hypot((p.x+.052)/.032,(p.y+.001)/.04,(p.z+.002)/.038)
+      : Math.hypot((p.x+.035)/.04,(p.y-.023)/.045,(p.z+.008)/.054);
+    return (1-smoothstep(d,.05,1))*(1-smoothstep(uv[i*2]!,.22,.5));
+  });
+  for(const [i,p] of points.entries()) {
+    const fill=web[i]!;
+    if(open) {
+      p.x-=.005*fill;
+      p.y+=.009*fill;
+    } else {
+      p.y+=.007*fill;
+      p.z-=.009*fill;
+    }
+  }
+
+  relax(web.map(w=>w*.55),12);
+  if(!open) {
+    // A clenched thumb sits lower than one braced around a handle.
+    const height=pose==='fist' ? .030 : .041;
+    const blend=points.map((p,i)=>{
+      const d=Math.hypot((p.x+.032)/.038,(p.z+.026)/.045);
+      const weight=(1-smoothstep(d,.23,1))*smoothstep(p.y,-.026,.010)*(1-smoothstep(uv[i*2]!,.34,.59));
+      p.y=lerp(p.y,height-.011*d*d,.98*weight);
+      return .45*weight;
+    });
+    relax(blend,2);
+  }
+  if(pose==='grip') {
+    for(const p of points) {
+      // The pads flatten against the leather, whose raised edges are 26 mm
+      // from the shaft centre. Leave a small amount of compression.
+      const radius=Math.hypot(p.x,p.z+.042);
+      if(radius<.024) {
+        p.x*=.024/radius;
+        p.z=(p.z+.042)*.024/radius-.042;
       }
     }
   }
-  sculpt.finishId=bare ? 'finger' : glove as HandFinish;
-  const geometry=surface(positions,uv,indices);
-  sculpt.add(geometry,(_,v)=>{
-    const t=v.x, joint=Math.min(Math.abs(t-.44),Math.abs(t-.716));
-    const shade=bare ? 1 : .64+.36*THREE.MathUtils.smoothstep(t,.035,.29);
+  if(side<0) {
+    for(let i=0;i<all.length;i+=3) [all[i],all[i+1]]=[all[i+1]!,all[i]!];
+  }
+  // Calculate normals once across every join, before separating finishes.
+  const geometry=surface(points.flatMap(p=>[side*p.x,p.y,p.z]),uv,all);
+  const tint=new THREE.Color(skin), warm=new THREE.Color(0xb45f49);
+  const part=(start:number,count:number)=>{
+    const patch=new THREE.BufferGeometry();
+    for(const key of ['position','uv','normal']) patch.setAttribute(key,geometry.getAttribute(key));
+    return patch.setIndex(all.slice(start,start+count));
+  };
+  sculpt.finishId=bare ? 'skin' : steel ? 'leather' : glove;
+  sculpt.add(part(0,palm.length),p=>bare ? tint.clone().multiplyScalar(.74+.26*smoothstep(p.y,-.085,-.048)).getHex()
+    : steel ? 0x523928 : leather);
+  sculpt.finishId=bare ? 'finger' : glove;
+  sculpt.add(part(palm.length,fingers.length),(_,v)=>{
+    const t=v.x,joint=Math.min(Math.abs(t-.44),Math.abs(t-.716));
     if(steel && joint<.034) return 0x463f39;
     if(steel && joint<.056) return 0xb19a6d;
-    const color=tint.clone();
-    if(bare) color.lerp(warm,.31*Math.exp(-joint*joint*270)+.16*t);
-    if(!bare && joint<.033) color.multiplyScalar(.53);
-    return color.multiplyScalar(shade).getHex();
+    if(bare) return tint.clone().lerp(warm,.28*Math.exp(-joint*joint*270)+.16*t).getHex();
+    return new THREE.Color(leather).multiplyScalar(joint<.033 ? .53 : 1).getHex();
   });
-  if (!bare) return;
-
-  const nails: number[]=[], tex: number[]=[], faces: number[]=[];
-  for (const [row,t] of [.775,.804,.87,.917,.937].entries()) {
-    for(let j=0;j<=5;j++) {
-      const u=j/2.5-1;
-      const {center,across,normal,radius}=frame(t+u*u*(row===0 ? .021 : row===4 ? -.013 : 0));
-      const x=u*(row===0 || row===4 ? .51 : .67);
-      const p=center.addScaledVector(across,x*radius)
-        .addScaledVector(normal,radius*(.932-.4*x*x)+.00034);
-      nails.push(p.x,p.y,p.z); tex.push(u,t);
-      const k=row*6+j;
-      if(row&&j) faces.push(k-7,k-6,k,k-7,k,k-1);
-    }
+  if(bare) {
+    sculpt.finishId='nail';
+    sculpt.add(part(palm.length+fingers.length,nails.length),(_,v)=>tint.clone().lerp(warm,.16*v.x).getHex());
   }
-  sculpt.finishId='nail';
-  sculpt.add(surface(nails,tex,faces),(_,t)=>t.y>.925 ? 0xf3dac0 : t.y<.79 ? 0xb87562 :
-    Math.abs(t.x)>.95 ? 0xc18171 : 0xd79f8d);
-}
-
-/** Cross-sections flatten toward the knuckles, with four metacarpal ridges
- * converging on the wrist. The little-finger edge drops below the index. */
-export function handBody(sculpt: HandSculpt, side:number, open:boolean, skin:number) {
-  const positions:number[]=[], uv:number[]=[], indices:number[]=[];
-  const rows=[
-    [-.097,.044,.037,.016],[-.071,.045,.034,.015],[-.049,.048,.032,.011],
-    [-.028,.052,.03,.009],[-.005,.056,.028,.007],[.016,.058,.026,.005],
-    [.028,.057,.024,.003],[.037,.054,.020,.002],[.044,.048,.014,0],[.048,0,0,-.002],
-  ] as const;
-  const count=40;
-  for(const [i,[y,w,d,z]] of rows.entries()) {
-    for(let j=0;j<count;j++) {
-      const a=j*Math.PI*2/count, u=Math.cos(a), v=Math.sin(a);
-      const f=THREE.MathUtils.smoothstep(y,-.063,.028);
-      const line=Math.pow(Math.sin(Math.PI*2*u),4);
-      const knuckles=open ? line : Math.pow(Math.cos((y-.031)*Math.PI/.026),4);
-      const ridge=Math.max(0,v)*knuckles*f*(open ? .004 : .003);
-      const shift=open ? 0 : .009*side*f;
-      positions.push(w*u+shift,y-(open ? .006 : .003)*side*u*f,
-        z+d*Math.sign(v)*Math.pow(Math.abs(v),.63)+ridge);
-      uv.push(line,f);
-      if(i) {
-        const k=i*count+j,next=i*count+(j+1)%count;
-        indices.push(k-count,k,next-count,k,next,next-count);
-      }
-    }
-  }
-  sculpt.finishId='skin';
-  const geometry=surface(positions,uv,indices);
-  sculpt.add(geometry,(p,t)=>new THREE.Color(skin)
-    .lerp(new THREE.Color(0xb25945),.26*t.y*t.x*THREE.MathUtils.smoothstep(p.y,0,.031))
-    .multiplyScalar(.73+.23*THREE.MathUtils.smoothstep(p.y,-.082,-.049)+.08*t.x*t.y).getHex());
-}
-
-
-/** Both the finger roots and palm use the same continuous dorsal normal field.
- * Keep the actual side silhouette, tips and nail surfaces untouched. */
-export function blendKnuckles(mesh: THREE.BufferGeometry, side: number, open: boolean) {
-  const p=mesh.getAttribute('position'), n=mesh.getAttribute('normal');
-  const normal=new THREE.Vector3(), dorsal=new THREE.Vector3();
-  const smooth=THREE.MathUtils.smoothstep;
-  for (let i=0;i<p.count;i++) {
-    const x=p.getX(i)*side, y=p.getY(i), z=p.getZ(i);
-    const along=open ? y+x*.11 : x;
-    const across=open ? x : y-.032;
-    const blend=smooth(z,-.002,.013)*smooth(along,-.005,.027)*(1-smooth(along,.045,.062));
-    if (!blend) continue;
-    const groove=Math.sin(across*Math.PI/.0132)*(open ? -.19 : .26);
-    const slope=.24+smooth(along,.028,.051)*.27;
-    dorsal.set(side*(open ? x*8+groove : slope),open ? slope : y*7+groove,1).normalize();
-    normal.fromBufferAttribute(n,i).lerp(dorsal,blend).normalize();
-    n.setXYZ(i,normal.x,normal.y,normal.z);
-  }
+  geometry.dispose();
 }

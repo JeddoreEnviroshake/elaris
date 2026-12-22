@@ -1,5 +1,6 @@
 import { TILE_SIZE } from '../config/platform';
 import { buildableById } from '../content/buildingParts';
+import { boundarySpan } from './buildingGeometry';
 import { wallSpriteBounds, type Bounds } from './buildingCollision';
 import { isTownPositionBlocked } from './town';
 import type { GameState, HollowShard, RaiderState } from './state';
@@ -55,6 +56,14 @@ function boxEntry(from: Point, to: Point, bounds: Bounds): number {
 export function hollowShardWallEntry(state: GameState, from: Point, to: Point): number {
   let entry = Infinity;
   for (const building of state.buildings) {
+    if (building.fitting === 'gate') {
+      const box = wallSpriteBounds(building);
+      const extra = (boundarySpan(buildableById(building.definitionId)) - 1) * TILE_SIZE;
+      if (building.boundaryEdge === 'north' || building.boundaryEdge === 'south') box.right += extra;
+      else box.bottom += extra;
+      entry = Math.min(entry, boxEntry(from, to, box));
+      continue;
+    }
     if (buildableById(building.definitionId).boundaryClass !== 'wall' || (building.wallLevel ?? 0) !== 0) continue;
     entry = Math.min(entry, boxEntry(from, to, wallSpriteBounds(building)));
   }

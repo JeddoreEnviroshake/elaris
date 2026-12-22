@@ -7,6 +7,7 @@ import { BAG_ITEM_LABELS } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
 import { TOWN_BUILDINGS, type TileFootprint } from '../content/townBuildings';
 import { districtWaystone, districtDefinition } from '../content/civicBuild';
+import { KEEPER_KEY_STEP } from '../content/keeperChapter';
 import { districtOpensWhen, hasElarisFallen, isCharterVoteOpen, isCivicRebuilt, isDistrictComplete, isDistrictOpen, isElarisCoreRebuilt } from './elarisFall';
 import { CHARTER_DISTRICT_IDS, CHARTER_PLEDGE_TARGET, CHARTER_REACH_TILES, CHARTER_STONES_SITE, type CharterDistrictId } from '../content/civicBuild';
 import { effectiveBuildingDimensions } from './buildingGeometry';
@@ -89,9 +90,15 @@ export function civicFootprint(building: CivicBuildingDefinition): TileFootprint
   return TOWN_BUILDINGS.find(candidate => candidate.civicId === building.id)?.footprint ?? null;
 }
 
-/** The core needs the fall; a district needs to be open; a reunion project needs every resident home. */
+/** Whether Selene's questline has opened the Globe Key for this player (snow-globe-plan.md Phase 6). */
+function civicProjectOpen(state: GameState): boolean {
+  return hasElarisFallen(state) && state.keeper.step >= KEEPER_KEY_STEP;
+}
+
+/** The core needs the fall; a district needs to be open; a reunion project needs every resident home; the Globe Key needs Selene's questline. */
 export function isCivicBuildingAvailable(state: GameState, building: CivicBuildingDefinition): boolean {
   if (building.protection) return isElarisCoreRebuilt(state);
+  if (building.project) return civicProjectOpen(state);
   return building.district ? isDistrictOpen(state, building.district) : hasElarisFallen(state);
 }
 
@@ -103,6 +110,7 @@ export function nearbyCivicBuilding(state: GameState): CivicBuildingDefinition |
     if (building.areaKey !== state.currentArea.key) continue;
     if (!building.district && !hasElarisFallen(state)) continue;
     if (building.protection && !isElarisCoreRebuilt(state)) continue;
+    if (building.project && !civicProjectOpen(state)) continue;
     const f = civicFootprint(building);
     if (!f) continue;
     const dx = Math.max(f.tileX - tileX, 0, tileX - (f.tileX + f.tilesWide));
@@ -145,6 +153,7 @@ export function civicLayBlockedReason(state: GameState, id: CivicBuildingId): st
     if (!building.waystone && !isCivicRebuilt(state, waystone.id)) return `Raise the ${waystone.name} first.`;
   } else if (!hasElarisFallen(state)) return `${building.name} still stands.`;
   else if (building.protection && !isElarisCoreRebuilt(state)) return `The ${building.name} can be rebuilt once every Elaris resident is home.`;
+  else if (building.project && !civicProjectOpen(state)) return `Selene at the Sylvaren Arcanum knows what the ${building.name} is for.`;
   if (progress.curesOnDay !== null) return `The mortar is still setting. “${progress.nextStage!.label}” opens after the next danger phase.`;
   if (civicLaysLeftToday(state) <= 0) return `You have laid ${CIVIC_LAYS_PER_DAY} pieces today. More after the next danger phase.`;
   // Normal construction cannot claim a town footprint, but legacy or imported
@@ -163,6 +172,36 @@ export function civicLayBlockedReason(state: GameState, id: CivicBuildingId): st
   if (state.inventory[cost.material] < cost.amount || state.inventory.cornerstone < cost.cornerstones)
     return `Needs ${cost.amount} ${label} and ${cost.cornerstones} Elarium.`;
   return null;
+}
+
+/** Where Elarium comes from, in one line (all counters, see CORNERSTONE_REWARDS). */
+export const ELARIUM_SOURCES_TEXT = `Earn Elarium from commissions, strongboxes, temples, finished questlines, Kael’s daily trial and every ${CORNERSTONE_RAIDER_KILLS} Hollow defeated.`;
+
+/**
+ * The one next thing a player does for an unfinished civic building, written
+ * as a quest objective: what to lay, where (X, Y), what it costs written
+ * carried/required, and — when it cannot happen yet — why and when it opens.
+ * Quests that wait on a whole building show this instead of a bare count, so
+ * "2/4 rebuilt" always comes with the move that makes it 3/4.
+ */
+export function civicNextAction(state: GameState, id: CivicBuildingId): string {
+  const progress = civicProgress(state, id);
+  const building = progress.building;
+  if (progress.complete) return `The ${building.name} is finished.`;
+  const stage = progress.nextStage!;
+  const count = `${progress.stagesDone}/${building.stages.length} stages built`;
+  const f = civicFootprint(building);
+  const where = f
+    ? `at the ${building.name} worksite${building.areaKey === '0,0' ? ' in Elaris' : ` (region ${building.areaKey})`}, X ${f.tileX + Math.floor(f.tilesWide / 2)}, Y ${f.tileY + f.tilesHigh}`
+    : `at the ${building.name} worksite`;
+  const next = `Next: lay “${stage.label}” (stage ${progress.stagesDone + 1}/${building.stages.length}) ${where}`;
+  const blocked = civicLayBlockedReason(state, id);
+  if (blocked && !blocked.startsWith('Needs')) return `${building.name}: ${count}. ${next}. ${blocked}`;
+  const cost = civicLayCost(stage);
+  const material = BAG_ITEM_LABELS[cost.material];
+  const needs = `Needs ${state.inventory[cost.material]}/${cost.amount} ${material} and ${state.inventory.cornerstone}/${cost.cornerstones} Elarium.`;
+  const elariumShort = state.inventory.cornerstone < cost.cornerstones ? ` ${ELARIUM_SOURCES_TEXT}` : '';
+  return `${building.name}: ${count}. ${next}. ${needs}${elariumShort}`;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { RESPAWN_FIRST, staleQuestStepMessage } from './questStepGuard';
 import { RESIDENT_CHAPTERS, residentChapter, type ResidentId, type ResidentStep, type RestorationTarget } from '../content/residentRestoration';
 import { INTERACTION_RANGE_PX } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
@@ -6,11 +7,12 @@ import { CORNERSTONE_REWARDS, civicBuilding, civicBuildingForChapter, type Chart
 import { ELARIS_LAST_SAFE_LEVEL, civicStagesDone, hasElarisFallen, isCivicRebuilt, isElarisCoreRebuilt } from './elarisFall';
 import { PROTECTION_CHAPTERS, protectionChapter, type ProtectionId } from '../content/elarisProtections';
 import { reconcileResourceStacks } from './inventoryStacks';
-import { grantCornerstone, layCivicPiece, nearbyCharterStones, nearbyCivicBuilding, pledgeCharter } from './civicBuild';
+import { civicNextAction, grantCornerstone, layCivicPiece, nearbyCharterStones, nearbyCivicBuilding, pledgeCharter } from './civicBuild';
 import type { GameState } from './state';
 import { npcIsDead } from './npcConsequences';
 import { npcHomeInElaris, npcMissionConversationTarget } from './npcQuestLocations';
 import { nearbyRuinsArrivalStep, performRuinsArrival, type RuinsArrivalAction } from './ruinsArrival';
+import { keeperStep, nearbyKeeperStep, performKeeperAction, type KeeperAction } from './keeperChapter';
 
 export type MaraAction = 'accept' | 'recover-tools' | 'forge-fittings' | 'repair-forge' | 'light-forge';
 export interface RestorationResult { ok: boolean; message: string }
@@ -26,6 +28,24 @@ export function maraChapterStep(state: GameState) {
 }
 
 export function maraChapterStepAt(state: GameState, stage: MaraStage) {
+  const step = maraChapterStepBase(state, stage);
+  // The forge is a civic building: until every stage stands, say how to lay the next one.
+  if (step && (stage === 'rebuild' || stage === 'hearth') && !isCivicRebuilt(state, 'weaponsmith'))
+    return { ...step, objective: civicWaitObjective(state, 'weaponsmith', step.objective, stage === 'hearth') };
+  return step;
+}
+
+/**
+ * A chapter step that waits on a civic building. The "rebuild" step keeps its
+ * authored objective and adds the next lay; the step after it (the homecoming)
+ * leads with the next lay, because nothing else moves it forward.
+ */
+export function civicWaitObjective(state: GameState, id: CivicBuildingId, objective: string, waiting: boolean): string {
+  const next = civicNextAction(state, id);
+  return waiting ? `${next} ${objective}` : `${objective} ${next}`;
+}
+
+function maraChapterStepBase(state: GameState, stage: MaraStage) {
   const step = MARA_CHAPTER_STEPS.find(step => step.stage === stage);
   // The town rebuilt the forge first: Mara's conversations move home with her.
   if (step && npcHomeInElaris(state, 'mara-smith') && (stage === 'unmet' || stage === 'fittings')) return { ...step,
@@ -62,9 +82,14 @@ export function nearbyMaraWorksite(state: GameState): boolean {
 
 /** Every command validates its stage and location before spending anything. */
 export function performMaraAction(state: GameState, action: MaraAction): RestorationResult {
-  if (state.pendingRespawn || !hasElarisFallen(state)) return { ok: false, message: 'Mara’s rebuilding chapter begins after the fall of Elaris.' };
+  if (state.pendingRespawn) return { ok: false, message: RESPAWN_FIRST };
+  if (!hasElarisFallen(state)) return { ok: false, message: 'Mara’s rebuilding chapter begins after the fall of Elaris.' };
   const stages = { accept: 'unmet', 'recover-tools': 'tools', 'forge-fittings': 'fittings', 'repair-forge': 'rebuild', 'light-forge': 'hearth' } as const;
-  if (state.restoration.maraStage !== stages[action]) return { ok: false, message: 'That part of Mara’s chapter is already finished or is not ready yet.' };
+  if (state.restoration.maraStage !== stages[action]) {
+    const current = MARA_STAGES.indexOf(state.restoration.maraStage);
+    const objective = MARA_CHAPTER_STEPS.find(step => step.stage === state.restoration.maraStage)?.objective ?? null;
+    return { ok: false, message: staleQuestStepMessage(MARA_STAGES.indexOf(stages[action]), current, objective) };
+  }
   const target = action === 'accept' || action === 'forge-fittings' ? npcMissionConversationTarget(state, 'mara-smith', MARA_REFUGE) : MARA_OLD_FORGE;
   if (!withinRestorationTarget(state, target)) return { ok: false, message: `Move closer to ${target.label} (X ${target.tileX}, Y ${target.tileY}).` };
   if (action === 'forge-fittings' && state.inventory['iron-ore'] < MARA_FITTINGS_ORE) return { ok: false, message: 'Bring 3 iron ore to Mara. She supplies the furnace and fuel.' };
@@ -109,7 +134,7 @@ export interface CivicAction { civic: CivicBuildingId }
 export interface CharterAction { charter: CharterDistrictId }
 /** A step of a reunion quest (elaris-protections-plan.md). */
 export interface ProtectionAction { protection: ProtectionId; step: number }
-export type RestorationAction = MaraAction | ResidentAction | CivicAction | CharterAction | ProtectionAction | RuinsArrivalAction;
+export type RestorationAction = MaraAction | ResidentAction | CivicAction | CharterAction | ProtectionAction | RuinsArrivalAction | KeeperAction;
 export function companionVictoryCount(state: GameState): number {
   return Object.values(state.questProgress.companionWins).reduce((sum, wins) => sum + wins, 0);
 }
@@ -117,6 +142,13 @@ export function residentChapterStep(state: GameState, id: ResidentId) {
   return hasElarisFallen(state) ? residentChapterStepAt(state, id, state.restoration.residents[id].step) : null;
 }
 export function residentChapterStepAt(state: GameState, id: ResidentId, index: number): ResidentStep | null {
+  const step = residentChapterStepBase(state, id, index);
+  const civic = civicBuildingForChapter(id);
+  if (!step || !civic || (step.id !== 'rebuild' && step.id !== 'return') || isCivicRebuilt(state, civic.id)) return step;
+  return { ...step, objective: civicWaitObjective(state, civic.id, step.objective, step.id === 'return') };
+}
+
+function residentChapterStepBase(state: GameState, id: ResidentId, index: number): ResidentStep | null {
   const chapter = residentChapter(id), step = chapter.steps[index];
   // The town rebuilt their building first: conversations move home with them.
   if (step?.conversation && npcHomeInElaris(state, chapter.npcId)) return { ...step,
@@ -140,7 +172,7 @@ export function residentChapterReturned(state: GameState, id: ResidentId): boole
 }
 export function restorationWaypoints(state: GameState): RestorationTarget[] {
   return [maraChapterTarget(state), ...RESIDENT_CHAPTERS.map(chapter => residentChapterStep(state, chapter.id)?.target),
-    ...PROTECTION_CHAPTERS.map(chapter => protectionChapterStep(state, chapter.id)?.target)]
+    ...PROTECTION_CHAPTERS.map(chapter => protectionChapterStep(state, chapter.id)?.target), keeperStep(state)?.target]
     .filter((target): target is RestorationTarget => !!target && target.areaKey === state.currentArea.key);
 }
 export function restorationWaypoint(state: GameState): RestorationTarget | null {
@@ -160,7 +192,7 @@ export function nearbyRestorationWorksite(state: GameState): RestorationTarget |
     const step = protectionChapterStep(state, chapter.id);
     if (step && !step.conversation && withinRestorationTarget(state, step.target)) return step.target;
   }
-  return null;
+  return nearbyKeeperStep(state)?.target ?? null;
 }
 export function performRestorationAction(state: GameState, action: RestorationAction): RestorationResult {
   if (typeof action === 'string') return performMaraAction(state, action);
@@ -174,15 +206,17 @@ export function performRestorationAction(state: GameState, action: RestorationAc
   }
   if ('protection' in action) return performProtectionAction(state, action);
   if ('ruins' in action) return performRuinsArrival(state, action);
+  if ('keeper' in action) return performKeeperAction(state, action);
   return performResidentAction(state, action);
 }
 /** Expected step makes replayed clicks, stale dialogue, and repeated requests harmless. */
 export function performResidentAction(state: GameState, action: ResidentAction): RestorationResult {
   const chapter = RESIDENT_CHAPTERS.find(candidate => candidate.id === action.resident);
-  if (!chapter || state.pendingRespawn || !hasElarisFallen(state)) return { ok: false, message: 'Resident rebuilding chapters begin after the fall of Elaris.' };
+  if (state.pendingRespawn) return { ok: false, message: RESPAWN_FIRST };
+  if (!chapter || !hasElarisFallen(state)) return { ok: false, message: 'Resident rebuilding chapters begin after the fall of Elaris.' };
   const progress = state.restoration.residents[chapter.id];
   const step = residentChapterStepAt(state, chapter.id, progress.step);
-  if (!step || action.step !== progress.step) return { ok: false, message: 'That part of the chapter is already finished or is not ready yet.' };
+  if (!step || action.step !== progress.step) return { ok: false, message: staleQuestStepMessage(action.step, progress.step, step?.objective ?? null) };
   if (!withinRestorationTarget(state, step.target)) return { ok: false, message: `Move closer to ${step.target.label} (region ${step.target.areaKey}, X ${step.target.tileX}, Y ${step.target.tileY}).` };
   if (step.challenge && (progress.challengeWinsAtStart === null || companionVictoryCount(state) <= progress.challengeWinsAtStart))
     return { ok: false, message: 'Earn one new companion battle victory after collecting the trainees’ replies, then return to Kael.' };
@@ -252,6 +286,8 @@ export function protectionChapterStep(state: GameState, id: ProtectionId): Resid
 export function protectionChapterStepAt(state: GameState, id: ProtectionId, index: number): ResidentStep | null {
   const chapter = protectionChapter(id), step = chapter.steps[index];
   if (!step) return null;
+  if ((step.id === 'rebuild' || step.id === 'return') && !isCivicRebuilt(state, chapter.civicId))
+    return { ...step, objective: civicWaitObjective(state, chapter.civicId, step.objective, step.id === 'return') };
   if (!step.conversation) return step;
   // Conversations happen wherever the leader is: their Elaris shop, or as a ghost.
   const target = npcMissionConversationTarget(state, chapter.npcId, step.target);
@@ -268,11 +304,12 @@ export function protectionChapterFinished(state: GameState, id: ProtectionId): b
 /** Expected step makes replayed clicks, stale dialogue, and repeated requests harmless. */
 export function performProtectionAction(state: GameState, action: ProtectionAction, fromConversation = false): RestorationResult {
   const chapter = PROTECTION_CHAPTERS.find(candidate => candidate.id === action.protection);
-  if (!chapter || state.pendingRespawn) return { ok: false, message: 'That quest is not available right now.' };
+  if (state.pendingRespawn) return { ok: false, message: RESPAWN_FIRST };
+  if (!chapter) return { ok: false, message: 'That quest is not available right now.' };
   if (!protectionChapterOpen(state)) return { ok: false, message: 'This quest opens once every Elaris resident is home.' };
   const progress = state.restoration.protections[chapter.id];
   const step = protectionChapterStepAt(state, chapter.id, progress.step);
-  if (!step || action.step !== progress.step) return { ok: false, message: 'That part of the quest is already finished or is not ready yet.' };
+  if (!step || action.step !== progress.step) return { ok: false, message: staleQuestStepMessage(action.step, progress.step, step?.objective ?? null) };
   if (!!step.conversation !== fromConversation) return { ok: false, message: step.conversation ? `Speak to ${chapter.leaderName} to continue.` : 'Finish this step at its marker.' };
   // Talking to the leader is the proof of place for a conversation step.
   if (!step.conversation && !withinRestorationTarget(state, step.target)) return { ok: false, message: `Move closer to ${step.target.label} (region ${step.target.areaKey}, X ${step.target.tileX}, Y ${step.target.tileY}).` };

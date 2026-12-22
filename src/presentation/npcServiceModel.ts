@@ -1,3 +1,4 @@
+import { bagItemLabel } from '../config/balance';
 import { magicAbility, type MagicAbility } from '../simulation/magicStatus';
 import { reattuneBlockedReason, reattuneCost, reattuneSpell, reattunableSpells } from '../simulation/spellGlyphs';
 import { chosenPaths } from '../simulation/spellMastery';
@@ -42,6 +43,7 @@ import {
   RESTOCK_MARKUP,
   RUMOUR_COST,
   SAFEGUARD_CHARM_COST,
+  TELEPORTER_COST,
 } from '../content/npcStock';
 import {
   buyArcaneStudy,
@@ -49,12 +51,14 @@ import {
   buyRumour,
   buySafeguardCharm,
   buySupply,
+  buyTeleporter,
   effectiveBagCapacityHundredths,
   nextArcaneStudyCost,
   nextPackRankCost,
   restockPrice,
   rumourBlockedReason,
   safeguardCharmBlockedReason,
+  teleporterBlockedReason,
   sellCarriedBlueprint,
   BLUEPRINT_SALE_PRICE,
 } from '../simulation/npcStock';
@@ -156,8 +160,8 @@ function serviceOffers(state: GameState, service: NpcService, npcId: NpcId): rea
       ? [potionOffer(state, 'magic-shop'), ...(lyraElementalStockUnlocked(state) ? [
         potionOffer(state, 'magic-shop', LYRA_ELEMENTAL_POTION, npcId),
         ...townResourceOffers(state, 'magic-shop', LYRA_ELEMENTAL_MATERIALS, npcId),
-      ] : []), ...reattuneOffers(state)]
-      : [...magicShopOffers(state), arcaneStudyOffer(state), ...reattuneOffers(state)];
+      ] : []), teleporterOffer(state), ...reattuneOffers(state)]
+      : [...magicShopOffers(state), teleporterOffer(state), arcaneStudyOffer(state), ...reattuneOffers(state)];
     case 'tavern': return [...commissionBoardOffers(state, { kind: 'tavern' }), ...bramFishOffers(state), rumourOffer(state)];
     case 'arena': return kaelOffers(state);
   }
@@ -496,6 +500,23 @@ function safeguardCharmOffer(state: GameState): NpcServiceOfferModel {
   );
 }
 
+function teleporterOffer(state: GameState): NpcServiceOfferModel {
+  const unavailable = teleporterBlockedReason(state);
+  return offer(
+    'teleporter',
+    `Teleporter · ${TELEPORTER_COST} coins`,
+    `Carrying ${state.inventory.teleporter} · Pick any spot on the map and go there · never used up`,
+    [action(
+      'purchase-teleporter',
+      'Purchase',
+      'Purchase Teleporter',
+      unavailable,
+      unavailable ?? `Buy for ${TELEPORTER_COST} coins`,
+      () => buyTeleporter(state),
+    )],
+  );
+}
+
 /** The Reinforced Pack moved to Ironwatch's district (shared-elaris-plan.md). */
 export function reinforcedPackOffer(state: GameState): NpcServiceOfferModel {
   const cost = nextPackRankCost(state);
@@ -650,7 +671,7 @@ function marketOffers(state: GameState): readonly NpcServiceOfferModel[] {
   // they never get a market row that could only ever say no.
   return BAG_ITEM_IDS.filter((resource) => SELL_PRICES[resource] > 0).map((resource) => {
     const label = BAG_ITEM_LABELS[resource];
-    const unavailable = state.inventory[resource] <= 0 ? `No ${resource} to sell` : null;
+    const unavailable = state.inventory[resource] <= 0 ? `No ${bagItemLabel(resource)} to sell` : null;
     return offer(
       `market-${resource}`,
       `${label} · ${SELL_PRICES[resource]} coins each`,
@@ -669,7 +690,7 @@ function marketOffers(state: GameState): readonly NpcServiceOfferModel[] {
           'Sell all',
           `Sell all ${resource}`,
           unavailable,
-          unavailable ?? `Sell all ${state.inventory[resource]} ${resource}`,
+          unavailable ?? `Sell all ${state.inventory[resource]} ${bagItemLabel(resource)}`,
           () => sellAllResource(state, resource),
         ),
       ],

@@ -3,8 +3,25 @@ import * as THREE from 'three';
 import { carveWard, disposeTownFinishes, finishTownShell } from '../../src/three/townFinishes';
 import { finishRoof } from '../../src/three/visualDirection';
 import { releaseArt } from '../../src/three/quaterniusArt';
+import { buildGreatPurifier } from '../../src/three/greatPurifierArt';
+import { protectionCivicBuilding } from '../../src/content/civicBuild';
 
 afterEach(disposeTownFinishes);
+
+it('shows each purifier repair and lights the crystal only when the project is complete', () => {
+  const stages = protectionCivicBuilding('purifier').stages.length;
+  const heights: number[] = [];
+  for (let stage = 0; stage <= stages; stage++) {
+    const root = new THREE.Group();
+    buildGreatPurifier(root, stage);
+    heights.push(new THREE.Box3().setFromObject(root).max.y);
+    expect(!!root.getObjectByName('great-purifier.crystal')).toBe(stage === stages);
+    expect(root.children.filter(child => child.userData.pooledLight)).toHaveLength(stage === stages ? 1 : 0);
+    releaseArt(root);
+  }
+  expect(heights[0]).toBeGreaterThan(heights[1]!);
+  for (let i=2; i<=stages; i++) expect(heights[i]).toBeGreaterThan(heights[i-1]!);
+});
 
 it('layers detail over the existing roof tint and leaves shared modules untouched',()=>{
   const root=new THREE.Group();

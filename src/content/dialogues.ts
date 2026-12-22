@@ -1,8 +1,10 @@
 import { RESIDENT_CHAPTERS, type ResidentId } from './residentRestoration';
 import { protectionChapterForNpc, type ProtectionId } from './elarisProtections';
-import { LYRA_SHOP_RETURN, LYRA_TEMPLE_STEPS, LYRA_TEMPLE_COMPLETE } from './lyraTempleChapter';
+import { LYRA_SHOP_REBUILD, LYRA_SHOP_RETURN, LYRA_TEMPLE_STEPS, LYRA_TEMPLE_COMPLETE } from './lyraTempleChapter';
+import { KEEPER_STEPS } from './keeperChapter';
 import type { NpcDialogueId, NpcId, NpcService } from './npcs';
 import type { MaraStage } from './restoration';
+import { LYRA_FIRST_TALK, LYRA_FIRST_TALK_ACTION, type TutorialBeatId } from './tutorial';
 
 export type DialogueCondition =
   | { readonly kind: 'resident-step'; readonly resident: ResidentId; readonly step: number }
@@ -10,20 +12,27 @@ export type DialogueCondition =
   | { readonly kind: 'protection-step'; readonly protection: ProtectionId; readonly step: number }
   /** Lyra's temple chapter: matches her current step where she is (Elaris before the fall, Sylvaren after). */
   | { readonly kind: 'lyra-temple-step'; readonly step: number; readonly where: 'elaris' | 'sylvaren' }
+  /** Selene's "Letters on the Pane" (snow-globe-plan.md Phase 6): her current conversation step. */
+  | { readonly kind: 'keeper-step'; readonly step: number }
   | { readonly kind: 'mara-stage'; readonly stage: MaraStage }
   | { readonly kind: 'first-visit' }
   | { readonly kind: 'repeat-visit' }
   | { readonly kind: 'player-level-at-least'; readonly level: number }
   | { readonly kind: 'equipped-tool' }
   | { readonly kind: 'recent-purchase'; readonly service: NpcService }
-  | { readonly kind: 'seen-moment'; readonly momentId: string };
+  | { readonly kind: 'seen-moment'; readonly momentId: string }
+  /** The opening tutorial is on this beat (tutorial-plan.md). */
+  | { readonly kind: 'tutorial-beat'; readonly beat: TutorialBeatId };
 
 export type DialogueAction =
   | { readonly kind: 'resident-restoration'; readonly resident: ResidentId; readonly step: number }
   | { readonly kind: 'protection-restoration'; readonly protection: ProtectionId; readonly step: number }
   | { readonly kind: 'lyra-temple'; readonly step: number }
+  | { readonly kind: 'keeper'; readonly step: number }
   | { readonly kind: 'mara-restoration'; readonly action: 'accept' | 'forge-fittings' }
   | { readonly kind: 'open-service'; readonly service: NpcService }
+  /** Lyra's first talk ends by teaching Bolt (tutorial-plan.md Phase 3). */
+  | { readonly kind: 'learn-bolt' }
   | { readonly kind: 'close-dialogue' };
 
 export interface DialogueChoiceDefinition {
@@ -56,8 +65,6 @@ export interface DialogueDefinition {
 
 const MAIN_CHOICES: readonly DialogueChoiceDefinition[] = [
   { id: 'tools', label: 'Let me see your tools', action: { kind: 'open-service', service: 'weaponsmith' } },
-  { id: 'train', label: 'Train me', targetNodeId: 'training' },
-  { id: 'work', label: 'What are you working on?', targetNodeId: 'work' },
   { id: 'goodbye', label: 'Goodbye', action: { kind: 'close-dialogue' } },
 ];
 
@@ -117,32 +124,10 @@ const MARA_DIALOGUE: DialogueDefinition = {
       choices: MAIN_CHOICES,
       seenMomentId: 'mara:introduction',
     },
-    { id: 'returning', text: '“Need something fixed, or are you buying?”', choices: MAIN_CHOICES },
+    { id: 'returning', text: '“Need a tool fixed, or are you buying?”', choices: MAIN_CHOICES },
     { id: 'equipped', text: 'Mara eyes the tool in your hand. “That edge has seen some use. Want me to look at it?”', choices: MAIN_CHOICES },
     { id: 'seasoned', text: '“You’ve been busy out there. Anything need mending?”', choices: MAIN_CHOICES },
     { id: 'recent-purchase', text: '“Try it out before you judge it. If it lets you down, bring it back.”', choices: MAIN_CHOICES },
-    {
-      id: 'training',
-      text: '“Melee Damage training. I’ll teach you to put your whole body behind a swing instead of just your arms. Usual fee per lesson.”',
-      choices: [
-        { id: 'training-service', label: 'Show me the training offer', action: { kind: 'open-service', service: 'weaponsmith' } },
-        { id: 'training-back', label: 'Maybe later', targetNodeId: 'returning' },
-      ],
-      seenMomentId: 'mara:training-explained',
-    },
-    {
-      id: 'work',
-      text: [
-        '“A narrow axe for thick forest. Lighter at the heel, so it’s easier to swing in tight brush.”',
-        '“A pick head for cold northern stone. Hard part is keeping it from twisting in the quench.”',
-        '“Rebalancing a sword. The customer wanted it heavier. Heavier just makes it slower.”',
-      ],
-      choices: [
-        { id: 'work-tools', label: 'Can you work on mine?', action: { kind: 'open-service', service: 'weaponsmith' } },
-        { id: 'work-back', label: 'Interesting', targetNodeId: 'returning' },
-      ],
-      seenMomentId: 'mara:current-work',
-    },
   ],
 };
 
@@ -164,6 +149,9 @@ function simpleDialogue(
     nodeId: `lyra-temple-${index}`, conditions: [{ kind: 'lyra-temple-step' as const, step: index, where: lyraWhere }],
   })) : [];
   const homecoming = LYRA_TEMPLE_STEPS.findIndex(step => step.id === LYRA_SHOP_RETURN);
+  // Selene tells "Letters on the Pane" (snow-globe-plan.md Phase 6).
+  const lyraFirst = (index: number) => !!LYRA_TEMPLE_STEPS[index]!.conversation || LYRA_TEMPLE_STEPS[index]!.id === LYRA_SHOP_REBUILD;
+  const keeperTalks = npcId === 'selene-arcanist' ? KEEPER_STEPS.flatMap((step, index) => step.conversation ? [index] : []) : [];
   const goodbye: DialogueChoiceDefinition = { id: 'goodbye', label: 'Goodbye', action: { kind: 'close-dialogue' } };
   const departures: readonly DialogueChoiceDefinition[] = journeyTopic
     ? [{ id: 'ask-about-journey', label: journeyTopic.label, targetNodeId: 'journey' }, goodbye]
@@ -172,11 +160,17 @@ function simpleDialogue(
     id,
     npcId,
     startRules: [
+      // The tutorial's first talk leads everything while it is the current beat.
+      ...(lyraWhere === 'elaris' ? [{ nodeId: 'first-talk-0', conditions: [{ kind: 'tutorial-beat' as const, beat: 'lyra' as const }] }] : []),
       ...lyraRules.filter((_, index) => index === homecoming),
       ...(protection ? protectionTalks.map(index => ({
         nodeId: `protection-${index}`, conditions: [{ kind: 'protection-step' as const, protection: protection.id, step: index }],
       })) : []),
-      ...lyraRules.filter((_, index) => index !== homecoming),
+      // Lyra's conversations and her shop rebuild come first; while her chapter
+      // only points at a temple, Selene's letters take over.
+      ...lyraRules.filter((_, index) => index !== homecoming && lyraFirst(index)),
+      ...keeperTalks.map(index => ({ nodeId: `keeper-${index}`, conditions: [{ kind: 'keeper-step' as const, step: index }] })),
+      ...lyraRules.filter((_, index) => index !== homecoming && !lyraFirst(index)),
       ...(lyraWhere === 'elaris' ? [{ nodeId: `lyra-temple-${LYRA_TEMPLE_STEPS.length}`,
         conditions: [{ kind: 'lyra-temple-step' as const, step: LYRA_TEMPLE_STEPS.length, where: lyraWhere }] }] : []),
       ...(chapter ? Array.from({ length: chapter.steps.length + 1 }, (_, index) => ({
@@ -186,6 +180,23 @@ function simpleDialogue(
       { nodeId: 'welcome', conditions: [{ kind: 'first-visit' }] },
     ],
     nodes: [
+      ...(lyraWhere === 'elaris' ? LYRA_FIRST_TALK.map((text, index): DialogueNodeDefinition => ({
+        id: `first-talk-${index}`, text,
+        choices: index < LYRA_FIRST_TALK.length - 1
+          ? [{ id: 'first-talk-next', label: 'Go on', targetNodeId: `first-talk-${index + 1}` }]
+          : [{ id: 'first-talk-bolt', label: LYRA_FIRST_TALK_ACTION, action: { kind: 'learn-bolt' as const } }],
+      })).concat({ id: 'first-talk-learned', text: 'The spark settles into your hand. Bolt learned! It’s in your spellbook.', choices: [goodbye] }) : []),
+      ...keeperTalks.map((index): DialogueNodeDefinition => {
+        const step = KEEPER_STEPS[index]!;
+        return { id: `keeper-${index}`, text: `${step.text}
+
+→ ${step.objective}`,
+          choices: [
+            { id: 'keeper-progress', label: step.action, action: { kind: 'keeper' as const, step: index } },
+            { id: 'service', label: 'Show me your services', action: { kind: 'open-service', service } },
+            ...departures,
+          ] };
+      }),
       ...(protection ? protectionTalks.map((index): DialogueNodeDefinition => {
         const step = protection.steps[index]!;
         return { id: `protection-${index}`, text: `${step.text}
@@ -250,7 +261,7 @@ export const DIALOGUE_DEFINITIONS: readonly DialogueDefinition[] = [
     '“I’m Tavi. I buy resources, salvage and fish, and I sell rods, snares, masks and basic materials. Everything’s weighed on the scale where you can see it.”',
     '“What have you brought me today?”',
     { label: 'Ask about the missing shipments',
-      text: 'Tavi opens the freight ledger. “One of Orin’s wagons turned up on the eastern road. The grain was untouched, but the Elarium crate was broken open from underneath, with dirt packed in the splinters. Something dug up to it. Orin at Verdant Reach has the loading list. Ask him what else was on that wagon.”' }),
+      text: 'Tavi opens the freight ledger. “One of Orin’s wagons turned up on the eastern road. The grain was untouched, but the Elarium crate was broken open from underneath, with dirt packed in the splinters. The Hollow, the things that feed on magic, dug up to it through the shafts under the road. Orin at Verdant Reach has the loading list. Ask him what else was on that wagon.”' }),
   simpleDialogue('elowen-sanctuary', 'elowen-caretaker', 'church',
     '“I’m Elowen. I keep the chapel. I sell stamina potions and the Safeguard Charm, and you’re welcome to sit here as long as you need.”',
     'Elowen nods. “Welcome back. Potions, or the charm?”'),
@@ -307,7 +318,7 @@ export const DIALOGUE_DEFINITIONS: readonly DialogueDefinition[] = [
     '“I’m Pell. For a few coins I’ll mark the nearest unopened cache or sealed crate on your map.”',
     'Pell taps the chart. “Need another spot marked?”'),
   simpleDialogue('juno-outfitters', 'juno-outfitter', 'market',
-    '“I’m Juno. Willow Rods, plus the road supplies Tavi restocks. First trip out? You probably forgot something.”',
+    '“I’m Juno. Willow Rods, plus the road supplies Tavi restocks. First trip out? Take a spare rod.”',
     'Juno points at your belt. “Did that rod catch anything?”'),
   simpleDialogue('marek-caravanserai', 'marek-caravan-master', 'market',
     '“Marek. I buy anything the caravans can carry, at market prices. Wagons leave at dawn.”',
@@ -316,7 +327,7 @@ export const DIALOGUE_DEFINITIONS: readonly DialogueDefinition[] = [
     'Hollis pats a Tuftle’s flank. “I’m Hollis. I fit saddlebags so your creatures bring home more from expeditions. Each rank adds to the load.”',
     'Hollis checks the straps on your creature’s bags. “Holding up. Want another rank?”'),
   simpleDialogue('tamsin-feed-barn', 'tamsin-trapper', 'farm',
-    '“Tamsin. I sell snares and Reinforced Snares. If you’re taming something, buy more than one.”',
+    '“Tamsin. I sell snares and Reinforced Snares. If you’re taming, buy more than one. Every throw spends one, even when the tame fails.”',
     'Tamsin counts the snares on your belt. “Running low?”'),
   simpleDialogue('kael-arena', 'kael-arena-master', 'arena',
     '“I’m Kael. I run trials, drill you alongside your companion, and can reset a skill point so you can spend it again.”',

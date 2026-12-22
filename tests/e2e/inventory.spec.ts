@@ -176,7 +176,7 @@ test('bag panel shows the slot grid and stays exclusive with craft and build', a
 
   await openMenuTab(page, 'Quests');
   await expect(page.getByRole('tabpanel', { name: 'Quests', exact: true })).toBeVisible();
-  await expect(page.locator('[data-quest-summary]')).toHaveText(/^\d+ done$|rewards? waiting$/);
+  await expect(page.getByRole('tabpanel', { name: 'Quests', exact: true }).locator('[data-quest-summary]')).toHaveText(/^\d+ done$|rewards? waiting$/);
   await expect(page.locator('.elaris-quest-objective')).not.toBeEmpty();
 
   // Panels are mutually exclusive in both directions.

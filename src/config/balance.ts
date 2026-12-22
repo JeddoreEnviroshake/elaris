@@ -81,6 +81,10 @@ export const BAG_ITEM_LABELS: Readonly<Record<BagItemId, string>> = {
   ...Object.fromEntries(FISH_IDS.map((id) => [id, FISH_DEFINITIONS[id].label])) as Record<(typeof FISH_IDS)[number], string>,
   ...Object.fromEntries(TOWN_SUPPLY_IDS.map((id) => [id, TOWN_SUPPLY_DEFINITIONS[id].label])) as Record<(typeof TOWN_SUPPLY_IDS)[number], string>,
 };
+/** A Bag item's display name for player-facing messages; unknown ids pass through. */
+export function bagItemLabel(id: string): string {
+  return (BAG_ITEM_LABELS as Readonly<Record<string, string>>)[id] ?? id;
+}
 export const DEFAULT_ITEM_WEIGHT_HUNDREDTHS: Readonly<Record<BagItemId, number>> = {
   'taming-snare': 100,
   'reinforced-snare': 125,
@@ -171,6 +175,26 @@ export const WALL_MAX_HP: Readonly<Record<BuildingMaterialId, number>> = {
   stone: 450,
   metal: 900,
 };
+/**
+ * Every other material part's health, as a percentage of a wall of the same
+ * material. Reading the (Admin-tunable) wall pool keeps the whole kit in step
+ * when walls are retuned: a stone door is always sturdier than a wood one.
+ */
+export const PART_HP_PERCENT_OF_WALL = {
+  door: 60,
+  gate: 60,
+  fence: 40,
+  floor: 50,
+  ceiling: 50,
+  stairs: 100,
+  bridge: 150,
+} as const;
+/** Pool for a player-built thing with no material and no facility entry. */
+export const DEFAULT_PART_MAX_HP = 60;
+/** How far a first-person swing reaches along the crosshair, in tiles from the eye. */
+export const STRUCTURE_STRIKE_REACH_TILES = 2.5;
+/** Every value Admin offers for a Hollow kind's target priority, in menu order. */
+export const RAIDER_TARGET_PRIORITIES = ['facilities', 'player', 'wall', 'fence', 'door', 'ceiling', 'pillar'] as const;
 /** Melee reach for striking a wall; deliberately shorter than gathering reach. */
 export const WALL_ATTACK_RANGE_PX = TILE_SIZE * 3 / 2;
 /** Bare hands chip a wall slowly; any tool is meaningfully faster. */
@@ -415,7 +439,7 @@ export const RAID_WAVE_MAX_SIZE = 14;
  * this the curve would have flattened to half its old slope.
  */
 export const RAID_WAVE_GROWTH_TENTHS = 8;
-/** Extra raiders per point of Homestead Rating, in fixed-point tenths. */
+/** Extra raiders per square root of Homestead Rating, in fixed-point tenths. */
 export const RAID_WAVE_RATING_TENTHS = 2;
 /**
  * Warning window. Raiders used to appear on the map edge the instant the danger
@@ -423,6 +447,14 @@ export const RAID_WAVE_RATING_TENTHS = 2;
  * now spend the first stretch of the minute approaching from off-map.
  */
 export const RAID_SPAWN_DELAY_SECONDS = 15;
+/**
+ * The end of a raid night is for finishing the fight: every Hollow is up by the
+ * time this much is left. A night too short for that keeps half of what remains.
+ */
+export const RAID_FINISH_SECONDS = 60;
+/** Hollow beyond the count a live defense asks for, so one stray never costs it. */
+export const RAID_SPARE_PERCENT = 25;
+export const RAID_SPARE_MIN = 2;
 /** Raiders chew through the rest of a base before the Air Purifier. */
 export const RAID_TARGET_PRIORITY: RaidTargetPriority = 'purifier-last';
 
@@ -769,7 +801,7 @@ export const TAME_PITY_PER_MISS_BPS = 750;
 export const SNARE_THROW_RANGE_PX = 96;
 export const OFFER_RANGE_PX = 72;
 
-/** Eat Berry restores this share of max HP (capped at full health). */
+/** A berry eaten from the hotbar restores this share of max HP (capped at full health). */
 export const BERRY_HEAL_BPS = 3_000;
 
 /** Capped forward-only offline settlement window for respawns and growers. */
@@ -975,7 +1007,24 @@ export const OUTLANDS_BALANCE: Readonly<EditableOutlandsBalance> = {
   guardLeashTiles: 8,
   strongboxBlueprintBps: 3500,
   dangerBonusRolls: 1,
+  heatPerCrate: 8,
+  heatPerStrongbox: 15,
+  heatPerVaultDoor: 30,
+  heatPerGuardKill: 4,
+  heatPerRoamerKill: 2,
+  heatPerRecall: 10,
+  heatDecayTicksPerPoint: 360,
+  heatLieutenantCooling: 40,
+  vaultGuards: 4,
+  vaultDoorSearchTicks: 240,
+  strongboxesPerVaultKey: 6,
+  recallChannelTicks: 600,
+  recallRadiusTiles: 3,
+  recallAlertTiles: 20,
 };
+
+/** Recall Flare recipe: handcrafted from salvage, no blueprint. */
+export const RECALL_FLARE_CRAFT_COST = { 'arcane-dust': 2, lens: 1, fiber: 2 } as const;
 
 /**
  * The small out-of-combat health trickle (0.5 HP/s) that replaced the retired

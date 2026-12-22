@@ -49,6 +49,7 @@ describe('quest completion celebration', () => {
   it('advances through a backlog one reward at a time', () => {
     vi.useFakeTimers();
     const state = createInitialState(7);
+    state.onboarding.status = 'legacy';
     state.resourcesCollected.fiber = 5;
     state.highestAreaTierEver = 4;
     reconcileQuestProgress(state);

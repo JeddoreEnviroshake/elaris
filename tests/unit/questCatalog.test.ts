@@ -15,7 +15,7 @@ import {
 describe('expanded quest catalog', () => {
   it('contains a unique quest for every permanent unlock across parallel lines', () => {
     const ids = QUEST_DEFINITIONS.map((quest) => quest.id);
-    expect(QUEST_DEFINITIONS).toHaveLength(303);
+    expect(QUEST_DEFINITIONS).toHaveLength(318);
     expect(new Set(ids).size).toBe(ids.length);
     // The unlock line covers what you place or equip and can reach by playing.
     // The handcraft consumables have quests in the crafting line instead, and
@@ -62,6 +62,7 @@ describe('expanded quest catalog', () => {
 
   it('tracks consumable crafting and sales as lifetime quest progress', () => {
     const state = createInitialState(4);
+    state.onboarding.status = 'legacy'; // the Supply Run tab is open
     learnBlueprint(state, 'taming-snare');
     learnBlueprint(state, 'arrow');
     state.inventory.wood = 3;

@@ -1,10 +1,11 @@
+import { bagItemLabel } from '../config/balance';
 import { buildableById } from '../content/buildingParts';
 import { wallPlacementLevel } from './wallStacking';
 import { ceilingPlacementLevel } from './ceilingSupport';
 import type { BoundaryEdge, BuildingDefinitionId, BuildingState, GameState, ResourceId } from './state';
 import { placeBuilding, validatePlacement, undoBuildingPlacement, type CommandResult, type PlacementCheck } from './gameplayCommands';
 
-export interface BuildRequest { definitionId: BuildingDefinitionId; tileX: number; tileY: number; boundaryEdge?: BoundaryEdge; rotated?: boolean }
+export interface BuildRequest { definitionId: BuildingDefinitionId; tileX: number; tileY: number; boundaryEdge?: BoundaryEdge; rotated?: boolean; ceilingLevel?: number }
 export function defaultPlacementShape(id: BuildingDefinitionId): PlacementShape {
   const def = buildableById(id);
   return def.layer === 'surface' || def.layer === 'ceiling' ? 'area'
@@ -36,20 +37,20 @@ export function shapedBuildRequests(id: BuildingDefinitionId, shape: PlacementSh
 }
 
 /** Order new ceiling tiles from support outward, without mutating live buildings. */
-export function orderedBuildRequests(buildings: readonly BuildingState[], requests: readonly BuildRequest[]): BuildRequest[] {
+export function orderedBuildRequests(buildings: readonly BuildingState[], requests: readonly BuildRequest[], standingElevation = 0): BuildRequest[] {
   const draft = [...buildings];
   const pending = [...requests];
   const ordered: BuildRequest[] = [];
   while (pending.length) {
     const index = pending.findIndex(request => buildableById(request.definitionId).layer !== 'ceiling'
-      || ceilingPlacementLevel(draft, request.tileX, request.tileY) !== null);
+      || ceilingPlacementLevel(draft, request.tileX, request.tileY, request.ceilingLevel) !== null);
     if (index < 0) return [...ordered, ...pending];
     const request = pending.splice(index, 1)[0]!;
     ordered.push(request);
     const def = buildableById(request.definitionId);
     draft.push({ id: `batch-order-${ordered.length}`, ...request,
-      ...(def.layer === 'ceiling' ? { ceilingLevel: ceilingPlacementLevel(draft, request.tileX, request.tileY)! } : {}),
-      wallLevel: wallPlacementLevel(draft, def, request.tileX, request.tileY, request) });
+      ...(def.layer === 'ceiling' ? { ceilingLevel: ceilingPlacementLevel(draft, request.tileX, request.tileY, request.ceilingLevel)! } : {}),
+      wallLevel: wallPlacementLevel(draft, def, request.tileX, request.tileY, request, standingElevation) });
   }
   return ordered;
 }
@@ -66,16 +67,16 @@ export function batchCost(requests: readonly BuildRequest[]): Partial<Record<Res
 export function checkBuildBatch(state: GameState, requests: readonly BuildRequest[]): PlacementCheck {
   if (!requests.length || requests.length > MAX_BATCH_PARTS) return { ok: false, message: `Choose between 1 and ${MAX_BATCH_PARTS} parts` };
   const draft = { ...state, buildings: [...state.buildings] };
-  for (const [index, request] of orderedBuildRequests(state.buildings, requests).entries()) {
+  for (const [index, request] of orderedBuildRequests(state.buildings, requests, state.player.elevation ?? 0).entries()) {
     const check = validatePlacement(draft, draft.buildings, buildableById(request.definitionId), request.tileX, request.tileY, request);
     if (!check.ok) return { ...check, message: `${request.tileX},${request.tileY}: ${check.message}` };
     draft.buildings.push({ id: `batch-preview-${index}`, ...request,
       ...(buildableById(request.definitionId).layer === 'ceiling'
-        ? { ceilingLevel: ceilingPlacementLevel(draft.buildings, request.tileX, request.tileY)! } : {}),
-      wallLevel: wallPlacementLevel(draft.buildings, buildableById(request.definitionId), request.tileX, request.tileY, request) });
+        ? { ceilingLevel: ceilingPlacementLevel(draft.buildings, request.tileX, request.tileY, request.ceilingLevel)! } : {}),
+      wallLevel: wallPlacementLevel(draft.buildings, buildableById(request.definitionId), request.tileX, request.tileY, request, state.player.elevation ?? 0) });
   }
   for (const [id, amount] of Object.entries(batchCost(requests))) {
-    if (state.inventory[id as ResourceId] < amount) return { ok: false, message: `Need ${amount - state.inventory[id as ResourceId]} more ${id} for the whole group` };
+    if (state.inventory[id as ResourceId] < amount) return { ok: false, message: `Need ${amount - state.inventory[id as ResourceId]} more ${bagItemLabel(id)} for the whole group` };
   }
   return { ok: true, message: '' };
 }
@@ -86,7 +87,7 @@ export function placeBuildBatch(state: GameState, requests: readonly BuildReques
   if (!check.ok) return check;
   const before = structuredClone(state);
   const buildings: BuildingState[] = [];
-  for (const request of orderedBuildRequests(state.buildings, requests)) {
+  for (const request of orderedBuildRequests(state.buildings, requests, state.player.elevation ?? 0)) {
     const result = placeBuilding(state, state.buildings, buildableById(request.definitionId), request.tileX, request.tileY, request);
     if (!result.ok || !result.building) {
       Object.assign(state, before);

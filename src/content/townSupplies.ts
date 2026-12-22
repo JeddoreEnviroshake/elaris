@@ -7,9 +7,10 @@ export const TOWN_SUPPLY_IDS = [
   'cornerstone',
   'minor-health-potion', 'minor-stamina-potion', 'minor-mana-potion',
   'greater-health-potion', 'greater-stamina-potion', 'greater-mana-potion',
+  'teleporter',
 ] as const;
 export type TownSupplyId = typeof TOWN_SUPPLY_IDS[number];
-export type PotionId = Exclude<TownSupplyId, 'cornerstone'>;
+export type PotionId = Exclude<TownSupplyId, 'cornerstone' | 'teleporter'>;
 export type PotionVital = 'health' | 'stamina' | 'mana';
 
 export interface TownSupplyDefinition {
@@ -41,7 +42,7 @@ export const POTIONS: Readonly<Record<PotionId, PotionDefinition>> = {
 
 export const TOWN_SUPPLY_DEFINITIONS: Readonly<Record<TownSupplyId, TownSupplyDefinition>> = {
   cornerstone: { label: 'Elarium', weightHundredths: 300, sellPrice: 0,
-    codex: 'Elarium holds the power behind every spell. Shards of Elaris’s old foundations scattered in the Fall. Each piece laid to rebuild Elaris needs one.' },
+    codex: 'Elarium, the crystal every spell runs on. These shards are from Elaris’s foundations, scattered in the fall. Every piece you lay at a Rebuild Elaris worksite takes one.' },
   'minor-health-potion': { label: 'Minor Health Potion', weightHundredths: 50, sellPrice: 10,
     codex: 'Restores a third of your health at once. Garrick sells them.' },
   'minor-stamina-potion': { label: 'Minor Stamina Potion', weightHundredths: 50, sellPrice: 8,
@@ -54,14 +55,24 @@ export const TOWN_SUPPLY_DEFINITIONS: Readonly<Record<TownSupplyId, TownSupplyDe
     codex: 'Restores most of your stamina at once. Sold in Stillwater once it is rebuilt.' },
   'greater-mana-potion': { label: 'Greater Mana Potion', weightHundredths: 60, sellPrice: 30,
     codex: 'Restores most of your mana at once. Sold at the rebuilt Sylvaren Apothecary and by Lyra after her temple chapter.' },
+  teleporter: { label: 'Teleporter', weightHundredths: 100, sellPrice: 0,
+    codex: 'Use it from the hotbar, pick any spot on the map and confirm to go there. It is never used up. Lyra and Selene sell them.' },
 };
 
 export function isTownSupplyId(id: string): id is TownSupplyId {
   return (TOWN_SUPPLY_IDS as readonly string[]).includes(id);
 }
 
+/**
+ * A bag item as messages write it mid-sentence ("Stored 3 wood"). Ids read as
+ * words except `cornerstone`, the save id of what players know as Elarium.
+ */
+export function itemWord(id: string): string {
+  return id === 'cornerstone' ? TOWN_SUPPLY_DEFINITIONS.cornerstone.label : id;
+}
+
 export function isPotionId(id: string): id is PotionId {
-  return id !== 'cornerstone' && isTownSupplyId(id);
+  return id !== 'cornerstone' && id !== 'teleporter' && isTownSupplyId(id);
 }
 
 export function townSupplyRecord<T>(value: () => T): Record<TownSupplyId, T> {

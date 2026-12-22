@@ -11,6 +11,7 @@ import { grantWand, wandsTurnUp } from './wands';
 import { openingSideCacheId, openingSupplyCacheId } from '../content/onboarding';
 import { dungeonBossFor, isDungeonTreasure } from '../content/dungeons';
 import { openOpeningSideCache, recoverOpeningSupplies } from './openingSupplyRun';
+import { isSupplyRunCart, recoverSupplyRunCart } from './supplyRuns';
 import type {
   EditableBlueprintBalance, GameState, ResourceId, WorldContainerKind, WorldContainerState,
 } from './state';
@@ -125,7 +126,7 @@ const PROFILES: Readonly<Record<WorldContainerKind, ContainerProfile>> = {
   // nothing to fight, so these are what it is for: the only routine source of a
   // Legendary, guarded by an event that hurts anyone who stands still.
   'storm-cache': {
-    label: 'Arcane Cache',
+    label: 'Glitter Drift',
     loot: [
       { resource: 'iron-ore', min: 3, max: 7 },
       { resource: 'draft-parchment', min: 1, max: 3 },
@@ -138,6 +139,12 @@ const PROFILES: Readonly<Record<WorldContainerKind, ContainerProfile>> = {
 
 export function containerLabel(kind: WorldContainerKind): string {
   return PROFILES[kind].label;
+}
+
+/** What the action button offers beside an unopened container. */
+export function containerPrompt(container: WorldContainerState, worldSeed: number): { label: string; hint: string } {
+  const cart = isSupplyRunCart(container.id) || container.id === openingSupplyCacheId(worldSeed);
+  return { label: 'Open', hint: `${cart ? 'Lost cart' : containerLabel(container.kind)} · E` };
 }
 
 export interface ContainerContents {
@@ -248,6 +255,7 @@ export function openNearestContainer(state: GameState, range = INTERACTION_RANGE
   if (!container) return { ok: false, message: 'Move closer to an unopened container' };
   if (container.id === openingSupplyCacheId(state.seed)) return recoverOpeningSupplies(state);
   if (container.id === openingSideCacheId(state.seed)) return openOpeningSideCache(state);
+  if (isSupplyRunCart(container.id)) return recoverSupplyRunCart(state, container);
   if (isDungeonTreasure(container.kind)) {
     for (const creature of state.wildCreatures) {
       const boss = creature.hp > 0 && dungeonBossFor(state.currentArea.key, creature.id);

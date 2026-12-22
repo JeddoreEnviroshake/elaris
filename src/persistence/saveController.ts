@@ -5,6 +5,7 @@ import { settleOfflineTime, type OfflineSummary } from '../simulation/offline';
 import { recordHighestRating } from '../simulation/scoring';
 import { DurationWindow, type DurationStats } from '../platform/durationWindow';
 import { createInitialState, type AreaSnapshot, type GameState } from '../simulation/state';
+import { beginNewCharacter } from '../simulation/tutorial';
 import { reconcileElarisWaters, reconcileRoadResources } from '../simulation/areas';
 import { reconcileAllResourceStacks } from '../simulation/inventoryStacks';
 import { IndexedDbSaveRepository, type RepositoryOptions } from './IndexedDbSaveRepository';
@@ -175,7 +176,7 @@ export class SaveController {
     this.clearDirtyTimer();
     await this.enqueue(async () => {
       await this.repo.reset();
-      applyLoadedState(this.state, createInitialState(this.state.seed, this.state.gameBalance));
+      applyLoadedState(this.state, beginNewCharacter(createInitialState(this.state.seed, this.state.gameBalance)));
       await this.persist('critical');
     });
   }

@@ -57,7 +57,7 @@ export const BLUEPRINT_GATES: readonly BlueprintGate[] = [
   {
     level: 1,
     items: [
-      'thatch-floor', 'thatch-wall', 'thatch-door', 'thatch-ceiling', 'wood-stairs',
+      'thatch-floor', 'thatch-wall', 'thatch-door', 'thatch-ceiling', 'wood-stairs', 'wood-pillar',
       'wooden-axe', 'wooden-sickle', 'wooden-pick',
     ],
   },

@@ -7,8 +7,10 @@ import {
 } from '../content/civicBuild';
 import { districtOpensWhen, hasElarisFallen, isCharterVoteOpen, isCivicRebuilt, isDistrictOpen, isElarisCoreRebuilt } from '../simulation/elarisFall';
 import { PROTECTION_CHAPTERS } from '../content/elarisProtections';
+import { civicBuilding } from '../content/civicBuild';
+import { globeKeyOpen } from '../simulation/keeperChapter';
 import {
-  charterPledgeBlockedReason, civicDay, civicLayBlockedReason, civicLayCostAmounts, civicLaysLeftToday, civicProgress,
+  ELARIUM_SOURCES_TEXT, charterPledgeBlockedReason, civicDay, civicLayBlockedReason, civicLayCostAmounts, civicLaysLeftToday, civicNextAction, civicProgress,
   nearbyCharterStones, nearbyCivicBuilding, nearbyCivicWorksite, openCharters,
 } from '../simulation/civicBuild';
 import { stockedCostText } from './costs';
@@ -54,7 +56,7 @@ export class RestorationGuide {
     const signature = JSON.stringify([hasElarisFallen(state), state.restoration, state.npcConsequences, atForge, state.inventory.wood,
       state.inventory.stone, state.inventory.fiber, state.inventory['iron-ore'], !!state.pendingRespawn, this.message, this.selected, state.currentArea.key, worksiteKey,
       RESIDENT_CHAPTERS.map(chapter => { const step = chapter.steps[state.restoration.residents[chapter.id].step]; return step && withinRestorationTarget(state, step.target); }), companionVictoryCount(state),
-      state.civic, state.inventory.cornerstone, state.inventory['iron-ingot'], civicNear?.id ?? null, civicDay(state)]);
+      state.civic, state.keeper, state.inventory.cornerstone, state.inventory['iron-ingot'], civicNear?.id ?? null, civicDay(state)]);
     if (signature === this.signature) return;
     this.signature = signature;
     this.panel.replaceChildren();
@@ -200,8 +202,7 @@ export class RestorationGuide {
   }
 
   private civicUnfinishedLine(id: CivicBuildingId, keeper: string): string {
-    const progress = civicProgress(this.state, id);
-    return `The ${progress.building.name} is ${progress.stagesDone}/${progress.building.stages.length} rebuilt. ${keeper} comes home when every stage stands. Use the Town tab to lay the rest.`;
+    return `${keeper} comes home when every stage stands. ${civicNextAction(this.state, id)}`;
   }
 
   /** Every civic building at once: its stages, the next cost, and a Lay button where you stand. */
@@ -210,7 +211,7 @@ export class RestorationGuide {
     const heading = document.createElement('h2'); heading.textContent = 'Rebuild the town'; this.panel.append(heading);
     const intro = document.createElement('p');
     intro.textContent = `Each building rises in four stages. A stage needs its material and one Elarium, then the mortar sets until after the next danger phase. `
-      + `Earn Elarium from commissions, strongboxes, temples, resident chapters, and every 25 Hollow defeated. `
+      + `${ELARIUM_SOURCES_TEXT} `
       + `In your bag: ${state.inventory.cornerstone} Elarium. Pieces left today: ${civicLaysLeftToday(state)}/${CIVIC_LAYS_PER_DAY}.`;
     this.panel.append(intro);
     this.renderCharterVote();
@@ -219,8 +220,8 @@ export class RestorationGuide {
     // Elaris first, then each district in opening order: the fixed two, the
     // chartered ones in the order they filled, then the rest. A locked district shows one line.
     const order: DistrictId[] = [...FIXED_DISTRICT_IDS, ...state.civic.charterOrder, ...openCharters(state)];
-    const groups: { title: string; district: DistrictId | 'defences' | null }[] = [
-      { title: 'Elaris', district: null }, { title: 'Elaris defences', district: 'defences' as const }, ...order.map(id => ({ title: `${districtDefinition(id).name} · ${districtDefinition(id).craft}`, district: id })),
+    const groups: { title: string; district: DistrictId | 'defences' | 'globe-key' | null }[] = [
+      { title: 'Elaris', district: null }, { title: 'Elaris defences', district: 'defences' as const }, { title: 'Globe Key', district: 'globe-key' as const }, ...order.map(id => ({ title: `${districtDefinition(id).name} · ${districtDefinition(id).craft}`, district: id })),
     ];
     for (const group of groups) {
       const header = document.createElement('h3'); header.textContent = group.title; header.style.margin = '10px 0 2px';
@@ -230,6 +231,16 @@ export class RestorationGuide {
           const locked = document.createElement('div'); locked.dataset.civicDefencesLocked = '';
           locked.style.color = '#a9b5ac'; locked.textContent = this.defencesLockedLine(); list.append(locked);
         } else for (const chapter of PROTECTION_CHAPTERS) this.renderCivicRow(list, protectionCivicBuilding(chapter.id), near);
+        continue;
+      }
+      // Selene's "Letters on the Pane" opens it (snow-globe-plan.md Phase 6).
+      if (group.district === 'globe-key') {
+        if (!globeKeyOpen(state)) {
+          const locked = document.createElement('div'); locked.dataset.civicGlobeKeyLocked = '';
+          locked.style.color = '#a9b5ac';
+          locked.textContent = 'A brass shaft sticks up beside the arena lane. Selene at the Sylvaren Arcanum (region 2, 0) knows what it is for.';
+          list.append(locked);
+        } else this.renderCivicRow(list, civicBuilding('globe-key'), near);
         continue;
       }
       if (group.district && !isDistrictOpen(state, group.district)) {
@@ -301,6 +312,7 @@ export class RestorationGuide {
       const protection = building.protection ? PROTECTION_CHAPTERS.find(chapter => chapter.id === building.protection)! : null;
       status.textContent = progress.complete
         ? protection ? `Standing · ${protection.restores}`
+        : building.project ? 'Wound · the music box plays across the world'
         : !building.npcId ? 'Standing · linked to the waystone network'
           : building.district ? npcIsDead(state, building.npcId) ? `Built · ${keeper} is dead; closed` : `Built · ${keeper} is at the counter`
             : `Restored · ${npcIsDead(state, building.npcId) ? `${keeper}’s ghost keeps it` : `${keeper} is home`}`
@@ -382,7 +394,7 @@ export class RestorationGuide {
         const supplies = document.createElement('p');
         supplies.textContent = !here ? `Go to ${step.target.label}: region ${step.target.areaKey}, X ${step.target.tileX}, Y ${step.target.tileY}.`
           : civicLay ? this.civicCostLine(chapter.civicId)
-            : waiting ? `The ${civicProgress(state, chapter.civicId).building.name} needs every stage first. Use the Town tab to lay the rest.`
+            : waiting ? civicNextAction(state, chapter.civicId)
               : costs.length ? `${stockedCostText(state, step.cost!)}. Spent only when you choose it.` : 'No materials needed.';
         section.append(button, supplies);
       } else if (step) {

@@ -13,7 +13,7 @@ here. The decisions are listed first so they can be overturned in one place.
 | 3 Missions and standing | **Built 2026-11-23 as "Commissions"**, revised in 3.0. "Mission" is the ghosts' word and "contract" is the regional landmarks' word, so this is Commissions |
 | 4 Gear | **Mostly superseded.** Wearable equipment (six slots, 18 pieces, physical protection, shipped 2026-11-21) replaces the Armour track; Safeguard Charms (Elowen) and the Reinforced Pack / Carry Weight training cover the secure pocket and Pack. Only saddlebags and a fog Respirator remain worth building; re-plan before starting |
 | 5 Elaborate bases | Not built |
-| 6 Constructs, vaults, Recall Flare | Not built. The nine salvage items, including `vault-key` and `recall-flare`, already exist as bag items |
+| 6 Constructs, vaults, Recall Flare | **Vaults, keys and the Recall Flare built 2026-12-19** with Hollow Heat; see `heat-and-vaults-plan.md`. Construct kinds not built (vaults use existing guards) |
 | 7 First-person polish | Largely overtaken: first person is now everyone's view (aerial retired 2026-11-22) and third person exists. Remaining: threat edge arrows, look settings |
 
 Also shipped since this plan was written and relevant to it: the open world

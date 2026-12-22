@@ -36,7 +36,9 @@ import { advanceExpeditions } from './expeditions';
 import { advanceCreatureWorkPassives } from './creatureWorkPassives';
 import { advanceOpeningFog } from './openingFog';
 import { advanceSiteSearch, discoverNearbySites, siteById, type SiteSearchResult } from './sites';
+import { advanceRecall, type RecallAdvance } from './recallFlare';
 import { advanceCommissions, recordCommissionSearch } from './commissions';
+import { advanceSupplyRun } from './supplyRuns';
 import { advanceFishing, type FishingEvent } from './fishing';
 import {
   advanceTemples, templeFlowPush, templeTileWindWall, templeJumpNeedsRecovery, templeRespawnPoint, templeTileBlocked, templeTileBridged, templeTileDrowns,
@@ -44,6 +46,7 @@ import {
 } from './temples';
 import { worldPlatforms, silverfallMissedJump } from './silverfall';
 import { SILVERFALL } from '../content/silverfall';
+import { bridgeStart, FROSTMERE, isBasin } from '../content/frostmere';
 import { platformContains, platformTopAt } from '../content/templeElevation';
 
 /**
@@ -230,6 +233,7 @@ export function stepMovement(
   onPlayerDamaged?: (damage: number) => void,
   onSiteSearch?: (result: SiteSearchResult) => void,
   onFishing?: (event: FishingEvent) => void,
+  onRecall?: (event: RecallAdvance) => void,
 ): boolean {
   if (state.pendingRespawn) {
     // Being defeated ends a running challenge; it can be retried from its board.
@@ -375,7 +379,13 @@ export function stepMovement(
     if (note) search = { ...search, message: `${search.message} · ${note}` };
   }
   if (search) onSiteSearch?.(search);
+  // The Recall Flare is judged at the same point: a step out of reach this tick counts.
+  const hadRecall = state.activeRecall !== null;
+  const recall = advanceRecall(state);
+  if (recall) onRecall?.(recall);
+  const recallChanged = recall?.kind === 'cancelled' || hadRecall !== (state.activeRecall !== null);
   const commissionsChanged = advanceCommissions(state);
+  const supplyRunChanged = advanceSupplyRun(state);
   const searchChanged = search !== null || hadSearch !== (state.activeSearch !== null);
   // Fishing is judged at the same point as a search, for the same reason.
   const fishing = advanceFishing(state);
@@ -387,7 +397,7 @@ export function stepMovement(
   const codexChanged = reconcileCodexDiscoveries(state);
   const exposureChanged = exposureStartedAtTick !== state.dangerExposureStartedAtTick;
   const healthChanged = hpBeforeExposure !== state.player.hp;
-  return temple.changed || temple.defeat !== null || codexChanged || protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || landmarkDiscovered || sitesDiscovered || searchChanged || commissionsChanged || fishing !== null;
+  return temple.changed || temple.defeat !== null || codexChanged || protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || landmarkDiscovered || sitesDiscovered || searchChanged || recallChanged || commissionsChanged || supplyRunChanged || fishing !== null;
 }
 
 interface StepContext {
@@ -613,6 +623,7 @@ function tileAllows(state: GameState, tileX: number, tileY: number, context: Ste
 }
 
 function tryEnterAdjacentArea(state: GameState, direction: Facing): boolean {
+  if (import.meta.env.DEV && isBasin(state.currentArea.key)) return false;
   const dx = direction === 'left' ? -1 : direction === 'right' ? 1 : 0;
   const dy = direction === 'up' ? -1 : direction === 'down' ? 1 : 0;
   const destinationX = state.currentArea.x + dx;
@@ -740,6 +751,12 @@ function advanceVertical(state: GameState, movement: GridMovementState): void {
       writeVertical(state, 0, 0);
       movement.grounded = true;
       movement.subX = 0; movement.subY = 0;
+      resetGridMovement(movement);
+    } else if (import.meta.env.DEV && state.currentArea.key === FROSTMERE) {
+      player.x = bridgeStart.x * TILE_SIZE;
+      player.y = bridgeStart.y * TILE_SIZE;
+      writeVertical(state, bridgeStart.elevation, 0);
+      movement.grounded = true;
       resetGridMovement(movement);
     } else if (state.currentArea.key === SILVERFALL.areaKey) {
       // A save reloaded in the aqueduct break has no transient last footing.

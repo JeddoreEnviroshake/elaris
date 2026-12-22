@@ -61,7 +61,14 @@ describe('state sound watcher', () => {
 
   it('maps gathering, strikes and hits', () => {
     const [, cues] = watch({}, { gatheredWood: 2, gatheredStone: 1, strikeId: 5, strikeKind: 'magic', hp: 90 });
-    expect(cues).toEqual(['strike-magic', 'gather-wood', 'stone-break', 'player-hurt']);
+    expect(cues).toEqual(['strike-magic', 'gather-wood', 'stone-break', 'player-hurt', 'grunt-medium']);
+  });
+
+  it('grunts harder the more one hit takes, and stays quiet for drains', () => {
+    expect(watch({}, { hp: 99 })[1]).toEqual([]);
+    expect(watch({}, { hp: 95 })[1]).toEqual(['player-hurt', 'grunt-light']);
+    expect(watch({}, { hp: 88 })[1]).toEqual(['player-hurt', 'grunt-medium']);
+    expect(watch({}, { hp: 75 })[1]).toEqual(['player-hurt', 'grunt-heavy']);
   });
 
   it('cues a raider wind-up, a dodged swing and a counter once each', () => {

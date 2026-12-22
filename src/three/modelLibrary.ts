@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { disposeSharedMaterial, shareMaterial } from './sharedMaterials';
 import { forestModel } from './forest';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { modelAsset, type ModelAssetKey } from './assetRegistry';
@@ -109,6 +110,8 @@ export class ModelLibrary {
     this.sources.clear();
     this.textures.clear();
     this.loading.shared?.clear();
+    for (const material of this.sharedBatchMaterials.values()) disposeSharedMaterial(material);
+    this.sharedBatchMaterials.clear();
     void Promise.allSettled(sources).then((results) => {
       const geometries = new Set<THREE.BufferGeometry>();
       const materials = new Set<THREE.Material>();
@@ -132,8 +135,15 @@ export class ModelLibrary {
   }
 
   /** One draw per source primitive rather than per plant/stone. */
+  /** Batch materials by asset, tint and part, for batches that opt in (see sharedMaterials.ts). */
+  private readonly sharedBatchMaterials = new Map<string, THREE.Material>();
+
+  /**
+   * `shareMaterials`: every batch of this asset and tint draws with the same
+   * materials. Only for scenery nothing recolours, fades or clips afterwards.
+   */
   async instantiateBatch(key: ModelAssetKey, placements: readonly ModelPlacement[], targetHeight?: number,
-    fit?: { width: number; depth?: number }, tint?: number): Promise<THREE.Group> {
+    fit?: { width: number; depth?: number }, tint?: number, shareMaterials = false): Promise<THREE.Group> {
     const source = await this.instantiate(key, {
       ...(targetHeight === undefined ? {} : { targetHeight }), ...(tint === undefined ? {} : { tint }),
     });
@@ -147,8 +157,21 @@ export class ModelLibrary {
     batch.name = `batch.${key}`;
     const transform = new THREE.Object3D();
     const matrix = new THREE.Matrix4();
+    let part = 0;
     source.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
+      if (shareMaterials) {
+        const own = Array.isArray(child.material) ? child.material : [child.material];
+        const shared = own.map((material, slot) => {
+          const id = `${key}|${tint ?? ''}|${part}|${slot}`;
+          const existing = this.sharedBatchMaterials.get(id);
+          if (existing) { material.dispose(); return existing; }
+          this.sharedBatchMaterials.set(id, shareMaterial(material));
+          return material;
+        });
+        child.material = Array.isArray(child.material) ? shared : shared[0]!;
+        part++;
+      }
       const mesh = new THREE.InstancedMesh(child.geometry, child.material, placements.length);
       mesh.name = child.name;
       mesh.userData.sharedModelGeometry = true;

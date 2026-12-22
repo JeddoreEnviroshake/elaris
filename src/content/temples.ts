@@ -1,3 +1,4 @@
+import type { KeeperFight } from '../simulation/earthKeepers';
 import type { MagicAbility } from '../simulation/magicStatus';
 import type { TemplePartDefinition, TemplePartState, TempleWaterFloor, TileRect } from './templeParts';
 import { EARTH_TEMPLE_LAYOUT } from './earthTemple';
@@ -75,14 +76,16 @@ export interface StoneWardenState {
   /** Charge direction in thousandths (integer unit vector). */
   dirX: number;
   dirY: number;
-  /** Seams broken out of three. One per stun window. */
+  /** Bit masks indexed by WARDEN_PILLARS. */
+  fallen?: number;
+  kindled?: number;
+  rockfall?: { x: number; y: number; at: number };
+  /** Two plates and one core. Older saves count broken seams here. */
   seamsBroken: number;
-  /** A seam already cracked during the current stun. */
+  /** Legacy fields retained for pre-overhaul saves. */
   seamHitThisStun: boolean;
   nextSlamTick: number;
-  /** Non-null while the slam is telegraphed (fog about to erupt). */
   slamAtTick: number | null;
-  /** Fog vents in the arena are erupting until this tick. */
   fogUntilTick: number | null;
   /** True once the player has stepped into the arena. */
   awake: boolean;
@@ -184,6 +187,8 @@ export interface TempleInstanceState {
   boss: TempleBossState | null;
   /** Ids of boss adds (wild creatures) spawned so far, for unique ids. */
   addsSpawned: number;
+  /** Only present during an active Earth encounter. */
+  keeper?: KeeperFight;
 }
 
 export type TempleGate = 'open' | 'fire-seal' | 'water-lake' | 'air-storm';
@@ -199,9 +204,32 @@ export interface TempleChamber {
   readonly goal: string;
   /** Parts counted toward the goal ("2 / 3 sigils lit"). */
   readonly progress?: { readonly parts: readonly string[]; readonly label: string };
+  /**
+   * A readable sign in the world (temple-signs-plan.md). At most one per temple,
+   * for the one thing its visuals cannot show. See TempleLayout.wordless.
+   */
+  readonly signs?: readonly TempleSign[];
+}
+
+/** Shapes, not letters, on a sign's face: what the room is about at a glance. */
+export type TempleSignPictogram = 'pillar';
+
+export interface TempleSign {
+  /** Unique within the temple. */
+  readonly id: string;
+  /** Tile the sign stands on: walkable floor inside its chamber. It never blocks. */
+  readonly x: number;
+  readonly y: number;
+  /** The way its face points, toward the player walking in. */
+  readonly facing: 'north' | 'south' | 'east' | 'west';
+  readonly pictogram: TempleSignPictogram;
+  /** Up to three hint steps: landmark, then ability, then solution. "Read closer" reveals the next. */
+  readonly lines: readonly string[];
 }
 
 export interface TempleLayout {
+  /** The rooms show what to do (route beacon, gauges, sockets), so no goal panel. Its `goal` texts feed only ?templeText=1. */
+  readonly wordless?: boolean;
   /** Walkable floor; everything else in the instance area is wall. */
   readonly floors: readonly TileRect[];
   /** Walls carved back out of the floors (maze spines and pillars). */
@@ -285,8 +313,8 @@ export interface TempleDefinition {
  * (Earth faces north at 80,28; Fire/Air face south at 80,132; Water at 80,112).
  */
 export const TEMPLES: readonly TempleDefinition[] = [
-  { id: 'earth', name: 'Earth Temple', title: 'The Choking Deep', areaKey: '3,3', door: EARTH_EXTERIOR.door,
-    instance: { x: 64, y: 64 }, gate: 'open', requires: null, reward: 'fireball', rewardLabel: 'Fireball', sigil: 'Root Sigil',
+  { id: 'earth', name: 'Earth Temple', title: 'The Buried Kingdom', areaKey: '3,3', door: EARTH_EXTERIOR.door,
+    instance: { x: 64, y: 64 }, gate: 'open', requires: null, reward: 'fireball', rewardLabel: 'Heart', sigil: 'Root Sigil',
     suggestedLevel: 10, layout: EARTH_TEMPLE_LAYOUT },
   { id: 'fire', name: 'Fire Temple', title: 'The Unbanked Forge', areaKey: '-3,-3', door: { tileX: 80, tileY: 132 },
     instance: { x: 66, y: 64 }, gate: 'fire-seal', requires: 'fireball', reward: 'levitation', rewardLabel: 'Levitation', sigil: 'Ember Sigil',

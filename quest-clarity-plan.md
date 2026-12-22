@@ -32,7 +32,16 @@ worth it. Agreed 2026-12-14. Text rules stay in `docs/dialogue-style.md`.
 - Cost: the quest is resolved at most twice a second and cached as a world
   position; each frame only subtracts the player's position (no-lag rule).
 
-## Phase 2 — Every quest has a place or a button
+## Phase 2 — Every quest has a place or a button (built 2026-12-19)
+
+- Built 2026-12-19: quests waiting on a civic building show the next lay
+  (stage, X/Y, carried/required cost, Elarium sources, mortar/daily-cap
+  reason) via `civicNextAction`; the worksite button lays that stage; the
+  tracked quest is tagged "On your compass" in the log. Guard test:
+  `tests/unit/questNextAction.test.ts`.
+- Built 2026-12-19: quest guides (gather/creature/building/npc/explore
+  compass searches, page Go buttons), travel quests at NPC counters, the
+  coverage test (`tests/unit/questGuides.test.ts`) and progress notes.
 
 - Gathering quests point at the nearest matching node in the region.
 - Making quests (craft a sickle, build a purifier) get a **Go** button on the
@@ -41,10 +50,17 @@ worth it. Agreed 2026-12-14. Text rules stay in `docs/dialogue-style.md`.
 - A unit test fails any open quest with neither a target nor a Go action.
 - Short "Fiber 3/5" progress note when a tracked quest's counter moves.
 
-## Phase 3 — A marker in the world
+## Phase 3 — A marker in the world (built 2026-12-19)
 
 - A tall, cheap beam/sprite over the tracked target when it is within draw
   distance. No real lights (`worldLight` rule), shared material, one mesh.
+- Built: `src/three/questBeam.ts`, a 16-tile gold column (core + glow, one
+  unlit vertex-alpha material) over `trackedQuestBeamTile` — the tracked
+  spot's tile when it lies in your region. Parked, not hidden, so it is
+  precompiled; steps aside within 2.5 tiles; never animates. Region-only and
+  other-region targets get no beam (the compass leads there first).
+- Later, if wanted: a beam across the region edge into a built-ahead
+  neighbour; check terrain height there first.
 
 ## Phase 4 — Rewards worth chasing
 

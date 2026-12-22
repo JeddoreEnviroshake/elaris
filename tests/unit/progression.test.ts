@@ -13,6 +13,7 @@ describe('data-driven quests', () => {
 
   it('records satisfied predicates retroactively and only once', () => {
     const state = createInitialState(7);
+    state.onboarding.status = 'legacy';
     state.resourcesCollected.fiber = 5;
     state.tools.push({ instanceId: 'tool-1', definitionId: 'wooden-sickle', durability: 48, maxDurability: 48, powerRank: 0, speedRank: 0, durabilityRank: 0 });
     state.highestAreaTierEver = 4;
@@ -28,6 +29,7 @@ describe('data-driven quests', () => {
 
   it('queues unclaimed rewards in completion order and clears them as they are collected', () => {
     const state = createInitialState(7);
+    state.onboarding.status = 'legacy';
     state.resourcesCollected.fiber = 5;
     state.highestAreaTierEver = 4;
     reconcileQuestProgress(state);

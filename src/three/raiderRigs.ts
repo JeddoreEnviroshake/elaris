@@ -346,6 +346,243 @@ function spitterRig(): RaiderRig {
   });
 }
 
+/** Warden stone and brass, shared so every construct reads as one maker's work. */
+const CONSTRUCT_STONE = 0x6f6a62;
+const CONSTRUCT_DARK = 0x3b3833;
+const CONSTRUCT_BRASS = 0xb08a46;
+const CONSTRUCT_CORE = 0x8fd8ff;
+
+/** The core is the telegraph: it flares toward impact like the Hollow's eyes. */
+function constructCore(radius: number): { mesh: THREE.Mesh; material: THREE.MeshStandardMaterial } {
+  const material = new THREE.MeshStandardMaterial({ color: CONSTRUCT_CORE, emissive: CONSTRUCT_CORE, emissiveIntensity: EYE_GLOW_REST, roughness: .3 });
+  return { mesh: rigMesh(new THREE.IcosahedronGeometry(radius, 0), material), material };
+}
+
+/** A blocky limb: a stone slab hung from a brass collar at the joint. */
+function constructLimb(parent: THREE.Group, name: string, x: number, y: number, length: number, width: number): THREE.Group {
+  const joint = new THREE.Group();
+  joint.name = name;
+  joint.position.set(x, y, 0);
+  const collar = rigMesh(new THREE.CylinderGeometry(width * .62, width * .62, width * .5, 8), rigMaterial(CONSTRUCT_BRASS, .45));
+  collar.rotation.z = Math.PI / 2;
+  joint.add(collar);
+  const slab = rigMesh(new THREE.BoxGeometry(width, length, width * .9), rigMaterial(CONSTRUCT_STONE));
+  slab.position.y = -length / 2;
+  joint.add(slab);
+  parent.add(joint);
+  return joint;
+}
+
+/**
+ * Sentinel: a walking stone vault guard. Square shoulders, a brass-banded
+ * chest with the core showing through, and two hammer fists. It is built,
+ * not grown, so it never breathes or sways: still at rest, ponderous on the move.
+ */
+function sentinelRig(): RaiderRig {
+  const root = new THREE.Group();
+  root.name = 'sentinel-rig';
+  root.scale.setScalar(1.5);
+  const stone = rigMaterial(CONSTRUCT_STONE);
+  const dark = rigMaterial(CONSTRUCT_DARK);
+  const brass = rigMaterial(CONSTRUCT_BRASS, .45);
+
+  const torso = new THREE.Group();
+  torso.name = 'torso';
+  torso.position.y = .86;
+  const chest = rigMesh(new THREE.BoxGeometry(.78, .62, .5), stone);
+  chest.position.y = .22;
+  torso.add(chest);
+  const waist = rigMesh(new THREE.BoxGeometry(.5, .2, .38), dark);
+  waist.position.y = -.14;
+  torso.add(waist);
+  for (const y of [.02, .44]) {
+    const band = rigMesh(new THREE.BoxGeometry(.82, .06, .54), brass);
+    band.position.y = y;
+    torso.add(band);
+  }
+  // Masonry: offset blocks in a second stone so the chest reads as laid stone, not one slab.
+  const block = rigMaterial(0x7d776c);
+  for (const [x, y, w, h] of [[-.27, .34, .22, .16], [.26, .12, .24, .14], [-.3, .12, .18, .12], [.29, .34, .18, .12]]) {
+    const piece = rigMesh(new THREE.BoxGeometry(w!, h!, .06), block);
+    piece.position.set(x!, y!, .25);
+    torso.add(piece);
+  }
+  const rivet = new THREE.SphereGeometry(.028, 6, 4);
+  for (const y of [.02, .44]) for (const x of [-.36, -.18, .18, .36]) {
+    const head = rigMesh(rivet, brass);
+    head.position.set(x, y, .275);
+    torso.add(head);
+  }
+  const core = constructCore(.13);
+  core.mesh.position.set(0, .24, .25);
+  torso.add(core.mesh);
+  const frame = rigMesh(windingBezel(.16, .035, 12), brass);
+  frame.position.set(0, .24, .26);
+  torso.add(frame);
+  for (const side of [-1, 1]) {
+    const pauldron = rigMesh(new THREE.BoxGeometry(.3, .16, .44), stone);
+    pauldron.position.set(side * .5, .54, 0);
+    pauldron.rotation.z = side * -.18;
+    torso.add(pauldron);
+  }
+  root.add(torso);
+
+  const head = new THREE.Group();
+  head.name = 'head';
+  head.position.y = .62;
+  head.add(rigMesh(new THREE.BoxGeometry(.28, .24, .28), dark));
+  const slot = rigMesh(new THREE.BoxGeometry(.2, .04, .02), core.material);
+  slot.position.set(0, .02, .145);
+  head.add(slot);
+  torso.add(head);
+
+  const leftArm = constructLimb(torso, 'left-arm', -.52, .42, .62, .2);
+  const rightArm = constructLimb(torso, 'right-arm', .52, .42, .62, .2);
+  for (const arm of [leftArm, rightArm]) {
+    const hammer = rigMesh(new THREE.BoxGeometry(.3, .26, .3), stone);
+    hammer.position.y = -.74;
+    arm.add(hammer);
+    const cap = rigMesh(new THREE.BoxGeometry(.32, .05, .32), brass);
+    cap.position.y = -.62;
+    arm.add(cap);
+  }
+  const leftLeg = constructLimb(root, 'left-leg', -.2, .72, .72, .24);
+  const rightLeg = constructLimb(root, 'right-leg', .2, .72, .72, .24);
+
+  return animated('sentinel', root, { torso, head, leftArm, rightArm, leftLeg, rightLeg }, core.material, (time, motion, still, progress) => {
+    torso.position.y = .86;
+    torso.rotation.x = 0;
+    leftArm.rotation.z = rightArm.rotation.z = 0;
+    leftLeg.rotation.x = rightLeg.rotation.x = 0;
+    head.rotation.x = 0;
+    if (motion === 'windup') {
+      // Both hammers rise together overhead: the higher, the closer the slam.
+      const draw = progress * progress * (3 - 2 * progress);
+      leftArm.rotation.x = rightArm.rotation.x = -2.9 * draw;
+      leftArm.rotation.z = -.2 * draw;
+      rightArm.rotation.z = .2 * draw;
+      torso.rotation.x = -.18 * draw;
+      torso.position.y = .86 - .06 * draw;
+      return;
+    }
+    if (motion === 'open') {
+      // Hammers buried in the ground, bent double: the counter window.
+      leftArm.rotation.x = rightArm.rotation.x = -.5;
+      torso.rotation.x = .48;
+      torso.position.y = .78;
+      head.rotation.x = .3;
+      return;
+    }
+    if (motion === 'stagger') {
+      torso.rotation.x = -.3;
+      leftArm.rotation.z = -.6;
+      rightArm.rotation.z = .6;
+      leftArm.rotation.x = rightArm.rotation.x = -.3;
+      return;
+    }
+    if (motion === 'attack') {
+      const slam = Math.sin(time * .008) * still;
+      leftArm.rotation.x = rightArm.rotation.x = -1.6 + slam * 1.3;
+      torso.rotation.x = .1 - slam * .15;
+      return;
+    }
+    // A heavy, flat-footed march; no idle sway, because nothing in it breathes.
+    const stride = motion === 'walk' ? Math.sin(time * .007) * .36 * still : 0;
+    leftLeg.rotation.x = -stride;
+    rightLeg.rotation.x = stride;
+    leftArm.rotation.x = stride * .4;
+    rightArm.rotation.x = -stride * .4;
+    torso.position.y = .86 + (motion === 'walk' ? Math.abs(Math.sin(time * .007)) * .03 * still : 0);
+  }, false);
+}
+
+/**
+ * Watcher: a hovering brass eye on a slow-turning ring, two blade arms folded
+ * beneath. The lens is the core and the telegraph. Fragile and quick; when it
+ * sees the player, its whole vault wakes.
+ */
+function watcherRig(): RaiderRig {
+  const root = new THREE.Group();
+  root.name = 'watcher-rig';
+  root.scale.setScalar(1.35);
+  const brass = rigMaterial(CONSTRUCT_BRASS, .42);
+  const dark = rigMaterial(CONSTRUCT_DARK);
+  const stone = rigMaterial(CONSTRUCT_STONE);
+
+  const body = new THREE.Group();
+  body.name = 'body';
+  body.position.y = .95;
+  root.add(body);
+  const shell = rigMesh(new THREE.SphereGeometry(.24, 10, 8), stone);
+  shell.scale.set(1, .9, .9);
+  body.add(shell);
+  const lens = constructCore(.13);
+  lens.mesh.geometry.dispose();
+  lens.mesh.geometry = new THREE.SphereGeometry(.13, 10, 8);
+  lens.mesh.position.z = .17;
+  body.add(lens.mesh);
+  const rim = rigMesh(windingBezel(.15, .03, 10), brass);
+  rim.position.z = .2;
+  body.add(rim);
+  const ring = new THREE.Group();
+  ring.name = 'ring';
+  ring.add(rigMesh(windingBezel(.36, .025, 16), brass));
+  ring.rotation.x = Math.PI / 2;
+  body.add(ring);
+  const fin = rigMesh(new THREE.ConeGeometry(.06, .3, 4), dark);
+  fin.position.y = .3;
+  body.add(fin);
+
+  const leftArm = new THREE.Group();
+  const rightArm = new THREE.Group();
+  for (const [arm, side] of [[leftArm, -1], [rightArm, 1]] as const) {
+    arm.name = side < 0 ? 'left-arm' : 'right-arm';
+    arm.position.set(side * .16, -.14, .04);
+    const rod = rigMesh(new THREE.CylinderGeometry(.022, .022, .4, 5), brass);
+    rod.position.y = -.2;
+    arm.add(rod);
+    const blade = rigMesh(new THREE.ConeGeometry(.04, .3, 4), rigMaterial(0xc8d0cc, .4));
+    blade.position.y = -.52;
+    blade.rotation.x = Math.PI;
+    arm.add(blade);
+    body.add(arm);
+  }
+
+  return animated('watcher', root, { body, ring, leftArm, rightArm }, lens.material, (time, motion, still, progress) => {
+    // Hovering is its stance, not a breath: the bob stays small and slow.
+    body.position.y = .95 + Math.sin(time * .003) * .04 * still;
+    ring.rotation.z = time * .0015 * still;
+    body.rotation.x = 0;
+    leftArm.rotation.x = rightArm.rotation.x = .25;
+    if (motion === 'windup') {
+      // Draws back and up, blades swinging forward to spear down.
+      body.rotation.x = -.4 * progress;
+      body.position.y += .18 * progress;
+      leftArm.rotation.x = rightArm.rotation.x = .25 - 1.9 * progress;
+      return;
+    }
+    if (motion === 'open') {
+      body.position.y = .6;
+      body.rotation.x = .5;
+      leftArm.rotation.x = rightArm.rotation.x = .9;
+      return;
+    }
+    if (motion === 'stagger') {
+      body.rotation.x = -.6;
+      body.rotation.z = Math.sin(time * .03) * .2 * still;
+      return;
+    }
+    body.rotation.z = 0;
+    if (motion === 'attack') {
+      const jab = Math.sin(time * .03) * still;
+      leftArm.rotation.x = -1 + jab * .7;
+      rightArm.rotation.x = -1 - jab * .7;
+      return;
+    }
+    if (motion === 'walk') body.rotation.x = .22 * still;
+  }, false);
+}
+
 /**
  * Rigs without telegraph poses yet (Phase 2 of combat-feel-plan.md) fall back
  * to their closest existing motion, so a tuned wind-up on any kind still reads.
@@ -362,8 +599,10 @@ function animated(
   joints: Record<string, THREE.Group>,
   glow: THREE.MeshStandardMaterial,
   pose: (timeMs: number, motion: RaiderMotion, still: number, progress: number) => void,
+  /** Constructs are hard-surface already; the Hollow's sculpted dress is for flesh. */
+  dress = true,
 ): RaiderRig {
-  const detail=dressRaider(kindId,root,joints,glow);
+  const detail=dress ? dressRaider(kindId,root,joints,glow) : undefined;
   return {
     root,
     kindId,
@@ -378,6 +617,21 @@ function animated(
   };
 }
 
+// Cut teeth inside the existing brass envelope without another mesh or joint.
+function windingBezel(radius: number, tube: number, teeth: number) {
+  const rim = new THREE.TorusGeometry(radius, tube, 6, teeth*4);
+  const p = rim.getAttribute('position');
+  for (let i=0;i<p.count;i++) {
+    const step = (i % (teeth*4+1)) % 4;
+    if (step===1 || step===2) continue;
+    const x = p.getX(i), y = p.getY(i), r = Math.hypot(x,y);
+    const cut = Math.max(0,r-radius+tube)*0.42;
+    p.setXY(i,x*(1-cut/r),y*(1-cut/r));
+  }
+  rim.computeVertexNormals();
+  return rim;
+}
+
 export function createRaiderRig(kindId: RaiderKindId): RaiderRig {
   switch (kindId) {
     case 'scavenger': return scavengerRig(kindId);
@@ -387,5 +641,7 @@ export function createRaiderRig(kindId: RaiderKindId): RaiderRig {
     // Roamers reuse the closest raider build until they get their own rigs.
     case 'drifter': return scavengerRig(kindId);
     case 'poacher': return stalkerRig(kindId);
+    case 'sentinel': return sentinelRig();
+    case 'watcher': return watcherRig();
   }
 }

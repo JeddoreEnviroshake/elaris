@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Sculpt, surface, type Point } from './characterSculpt';
 import { weather } from './gateSurfaces';
+import fir from './forestMaterials/fir.png';
 import oak from './forestMaterials/oak.png';
 import bark from './forestMaterials/bark.png';
 import grass from './forestMaterials/grass.png';
@@ -46,14 +47,14 @@ export function oakSprays(crown: Sculpt, center: Point, phase: number, size: num
   }
 }
 
-export function dressOak(trunk: THREE.Mesh, crown: THREE.Mesh) {
+export function dressOak(trunk: THREE.Mesh, crown: THREE.Mesh, conifer = false) {
   const wood = trunk.material as THREE.MeshStandardMaterial;
   wood.map = texture(bark);
   wood.bumpMap = wood.map;
   wood.bumpScale = .045;
   wood.color.setScalar(1.95);
   const leaves = crown.material as THREE.MeshStandardMaterial;
-  leaves.map = texture(oak);
+  leaves.map = texture(conifer ? fir : oak);
   leaves.alphaTest = .33;
   leaves.emissiveMap = leaves.map;
   leaves.emissive.setHex(0xbacb89);

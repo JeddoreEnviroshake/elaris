@@ -70,3 +70,56 @@ export function survivorBoardView(state: GameState): RuinsConversationView {
       : [{ id: BOARD_CLOSE, label: 'Done' }],
   };
 }
+
+export const STORY_NEXT = 'story-next';
+export const STORY_DONE = 'story-done';
+
+/** Who a story page is "from": a clue, a sign, or a person. */
+export interface StorySpeaker {
+  readonly id: string;
+  readonly name: string;
+  readonly title: string;
+  readonly initials: string;
+  readonly primary: string;
+  readonly accent: string;
+}
+
+export const NELL_SPEAKER: StorySpeaker = {
+  id: 'nell-survivor', name: RUINS_SURVIVOR.name, title: RUINS_SURVIVOR.title,
+  initials: RUINS_SURVIVOR.initials, primary: RUINS_SURVIVOR.primary, accent: RUINS_SURVIVOR.accent,
+};
+
+/** A place or event rather than a person (the fall, a clue in the ruins). */
+export function storySpeaker(name: string, title: string): StorySpeaker {
+  return { id: 'elaris-story', name, title, initials: '✦', primary: '#5a4632', accent: '#e2b46a' };
+}
+
+/** Longer than a glance: show it as pages the player steps through, not a toast. */
+export const STORY_TOAST_MAX_CHARS = 90;
+
+/**
+ * Splits story text into pages of whole sentences, about two short sentences
+ * each, so a long clue reads one beat at a time with Next.
+ */
+export function storyPages(text: string, maxChars = 170): string[] {
+  const sentences = text.match(/[^.!?]+[.!?]+[’”"]?(\s+|$)|[^.!?]+$/g)?.map(s => s.trim()).filter(Boolean) ?? [text];
+  const pages: string[] = [];
+  for (const sentence of sentences) {
+    const last = pages[pages.length - 1];
+    if (last !== undefined && last.length + 1 + sentence.length <= maxChars) pages[pages.length - 1] = `${last} ${sentence}`;
+    else pages.push(sentence);
+  }
+  return pages.length ? pages : [text];
+}
+
+/** One page of a story; Next until the last page, which closes with Continue. */
+export function storyView(speaker: StorySpeaker, pages: readonly string[], page: number): RuinsConversationView {
+  const index = Math.max(0, Math.min(page, pages.length - 1));
+  const last = index >= pages.length - 1;
+  return {
+    npcId: speaker.id, npcName: speaker.name, npcTitle: speaker.title,
+    portraitInitials: speaker.initials, portraitPrimary: speaker.primary, portraitAccent: speaker.accent,
+    nodeId: `story-${index}`, text: pages[index]!,
+    choices: [last ? { id: STORY_DONE, label: 'Continue' } : { id: STORY_NEXT, label: 'Next' }],
+  };
+}

@@ -18,7 +18,7 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'phone',wid
       expect(await content.evaluate(element=>element.scrollWidth<=element.clientWidth+1)).toBe(true);
     }
     await menu.getByRole('button',{name:'Close',exact:true}).click();await expect(menu).toBeHidden();
-    await expect(page.getByRole('button',{name:'Menu',exact:true})).toBeFocused();expect(errors).toEqual([]);
+    await expect(page.getByRole('button',{name:'Menu',exact:true})).not.toBeFocused();expect(errors).toEqual([]);
   });
 }
 

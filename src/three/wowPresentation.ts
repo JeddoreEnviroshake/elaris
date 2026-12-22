@@ -62,6 +62,7 @@ export function atmosphereCue(
    * clear, calm night instead of the green murk outside.
    */
   poisonBlend = dangerBlend,
+  globe = false,
 ): AtmosphereCue {
   // Use the actual clock between countdown labels so shadows move smoothly.
   const remaining = timer.safeRemainingTicks === undefined ? timer.secondsRemaining + 1
@@ -78,16 +79,15 @@ export function atmosphereCue(
 
   const daylightSky = 0xadcde3;
   const duskSky = safeProgress < .5 ? 0xffbc99 : 0xeb855e;
-  const nightSky = nightTintFor(timer.threat);
+  const whiteout = globe && timer.threat === 'fog';
+  const nightSky = whiteout ? 0x354758 : nightTintFor(timer.threat);
   const twilightSky = mixHexColor(daylightSky, duskSky, twilight);
-  // Poison fog is a fog you stand in: it closes right around the player and
-  // lifts the murk to a pale, sickly green so the distance reads as haze, not
-  // darkness. Raids and storms keep the open night.
+  // Keep the existing light intensities and shelter-dependent fog distances.
   const poison = timer.threat === 'fog' ? clamp01(poisonBlend) : 0;
-  const skyTint = mixHexColor(mixHexColor(twilightSky, nightSky, night), POISON_HAZE_TINT, poison * 0.45);
+  const skyTint = mixHexColor(mixHexColor(twilightSky, nightSky, night), whiteout ? 0x99afc2 : POISON_HAZE_TINT, poison * 0.45);
   const sunColor = mixHexColor(
     mixHexColor(0xffedc7, 0xff9c56, twilight),
-    NIGHT_SUN_TINTS[timer.threat],
+    whiteout ? 0xcddfeb : NIGHT_SUN_TINTS[timer.threat],
     night,
   );
 
@@ -108,7 +108,7 @@ export function atmosphereCue(
     fogFar: mix(76 - twilight * 8 - night * 24, POISON_FOG_FAR, poison),
     skyTint,
     sunColor,
-    fillColor: mixHexColor(mixHexColor(0x92b9cc, 0xb0a2ce, twilight), NIGHT_FILL_TINTS[timer.threat], night),
+    fillColor: mixHexColor(mixHexColor(0x92b9cc, 0xb0a2ce, twilight), whiteout ? 0x859eb1 : NIGHT_FILL_TINTS[timer.threat], night),
   };
 }
 

@@ -357,7 +357,7 @@ describe('gathering and crafting vertical slice', () => {
     state.equippedToolId = null;
     state.inventory.wood = 0;
 
-    expect(repairTool(state, pick.instanceId)).toMatchObject({ ok: false, message: 'Need 3 more wood' });
+    expect(repairTool(state, pick.instanceId)).toMatchObject({ ok: false, message: 'Need 3 more Wood' });
     state.inventory.wood = 3;
     expect(repairTool(state, pick.instanceId)).toMatchObject({ ok: true });
     expect(state.repairsMade).toBe(1);
@@ -540,7 +540,7 @@ describe('gathering and crafting vertical slice', () => {
     const sickle = state.tools[0]!;
     sickle.durability = 0;
     state.inventory.wood = 0; state.inventory.stone = 0;
-    expect(repairTool(state, sickle.instanceId).message).toMatch(/Need .* (wood|stone)/);
+    expect(repairTool(state, sickle.instanceId).message).toMatch(/Need .* (Wood|Stone)/);
     state.inventory.wood = 2; state.inventory.stone = 5;
     expect(repairTool(state, sickle.instanceId)).toMatchObject({ ok: true });
     expect(sickle.durability).toBeGreaterThan(0);

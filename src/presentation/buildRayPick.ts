@@ -1,6 +1,6 @@
 import { buildableById } from '../content/buildingParts';
 import { TILE_SIZE } from '../config/platform';
-import { boundaryCenterPx, boundarySpan, effectiveBoundaryEdge, effectiveBuildingDimensions } from '../simulation/buildingGeometry';
+import { boundaryCenterPx, buildingBoundarySpan, effectiveBoundaryEdge, effectiveBuildingDimensions } from '../simulation/buildingGeometry';
 import type { BuildingState } from '../simulation/state';
 import { DOOR_HEIGHT, WALL_BLOCK_HEIGHT } from '../simulation/wallStacking';
 import { isStairs } from '../simulation/verticalMovement';
@@ -35,7 +35,7 @@ export function buildingPickBox(building: BuildingState): Box {
   const def = buildableById(building.definitionId);
   if (def.layer === 'boundary') {
     const edge = effectiveBoundaryEdge(building);
-    const span = boundarySpan(def);
+    const span = buildingBoundarySpan(building);
     const center = boundaryCenterPx(building.tileX, building.tileY, edge, span);
     const horizontal = edge === 'north' || edge === 'south';
     const x = center.x / TILE_SIZE, z = center.y / TILE_SIZE;

@@ -55,7 +55,7 @@ function inside(id: 'earth' | 'fire' | 'water', tileX: number, tileY: number, fa
 test('each earlier temple draws its secret room and relic', async ({ page }) => {
   test.setTimeout(180_000);
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-  await page.emulateMedia({ reducedMotion: 'reduce' }); await openApp(page, '', 45_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await openApp(page, 'templeText=1', 45_000);
 
   await writeSnapshot(page, inside('earth', 88, 81, 'up'));
   await expect(page.locator('body')).toContainText('The Lava Vault');

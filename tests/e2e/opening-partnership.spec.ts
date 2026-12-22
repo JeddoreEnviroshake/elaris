@@ -2,7 +2,6 @@ import { expect, test, type Page } from '@playwright/test';
 import type { GameState } from '../../src/simulation/state';
 import { openApp, reloadApp } from './app';
 import { releaseSaveWriter, readSavedState } from './save';
-import { openMenuTab } from './menu';
 import { createInitialState } from '../../src/simulation/state';
 import { prepareOpeningTaming } from '../helpers/openingJourney';
 
@@ -29,12 +28,12 @@ async function approachTuftle(page: Page) {
 const fedTuftle = (state: GameState | null) => state?.wildCreatures
   .find((creature) => creature.id === state.onboarding.starterWildCreatureId)?.captureBonusBps ?? 0;
 
-/** Bag → tap the stack → Add to Hotbar, the route the tutorial tells the player to take. */
-async function addToHotbar(page: Page, label: string) {
-  await openMenuTab(page, 'Bag');
-  await page.getByRole('button', { name: new RegExp(`^${label} stack`) }).first().click();
-  await page.getByRole('dialog', { name: `${label} stack actions` }).getByRole('button', { name: 'Add to Hotbar', exact: true }).click();
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+/** The hotbar's Items page, which already holds the carried berries and snare. */
+async function showHotbarItems(page: Page) {
+  const toggle = page.locator('[data-hotbar-page-toggle]');
+  await toggle.click();
+  await toggle.click();
+  await expect(toggle).toHaveText('Items 3/3');
 }
 
 /** A fresh world whose player has already picked berries and crafted an axe and a snare. */
@@ -76,14 +75,13 @@ test('3D opening teaches berry-then-snare from the hotbar and persists the partn
   await approachTuftle(page);
   if (isMobile) await page.getByRole('button', { name: 'Help Tuftle', exact: true }).tap();
   else await page.keyboard.press('e');
-  // No dialog: the hint says to put the berry and snare the player made on the hotbar.
+  // No dialog: the hint points to the berry and snare on the hotbar's Items page.
   await expect(page.getByTestId('opening-partnership')).toBeHidden();
   await expect.poll(async () => (await saved(page))?.onboarding.completedMilestoneIds.includes('meet-tuftle')).toBe(true);
   const before = (await saved(page))!;
   expect(before.inventory['taming-snare']).toBeGreaterThan(0);
 
-  await addToHotbar(page, 'Berry');
-  await addToHotbar(page, 'Taming Snare');
+  await showHotbarItems(page);
   const toolbar = page.getByRole('toolbar', { name: 'Hotbar' });
   const berrySlot = toolbar.getByRole('button', { name: /Berry ×/ });
   const snareSlot = toolbar.getByRole('button', { name: /Taming Snare ×/ });

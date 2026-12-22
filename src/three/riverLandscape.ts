@@ -38,6 +38,11 @@ function scan(url:string, colour:boolean) {
   return entry;
 }
 
+/** Share the ground scans and their lifetime with the cliff materials. */
+export function rockyTerrainScans() {
+  return { colour: scan(grass, true), normal: scan(turfRelief, false) };
+}
+
 export function disposeRiverLandscape() {
   for (const {map} of scans.values()) {
     map.dispose();
@@ -145,9 +150,8 @@ export function riverShader(bank:boolean) {
   `;
 }
 
-// Elaris uses the same metres-per-repeat and gravel colour on either side
-// of the waterline. Leave the Silverfall pass, paving and distant LOD intact.
-export function finishRiverGround(shader:Shader,road:boolean,physical:boolean) {
+// Regional terrain retains its biome pigment under the scanned detail.
+export function finishRiverGround(shader:Shader,road:boolean,physical:boolean,regional=false) {
   const earth=scan(gravel,true), turf=scan(grass,true);
   shader.uniforms.uEarth={value:earth.map};
   shader.uniforms.uTurf={value:turf.map};
@@ -178,7 +182,7 @@ export function finishRiverGround(shader:Shader,road:boolean,physical:boolean) {
       normal=normalize(normal+mat3(viewMatrix)*vec3(slope.x,0.,slope.y)*relief);` : '#include <normal_fragment_maps>')
     .replace('#include <alphahash_fragment>',`#include <alphahash_fragment>
       vec2 soilPos=${point};
-      vec3 landMask=texture2D(uWoodlandSurface,soilPos/160.).rgb;
+      vec3 landMask=${road?'roadSurface':'groundSurface'};
       float wetMargin=smoothstep(.13,.86,landMask.b);
       float looseSoil=${road?'1.':'smoothstep(.1,.53,max(landMask.r,landMask.b)+.26*(fine-.5))'};
       vec2 soilUv=soilPos*.53;
@@ -187,6 +191,12 @@ export function finishRiverGround(shader:Shader,road:boolean,physical:boolean) {
       float soilWeight=${mask}*smoothstep(.5,8.,border)*(1.-smoothstep(23.,53.,length(vViewPosition)));
       vec3 soilColour=texture2D(uEarth,soilUv).rgb;
       vec3 turfColour=${road?'soilColour':'texture2D(uTurf,grassUv).rgb*vec3(1.24,1.72,1.5)'};
+      ${regional&&!road ? `
+        // Preserve moss, peat, straw and mineral bands. The scan supplies
+        // small-scale contrast while the biome controls the broad colour.
+        float grainLight=dot(turfColour,vec3(.27,.61,.12));
+        turfColour=mix(turfColour,diffuseColor.rgb*clamp(grainLight*5.8,.17,2.15),.74);
+      ` : ''}
       vec3 closeColour=mix(turfColour,soilColour,looseSoil);
       closeColour*=mix(vec3(1.17,1.11,1.),vec3(.44,.51,.49),wetMargin);
       closeColour*=1.-.52*landMask.g;

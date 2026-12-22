@@ -1,3 +1,6 @@
+import { itemWord } from '../content/townSupplies';
+import { rebuildIfChanged, setAttr, setDisabled, setText, setTitle } from './domWrites';
+import { isElarisPublicStorageId } from '../simulation/elarisStorage';
 import { buildSpellPacket, packetManaCost, type PacketSpell } from '../simulation/spellPacket';
 import { equipmentDefinition } from '../content/equipment';
 import { commissionBoardOffers } from '../presentation/commissionBoard';
@@ -10,7 +13,7 @@ import { areaSpellDefinition } from '../simulation/spellAreas';
 import { lightningDamage } from '../simulation/playerArrows';
 import { CodexPanel } from './codexPanel';
 import { hasStartedTaming } from '../simulation/codex';
-import { ARROWS_CRAFT_COST, ARROWS_PER_CRAFT, CRAFTABLE_TOOL_DEFINITIONS, IRON_SMELT_INPUTS, CLOTH_MASK_CRAFT_COST, CLOTH_MASK_PROTECTION_SECONDS, REINFORCED_SNARE_CRAFT_COST, REINFORCED_SNARES_PER_CRAFT, TAMING_SNARE_CRAFT_COST, gameToolDefinition, isHandcraftTool, leveledRaiderDefinition, INVENTORY_SLOTS, toolDefinition } from '../config/balance';
+import { ARROWS_CRAFT_COST, ARROWS_PER_CRAFT, CRAFTABLE_TOOL_DEFINITIONS, IRON_SMELT_INPUTS, CLOTH_MASK_CRAFT_COST, CLOTH_MASK_PROTECTION_SECONDS, RECALL_FLARE_CRAFT_COST, REINFORCED_SNARE_CRAFT_COST, REINFORCED_SNARES_PER_CRAFT, TAMING_SNARE_CRAFT_COST, gameToolDefinition, isHandcraftTool, INVENTORY_SLOTS, toolDefinition } from '../config/balance';
 import { CREATURE_DEFINITIONS, MAX_ACTIVE_FOLLOWERS, creatureDefinition } from '../content/creatures';
 import { creatureWorkPassive, type CreatureWorkPassiveDefinition } from '../content/creatureWorkPassives';
 import { producerForSpecies } from '../content/producers';
@@ -44,6 +47,8 @@ import { canAffordCost, stockedCostText, useCostLabel } from './costs';
 import { RAIL_BOTTOMS, div, paletteCard, paletteSection, railButton, uiButton, wireDisclosure } from './controls';
 import { MenuSearchBar } from './menuSearch';
 import { ProgressionGuide } from './progressionGuide';
+import { JOURNAL_TABS } from '../content/journal';
+import { hasElarisFallen } from '../simulation/elarisFall';
 import { QuestCelebration } from './questCelebration';
 import { BlueprintCelebration } from './blueprintCelebration';
 import { hasPendingBlueprintGrants } from '../simulation/blueprintGrants';
@@ -65,13 +70,16 @@ import { logisticsRouteLabel, logisticsStorageCandidates, logisticsWorkerCandida
 import { createUiIcon, setUiIcon } from './icons';
 import {characterPortrait} from './portraits';
 import { effectiveBagCapacityHundredths, formatWeight } from '../simulation/bagWeight';
-import { clothMaskSecondsRemaining, dangerGraceTimer, exposureDamagePerSecond, formatCountdown, isPlayerEnclosed, isPlayerSheltered, isPlayerStormCovered, raidNumberFor, survivalSchedule } from '../simulation/survivalCycle';
+import { HEAT_TIER_NAMES, currentHeat, currentHeatTier, ticksUntilTierCools } from '../simulation/regionHeat';
+import { clothMaskSecondsRemaining, dangerGraceTimer, exposureDamagePerSecond, formatCountdown, isPlayerEnclosed, isPlayerSheltered, isPlayerStormCovered, survivalSchedule } from '../simulation/survivalCycle';
 import { nextStormImpactView, stormStrikeSchedule } from '../simulation/arcaneStorm';
 import { DANGER_SANCTUARY_BADGE, DANGER_THREAT_COPY } from '../content/dangerThreats';
 import { isElarisTownSafeZone } from '../simulation/town';
-import { currentAreaRaidWave, hollowAttraction, nearestRaiderInRange } from '../simulation/raids';
-import { spawnLevel } from '../simulation/enemyLevels';
-import { raiderBounty } from '../content/raiders';
+import { hollowAttraction, nearestRaiderInRange } from '../simulation/raids';
+import { claimRemote } from '../simulation/remoteDefense';
+import { designateSupply, supplyInRange } from '../simulation/defenseLegacy';
+import { DefensePanel, defeatProgress, raidOutlook } from './homesteadDefense';
+import { defenseTurretStats } from '../simulation/homesteadDefense';
 import { equippedBow, isStructureDamaged } from '../simulation/gameplayCommands';
 import { combatActionLabel, loadoutStrikeStyle, type ResolvedCombatTarget } from '../scenes/combatPresentation';
 import { VitalBarActivity, vitalBarHidden, vitalBarOpacity } from './vitalBars';
@@ -109,8 +117,35 @@ const FACILITY_RECIPES: Partial<Record<BuildingDefinitionId, readonly ToolDefini
 const TURRET_AMMO_STEP = 10;
 /** Upward travel from the action button that counts as a jump. */
 const ACTION_JUMP_SWIPE_PX = 28;
-/** Any other slide this far lets go of a held action. */
-const ACTION_RELEASE_SLIDE_PX = 48;
+/**
+ * The jump is a flick: it only counts this soon after the press lands. Later
+ * upward travel is the player looking up while they keep swinging.
+ */
+const ACTION_JUMP_WINDOW_MS = 250;
+/** Travel before a held thumb button starts turning the view. */
+const HELD_LOOK_DEADZONE_PX = 10;
+
+/**
+ * One thumb on a held action or magic button. Past the dead zone the thumb
+ * steers the look like the look pad does while the hold keeps repeating, so
+ * a sword keeps swinging or a spell keeps firing while the player aims.
+ */
+interface HeldButtonPress {
+  pointerId: number;
+  x: number;
+  y: number;
+  /** Where the last look turn was applied from. */
+  lastX: number;
+  lastY: number;
+  at: number;
+  /** Committed to look-steering; a press that is looking can no longer jump. */
+  looking: boolean;
+}
+
+function heldPress(event: PointerEvent): HeldButtonPress {
+  return { pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+    lastX: event.clientX, lastY: event.clientY, at: event.timeStamp, looking: false };
+}
 
 /** "15s" / "1m 30s"; assignment cadences are always whole seconds. */
 function durationText(totalSeconds: number): string {
@@ -226,7 +261,9 @@ export interface GameplayHudActions {
   onMagicAttack?: () => void;
   /** Hop in place or on the move; Space on a keyboard. */
   onJump?: () => void;
-  onCraftTool: (definitionId: ToolDefinitionId) => void;
+  /** A held action or magic thumb dragged by (dx, dy) CSS pixels: turn the view. */
+  onHeldLook?: (dxPx: number, dyPx: number) => void;
+  onCraftTool:(definitionId: ToolDefinitionId) => void;
   onCraftRowboat?: () => void;
   /** Spend Draft Parchment at a workbench for a random unowned blueprint. */
   onDraftBlueprint?: () => void;
@@ -238,6 +275,7 @@ export interface GameplayHudActions {
   onCraftReinforcedSnare: () => void;
   onCraftArrows: () => void;
   onCraftClothMask: () => void;
+  onCraftRecallFlare?: () => void;
   onEnqueueIronSmelt: (furnaceId: string) => void;
   onCollectFurnace: (furnaceId: string) => void;
   onOrderTrainedCreature?: (speciesId: import('../simulation/state').SpeciesId) => void;
@@ -263,6 +301,7 @@ export interface GameplayHudActions {
   /** Raise a facility one level with salvage. */
   onUpgradeFacility?: (buildingId: string) => void;
   /** A commission was accepted, reported or abandoned at a War Table board. */
+  onDefenseUpgrade?: (result: { ok: boolean; message: string }) => void;
   onCommissionChanged?: (result: { ok: boolean; message: string }) => void;
   /** Temper one axis of a tool at your own Workbench. */
   onTemperTool?: (toolId: string, axis: ToolUpgradeAxis) => void;
@@ -305,12 +344,15 @@ export class GameplayHud {
   private readonly eventDisplay: HTMLDivElement;
   private readonly survivalTimer: HTMLDivElement;
   private readonly dangerGraceTimer: HTMLDivElement;
+  /** Hollow Heat of the current area: shown only once the area is Stirred or hotter. */
+  private readonly heatBadge: HTMLDivElement;
   private readonly target: HTMLDivElement;
   private readonly craftPanel: HTMLDivElement;
   private readonly craftButton: HTMLButtonElement;
   private readonly reinforcedSnareButton: HTMLButtonElement;
   private readonly arrowsButton: HTMLButtonElement;
   private readonly clothMaskButton: HTMLButtonElement;
+  private readonly recallFlareButton: HTMLButtonElement;
   private readonly magicCost: HTMLSpanElement;
   /** The selected spell's XP toward its next level, along the cast button. */
   private readonly magicXp: HTMLDivElement;
@@ -330,7 +372,9 @@ export class GameplayHud {
   /** Presentation-only: the scene reads it each frame to repeat the shot. */
   private actionHeld = false;
   /** The press that may still turn into a drag-up jump. */
-  private actionPress: { pointerId: number; x: number; y: number } | null = null;
+  private actionPress: HeldButtonPress | null = null;
+  /** The thumb holding the magic button, steering the look as it drags. */
+  private magicPress: HeldButtonPress | null = null;
   /** A hop fired this press, so the trailing click must not also act. */
   private actionSwipeConsumed = false;
   private contextActionOverride: { label: string; hint: string } | null = null;
@@ -342,6 +386,8 @@ export class GameplayHud {
   private readonly facilityHeading: HTMLElement;
   private readonly facilityRecipes: HTMLDivElement;
   private readonly facilityStorage: HTMLDivElement;
+  private readonly collectDefense: HTMLButtonElement;
+  private readonly supplyDefense: HTMLButtonElement;
   private readonly facilityBagGrid: HTMLDivElement;
   private readonly facilityBoxGrid: HTMLDivElement;
   private readonly facilityBagCount: HTMLSpanElement;
@@ -372,6 +418,7 @@ export class GameplayHud {
   private readonly creatureRoster: HTMLDivElement;
   private readonly creatureStatus: HTMLDivElement;
   private readonly statsButton: HTMLButtonElement;
+  private readonly defensePanel: DefensePanel;
   private readonly statsPanel: HTMLDivElement;
   private readonly statsSummary: HTMLDivElement;
   private readonly statsGrid: HTMLDivElement;
@@ -595,6 +642,7 @@ export class GameplayHud {
       lineHeight: '1.25',
     });
     this.survivalTimer.dataset.survivalTimer = '';
+    this.survivalTimer.dataset.tutorialGate = 'timer';
     this.survivalTimer.setAttribute('role', 'timer');
     this.survivalTimer.setAttribute('aria-live', 'polite');
 
@@ -606,6 +654,12 @@ export class GameplayHud {
     this.dangerGraceTimer.dataset.dangerGraceTimer = '';
     this.dangerGraceTimer.setAttribute('role', 'timer');
     this.dangerGraceTimer.setAttribute('aria-live', 'assertive');
+    this.heatBadge = div({
+      display: 'none', padding: '4px 8px', color: '#ffcf9e',
+      font: '700 11px/1.4 system-ui, sans-serif', textAlign: 'center',
+      borderTop: '1px solid rgba(255,160,90,0.35)',
+    });
+    this.heatBadge.dataset.heatBadge = '';
 
     this.target = div({
       position: 'absolute',
@@ -629,6 +683,7 @@ export class GameplayHud {
     // `data-action-button` is the stable handle for tests: the accessible name
     // moves with the target by design, so it is not something to select on.
     this.actionButton = uiButton('Gather', () => this.actions.onAction());
+    this.actionButton.dataset.tutorialGate = 'action';
     this.actionButton.setAttribute('aria-label', 'Gather');
     this.actionButton.dataset.actionButton = '';
     setKeyHint(this.actionButton, 'E');
@@ -643,7 +698,12 @@ export class GameplayHud {
     // action button hops instead (Space on a keyboard). The press is captured so
     // the drag keeps reporting after the thumb leaves the circle, and the click
     // that follows a hop is swallowed so it never also swings.
-    this.actionButton.title = 'Tap or hold to act · drag up to jump';
+    //
+    // Once held, the thumb also aims: dragging it anywhere else turns the view
+    // as the look pad does while the swing keeps repeating. Only a quick flick
+    // up in the first moments of the press is a jump; a press that has started
+    // looking never jumps, so looking up mid-fight stays a look.
+    this.actionButton.title = 'Tap or hold to act · hold and drag to aim · flick up to jump';
     this.actionButton.addEventListener('pointerdown', this.onActionPressStart);
     this.actionButton.addEventListener('pointermove', this.onActionPressMove);
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
@@ -669,15 +729,22 @@ export class GameplayHud {
     });
 
     this.magicButton = uiButton('⚡ Bolt', () => this.actions.onMagicAttack?.());
+    this.magicButton.dataset.tutorialGate = 'magic';
     this.magicButton.dataset.magicAttack = '';
     setKeyHint(this.magicButton, 'RMB');
     this.magicButton.setAttribute('aria-label', 'Cast Bolt');
-    this.magicButton.title = 'Bolt · hold to repeat';
-    this.magicButton.addEventListener('pointerdown', () => { this.magicHeld = true; });
-    for (const event of ['pointerup', 'pointercancel', 'pointerleave', 'blur'] as const) {
-      this.magicButton.addEventListener(event, () => { this.magicHeld = false; });
+    this.magicButton.title = 'Bolt · hold to repeat, drag to aim';
+    // Held like the action button: the press is captured so the thumb can
+    // slide off the circle and steer the look while the cast keeps repeating.
+    // Only lifting the thumb (or the browser cancelling it) lets go.
+    this.magicButton.addEventListener('pointerdown', this.onMagicPressStart);
+    this.magicButton.addEventListener('pointermove', this.onMagicPressMove);
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      this.magicButton.addEventListener(event, this.onMagicPressEnd);
     }
+    this.magicButton.addEventListener('blur', () => { this.magicHeld = false; this.magicPress = null; });
     Object.assign(this.magicButton.style, {
+      touchAction: 'none',
       position: 'absolute', right: 'calc(env(safe-area-inset-right) + 98px)',
       bottom: 'calc(env(safe-area-inset-bottom) + 14px)', width: '68px', height: '68px',
       borderRadius: '50%', padding: '4px', fontSize: '12px', fontWeight: '700',
@@ -693,10 +760,12 @@ export class GameplayHud {
     this.magicButton.append(this.magicXp);
 
     this.craftButton = railButton('craft', 'Craft', () => this.toggleCraft());
+    this.craftButton.dataset.tutorialGate = 'craft';
     this.craftButton.style.bottom = RAIL_BOTTOMS.craft;
     setKeyHint(this.craftButton, 'C');
 
     this.creatureButton = railButton('creature', 'Creatures', () => this.toggleCreatures());
+    this.creatureButton.dataset.tutorialGate = 'creatures';
     this.creatureButton.style.bottom = RAIL_BOTTOMS.creatures;
     this.creatureButton.style.display = 'none';
     this.creaturePanel = div({
@@ -773,6 +842,7 @@ export class GameplayHud {
     );
 
     this.statsButton = railButton('character', 'Character', () => this.toggleStats());
+    this.statsButton.dataset.tutorialGate = 'character';
     this.statsButton.style.bottom = RAIL_BOTTOMS.stats;
     this.statsPanel = div({
       position: 'absolute', right: 'calc(env(safe-area-inset-right) + 94px)',
@@ -809,9 +879,11 @@ export class GameplayHud {
     Object.assign(this.attributeApplyButton.style, {
       width: '100%', minHeight: '48px', marginTop: '10px', fontWeight: '800',
     });
+    this.defensePanel = new DefensePanel(state, this.root, result => actions.onDefenseUpgrade?.(result));
     this.statsPanel.append(
       statsHeading,
       characterHero,
+      this.defensePanel.root,
       this.statsGrid,
       this.attributeAllocationSummary,
       this.attributeApplyButton,
@@ -904,6 +976,8 @@ export class GameplayHud {
       recipeButton.dataset.craftKind = 'recipe';
       recipeButton.dataset.menuSearch = `tool recipe ${definition.kind}`;
       this.recipeButtons.set(definition.definitionId, recipeButton);
+      // The tutorial's axe lesson lights this card once Make is open.
+      if (definition.definitionId === 'wooden-axe') recipeButton.dataset.tutorialGate = 'axe-recipe';
       recipe.appendChild(recipeButton);
     }
     // Card faces are filled by refreshConsumableRecipes, which also disables
@@ -920,7 +994,10 @@ export class GameplayHud {
     this.clothMaskButton = paletteCard(uiButton('', () => actions.onCraftClothMask()));
     this.clothMaskButton.setAttribute('aria-label', 'Craft Cloth Mask');
     recipe.appendChild(this.clothMaskButton);
-    for (const supply of [this.snareButton, this.reinforcedSnareButton, this.arrowsButton, this.clothMaskButton]) {
+    this.recallFlareButton = paletteCard(uiButton('', () => actions.onCraftRecallFlare?.()));
+    this.recallFlareButton.setAttribute('aria-label', 'Craft Recall Flare');
+    recipe.appendChild(this.recallFlareButton);
+    for (const supply of [this.snareButton, this.reinforcedSnareButton, this.arrowsButton, this.clothMaskButton, this.recallFlareButton]) {
       supply.dataset.craftKind = 'supply';
       supply.dataset.menuSearch = 'supply consumable';
     }
@@ -1021,7 +1098,13 @@ export class GameplayHud {
     this.facilityBagGrid = div({ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '8px', marginTop: '8px' });
     bagPane.append(bagHeading, this.facilityBagGrid);
     transferLayout.append(boxPane, bagPane);
-    this.facilityStorage.append(transferHint, transferLayout);
+    this.collectDefense = uiButton('', () => {
+      if (this.currentFacility) actions.onDefenseUpgrade?.(claimRemote(state,this.currentFacility.id));
+    });
+    this.supplyDefense = uiButton('', () => {
+      if (this.currentFacility) actions.onDefenseUpgrade?.(designateSupply(state,this.currentFacility.id));
+    });
+    this.facilityStorage.append(this.collectDefense, this.supplyDefense, transferHint, transferLayout);
     this.facilityFurnace = div({ display: 'none' });
     this.facilityFurnaceStatus = div({ marginTop: '10px', fontSize: '12px', lineHeight: '1.4', opacity: '0.82' });
     this.facilitySmeltButton = paletteCard(uiButton('Smelt iron ingot', () => {
@@ -1111,7 +1194,7 @@ export class GameplayHud {
     this.gatherFeedback.setAttribute('aria-live', 'polite');
 
     // Navigation floats independently of the right-side player status.
-    this.eventDisplay.append(this.survivalTimer, this.dangerGraceTimer);
+    this.eventDisplay.append(this.survivalTimer, this.dangerGraceTimer, this.heatBadge);
     this.navigationHeader.append(this.eventDisplay);
     this.codexPanel = new CodexPanel(this.state);
     // Collection feedback flows below whichever status bars are visible.
@@ -1146,8 +1229,9 @@ export class GameplayHud {
     return this.actions.onClaimQuestReward(questId);
   }
 
-  /** The desktop G key: collect whatever the quest banner is showing. */
+  /** The desktop G key: close the night-raid result banner first, otherwise claim the shown quest reward. */
   claimShownQuestReward(): boolean {
+    if (this.defensePanel.dismissResult()) return true;
     return this.questCelebration.claimShown();
   }
 
@@ -1203,8 +1287,9 @@ export class GameplayHud {
   private refreshThumbControls(): void {
     const hidden = this.battleMode || this.buildMode;
     this.magicButton.style.display = hidden ? 'none' : 'block';
-    if (hidden) this.magicHeld = false;
+    if (hidden) { this.magicHeld = false; this.magicPress = null; }
     this.actionButton.style.display = this.buildMode ? 'none' : 'block';
+    if (this.buildMode) { this.actionHeld = false; this.actionPress = null; }
   }
 
   /** "Tame 47% · Fed +20 · Unnoticed +10", the breakdown the target card shows. */
@@ -1243,36 +1328,87 @@ export class GameplayHud {
     // primary touch, so the action thumb is always a second pointer and the
     // drag-up jump has to track it. One press at a time owns the button.
     if (this.actionPress && this.actionPress.pointerId !== event.pointerId) return;
-    this.actionPress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    this.actionPress = heldPress(event);
     try { this.actionButton.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
   };
 
   /**
-   * Drag up from the action button to jump. Mostly-vertical travel past the
-   * threshold hops once per press and stops the held swing; a long sideways
-   * slide just lets go, as sliding off the button always has.
+   * A held action thumb either flicks up to jump or drags to aim.
+   *
+   * The jump keeps its old gesture — mostly-vertical upward travel past the
+   * threshold — but only as a flick: inside the first moments of the press,
+   * and only while the press has not started looking. Until the flick is
+   * ruled out, upward-leaning travel is held back from the look so a jump
+   * never also tips the camera; anything else past the dead zone commits the
+   * press to looking, and from then on every move turns the view while the
+   * swing keeps repeating. Lifting the thumb is the only release.
    */
   private readonly onActionPressMove = (event: PointerEvent): void => {
     const press = this.actionPress;
     if (!press || event.pointerId !== press.pointerId) return;
-    const dx = event.clientX - press.x;
-    const dy = event.clientY - press.y;
-    if (-dy >= ACTION_JUMP_SWIPE_PX && -dy > Math.abs(dx) * 1.2) {
-      this.actionPress = null;
-      this.actionHeld = false;
+    if (!press.looking) {
+      const dx = event.clientX - press.x;
+      const dy = event.clientY - press.y;
+      const jumpWindowOpen = event.timeStamp - press.at <= ACTION_JUMP_WINDOW_MS;
+      const upward = -dy > Math.abs(dx) * 1.2;
+      if (jumpWindowOpen && upward && -dy >= ACTION_JUMP_SWIPE_PX) {
+        this.actionPress = null;
+        this.actionHeld = false;
+        this.actionSwipeConsumed = true;
+        this.actions.onJump?.();
+        return;
+      }
+      if (jumpWindowOpen && upward) return; // could still be the flick
+      if (Math.hypot(dx, dy) < HELD_LOOK_DEADZONE_PX) return;
+      press.looking = true;
+      // The trailing click of a press that aimed must not add a stray swing.
       this.actionSwipeConsumed = true;
-      this.actions.onJump?.();
-    } else if (Math.hypot(dx, dy) > ACTION_RELEASE_SLIDE_PX) {
-      this.actionPress = null;
-      this.actionHeld = false;
     }
+    this.steerHeldLook(press, event);
   };
 
   private readonly onActionPressEnd = (event: Event): void => {
-    this.actionHeld = false;
     const pointerId = (event as PointerEvent).pointerId;
-    if (this.actionPress && (pointerId === undefined || pointerId === this.actionPress.pointerId)) this.actionPress = null;
+    // Only the thumb that owns the press lets go of it; a second finger
+    // brushing the button must not stop the swing.
+    if (this.actionPress && pointerId !== undefined && pointerId !== this.actionPress.pointerId) return;
+    this.actionHeld = false;
+    this.actionPress = null;
   };
+
+  private readonly onMagicPressStart = (event: PointerEvent): void => {
+    if (this.magicPress && this.magicPress.pointerId !== event.pointerId) return;
+    this.magicHeld = true;
+    this.magicPress = heldPress(event);
+    try { this.magicButton.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+  };
+
+  /** A held spell thumb aims past the dead zone; it has no jump to protect. */
+  private readonly onMagicPressMove = (event: PointerEvent): void => {
+    const press = this.magicPress;
+    if (!press || event.pointerId !== press.pointerId) return;
+    if (!press.looking) {
+      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < HELD_LOOK_DEADZONE_PX) return;
+      press.looking = true;
+    }
+    this.steerHeldLook(press, event);
+  };
+
+  private readonly onMagicPressEnd = (event: Event): void => {
+    const pointerId = (event as PointerEvent).pointerId;
+    if (this.magicPress && pointerId !== undefined && pointerId !== this.magicPress.pointerId) return;
+    this.magicHeld = false;
+    this.magicPress = null;
+  };
+
+  /** Turn the view by the thumb's travel since the last turn, as the look pad does. */
+  private steerHeldLook(press: HeldButtonPress, event: PointerEvent): void {
+    const dx = event.clientX - press.lastX;
+    const dy = event.clientY - press.lastY;
+    press.lastX = event.clientX;
+    press.lastY = event.clientY;
+    if (dx !== 0 || dy !== 0) this.actions.onHeldLook?.(dx, dy);
+  }
 
   /** Move the former standalone panels into the shared gameplay menu. */
   attachToMenu(menu: InventoryPanel): void {
@@ -1391,11 +1527,11 @@ export class GameplayHud {
       const level = ratio <= .25 ? 'critical' : ratio <= .5 ? 'low' : 'normal';
       if (bar.dataset.healthLevel !== level) bar.dataset.healthLevel = level;
     }
-    value.textContent = `${current}/${max}`;
-    bar.setAttribute('aria-valuemin', '0');
-    bar.setAttribute('aria-valuemax', String(max));
-    bar.setAttribute('aria-valuenow', String(current));
-    bar.setAttribute('aria-label', `${label} ${current} of ${max}`);
+    setText(value, `${current}/${max}`);
+    setAttr(bar, 'aria-valuemin', '0');
+    setAttr(bar, 'aria-valuemax', String(max));
+    setAttr(bar, 'aria-valuenow', String(current));
+    setAttr(bar, 'aria-label', `${label} ${current} of ${max}`);
 
     const now = performance.now();
     const opacity = vitalBarOpacity({
@@ -1413,8 +1549,8 @@ export class GameplayHud {
     bar.style.paddingBottom = hidden ? '0px' : '5px';
     bar.style.borderWidth = hidden ? '0px' : '1px';
     // Hidden from assistive tech as well as the eye, but still in the tree.
-    bar.setAttribute('aria-hidden', String(hidden));
-    bar.dataset.vitalHidden = String(hidden);
+    setAttr(bar, 'aria-hidden', String(hidden));
+    setAttr(bar, 'data-vital-hidden', String(hidden));
   }
 
   refresh(
@@ -1441,21 +1577,21 @@ export class GameplayHud {
     const xpMax = xpToNextLevel(this.state.player.level);
     const xpRatio = Math.max(0, Math.min(1, this.state.player.xp / Math.max(1, xpMax)));
     this.xpBarFill.style.width = `${xpRatio * 100}%`;
-    this.xpBarValue.textContent = `${this.state.player.xp}/${xpMax}`;
-    this.xpBar.setAttribute('aria-valuemin', '0');
-    this.xpBar.setAttribute('aria-valuemax', String(xpMax));
-    this.xpBar.setAttribute('aria-valuenow', String(this.state.player.xp));
-    this.xpBar.setAttribute('aria-label', `Level ${this.state.player.level} experience ${this.state.player.xp} of ${xpMax} · open Stats`);
+    setText(this.xpBarValue, `${this.state.player.xp}/${xpMax}`);
+    setAttr(this.xpBar, 'aria-valuemin', '0');
+    setAttr(this.xpBar, 'aria-valuemax', String(xpMax));
+    setAttr(this.xpBar, 'aria-valuenow', String(this.state.player.xp));
+    setAttr(this.xpBar, 'aria-label', `Level ${this.state.player.level} experience ${this.state.player.xp} of ${xpMax} · open Stats`);
     const hasUnspentAttributePoints = this.state.player.attributePoints > 0;
     this.xpBar.classList.toggle('elaris-xp-points-ready', hasUnspentAttributePoints);
-    this.xpBar.dataset.unspentAttributePoints = String(this.state.player.attributePoints);
-    this.xpBar.title = hasUnspentAttributePoints
+    setAttr(this.xpBar, 'data-unspent-attribute-points', String(this.state.player.attributePoints));
+    setTitle(this.xpBar, hasUnspentAttributePoints
       ? `${this.state.player.attributePoints} attribute point${this.state.player.attributePoints === 1 ? '' : 's'} ready to spend · opens Stats`
-      : 'Opens Stats';
+      : 'Opens Stats');
     const xpActivity = this.vitalActivity.record('xp', this.state.player.xp, this.state.player.level, performance.now());
     const showXp = performance.now() - xpActivity <= 5000;
     this.xpBar.style.display = showXp ? 'flex' : 'none';
-    this.xpBar.setAttribute('aria-hidden', String(!showXp));
+    setAttr(this.xpBar, 'aria-hidden', String(!showXp));
     this.refreshBlueprintClaim();
     this.codexPanel.refresh();
 
@@ -1484,8 +1620,10 @@ export class GameplayHud {
     // Masks are spent automatically, so the badge is the only place the player
     // can see one working — and see how long they have before the next is drawn.
     const maskSeconds = clothMaskSecondsRemaining(this.state);
-    this.survivalTimer.textContent = timer.openingPhase === 'waiting' ? 'FIRST FOG · BUILD SHELTER'
-      : timer.openingPhase === 'preparing' ? `FIRST FOG IN  ${timer.label}` : timer.phase === 'safe'
+    // Outdoor danger cannot reach temple instances. Keep the local mask badge.
+    this.survivalTimer.style.display = this.state.templeInstance ? 'none' : '';
+    this.survivalTimer.textContent = timer.openingPhase === 'waiting' ? 'FIRST WHITEOUT · BUILD SHELTER'
+      : timer.openingPhase === 'preparing' ? `FIRST WHITEOUT IN  ${timer.label}` : timer.phase === 'safe'
       ? `${copy.timerLabel} IN  ${timer.label}`
       : `${copy.timerLabel}  ${timer.label}${covered ? `  ·  ${coverLabel}` : ''}`;
     this.eventDisplay.style.color = timer.phase === 'safe' ? '#d7f3df' : covered ? '#fff0a8' : '#ffd1d1';
@@ -1495,13 +1633,18 @@ export class GameplayHud {
     this.eventDisplay.style.borderColor = timer.phase === 'safe'
       ? 'rgba(125,205,147,0.42)'
       : covered ? 'rgba(255,224,138,0.62)' : 'rgba(255,106,106,0.78)';
-    this.survivalTimer.setAttribute('aria-label', timer.openingPhase === 'waiting' ? 'First fog waits for a working shelter'
-      : timer.openingPhase === 'preparing' ? `First fog preparation, poison fog in ${timer.label}` : timer.phase === 'safe'
+    this.survivalTimer.setAttribute('aria-label', timer.openingPhase === 'waiting' ? 'First Whiteout waits for a working shelter'
+      : timer.openingPhase === 'preparing' ? `First Whiteout preparation, the Whiteout in ${timer.label}` : timer.phase === 'safe'
       ? `Safe phase, ${copy.spokenName} in ${timer.label}`
       : `${copy.spokenNameCapitalized}, ${timer.label} remaining, ${covered ? coverSpoken : 'exposed'}`);
     // The storm has no exposure clock, so the secondary badge carries the one
     // number that matters instead: how long until the ring underfoot lands.
-    const secondary = grace !== null || impact !== null;
+    this.refreshHeatBadge();
+    const round = this.state.homesteadDefense?.active;
+    const defenseHint = timer.threat !== 'raid' ? ''
+      : round && !round.left ? `HOLD UNTIL DAWN  ·  ${defeatProgress(round)}`
+      : timer.phase === 'safe' && timer.secondsRemaining <= 60 ? 'CHECK DEFENSE IN STATS' : '';
+    const secondary = grace !== null || impact !== null || !!defenseHint;
     this.dangerGraceTimer.style.display = secondary ? 'grid' : 'none';
     this.dangerGraceTimer.textContent = impact
       ? `IMPACT  ${formatCountdown(impact.secondsRemaining)}  ·  ${
@@ -1513,9 +1656,9 @@ export class GameplayHud {
           : maskSeconds > 0
             ? `CLOTH MASK  ${maskSeconds}s  ·  ${this.state.inventory['cloth-mask']} left`
             : `EXPOSURE  ·  -${exposureDamagePerSecond(raid, 1)}+ HP/s`
-        : '';
+        : defenseHint;
     if (impact) {
-      this.dangerGraceTimer.setAttribute('aria-label', `Arcane impact in ${impact.secondsRemaining} seconds, ${
+      this.dangerGraceTimer.setAttribute('aria-label', `Glitter strike in ${impact.secondsRemaining} seconds, ${
         impact.playerInsideRadius ? 'you are inside the ring, move out' : 'you are clear of the ring'}${
         impact.strike.rewardIronOre > 0 ? `, drops ${impact.strike.rewardIronOre} charged iron ore` : ''}`);
     } else if (grace) {
@@ -1536,17 +1679,15 @@ export class GameplayHud {
       ownedRecipes += 1;
       const missing = this.costLabel(currentDefinition.craftCost);
       const locked = toolUnlockReason(this.state, definition.definitionId);
-      recipeButton.disabled = locked !== null || !this.canAfford(currentDefinition.craftCost);
-      recipeButton.replaceChildren(
-        this.cardTitle(definition.displayName, missing || 'No materials'),
-        this.cardDetail(locked ?? `${definition.kind[0]!.toUpperCase() + definition.kind.slice(1)} · ${currentDefinition.maxDurability} durability · ${useCostLabel(currentDefinition.useCost)} · equips on creation`),
-      );
+      setDisabled(recipeButton, locked !== null || !this.canAfford(currentDefinition.craftCost));
+      this.setCard(recipeButton, definition.displayName, missing || 'No materials',
+        locked ?? `${definition.kind[0]!.toUpperCase() + definition.kind.slice(1)} · ${currentDefinition.maxDurability} durability · ${useCostLabel(currentDefinition.useCost)} · equips on creation`);
       if (definition.definitionId === 'wooden-pick') {
-        recipeButton.setAttribute('aria-label', 'Craft & equip');
-        recipeButton.title = `Wooden Pick: ${missing}`;
+        setAttr(recipeButton, 'aria-label', 'Craft & equip');
+        setTitle(recipeButton, `Wooden Pick: ${missing}`);
       } else {
-        recipeButton.removeAttribute('aria-label');
-        recipeButton.title = '';
+        if (recipeButton.hasAttribute('aria-label')) recipeButton.removeAttribute('aria-label');
+        setTitle(recipeButton, '');
       }
     }
     this.craftEmpty.style.display = ownedRecipes === 0 ? 'block' : 'none';
@@ -1577,7 +1718,7 @@ export class GameplayHud {
     const taming = tameTarget ?? targetCreature;
     const activeTaming = taming !== null && hasStartedTaming(taming);
     this.tameBar.style.display = activeTaming ? 'flex' : 'none';
-    this.tameBar.setAttribute('aria-hidden', String(!activeTaming));
+    setAttr(this.tameBar, 'aria-hidden', String(!activeTaming));
     if (activeTaming) {
       const chance = tameChance(this.state, taming).chanceBps;
       this.tameBarFill.style.width = `${chance/100}%`;
@@ -1603,7 +1744,8 @@ export class GameplayHud {
     if (!FACILITY_RECIPES[building.definitionId]) return;
     this.currentFacility = building;
     this.scrapConfirmToolId = null;
-    this.facilityHeading.textContent = buildableById(building.definitionId).displayName;
+    this.facilityHeading.textContent = isElarisPublicStorageId(building.id)
+      ? 'Elaris Storage Box · only you see your items' : buildableById(building.definitionId).displayName;
     this.menu?.close();
     this.facilityPanel.style.display = 'block';
     this.questCelebration.setHidden(true);
@@ -1782,6 +1924,12 @@ export class GameplayHud {
   }
 
   private refreshStorageTransfer(cache: BuildingState): void {
+    const reward = this.state.homesteadDefense?.remote?.find(r=>r.area===this.state.currentArea.key);
+    this.collectDefense.hidden = !(reward?.arrows || reward?.fragments);
+    if (reward) this.collectDefense.textContent = `Collect raid rewards · ${reward.arrows} arrows · ${reward.fragments} fragments`;
+    this.supplyDefense.textContent = cache.defenseSupply ? 'Stop supplying defenders' : 'Supply defenses with arrows and wood';
+    // The town's public box feeds no defenders: it is only a place to keep things.
+    this.supplyDefense.hidden = isElarisPublicStorageId(cache.id);
     this.facilityBagCount.textContent = `${usedInventorySlots(this.state)}/${INVENTORY_SLOTS} spaces`;
     this.facilityBoxCount.textContent = `${usedStorageBoxSlots(cache)}/${storageContainerSlots(cache)} spaces`;
     this.facilityBagGrid.replaceChildren();
@@ -1819,9 +1967,9 @@ export class GameplayHud {
     }
     if (entry.kind === 'resource') {
       const destination = source === 'bag' ? 'Storage Box (small)' : 'Bag';
-      cell.setAttribute('aria-label', `Move ${entry.resource} stack, ${entry.amount}, to ${destination}`);
+      cell.setAttribute('aria-label', `Move ${itemWord(entry.resource)} stack, ${entry.amount}, to ${destination}`);
       const name = div({ fontSize: '11px', textTransform: 'capitalize', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' });
-      name.textContent = entry.resource;
+      name.textContent = itemWord(entry.resource);
       const amount = div({ fontSize: '11px', opacity: '0.8' });
       amount.textContent = `×${entry.amount}`;
       cell.append(name, amount);
@@ -1859,35 +2007,27 @@ export class GameplayHud {
   private refreshConsumableRecipes(): void {
     const snareKnown = knowsBlueprint(this.state, 'taming-snare');
     this.snareButton.style.display = snareKnown ? 'block' : 'none';
-    this.snareButton.disabled = !snareKnown || !this.canAfford(TAMING_SNARE_CRAFT_COST);
-    this.snareButton.replaceChildren(
-      this.cardTitle('Taming Snare', this.costLabel(TAMING_SNARE_CRAFT_COST)),
-      this.cardDetail(`Throw at a wild creature to tame it. ${this.state.inventory['taming-snare']} in bag.`),
-    );
+    setDisabled(this.snareButton, !snareKnown || !this.canAfford(TAMING_SNARE_CRAFT_COST));
+    this.setCard(this.snareButton, 'Taming Snare', this.costLabel(TAMING_SNARE_CRAFT_COST), `Throw at a wild creature to tame it. ${this.state.inventory['taming-snare']} in bag.`);
     const reinforcedSnareKnown = knowsBlueprint(this.state, 'reinforced-snare');
     this.reinforcedSnareButton.style.display = reinforcedSnareKnown ? 'block' : 'none';
-    this.reinforcedSnareButton.disabled = !reinforcedSnareKnown || !this.canAfford(REINFORCED_SNARE_CRAFT_COST);
-    this.reinforcedSnareButton.replaceChildren(
-      this.cardTitle(`Reinforced Snare ×${REINFORCED_SNARES_PER_CRAFT}`, this.costLabel(REINFORCED_SNARE_CRAFT_COST)),
-      this.cardDetail(
-        'Trophy snare, far likelier to hold. Thrown before a basic snare. '
-        + `${this.state.inventory['reinforced-snare']} in bag.`,
-      ),
-    );
+    setDisabled(this.reinforcedSnareButton, !reinforcedSnareKnown || !this.canAfford(REINFORCED_SNARE_CRAFT_COST));
+    this.setCard(this.reinforcedSnareButton, `Reinforced Snare ×${REINFORCED_SNARES_PER_CRAFT}`, this.costLabel(REINFORCED_SNARE_CRAFT_COST),
+      `Trophy snare, far likelier to hold. Thrown before a basic snare. ${this.state.inventory['reinforced-snare']} in bag.`);
     const arrowsKnown = knowsBlueprint(this.state, 'arrow');
     this.arrowsButton.style.display = arrowsKnown ? 'block' : 'none';
-    this.arrowsButton.disabled = !arrowsKnown || !this.canAfford(ARROWS_CRAFT_COST);
-    this.arrowsButton.replaceChildren(
-      this.cardTitle(`Arrows ×${ARROWS_PER_CRAFT}`, this.costLabel(ARROWS_CRAFT_COST)),
-      this.cardDetail(`Ammunition for ranged encounter actions. ${this.state.inventory.arrow} in bag.`),
-    );
+    setDisabled(this.arrowsButton, !arrowsKnown || !this.canAfford(ARROWS_CRAFT_COST));
+    this.setCard(this.arrowsButton, `Arrows ×${ARROWS_PER_CRAFT}`, this.costLabel(ARROWS_CRAFT_COST), `Ammunition for ranged encounter actions. ${this.state.inventory.arrow} in bag.`);
     const clothMaskKnown = knowsBlueprint(this.state, 'cloth-mask');
     this.clothMaskButton.style.display = clothMaskKnown ? 'block' : 'none';
-    this.clothMaskButton.disabled = !clothMaskKnown || !this.canAfford(CLOTH_MASK_CRAFT_COST);
-    this.clothMaskButton.replaceChildren(
-      this.cardTitle('Cloth Mask', this.costLabel(CLOTH_MASK_CRAFT_COST)),
-      this.cardDetail(`Filters poison fog for ${CLOTH_MASK_PROTECTION_SECONDS}s. Stacks; one is used automatically.`),
-    );
+    setDisabled(this.clothMaskButton, !clothMaskKnown || !this.canAfford(CLOTH_MASK_CRAFT_COST));
+    this.setCard(this.clothMaskButton, 'Cloth Mask', this.costLabel(CLOTH_MASK_CRAFT_COST), `Filters the Whiteout for ${CLOTH_MASK_PROTECTION_SECONDS}s. Stacks; one is used automatically.`);
+    // No blueprint: shown once the player has found a field site, since its salvage is the cost.
+    const flareShown = Object.keys(this.state.siteProgress).length > 0 || this.state.inventory['recall-flare'] > 0;
+    this.recallFlareButton.style.display = flareShown ? 'block' : 'none';
+    setDisabled(this.recallFlareButton, !flareShown || !this.canAfford(RECALL_FLARE_CRAFT_COST));
+    this.setCard(this.recallFlareButton, 'Recall Flare', this.costLabel(RECALL_FLARE_CRAFT_COST),
+      `Light it from the hotbar, then stay within ${this.state.gameBalance.outlands.recallRadiusTiles} tiles for ${Math.round(this.state.gameBalance.outlands.recallChannelTicks / 60)}s to be carried home. Nearby Hollow see it. ${this.state.inventory['recall-flare']} in bag.`);
   }
 
   /** Craftability + lock text for the current facility's recipe cards. */
@@ -2032,7 +2172,9 @@ export class GameplayHud {
       this.facilityLoadAmmoButton.disabled = this.state.inventory.arrow <= 0 || ammo >= defense.turretAmmoCapacity;
       this.facilityUnloadAmmoButton.disabled = ammo <= 0;
       this.facilityDefenceStatus.textContent = ammo > 0
-        ? `Loaded ${ammo}/${defense.turretAmmoCapacity} arrows · ${defense.turretDamage} damage per shot · ${this.state.inventory.arrow} arrows in your bag`
+        ? `Loaded ${ammo}/${defense.turretAmmoCapacity} arrows · ${defenseTurretStats(this.state, turret).damage} damage per shot · ${this.state.inventory.arrow} arrows in your bag`
+        : this.state.buildings.some(b => b.storage?.arrow && supplyInRange(this.state,b,turret))
+          ? 'Automatic supply · draws arrows from nearby storage when firing'
         : `Empty · load arrows or this turret sits out the raid · ${this.state.inventory.arrow} arrows in your bag`;
       return;
     }
@@ -2043,53 +2185,31 @@ export class GameplayHud {
     ).length;
     const placed = this.state.buildings.filter((building) => building.definitionId === 'turret').length;
     const damaged = this.state.buildings.filter((building) => isStructureDamaged(building, balance)).length;
-    // Raids fall on every other cycle now, so the War Table reports the danger
-    // phase actually coming next. Previewing a raid during a fog cycle would be
-    // telling the player to stock arrows for a night that wants filters.
-    const wave = timer.threat === 'raid'
-      ? currentAreaRaidWave(this.state, raidNumberFor(timer.cycleIndex))
-      : [];
-    // Bounties are the reason to open the door, so they are quoted up front
-    // rather than discovered after the first kill. Levelled at the base's own
-    // ground, the way the wave that arrives will be — quoting base-rank coins
-    // for a far-flung outpost would undersell the night it is about to have.
-    const level = spawnLevel(
-      this.state.currentArea.key,
-      Math.round(this.state.player.x),
-      Math.round(this.state.player.y),
-      balance.world,
-    );
-    const bounty = wave.reduce(
-      (sum, kindId) => sum + raiderBounty(leveledRaiderDefinition(this.state, { kindId, level })),
-      0,
-    );
-
     const storm = balance.storm;
     const stormOre = stormStrikeSchedule(storm, balance.raid.dangerPhaseSecondsByThreat.storm)
       .reduce((sum, slot) => sum + slot.rewardIronOre, 0);
     // Walls are the storm's only defence, and saying so is the point: a player
     // who reads "turrets" here will load one and then stand still and die.
-    const headline = timer.openingPhase === 'waiting' ? 'First fog waits for a working shelter. Open the Shelter guide.' : timer.threat === 'storm'
+    const headline = timer.openingPhase === 'waiting' ? 'First Whiteout waits for a working shelter. Open the Shelter guide.' : timer.threat === 'storm'
       ? timer.phase === 'danger'
-        ? `Arcane storm · ${timer.label} remaining · get inside walls or keep moving, turrets and purifiers do nothing`
-        : `Arcane storm in ${timer.label} · close a room to wait it out · up to ${stormOre} iron ore for dodging close outside`
+        ? `The Shake · ${timer.label} remaining · get inside walls or keep moving, turrets and purifiers do nothing`
+        : `The Shake in ${timer.label} · close a room to wait it out · up to ${stormOre} iron ore for dodging close outside`
       : timer.threat === 'fog'
         ? timer.phase === 'danger'
-          ? `Poison fog · ${timer.label} remaining · stay in a purified room`
-          : `Poison fog in ${timer.label} · check the Air Purifier, not the turrets`
-        : timer.phase === 'danger'
-          ? `Night raid · ${timer.label} remaining · ${bounty} coins still out there`
-          : `Night raid in ${timer.label} · expect ${wave.length} Hollow worth ${bounty} coins`;
+          ? `Whiteout · ${timer.label} remaining · stay in a purified room`
+          : `Whiteout in ${timer.label} · check the Air Purifier, not the turrets`
+        : raidOutlook(this.state);
 
+    this.facilityDefenceStatus.style.whiteSpace = 'pre-line';
     this.facilityDefenceStatus.replaceChildren(
       defenceLine(headline),
       ...(timer.threat === 'raid' && hollowAttraction(this.state) > 0
         ? [defenceLine('Your Elarium magic is drawing more of the Hollow.')]
         : []),
       defenceLine(`Turrets: ${armed}/${placed} loaded`),
-      defenceLine(damaged > 0
+      ...(timer.threat === 'raid' ? [] : [defenceLine(damaged > 0
         ? `${damaged} damaged structure${damaged === 1 ? '' : 's'} · repair before the raid, because anything destroyed is gone for good`
-        : 'Nothing damaged.'),
+        : 'Nothing damaged.')]),
     );
   }
 
@@ -2134,24 +2254,24 @@ export class GameplayHud {
     const levitating = isLevitating(this.state);
     const shielded = magicShieldActive(this.state);
     // Spell signature: the player's own name for the spell, if they gave it one.
-    this.magicButton.firstChild!.textContent = `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : (wand ? null : spellCustomName(this.state, ability.id)) ?? ability.label}`;
-    this.magicButton.setAttribute('aria-label', ability.id === 'lightning' ? 'Cast Bolt' : `${ability.id === 'levitation' && levitating ? 'End' : 'Cast'} ${ability.label}`);
+    setText(this.magicButton.firstChild!, `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : (wand ? null : spellCustomName(this.state, ability.id)) ?? ability.label}`);
+    setAttr(this.magicButton, 'aria-label', ability.id === 'lightning' ? 'Cast Bolt' : `${ability.id === 'levitation' && levitating ? 'End' : 'Cast'} ${ability.label}`);
     this.refreshMagicXp(ability.id);
     const area = isAreaSpell(ability.id) ? areaSpellDefinition(this.state, ability.id) : null;
     const tunedSpells = spellBalance(this.state);
     const packetCost = ability.id === 'lightning' || area ? wand ? buildSpellPacket(this.state, wand.spell).manaCost : packetManaCost(this.state, ability.id as PacketSpell) : 0;
-    this.magicCost.textContent = wand ? `${packetCost} MP · ${wand.charges} left` : ability.id === 'lightning' ? `${packetCost} MP`
+    setText(this.magicCost, wand ? `${packetCost} MP · ${wand.charges} left` : ability.id === 'lightning' ? `${packetCost} MP`
       : area ? `${packetCost} MP`
       : ability.id === 'fireball' ? `${this.state.player.mana} MP`
       : ability.id === 'levitation' ? `${levitating ? 'Active · ' : ''}${tunedSpells.levitation.manaPerSecond} MP/s`
       : ability.id === 'gale' ? `${GALE.manaCost} MP`
-      : shielded ? `${Math.ceil(((this.state.magicShieldUntilTick ?? 0) - this.state.tick) / 60)}s left` : `${tunedSpells.shield.manaCost} MP`;
-    this.magicButton.title = ability.id === 'lightning'
-      ? `Bolt · ${lightningDamage(this.state, 'creature')} damage vs creatures · ${packetCost} MP · hold to repeat`
-      : magicDescription(this.state, ability.id);
+      : shielded ? `${Math.ceil(((this.state.magicShieldUntilTick ?? 0) - this.state.tick) / 60)}s left` : `${tunedSpells.shield.manaCost} MP`);
     const cost = ability.id === 'lightning' || area ? packetCost : ability.id === 'shield' ? tunedSpells.shield.manaCost : ability.id === 'gale' ? GALE.manaCost : ability.id === 'levitation' ? levitating ? 0 : levitationPayment(this.state).mana : 1;
-    this.magicButton.disabled = !wand && !isMagicUnlocked(this.state, ability.id);
-    if (this.magicButton.disabled) this.magicButton.title = MAGIC_UNLOCK_SOURCE[ability.id] ?? magicDescription(this.state, ability.id);
+    setDisabled(this.magicButton, !wand && !isMagicUnlocked(this.state, ability.id));
+    setTitle(this.magicButton, this.magicButton.disabled ? MAGIC_UNLOCK_SOURCE[ability.id] ?? magicDescription(this.state, ability.id)
+      : ability.id === 'lightning'
+        ? `Bolt · ${lightningDamage(this.state, 'creature')} damage vs creatures · ${packetCost} MP · hold to repeat`
+        : magicDescription(this.state, ability.id));
     this.magicButton.style.opacity = !this.magicButton.disabled && this.state.player.mana >= cost ? '1' : '0.55';
     this.actionButton.disabled = false;
     this.actionButton.style.opacity = '1';
@@ -2171,8 +2291,8 @@ export class GameplayHud {
       this.actionButton.textContent = actionLabel;
       this.actionButton.setAttribute('aria-label', actionLabel);
     }
-    this.actionButton.dataset.combatTarget = lockedTarget ? `${lockedTarget.kind}:${lockedTarget.id}` : '';
-    this.actionButton.dataset.combatTargetInRange = lockedTarget ? String(lockedTarget.inRange) : '';
+    setAttr(this.actionButton, 'data-combat-target', lockedTarget ? `${lockedTarget.kind}:${lockedTarget.id}` : '');
+    setAttr(this.actionButton, 'data-combat-target-in-range', lockedTarget ? String(lockedTarget.inRange) : '');
     if (this.contextActionOverride) {
       const { label, hint } = this.contextActionOverride;
       this.actionButton.textContent = label;
@@ -2207,7 +2327,7 @@ export class GameplayHud {
       this.target.style.display = 'block';
     } else if (targetDrop) {
       this.clearResourceTargetData();
-      this.target.textContent = `${targetDrop.resource} ×${targetDrop.amount} on the ground · E`;
+      this.target.textContent = `${itemWord(targetDrop.resource)} ×${targetDrop.amount} on the ground · E`;
       this.target.style.display = 'block';
     } else if (this.tameTarget ?? targetCreature) {
       this.clearResourceTargetData();
@@ -2321,7 +2441,9 @@ export class GameplayHud {
    */
   private refreshMenuBadges(): void {
     if (!this.menu) return;
-    this.menu.setTabBadge('quests', this.progressionGuide.rewardsWaiting);
+    for (const tab of JOURNAL_TABS) this.menu.setTabBadge(tab, this.progressionGuide.rewardsWaitingOn(tab));
+    // Its name alone would give the fall away.
+    this.menu.setTabHidden('restoration', !hasElarisFallen(this.state));
     this.menu.setTabBadge('character', this.state.player.attributePoints);
     this.menu.setTabBadge('blueprints', hasPendingBlueprintGrants(this.state) ? this.state.pendingBlueprintGrantIds.length : 0);
   }
@@ -2342,36 +2464,39 @@ export class GameplayHud {
   }
 
   private refreshStats(): void {
+    this.defensePanel.refresh();
     const player = this.state.player;
     this.reconcilePendingAttributes();
     const pendingTotal = this.pendingAttributeTotal();
     const remaining = player.attributePoints - pendingTotal;
-    this.statsSummary.textContent = `Level ${player.level} · XP ${player.xp}/${xpToNextLevel(player.level)} · ${player.attributePoints} attribute point${player.attributePoints === 1 ? '' : 's'} available`;
-    this.attributeAllocationSummary.textContent = pendingTotal > 0
+    setText(this.statsSummary, `Level ${player.level} · XP ${player.xp}/${xpToNextLevel(player.level)} · ${player.attributePoints} attribute point${player.attributePoints === 1 ? '' : 's'} available`);
+    setText(this.attributeAllocationSummary, pendingTotal > 0
       ? `${pendingTotal} selected · ${remaining} remaining until Apply`
-      : `${remaining} point${remaining === 1 ? '' : 's'} ready to allocate`;
-    this.attributeApplyButton.disabled = pendingTotal === 0;
-    this.attributeApplyButton.textContent = pendingTotal > 0 ? `Apply ${pendingTotal} point${pendingTotal === 1 ? '' : 's'}` : 'Apply';
+      : `${remaining} point${remaining === 1 ? '' : 's'} ready to allocate`);
+    setDisabled(this.attributeApplyButton, pendingTotal === 0);
+    setText(this.attributeApplyButton, pendingTotal > 0 ? `Apply ${pendingTotal} point${pendingTotal === 1 ? '' : 's'}` : 'Apply');
 
     for (const attribute of ATTRIBUTE_IDS) {
       const controls = this.attributeRows.get(attribute)!;
       const pending = this.pendingAttributes[attribute];
       const currentLevel = player.attributes[attribute];
-      controls.level.textContent = pending > 0 ? `Attribute ${currentLevel} → ${currentLevel + pending}` : `Attribute ${currentLevel}`;
-      controls.details.textContent = `${ATTRIBUTE_DESCRIPTIONS[attribute]} ${attributePointDetail(this.state.gameBalance, attribute)}`;
+      setText(controls.level, pending > 0 ? `Attribute ${currentLevel} → ${currentLevel + pending}` : `Attribute ${currentLevel}`);
+      setText(controls.details, `${ATTRIBUTE_DESCRIPTIONS[attribute]} ${attributePointDetail(this.state.gameBalance, attribute)}`);
       const currentLines = this.attributeStatLines(this.state, attribute);
       const projectedLines = pending > 0
         ? this.attributeStatLines(this.projectedAttributeState(attribute, pending), attribute)
         : currentLines;
-      controls.stats.textContent = currentLines.map(([label, current], index) => {
+      setText(controls.stats, currentLines.map(([label, current], index) => {
         const projected = projectedLines[index]![1];
         return pending > 0 ? `${label} ${current} → ${projected}` : `${label} ${current}`;
-      }).join(' · ');
-      controls.decrease.disabled = pending <= 0;
-      controls.increase.disabled = remaining <= 0
-        || !canIncreaseAttribute(this.projectedAttributeState(attribute, pending), attribute);
-      controls.increase.title = remaining <= 0 ? 'No unallocated attribute points remaining' : '';
-      controls.stats.parentElement?.parentElement?.parentElement?.setAttribute(
+      }).join(' · '));
+      setDisabled(controls.decrease, pending <= 0);
+      setDisabled(controls.increase, remaining <= 0
+        || !canIncreaseAttribute(this.projectedAttributeState(attribute, pending), attribute));
+      setTitle(controls.increase, remaining <= 0 ? 'No unallocated attribute points remaining' : '');
+      const row = controls.stats.parentElement?.parentElement?.parentElement;
+      if (row) setAttr(
+        row,
         'aria-label',
         `${ATTRIBUTE_LABELS[attribute]}, attribute ${currentLevel}${pending > 0 ? `, ${pending} pending` : ''}. ${controls.stats.textContent}`,
       );
@@ -2504,13 +2629,13 @@ export class GameplayHud {
     const creature = owned.find((candidate) => candidate.id === this.selectedCreatureId);
     this.creatureButton.style.display = creature ? 'flex' : 'none';
     if (!creature) {
-      this.creatureRoster.replaceChildren();
-      this.creatureStatus.textContent = 'No creatures tamed yet. Encounter a wild creature to add it to your roster.';
-      for (const button of this.assignmentButtons.values()) button.disabled = true;
-      this.battleCompanionButton.disabled = true;
-      this.releaseCreatureButton.disabled = true;
-      this.creatureAbilities.replaceChildren();
-      for (const button of this.withdrawButtons.values()) button.disabled = true;
+      if (this.creatureRoster.firstChild) this.creatureRoster.replaceChildren();
+      setText(this.creatureStatus, 'No creatures tamed yet. Encounter a wild creature to add it to your roster.');
+      for (const button of this.assignmentButtons.values()) setDisabled(button, true);
+      setDisabled(this.battleCompanionButton, true);
+      setDisabled(this.releaseCreatureButton, true);
+      if (this.creatureAbilities.firstChild) this.creatureAbilities.replaceChildren();
+      for (const button of this.withdrawButtons.values()) setDisabled(button, true);
       return;
     }
     this.creatureRoster.replaceChildren();
@@ -2525,7 +2650,7 @@ export class GameplayHud {
       button.classList.add('elaris-companion-tile');
       const identity=div({});const name=document.createElement('strong');name.textContent=rosterCreature.name;
       const species=document.createElement('small');species.textContent=rosterDefinition.displayName;
-      const role=document.createElement('span');role.className='elaris-companion-role';role.textContent=rosterCreature.role==='follow'?'Following':rosterCreature.role==='work'?'At work':'Resting';
+      const role=document.createElement('span');role.className='elaris-companion-role';role.textContent=rosterCreature.guard ? 'Defense · ' + rosterCreature.guard.duty : rosterCreature.role==='follow'?'Following':rosterCreature.role==='work'?'At work':'Resting';
       identity.append(name,species,role);button.replaceChildren(characterPortrait(rosterCreature.speciesId),identity);
       button.style.borderColor = selected ? '#ffe08a' : 'rgba(255,255,255,0.16)';
       button.style.background = selected ? 'rgba(47,107,67,0.96)' : 'rgba(30,48,37,0.94)';
@@ -2545,6 +2670,7 @@ export class GameplayHud {
     const bondLevel = creatureBondLevel(creature);
     const isBattleCompanion = this.state.battleCompanionId === creature.id;
     this.creatureStatus.textContent = `${definition.followRole}${activeAbility}${isBattleCompanion ? ' · Battle Companion' : ''} · Bond ${bondLevel} · Followers ${followers}/${MAX_ACTIVE_FOLLOWERS}${reservedHousing ? ` · Housing: ${buildableById(reservedHousing.definitionId).displayName}` : ' · Unhoused'}${worksite ? ` · Worksite: ${worksite.definitionId}` : ''} · Storage: ${storage.wood} wood, ${storage.stone} stone, ${storage.fiber} fiber`;
+    if (creature.guard) this.creatureStatus.textContent = `Defense · ${creature.guard.duty} · ${creature.guard.stamina}/12 stamina · Recall in Bag → Stats → Homestead defense`;
     this.battleCompanionButton.textContent = isBattleCompanion ? 'Clear Battle Companion' : 'Set as Battle Companion';
     this.battleCompanionButton.disabled = !isBattleCompanion && creature.role !== 'follow';
     this.battleCompanionButton.title = creature.role !== 'follow' ? 'Assign this creature to Follow first' : '';
@@ -2661,7 +2787,7 @@ export class GameplayHud {
     if (this.resourceFlashTimer) clearTimeout(this.resourceFlashTimer);
     this.resourceFlash.replaceChildren(...gains.map(({ resource, amount, total }) => {
       const row = document.createElement('span');
-      row.textContent = `+${amount} ${resource.replaceAll('-', ' ')} · ${total} in bag`;
+      row.textContent = `+${amount} ${itemWord(resource).replaceAll('-', ' ')} · ${total} in bag`;
       return row;
     }));
     this.resourceFlash.style.display = 'flex';
@@ -2684,7 +2810,8 @@ export class GameplayHud {
    */
   private refreshFacilityLevel(): void {
     const building = this.currentFacility;
-    if (!building || !isLeveledFacilityId(building.definitionId)) {
+    // The town's public box can't be upgraded: build your own for more space.
+    if (!building || !isLeveledFacilityId(building.definitionId) || isElarisPublicStorageId(building.id)) {
       this.facilityLevelSection.style.display = 'none';
       return;
     }
@@ -2762,12 +2889,34 @@ export class GameplayHud {
   }
 
   /** "12/1 wood + 0/1 stone" for the current bag; see ui/costs.ts. */
+  /** "HUNTED · heat 58 · cools in 1:30": what the area will throw at you and for how long. */
+  private refreshHeatBadge(): void {
+    const tier = this.state.templeInstance ? 0 : currentHeatTier(this.state);
+    const shown = tier > 0;
+    this.heatBadge.style.display = shown ? 'block' : 'none';
+    if (!shown) return;
+    const heat = currentHeat(this.state);
+    const cools = formatCountdown(Math.ceil(ticksUntilTierCools(this.state) / 60));
+    const name = HEAT_TIER_NAMES[tier].toUpperCase();
+    this.heatBadge.textContent = tier === 3
+      ? `HOLLOW HEAT ${heat}  ·  A LIEUTENANT HUNTS YOU`
+      : `HOLLOW HEAT ${heat}  ·  ${name}  ·  cools in ${cools}`;
+    this.heatBadge.style.color = tier === 3 ? '#ff9b8a' : tier === 2 ? '#ffb27a' : '#ffcf9e';
+    this.heatBadge.setAttribute('aria-label', `Hollow heat ${heat}, ${HEAT_TIER_NAMES[tier]}. Looting and killing here warms the area; tougher guards, more Hollow and better loot.`);
+  }
+
   private costLabel(cost: ResourceAmounts): string {
     return stockedCostText(this.state, cost);
   }
 
   private canAfford(cost: ResourceAmounts): boolean {
     return canAffordCost(this.state, cost);
+  }
+
+  /** Redraw a recipe card's title, cost and detail only when one of them changed. */
+  private setCard(button: HTMLElement, nameText: string, metaText: string, detailText: string): void {
+    rebuildIfChanged(button, `${nameText}\u0000${metaText}\u0000${detailText}`,
+      () => [this.cardTitle(nameText, metaText), this.cardDetail(detailText)]);
   }
 
   private cardTitle(nameText: string, metaText: string): HTMLDivElement {

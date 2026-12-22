@@ -23,7 +23,8 @@ export function drain<T>(steps: Generator<void, T>): T {
 export function* woodlandSurfaceDataSteps(areaKey: string, resolution = WORLD_TILES * 2): Generator<void, Uint8Array> {
   const data = new Uint8Array(resolution * resolution * 4);
   const roads = roadsForArea(areaKey), buildings = townBuildingsInArea(areaKey);
-  const band = Math.max(1, Math.floor(16384 / resolution));
+  // One row per step at the default resolution: 51-row bands ran 33–44 ms at phone speed, three rows 8–10 ms.
+  const band = Math.max(1, Math.floor(320 / resolution));
   for (let row = 0; row < resolution; row++) for (let col = 0; col < resolution; col++) {
     if (col === 0 && row % band === band - 1) yield;
     const x = (col + .5) * WORLD_TILES / resolution, z = (row + .5) * WORLD_TILES / resolution;

@@ -244,7 +244,7 @@ describe('quest challenges', () => {
     const { state } = atChallenge('armoury-route-miasma');
     expect(questChallengeRing(state)).toBeNull();
     startQuestChallenge(state, 'armoury-route-miasma');
-    expect(questChallengeRing(state)).toEqual({ x: 91.5 * 16, y: 80.5 * 16, radiusPx: 5 * 16 });
+    expect(questChallengeRing(state)).toEqual({ x: 91.5 * 16, y: 78.5 * 16, radiusPx: 5 * 16 });
     const other = atChallenge('verdant-relief-pouches').state;
     startQuestChallenge(other, 'verdant-relief-pouches');
     expect(questChallengeRing(other)).toBeNull();

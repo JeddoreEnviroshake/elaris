@@ -12,7 +12,8 @@ import { naturalWaterGeometrySteps, silverfallCapGeometry, silverfallCliffGeomet
 import { REGIONAL_ART } from './regionalPalette';
 import { styledWaterMaterial } from './quaterniusArt';
 import { highlandKind, type HighlandFormationKind } from '../content/highlandFormations';
-import { highlandMaterials } from './highlandMaterials';
+import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
+import { highlandMaterials, weatherStone } from './highlandMaterials';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hasRegionalHighlands, regionalHighlandPlan } from '../content/regionalHighlands';
 import { CINDER_QUARRY_PREFIX } from '../content/cinderpostQuarry';
@@ -23,6 +24,14 @@ export function* buildWildernessSteps(state: GameState, grass: THREE.Material): 
   if (!isWildernessArea(state.currentArea)) return root;
   const areaX = state.currentArea.x, areaY = state.currentArea.y, areaKey = state.currentArea.key;
   const rock = new THREE.MeshStandardMaterial({ color: state.currentArea.theme === 'marsh' ? 0x7c8874 : 0x92958a, roughness: 1, vertexColors: true });
+  weatherStone(rock, 0x544e42, 4.6);
+  // A single triangle spanning the bluff would cut straight through its hill.
+  const subdivide = new TessellateModifier(1.45, 13);
+  const conform = (source: THREE.BufferGeometry) => {
+    const result = subdivide.modify(source);
+    source.dispose();
+    return result;
+  };
   const stone = new THREE.MeshStandardMaterial({ color: 0x969c85, roughness: 1 });
   const platforms = wildernessPlatforms(state.seed, state.currentArea); let built = 0;
   const highlands = new Map<HighlandFormationKind, ReturnType<typeof highlandMaterials>>();
@@ -32,9 +41,15 @@ export function* buildWildernessSteps(state: GameState, grass: THREE.Material): 
     const geometries = highlandBatches.get(material) ?? []; geometries.push(geometry); highlandBatches.set(material, geometries);
   };
   const stairs = platforms.filter(p => !p.outline);
-  const steps = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), stone, stairs.length);
+  const steps = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1, 4), stone, stairs.length);
   steps.name = 'wilderness.stone-steps'; steps.receiveShadow = true; let stepIndex = 0;
   const stepMatrix = new THREE.Matrix4();
+  const shard = new THREE.IcosahedronGeometry(1);
+  const chips: number[] = [];
+  for (let i = 0; i < shard.getAttribute('position').count; i++) chips.push(.86, .83, .78);
+  shard.setAttribute('color', new THREE.Float32BufferAttribute(chips, 3));
+  const clearings = state.currentArea.landClearingTiles?.map(tile => tile.split(',').map(Number));
+  const scattered = new Set<number>();
   for (const p of platforms) {
     if (p.id.startsWith(CINDER_QUARRY_PREFIX)) continue;
     if (p.outline) {
@@ -44,14 +59,35 @@ export function* buildWildernessSteps(state: GameState, grass: THREE.Material): 
       if (materials) {
         if (p.surfacePlane) {
           const cap = silverfallCapGeometry(p), flat = cap.toNonIndexed(); cap.dispose(); batch(materials.rock, flat);
+          // The terrain grid and rock facets split along different diagonals.
+          // Bury their zero-height contact edge so daylight cannot show through.
+          const vertices = flat.getAttribute('position');
+          for (let i = 0; i < vertices.count; i++) {
+            if (vertices.getY(i) > .013) continue;
+            vertices.setY(i, -.14);
+            if (i || p.surfaceTrail || p.id.includes(':') || p.top < 140) continue;
+            const x = vertices.getX(i), z = vertices.getZ(i);
+            const scatter = geographyHash(state.seed, Math.round(x * 10), Math.round(z * 10));
+            if (scatter < .56 || scattered.has(scatter) || clearings?.some(([cx, cz]) =>
+              Math.abs(cx! + .5 - x) < 2 && Math.abs(cz! + .5 - z) < 2)) continue;
+            scattered.add(scatter);
+            // Low fans of broken scree share the cliff batch and its scan.
+            const angle = scatter * 91;
+            for (let j = 0; j < 4; j++) {
+              const size = (.36 + .56 * scatter) / (1 + j);
+              batch(materials.rock, shard.clone().scale(size, size * .39, size * .72)
+                .rotateZ(.21).rotateY(angle + j)
+                .translate(x + j * .41 * Math.sin(angle+j), .01, z + j * .41 * Math.cos(angle+j)));
+            }
+          }
           // Property clearings expose a cut face. Internal uncut facets share
           // their exact edge heights and need no hidden ground-to-top walls.
           if (p.id.includes(':')) batch(materials.rock, silverfallCliffGeometry(p));
         }
         else { batch(materials.rock, silverfallCliffGeometry(p)); batch(materials.cap, silverfallCapGeometry(p)); }
       } else {
-        const face = new THREE.Mesh(silverfallCliffGeometry(p), rock); face.castShadow = face.receiveShadow = true; face.name = `wilderness.${p.id}`; root.add(face);
-        const cap = new THREE.Mesh(silverfallCapGeometry(p), grass); cap.receiveShadow = true; cap.userData.sharedModelTextures = true; root.add(cap);
+        const face = new THREE.Mesh(conform(silverfallCliffGeometry(p)), rock); face.castShadow = face.receiveShadow = true; face.name = `wilderness.${p.id}`; root.add(face);
+        const cap = new THREE.Mesh(conform(silverfallCapGeometry(p)), grass); cap.receiveShadow = true; cap.userData.sharedModelTextures = true; root.add(cap);
       }
     } else {
       stepMatrix.compose(new THREE.Vector3(p.x + p.w / 2, p.top / 2000, p.y + p.h / 2), new THREE.Quaternion(), new THREE.Vector3(p.w, p.top / 1000, p.h));
@@ -59,6 +95,7 @@ export function* buildWildernessSteps(state: GameState, grass: THREE.Material): 
     }
     if (++built % 8 === 0) yield;
   }
+  shard.dispose();
   for (const [material, geometries] of highlandBatches) {
     const geometry = mergeGeometries(geometries);
     geometries.forEach(g => g.dispose());

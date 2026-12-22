@@ -105,7 +105,7 @@ export function finishTownShell(root:THREE.Group) {
  * light remain separate so restoration can switch them independently. */
 export function carveWard(root:THREE.Group) {
   const s=new Sculpt('compact');
-  for(const [y,h,r,c] of [[.095,.19,.94,0x686760],[.27,.15,.85,0xa69c86],
+  for(const [y,h,r,c] of [[.095,.19,.94,0x305159],[.19,.035,.945,0xd79e48],[.27,.15,.85,0xcdbb9c],
     [.397,.09,.79,0x645949],[.49,.10,.82,0xc5b797],[.625,.17,.48,0x71736d],
     [.75,.08,.41,0xce9b55],[2.87,.1,.32,0xb08149],[2.98,.12,.38,0x53676a],
     [3.06,.045,.405,0xd9a55f]] as const) {
@@ -114,6 +114,8 @@ export function carveWard(root:THREE.Group) {
   s.add(new THREE.CylinderGeometry(.244,.34,2.08,8),0x9c9788,[0,1.81,0]);
   for(let i=0;i<8;i++){
     const a=(i+.5)*Math.PI/4, x=Math.sin(a), z=Math.cos(a);
+    // Eight brass points echo the compass beneath the limestone steps.
+    s.add(new THREE.OctahedronGeometry(.07),0xe3b665,[x*.62,.546,z*.62],[1,.32,1.82],[0,a,0]);
     s.add(new THREE.BoxGeometry(.087,2.06,.03).rotateX(-.046),0x374d52,[x*.276,1.8,z*.276],[1,1,1],[0,a,0]);
     s.add(new THREE.OctahedronGeometry(.08),0xe2b56b,[x*.303,1.78,z*.303],[1,1.9,1],[0,a,0]);
     s.add(new THREE.ConeGeometry(.054,.26,6),0xc29b60,[x*.351,3.18,z*.351]);

@@ -320,7 +320,7 @@ export class TownRoom {
     }
     yield;
     for (const [index, patron] of this.interior.patrons.entries()) {
-      const rig = createPlayerRig({ townPortrait:this.building.areaKey==='0,0', cloth: index % 2 ? 0x54796d : 0x805346, leather: 0x3f3128, skin: 0xb9825e, boot: 0x241c18, cloak: 0x3d4c42 }, 'compact');
+      const rig = createPlayerRig({ townPortrait:true, cloth: index % 2 ? 0x54796d : 0x805346, leather: 0x3f3128, skin: 0xb9825e, boot: 0x241c18, cloak: 0x3d4c42 }, 'compact');
       rig.root.name = `interior-patron:${index}`;
       rig.root.position.set(patron.x, 0.06, patron.y);
       rig.root.rotation.y = facingRotation(patron.facing);
@@ -410,7 +410,7 @@ export class TownRoom {
 
   private addNpc(npcId: NpcId, activity: InteriorNpcActivity, x: number, z: number, facing: Facing, ghost = false): void {
     const npc = npcDefinition(npcId);
-    const rig = createPlayerRig({...residentPalette(npc),townPortrait:this.building.areaKey==='0,0'});
+    const rig = createPlayerRig({...residentPalette(npc),townPortrait:true});
     rig.root.name = `interior-${ghost ? 'ghost' : 'npc'}:${npcId}`;
     rig.root.position.set(x, 0.06, z);
     const rotation = facingRotation(facing);

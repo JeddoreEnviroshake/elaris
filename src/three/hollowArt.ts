@@ -46,9 +46,10 @@ function cached(key:string,build:()=>THREE.BufferGeometry){
 
 const ivory=0xe3ce9f,coal=0x201925,bronze=0xb39460;
 type Finish=(s:Sculpt)=>void;
-function jointMesh(parent:THREE.Group,key:string,material:THREE.MeshStandardMaterial,build:Finish){
-  const g=cached(key,()=>{
-    const s=new Sculpt('compact'); build(s);
+function jointMesh(parent:THREE.Group,key:string,material:THREE.MeshStandardMaterial,build:Finish,
+  detail:'compact'|'distant'='compact'){
+  const g=cached(detail==='distant'?key+'.far':key,()=>{
+    const s=new Sculpt(detail); build(s);
     const g=s.finishGeometry();
     const p=g.getAttribute('position'),uv=g.getAttribute('uv');
     for(let i=0;i<p.count;i++){
@@ -59,7 +60,7 @@ function jointMesh(parent:THREE.Group,key:string,material:THREE.MeshStandardMate
   });
   const mesh=new THREE.Mesh(g,material);
   mesh.userData.sharedModelGeometry=mesh.userData.sharedModelTextures=true;
-  mesh.name='hollow.'+key;
+  mesh.name='hollow.'+key+(detail==='distant'?'.far':'');
   mesh.castShadow=mesh.receiveShadow=true;
   parent.add(mesh);return mesh;
 }
@@ -80,7 +81,7 @@ function skin(){
 }
 
 function mask(s:Sculpt,kind:RaiderKindId,skin:number,plate:number){
-  const brute=kind==='breaker', lean=kind==='stalker';
+  const brute=kind==='breaker', lean=kind==='stalker'||kind==='poacher';
   const w=brute?.217:lean?.155:.191;
   const eye=brute?.09:lean?.075:.07, y=lean?.06:brute?0:.01,z=brute?.18:lean?.14:.15;
   s.loft([[-.188,w*.33,.04,.099],[-.137,w*.6,.105,.074],[-.045,w,.153],
@@ -120,7 +121,7 @@ function mask(s:Sculpt,kind:RaiderKindId,skin:number,plate:number){
 }
 
 function trunk(s:Sculpt,kind:RaiderKindId,flesh:number,plate:number){
-  const brute=kind==='breaker', dig=kind==='scavenger';
+  const brute=kind==='breaker', dig=kind==='scavenger'||kind==='drifter';
   const w=brute?.412:dig?.248:.205,h=brute?.46:dig?.295:.40;
   s.loft([[-.19,w*.49,w*.44],[-.08,w*.71,w*.56],[.074,w*.64,w*.52],
     [h*.72,w,w*.68],[h,w*1.07,w*.61],[h+.08,w*.72,w*.48],
@@ -176,7 +177,7 @@ function limb(s:Sculpt,a:number,length:number,r:number,leg:boolean,flesh:number,
   s.ellipsoid([a*r*.6,end+.02,.048],[r*1.14,r*.71,r*1.27],plate);
   for(let i=-1;i<=1;i++){
     const x=a*r*.6+i*spread;
-    const reach=leg?r*1.74:kind==='stalker'?.31:kind==='scavenger'?.26:.16;
+    const reach=leg?r*1.74:kind==='stalker'||kind==='poacher'?.31:kind==='scavenger'?.26:.16;
     s.ellipsoid([x,end+.022,.083],[r*.39,r*.5,r*.73],flesh);
     s.tube([[x,end+.029,.075],[x*1.12,end-(leg?.006:.073),.12],
       [x*1.22,end-(leg?.012:reach*.91),.09+reach*(leg?.77:.47)]],
@@ -201,26 +202,34 @@ export function raiderDetail(root:THREE.Group,distanceSquared:number,performance
 type Joints=Record<string,THREE.Group>;
 
 // Preserve the authored joint pivots and the simulation-driven attack curves.
-// Only replace the rigid surfaces. Drifters and poachers share the old skeleton.
+// Only replace the rigid surfaces. Drifters share the Scavenger skeleton and
+// Poachers the Stalker's, so each roamer wears its cousin's build in its own hide.
 export function dressRaider(kind:RaiderKindId,root:THREE.Group,joints:Joints,glow:THREE.MeshStandardMaterial):Motion|undefined{
-  if(!hollowCreatures || kind==='drifter' || kind==='poacher')return;
+  if(!hollowCreatures)return;
   const m=skin();
   const brute=kind==='breaker',dig=kind==='scavenger',spit=kind==='spitter';
-  const flesh=brute?0x754d48:dig?0x906247:spit?0x528575:0x46536a;
-  const plate=brute?0x958781:dig?0xb39369:spit?0x3f6863:0x657583;
+  const drift=kind==='drifter',poach=kind==='poacher';
+  // Scavenger skeleton: its own pose drives the arms, so the dress leaves them be.
+  const crouch=dig||drift;
+  const flesh=brute?0x754d48:dig?0x906247:spit?0x528575:drift?0x6c6250:poach?0x4f5c44:0x46536a;
+  const plate=brute?0x958781:dig?0xb39369:spit?0x3f6863:drift?0x8e866c:poach?0x727b58:0x657583;
   const torso=(spit?joints.body:joints.torso)!;
   const detail:Detail={near:[],far:[],distant:false};
   lod.set(root,detail);
+  // The old rigid surfaces never show again: every piece below is sculpted
+  // twice, and the coarse twin stands in at range so the look holds at any distance.
+  root.traverse(child=>{
+    if(child instanceof THREE.Mesh && child.material!==glow && !(spit && child.parent===torso && child.name==='spitter.jaw'))
+      child.visible=false;
+  });
   const piece=(group:THREE.Group,key:string,build:Finish)=>{
     const mesh=jointMesh(group,kind+'.'+key,m,build);
-    detail.near.push(mesh);
+    const far=jointMesh(group,kind+'.'+key,m,build,'distant');
+    far.visible=false;far.castShadow=false;
+    mesh.userData.far=far;
+    detail.near.push(mesh);detail.far.push(far);
     return mesh;
   };
-  root.traverse(child=>{
-    if(child instanceof THREE.Mesh && child.material!==glow && !(spit && child.parent===torso && child.name==='spitter.jaw')){
-      detail.far.push(child);child.visible=false;
-    }
-  });
   root.userData.hollow=true;
   const shadow=new THREE.Mesh(cached('contact',()=>new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2)),
     new THREE.MeshBasicMaterial({color:0x100e16,transparent:true,opacity:.71,depthWrite:false}));
@@ -258,8 +267,8 @@ export function dressRaider(kind:RaiderKindId,root:THREE.Group,joints:Joints,glo
   });
   for(const a of [-1,1]){
     const key=a<0?'left':'right';
-    piece(joints[key+'Leg']!,key+'Leg',s=>limb(s,a,brute?.82:dig?.56:.78,brute?.146:.087,true,flesh,plate,kind));
-    piece(joints[key+'Arm']!,key+'Arm',s=>limb(s,a,brute?.62:dig?.42:.54,brute?.157:.079,false,flesh,plate,kind));
+    piece(joints[key+'Leg']!,key+'Leg',s=>limb(s,a,brute?.82:crouch?.56:.78,brute?.146:.087,true,flesh,plate,kind));
+    piece(joints[key+'Arm']!,key+'Arm',s=>limb(s,a,brute?.62:crouch?.42:.54,brute?.157:.079,false,flesh,plate,kind));
   }
   if(brute){
     piece(joints.fist!,'maul',s=>{
@@ -281,7 +290,7 @@ export function dressRaider(kind:RaiderKindId,root:THREE.Group,joints:Joints,glo
   const baseY=torso.position.y;
   return (time,motion,still,draw)=>{
     const walking=motion==='walk'||motion==='charge';
-    const step=walking?Math.sin(time*(dig?.025:brute?.009:.02))*still:0;
+    const step=walking?Math.sin(time*(dig?.025:drift?.013:brute?.009:.02))*still:0;
     const breath=Math.sin(time*(dig?.004:.0028))*still;
     torso.scale.y=1+breath*.022;
     torso.rotation.y=step*(brute?.085:.16)+(motion==='attack'?Math.sin(time*.017)*.14*still:0);
@@ -289,13 +298,14 @@ export function dressRaider(kind:RaiderKindId,root:THREE.Group,joints:Joints,glo
     if(dig)torso.position.y=baseY+Math.abs(step)*.041;
     head.rotation.y=-torso.rotation.y*.64+(motion==='idle'?Math.sin(time*.0017)*.103*still:0);
     head.rotation.z=-torso.rotation.z*.53;
-    head.rotation.x+=(dig?-.39:brute?.088:.035)+breath*.032-draw*.09;
+    head.rotation.x+=(dig?-.39:drift?-.3:brute?.088:.035)+breath*.032-draw*.09;
     jaw.position.y=-.016-.012*breath-.065*draw-(motion==='attack'?.045:0);
-    if(!dig){
+    (jaw.userData.far as THREE.Mesh).position.y=jaw.position.y;
+    if(!crouch){
       joints.leftArm!.rotation.z=-.15-step*.07;
       if(!brute)joints.rightArm!.rotation.z=.15-step*.07;
     }
-    if(!dig && !brute && motion==='windup'){
+    if(!crouch && !brute && motion==='windup'){
       head.rotation.x+=draw*.32;
       joints.leftArm!.rotation.z-=draw*.34;
       joints.rightArm!.rotation.z+=draw*.34;
@@ -337,7 +347,7 @@ function dressSpitter(body:THREE.Group,glow:THREE.MeshStandardMaterial,
         s.add(new THREE.TorusGeometry(.052,.012,5,12),0x213d3c,[0,0,.224]);
         s.ellipsoid([0,0,.224],[.045,.045,.01],coal);
       });
-      child.add(ribs);
+      child.add(ribs,ribs.userData.far as THREE.Mesh);
     }else if(child instanceof THREE.Mesh && child.name==='spitter.jaw'){
       const a=Math.sign(child.position.x);
       child.geometry.dispose();

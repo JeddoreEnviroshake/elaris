@@ -21,12 +21,15 @@ function supportedRoof(): BuildingState[] {
 }
 
 describe('stairs come down with their roof', () => {
-  it('demolishing a roof tile under stairs takes them down with the usual half refund', () => {
+  it('demolishing the roof tile under the stairs\' foot takes them down with the usual half refund', () => {
     const state = createInitialState(SEED);
     state.player.x = tileCentre(42); state.player.y = tileCentre(42);
     state.buildings = supportedRoof();
     state.inventory.wood = 0;
-    const result = removeBuilding(state, 'roof-43');
+    // An upper step may overhang open air; the foot (tile 41, climbing east) may not.
+    expect(removeBuilding(state, 'roof-43').message).not.toMatch(/stairs on it came down/);
+    state.inventory.wood = 0;
+    const result = removeBuilding(state, 'roof-41');
     expect(result.ok).toBe(true);
     expect(result.message).toMatch(/stairs on it came down/);
     expect(state.buildings.some((building) => building.id === 'roof-stairs')).toBe(false);
@@ -192,7 +195,7 @@ describe('stairs on roofs', () => {
     partial.state.inventory.wood = 20;
     const refused = placeBuilding(partial.state, partial.state.buildings, buildableById('wood-stairs'), 41, 40, { rotated: true });
     expect(refused.ok).toBe(false);
-    expect(refused.message).toMatch(/flat roof/);
+    expect(refused.message).toMatch(/bottom step on the roof/);
 
     const uneven = world([...roof(41, 42, 2), ...roof(43, 44, 3)]);
     uneven.state.inventory.wood = 20;

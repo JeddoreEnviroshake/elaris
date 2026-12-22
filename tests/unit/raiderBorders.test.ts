@@ -24,6 +24,7 @@ function atEastBorder(): GameState {
   state.player.y = ROAD_Y;
   state.gameBalance.defense.roamersPerArea = 0;
   state.gameBalance.outlands.guardsPerSite = 0;
+  state.gameBalance.outlands.vaultGuards = 0;
   return state;
 }
 

@@ -627,13 +627,13 @@ describe('survival timer badge', () => {
 
     // The badge names the threat during the safe phase, because which one is
     // coming decides whether the player should be stocking filters or arrows.
-    expect(timer.textContent).toBe('POISON FOG IN  9:59');
-    expect(timer.getAttribute('aria-label')).toBe('Safe phase, poison fog in 9:59');
+    expect(timer.textContent).toBe('WHITEOUT IN  9:59');
+    expect(timer.getAttribute('aria-label')).toBe('Safe phase, the Whiteout in 9:59');
 
     state.tick = 10 * 60 * 60;
     state.dangerExposureStartedAtTick = state.tick;
     hud.refresh(null);
-    expect(timer.textContent).toBe('POISON FOG  0:59');
+    expect(timer.textContent).toBe('WHITEOUT  0:59');
     expect(timer.getAttribute('aria-label')).toContain('exposed');
     const grace = document.querySelector<HTMLElement>('[data-danger-grace-timer]')!;
     expect(grace.textContent).toBe('GET TO SAFETY  0:10');
@@ -664,7 +664,7 @@ describe('survival timer badge', () => {
     hud.destroy();
   });
 
-  it('names the arcane storm, counts its impacts, and calls out charged ore', () => {
+  it('names the Shake, counts its impacts, and calls out charged ore', () => {
     const state = createInitialState(124);
     state.currentArea = { key: '1,1', x: 1, y: 1, name: 'Away', theme: 'forest', seed: 9 };
     const noop = (): void => {};
@@ -681,13 +681,13 @@ describe('survival timer badge', () => {
     const cycleTicks = 11 * 60 * 60;
     state.tick = cycleTicks * 4;
     hud.refresh(null);
-    expect(timer.textContent).toBe('ARCANE STORM IN  9:59');
-    expect(timer.getAttribute('aria-label')).toBe('Safe phase, arcane storm in 9:59');
+    expect(timer.textContent).toBe('THE SHAKE IN  9:59');
+    expect(timer.getAttribute('aria-label')).toBe('Safe phase, the Shake in 9:59');
 
     state.tick = cycleTicks * 4 + 10 * 60 * 60;
     hud.refresh(null);
-    expect(timer.textContent).toBe('ARCANE STORM  0:59');
-    expect(timer.getAttribute('aria-label')).toBe('Arcane storm, 0:59 remaining, exposed');
+    expect(timer.textContent).toBe('THE SHAKE  0:59');
+    expect(timer.getAttribute('aria-label')).toBe('The Shake, 0:59 remaining, exposed');
     // No marker has been scheduled yet, so no impact badge either.
     expect(grace.style.display).toBe('none');
 
@@ -711,7 +711,7 @@ describe('survival timer badge', () => {
     expect(grace.style.display).toBe('grid');
     expect(grace.textContent).toBe('IMPACT  0:03  ·  MOVE OUT OF THE RING  ·  CHARGED ORE');
     expect(grace.getAttribute('aria-label'))
-      .toBe('Arcane impact in 3 seconds, you are inside the ring, move out, drops 1 charged iron ore');
+      .toBe('Glitter strike in 3 seconds, you are inside the ring, move out, drops 1 charged iron ore');
 
     // Walking clear changes what the badge says without hiding the countdown.
     state.player.x += 5 * 16;
@@ -812,10 +812,11 @@ describe('blueprint unlock notifications', () => {
 });
 
 describe('drag up from the action button to jump', () => {
-  function pointer(type: string, x: number, y: number, pointerId = 7, isPrimary = true): Event {
+  function pointer(type: string, x: number, y: number, pointerId = 7, isPrimary = true, timeStamp?: number): Event {
     const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, detail: 1 });
     Object.defineProperty(event, 'pointerId', { value: pointerId });
     Object.defineProperty(event, 'isPrimary', { value: isPrimary });
+    if (timeStamp !== undefined) Object.defineProperty(event, 'timeStamp', { value: timeStamp });
     return event;
   }
 
@@ -823,8 +824,10 @@ describe('drag up from the action button to jump', () => {
     const noop = (): void => {};
     const onAction = vi.fn();
     const onJump = vi.fn();
+    const onHeldLook = vi.fn();
+    const onMagicAttack = vi.fn();
     const actions = {
-      onAction, onJump, onCraftTool: noop, onCraftSnare: noop, onCraftReinforcedSnare: noop,
+      onAction, onJump, onHeldLook, onMagicAttack, onCraftTool: noop, onCraftSnare: noop, onCraftReinforcedSnare: noop,
       onCraftArrows: noop, onCraftClothMask: noop, onEnqueueIronSmelt: noop, onCollectFurnace: noop,
       onEquipTool: noop, onSetCreatureRole: noop, onSetBattleCompanion: noop, onSelectCompanionAbility: noop,
       onWithdrawFromCache: noop, onWithdrawResourceFromCache: noop, onSpendAttribute: noop,
@@ -832,8 +835,67 @@ describe('drag up from the action button to jump', () => {
     } as GameplayHudActions;
     const hud = new GameplayHud(document.body, createInitialState(5), actions);
     const button = document.querySelector<HTMLButtonElement>('[data-action-button]')!;
-    return { hud, button, onAction, onJump };
+    const magic = document.querySelector<HTMLButtonElement>('[data-magic-attack]')!;
+    return { hud, button, magic, onAction, onJump, onHeldLook, onMagicAttack };
   }
+
+  it('a held action dragged sideways keeps swinging and steers the look', () => {
+    const { hud, button, onAction, onJump, onHeldLook } = setup();
+    button.dispatchEvent(pointer('pointerdown', 100, 100, 7, true, 0));
+    button.dispatchEvent(pointer('pointermove', 104, 100, 7, true, 20));
+    expect(onHeldLook).not.toHaveBeenCalled(); // inside the dead zone
+    button.dispatchEvent(pointer('pointermove', 160, 110, 7, true, 40));
+    button.dispatchEvent(pointer('pointermove', 220, 120, 7, true, 60));
+    expect(hud.actionPressed).toBe(true);
+    expect(onJump).not.toHaveBeenCalled();
+    expect(onHeldLook).toHaveBeenNthCalledWith(1, 60, 10);
+    expect(onHeldLook).toHaveBeenNthCalledWith(2, 60, 10);
+    button.dispatchEvent(pointer('pointerup', 220, 120, 7, true, 80));
+    expect(hud.actionPressed).toBe(false);
+    // The press aimed, so its trailing click adds no stray swing.
+    button.dispatchEvent(pointer('click', 220, 120));
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it('dragging up after the flick window looks up instead of jumping', () => {
+    const { hud, button, onJump, onHeldLook } = setup();
+    button.dispatchEvent(pointer('pointerdown', 100, 100, 7, true, 0));
+    button.dispatchEvent(pointer('pointermove', 100, 40, 7, true, 600));
+    expect(onJump).not.toHaveBeenCalled();
+    expect(onHeldLook).toHaveBeenCalledWith(0, -60);
+    // Once looking, a later quick upward move still never jumps.
+    button.dispatchEvent(pointer('pointermove', 100, 0, 7, true, 620));
+    expect(onJump).not.toHaveBeenCalled();
+    expect(hud.actionPressed).toBe(true);
+  });
+
+  it('a jump flick never tips the camera', () => {
+    const { button, onJump, onHeldLook } = setup();
+    button.dispatchEvent(pointer('pointerdown', 100, 100, 7, true, 0));
+    button.dispatchEvent(pointer('pointermove', 101, 85, 7, true, 30));
+    button.dispatchEvent(pointer('pointermove', 102, 60, 7, true, 60));
+    expect(onJump).toHaveBeenCalledTimes(1);
+    expect(onHeldLook).not.toHaveBeenCalled();
+  });
+
+  it('a second finger brushing the action button does not let go of the swing', () => {
+    const { hud, button } = setup();
+    button.dispatchEvent(pointer('pointerdown', 100, 100, 7));
+    button.dispatchEvent(pointer('pointerup', 100, 100, 9));
+    expect(hud.actionPressed).toBe(true);
+  });
+
+  it('a held spell keeps casting while its thumb slides off and aims', () => {
+    const { hud, magic, onHeldLook } = setup();
+    magic.dispatchEvent(pointer('pointerdown', 50, 100, 3));
+    expect(hud.magicPressed).toBe(true);
+    magic.dispatchEvent(pointer('pointerleave', 50, 100, 3));
+    magic.dispatchEvent(pointer('pointermove', 10, 130, 3));
+    expect(hud.magicPressed).toBe(true);
+    expect(onHeldLook).toHaveBeenCalledWith(-40, 30);
+    magic.dispatchEvent(pointer('pointerup', 10, 130, 3));
+    expect(hud.magicPressed).toBe(false);
+  });
 
   it('has no dedicated Jump button', () => {
     setup();

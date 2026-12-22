@@ -1,3 +1,4 @@
+import { bagItemLabel } from '../config/balance';
 import {
   FURNACE_OUTPUT_CAPACITY,
   IRON_SMELT_INPUTS,
@@ -58,7 +59,7 @@ export function enqueueIronSmelt(state: GameState, furnaceId: string, quantity =
   for (const [resource, perBatch] of Object.entries(IRON_SMELT_INPUTS) as Array<[ResourceId, number]>) {
     const required = perBatch * quantity;
     if (state.inventory[resource] < required) {
-      return { ok: false, message: `Need ${required - state.inventory[resource]} more ${resource}` };
+      return { ok: false, message: `Need ${required - state.inventory[resource]} more ${bagItemLabel(resource)}` };
     }
   }
 

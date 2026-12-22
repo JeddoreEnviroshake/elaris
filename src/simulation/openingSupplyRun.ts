@@ -61,7 +61,8 @@ export function reconcileOpeningSupplyRun(state: GameState): boolean {
 
 export function claimOpeningDiscovery(state: GameState): CommandResult {
   const run = state.onboarding.supplyRun;
-  if (!run?.suppliesRecovered || run.blueprintClaimed) return { ok: false, message: 'The discovery is not ready or was already collected' };
+  if (run?.blueprintClaimed) return { ok: false, message: 'You’ve already collected this discovery.' };
+  if (!run?.suppliesRecovered) return { ok: false, message: 'Recover the supplies at the supply cart first.' };
   if (state.pendingRespawn || !supplyRunInReach(state) && !withinElarisPublicWorkbench(state, FACILITY_INTERACTION_RANGE_PX)) return { ok: false, message: 'Collect the paper at the supply cart or Elaris public workbench' };
   if (knowsBlueprint(state, 'garden-bed')) { run.blueprintClaimed = true; return { ok: true, message: 'You already know the Garden Bed recipe. The recovered building materials are yours.' }; }
   const paper = tryCarryBlueprint(state, 'garden-bed');

@@ -189,7 +189,7 @@ const BASE_INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'mara-service', kind: 'service', label: 'Present a tool to Mara', npcId: 'mara-smith', service: 'weaponsmith', x: 3.6, y: 3.3 },
-      { id: 'inspect-anvil', kind: 'examine', label: 'Inspect anvil', text: 'The face is polished by years of deliberate blows.', x: 2.3, y: 3.3 },
+      { id: 'inspect-anvil', kind: 'examine', label: 'Inspect anvil', text: 'The forge anvil. Set a broken tool on it and the smith mends it for coin.', x: 2.3, y: 3.3 },
     ],
     npcSpawns: [{ npcId: 'mara-smith', activity: 'hammering', x: 3.2, y: 2.7, facing: 'left' }],
     patrons: [],
@@ -205,7 +205,7 @@ const BASE_INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'orin-service', kind: 'service', label: "Review Orin's ledger", npcId: 'orin-stockkeeper', service: 'farm', x: 4.7, y: 3.0 },
-      { id: 'inspect-pen', kind: 'examine', label: 'Inspect training pen', text: 'Fresh bedding and patient routines keep the animals calm.', x: 2.0, y: 3.25 },
+      { id: 'inspect-pen', kind: 'examine', label: 'Inspect training pen', text: 'The training pen. Trained copies of species you’ve tamed are raised here.', x: 2.0, y: 3.25 },
     ],
     npcSpawns: [{ npcId: 'orin-stockkeeper', activity: 'checking-ledger', x: 4.7, y: 1.35, facing: 'down' }],
     patrons: [],
@@ -222,7 +222,7 @@ const BASE_INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'tavi-service', kind: 'service', label: 'Place goods on the counter', npcId: 'tavi-trader', service: 'market', x: 4.5, y: 3.0 },
-      { id: 'inspect-scale', kind: 'examine', label: 'Inspect merchant scale', text: 'The brass weights are marked with the seal of Elaris.', x: 2.6, y: 4.5 },
+      { id: 'inspect-scale', kind: 'examine', label: 'Inspect merchant scale', text: 'The brass weights carry the seal of Elaris. Everything is weighed where you can see it.', x: 2.6, y: 4.5 },
     ],
     npcSpawns: [{ npcId: 'tavi-trader', activity: 'arranging-stock', x: 4.5, y: 4.6, facing: 'up' }],
     patrons: [{ x: 2.9, y: 2.2, facing: 'left' }],
@@ -241,7 +241,7 @@ const BASE_INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'elowen-service', kind: 'service', label: 'Reflect with Elowen', npcId: 'elowen-caretaker', service: 'church', x: 4.9, y: 2.7 },
-      { id: 'inspect-window', kind: 'examine', label: 'Study the stained glass', text: 'Colored light gathers around a path through a painted storm.', x: 3.0, y: 2.1 },
+      { id: 'inspect-window', kind: 'examine', label: 'Study the stained glass', text: 'The window shows the Ward turning a storm aside over Elaris, as it did for a century.', x: 3.0, y: 2.1 },
     ],
     npcSpawns: [{ npcId: 'elowen-caretaker', activity: 'quiet-reflection', x: 5.05, y: 1.95, facing: 'down' }],
     patrons: [],
@@ -258,7 +258,6 @@ const BASE_INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'garrick-service', kind: 'service', label: 'Begin a drill with Garrick', npcId: 'garrick-armourer', service: 'armoury', x: 4.3, y: 3.2 },
-      { id: 'inspect-dummy', kind: 'examine', label: 'Inspect practice dummy', text: 'Its smallest painted targets carry the deepest dents.', x: 2.1, y: 3.9 },
     ],
     npcSpawns: [{ npcId: 'garrick-armourer', activity: 'armour-drill', x: 4.3, y: 1.55, facing: 'down' }],
     patrons: [],
@@ -275,7 +274,7 @@ const BASE_INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'lyra-service', kind: 'service', label: 'Browse magic wares and training', npcId: 'lyra-apprentice', service: 'magic-shop', x: 3.5, y: 2.75 },
-      { id: 'inspect-staff', kind: 'examine', label: 'Inspect Magic Staff', text: 'A glimpse of your future: the Magic Staff costs 3,000 coins. Arcane Study develops your power as you adventure.', x: 5.0, y: 4.3 },
+      { id: 'inspect-staff', kind: 'examine', label: 'Inspect Magic Staff', text: 'The Magic Staff, 3,000 coins. Training and Arcane Study will get you strong enough to use it.', x: 5.0, y: 4.3 },
     ],
     npcSpawns: [{ npcId: 'lyra-apprentice', activity: 'arcane-study', x: 3.5, y: 1.45, facing: 'down' }],
     patrons: [],
@@ -292,7 +291,7 @@ const BASE_INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'selene-service', kind: 'service', label: 'Channel the service rune', npcId: 'selene-arcanist', service: 'magic-shop', x: 3.5, y: 2.75 },
-      { id: 'inspect-staff', kind: 'examine', label: 'Inspect Magic Staff', text: 'Its focus crystal hums in sympathy with every nearby material.', x: 5.0, y: 4.3 },
+      { id: 'inspect-staff', kind: 'examine', label: 'Inspect Magic Staff', text: 'The Magic Staff, 3,000 coins. Selene sells it here.', x: 5.0, y: 4.3 },
     ],
     npcSpawns: [{ npcId: 'selene-arcanist', activity: 'arcane-study', x: 3.5, y: 1.45, facing: 'down' }],
     patrons: [],
@@ -308,7 +307,7 @@ const BASE_INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'bram-service', kind: 'service', label: 'Ask Bram for a story', npcId: 'bram-innkeeper', service: 'tavern', x: 4.6, y: 3.2 },
-      { id: 'inspect-notice-board', kind: 'examine', label: 'Read local notices', text: 'Half the notices are jobs. The other half warn against taking them.', x: 5.8, y: 2.2 },
+      { id: 'inspect-notice-board', kind: 'examine', label: 'Read local notices', text: 'Commission notices. New ones go up each time the field sites refill.', x: 5.8, y: 2.2 },
     ],
     npcSpawns: [{ npcId: 'bram-innkeeper', activity: 'serving-patrons', x: 4.6, y: 4.7, facing: 'up' }],
     patrons: [{ x: 1.65, y: 1.75, facing: 'right' }],
@@ -325,7 +324,7 @@ const BASE_INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'kael-service', kind: 'service', label: 'Choose a drill with Kael', npcId: 'kael-arena-master', service: 'arena', x: 9.5, y: 3.3 },
-      { id: 'inspect-ring', kind: 'examine', label: 'Inspect the arena ring', text: 'The sand records every hesitation more faithfully than any audience.', x: 6.5, y: 4.4 },
+      { id: 'inspect-ring', kind: 'examine', label: 'Inspect the arena ring', text: 'The arena ring. The first trial you win here each day pays an Elarium.', x: 6.5, y: 4.4 },
     ],
     npcSpawns: [{ npcId: 'kael-arena-master', activity: 'coaching', x: 10.2, y: 2.9, facing: 'left' }],
     patrons: [{ x: 1.7, y: 3.3, facing: 'right' }, { x: 11.3, y: 4.7, facing: 'left' }],
@@ -390,7 +389,7 @@ const MARA_HOME_INTERIOR: InteriorDefinition = {
   ],
   hotspots: [
     { id: 'mara-service', kind: 'service', label: 'Present a tool to Mara', npcId: 'mara-smith', service: 'weaponsmith', x: 3.85, y: 3.32 },
-    { id: 'inspect-anvil', kind: 'examine', label: 'Inspect anvil', text: 'The face is polished by years of deliberate blows.', x: 5.35, y: 3.15 },
+    { id: 'inspect-anvil', kind: 'examine', label: 'Inspect anvil', text: 'The forge anvil. Set a broken tool on it and the smith mends it for coin.', x: 5.35, y: 3.15 },
   ],
   npcSpawns: [{ npcId: 'mara-smith', activity: 'hammering', x: 4.35, y: 2.65, facing: 'right' }],
 };

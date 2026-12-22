@@ -5,11 +5,13 @@ import { hasElarisFallen } from '../simulation/elarisFall';
 import { performProtectionAction, performResidentAction, performMaraAction, maraChapterStep, protectionChapterStep, residentChapterStep } from '../simulation/restoration';
 import { lyraLocation, performLyraTempleAction, reconcileLyraChapter } from '../simulation/temples';
 import { unlockMagic } from '../simulation/magicStatus';
+import { activeTutorialBeat, reconcileTutorial, tutorialRunning } from '../simulation/tutorial';
 import { teachSpellOnMeeting } from '../simulation/spellTeachers';
 import { LYRA_SHOP_REBUILD, LYRA_SHOP_RETURN, LYRA_TEMPLE_STEPS, lyraTempleChapterOpen } from '../content/lyraTempleChapter';
 import { ghostLine, npcAngerLine, npcIsDead, npcServiceBlockedReason } from '../simulation/npcConsequences';
 import { npcCanGiveMissions, lyraMissionObjective } from '../simulation/npcQuestLocations';
 import { RESIDENT_CHAPTERS } from '../content/residentRestoration';
+import { keeperStep, performKeeperAction } from '../simulation/keeperChapter';
 
 export interface DialogueChoiceView {
   readonly id: string;
@@ -63,7 +65,8 @@ export class NpcDialogueController {
     this.rememberMoment(node);
     const meetsLyra = (npcId === 'lyra-apprentice' && npcCanGiveMissions(state, npcId))
       || (npcId === 'selene-arcanist' && !npcIsDead(state, 'lyra-apprentice') && lyraLocation(state) === 'sylvaren');
-    const learnedBolt = meetsLyra && (ghost || !npcServiceBlockedReason(state, npcId)) && unlockMagic(state, 'lightning');
+    // While the tutorial runs, Bolt waits for the last page of Lyra's first talk.
+    const learnedBolt = meetsLyra && !tutorialRunning(state) && (ghost || !npcServiceBlockedReason(state, npcId)) && unlockMagic(state, 'lightning');
     if (learnedBolt) state.selectedMagic = 'lightning';
     // Resident teachers: a resident home again teaches their spell once.
     const taught = learnedBolt ? null : teachSpellOnMeeting(state, npcId);
@@ -98,6 +101,17 @@ export class NpcDialogueController {
 
 ${view.text}` } };
     }
+    // Selene's "Letters on the Pane" (simulation/keeperChapter.ts).
+    if (choice.action?.kind === 'keeper') {
+      const result = performKeeperAction(active.state, { keeper: choice.action.step }, true);
+      const context = { state: active.state, visitsBefore: active.visitsBefore + 1, context: active.context, npcId: active.npcId };
+      const rule = definition.startRules.find(candidate => candidate.conditions.every(condition => conditionMatches(condition, context)));
+      if (rule) active.node = requireNode(definition.nodes, rule.nodeId);
+      const view = this.view();
+      return { kind: 'view', view: { ...view, text: `${result.message}
+
+${view.text}` } };
+    }
     // Elemental temples: Lyra's chapter (simulation/temples.ts).
     if (choice.action?.kind === 'lyra-temple') {
       if (active.npcId === 'selene-arcanist' && lyraLocation(active.state) !== 'sylvaren') return { kind: 'close' };
@@ -113,6 +127,12 @@ ${view.text}` } };
       active.node = requireNode(definition.nodes, `mara-${active.state.restoration.maraStage}`);
       const view = this.view();
       return { kind: 'view', view: { ...view, text: `${result.message}\n\n${view.text}` } };
+    }
+    if (choice.action?.kind === 'learn-bolt') {
+      if (unlockMagic(active.state, 'lightning')) active.state.selectedMagic = 'lightning';
+      reconcileTutorial(active.state);
+      active.node = requireNode(definition.nodes, 'first-talk-learned');
+      return { kind: 'view', view: this.view() };
     }
     if (choice.targetNodeId) {
       active.node = requireNode(definition.nodes, choice.targetNodeId);
@@ -147,7 +167,7 @@ ${view.text}` } };
       text = `${ghostLine(active.state, npc.id)}\n\n${text}`;
     }
     const anger = npcAngerLine(active.state, npc.id);
-    const chapter = /^(mara-|restoration-|lyra-temple-|protection-)/.test(active.node.id);
+    const chapter = /^(mara-|restoration-|lyra-temple-|protection-|keeper-)/.test(active.node.id);
     return {
       npcId: npc.id,
       npcName: npc.name,
@@ -159,7 +179,7 @@ ${view.text}` } };
       text: npcIsDead(active.state, npc.id) ? text : [anger, npcServiceBlockedReason(active.state, npc.id), !anger || chapter ? text : null].filter(Boolean).join('\n\n'),
       choices: active.node.choices
         .filter((choice) => (choice.conditions ?? []).every((condition) => conditionMatches(condition, active))
-          && (!ghost || choice.action && ['resident-restoration', 'protection-restoration', 'mara-restoration', 'lyra-temple', 'close-dialogue'].includes(choice.action.kind))
+          && (!ghost || choice.action && ['resident-restoration', 'protection-restoration', 'mara-restoration', 'lyra-temple', 'keeper', 'close-dialogue'].includes(choice.action.kind))
           && !(choice.action?.kind === 'open-service' && npcServiceBlockedReason(active.state, npc.id)))
         .map(choice => ({ id: choice.id, label: ghost && lyraChapter && LYRA_TEMPLE_STEPS[lyraStep]?.id === LYRA_SHOP_RETURN && choice.id === 'lyra-temple-progress'
           ? 'Dedicate the shop with Lyra' : anger && choice.action?.kind === 'open-service' ? 'Browse services' : choice.label })),
@@ -194,6 +214,7 @@ export function conditionMatches(condition: DialogueCondition, context: Conditio
     case 'lyra-temple-step': return npcCanGiveMissions(context.state, 'lyra-apprentice') && context.state.elementalTemples.lyraStep === condition.step
       && (context.npcId === 'lyra-apprentice' || lyraLocation(context.state) === condition.where)
       && (npcIsDead(context.state, 'lyra-apprentice') || lyraTempleChapterOpen(context.state.elementalTemples.lyraStep, context.state.player.level));
+    case 'keeper-step': return keeperStep(context.state) !== null && context.state.keeper.step === condition.step;
     case 'mara-stage': return hasElarisFallen(context.state) && context.state.restoration.maraStage === condition.stage;
     case 'first-visit': return context.visitsBefore === 0;
     case 'repeat-visit': return context.visitsBefore > 0;
@@ -201,6 +222,7 @@ export function conditionMatches(condition: DialogueCondition, context: Conditio
     case 'equipped-tool': return context.state.equippedToolId !== null;
     case 'recent-purchase': return context.context.recentPurchaseService === condition.service;
     case 'seen-moment': return context.state.npcMemory.seenMomentIds.includes(condition.momentId);
+    case 'tutorial-beat': return activeTutorialBeat(context.state)?.id === condition.beat;
   }
 }
 

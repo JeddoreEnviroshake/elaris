@@ -1,5 +1,5 @@
 import { ruinsArrivalStep } from './ruinsArrival';
-import { QUEST_CATEGORY_LABELS, QUEST_DEFINITIONS, type QuestCategory, type QuestDefinition, type QuestId } from '../content/quests';
+import { QUEST_CATEGORY_LABELS, QUEST_DEFINITIONS, type QuestCategory, type QuestDefinition, type QuestGuide, type QuestId } from '../content/quests';
 import type { GameState } from './state';
 import { creditCoins } from './coins';
 import { grantXp } from './characterProgression';
@@ -13,6 +13,7 @@ import { reconcileOpeningShelter } from './openingShelter';
 import { advanceOpeningFog, openingFogGuidance } from './openingFog';
 import { paddockView, reconcileOpeningPaddock } from './openingPaddock';
 import { reconcileOpeningSupplyRun } from './openingSupplyRun';
+import { activeTutorialBeat, claimTutorialReward, reconcileTutorial, TUTORIAL_QUEST_PREFIX, tutorialObjective } from './tutorial';
 import { openingGardenView, openingNextGoal, reconcileOpeningGarden } from './openingGarden';
 
 export interface QuestView {
@@ -31,6 +32,8 @@ export interface QuestView {
   locationLabel: string | null;
   /** The destination tile inside `mapAreaKey`, when the quest knows the exact spot. */
   mapTile?: { x: number; y: number } | null;
+  /** How the quest leads when it has no fixed place: a compass search or a Go button. */
+  guide?: QuestGuide | null;
 }
 
 const questById = new Map<QuestId, QuestDefinition>(QUEST_DEFINITIONS.map((quest) => [quest.id, quest]));
@@ -44,6 +47,7 @@ const questById = new Map<QuestId, QuestDefinition>(QUEST_DEFINITIONS.map((quest
 export function reconcileQuestProgress(state: GameState): boolean {
   const completed = new Set(state.completedQuestIds);
   let changed = reconcileOpeningChapter(state);
+  if (reconcileTutorial(state)) changed = true;
   if (reconcileRestoration(state)) changed = true;
   if (reconcileOpeningShelter(state)) changed = true;
   if (advanceOpeningFog(state)) changed = true;
@@ -78,6 +82,8 @@ export function questViews(state: GameState): readonly QuestView[] {
 export function pendingQuestRewards(state: GameState): readonly QuestView[] {
   const claimed = new Set(state.claimedQuestRewardIds);
   const pending: QuestView[] = [];
+  const tutorial = tutorialQuestView(state);
+  if (tutorial?.complete) pending.push(tutorial);
   for (const id of state.completedQuestIds) {
     if (claimed.has(id)) continue;
     const definition = questById.get(id);
@@ -113,10 +119,32 @@ function questView(quest: QuestDefinition, state: GameState, complete: boolean, 
       : destination?.tileX !== undefined && destination.tileY !== undefined ? { x: destination.tileX, y: destination.tileY }
       : quest.mapTile && (!destination || destination.areaKey === quest.mapAreaKey) ? { ...quest.mapTile }
       : null,
+    guide: complete || failed || paused ? null : quest.guide?.(state) ?? null,
+  };
+}
+
+/**
+ * The opening tutorial's current beat as a quest (tutorial-plan.md). A claim
+ * beat reads as a completed quest with its coins waiting, so the ordinary
+ * reward banner teaches collecting; the rest lead by compass guide.
+ */
+export function tutorialQuestView(state: GameState): QuestView | null {
+  const beat = activeTutorialBeat(state);
+  if (!beat) return null;
+  const claim = beat.done.kind === 'claim';
+  return {
+    id: `${TUTORIAL_QUEST_PREFIX}${beat.id}`, title: beat.title, objective: tutorialObjective(state, beat),
+    complete: claim, rewardClaimed: !claim,
+    reward: beat.done.kind === 'claim' ? formatQuestReward({ kind: 'coins', amount: beat.done.coins }) : null,
+    category: 'main', categoryLabel: 'First Steps', tier: 1,
+    mapAreaKey: null, locationLabel: null, guide: beat.guide,
   };
 }
 
 export function activeQuest(state: GameState): QuestView | null {
+  // The opening tutorial leads everything while it runs.
+  const tutorial = tutorialQuestView(state);
+  if (tutorial) return tutorial;
   // The first return to the ruins leads, ahead of every resident chapter.
   const arrival = ruinsArrivalStep(state);
   if (arrival) return questViews(state).find((quest) => quest.id === `ruins-arrival-${arrival.id}`) ?? null;
@@ -183,6 +211,7 @@ export function questRewardXp(reward: NonNullable<QuestDefinition['reward']>): n
 
 /** Optional rewards are explicit and idempotent. */
 export function claimQuestReward(state: GameState, questId: QuestId): boolean {
+  if (questId.startsWith(TUTORIAL_QUEST_PREFIX)) return claimTutorialReward(state, questId);
   const definition: QuestDefinition | undefined = questById.get(questId);
   if (!definition?.reward || !state.completedQuestIds.includes(questId) || state.claimedQuestRewardIds.includes(questId)) return false;
   if (definition.reward.kind === 'coins') {

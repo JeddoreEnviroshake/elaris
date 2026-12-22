@@ -31,7 +31,7 @@ test('Admin exposes raid timing, wave size, and exposure tuning', async ({ page 
   await openAdmin(page, 'Balance', 'Danger & raids');
 
   // Every danger element carries its own length, and each one has to be reachable.
-  await expectWholeNumber(page.getByLabel('Poison Fog phase (seconds)'));
+  await expectWholeNumber(page.getByLabel('Whiteout phase (seconds)'));
   const raidNight = await expectWholeNumber(page.getByLabel('Night Raid phase (seconds)'));
   const delay = await expectWholeNumber(page.getByLabel('Hollow spawn delay (seconds)'));
   // The warning window has to fit inside the raid night, or no wave ever lands.

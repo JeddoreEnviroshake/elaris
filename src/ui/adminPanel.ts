@@ -9,7 +9,7 @@ import { CORE_MODIFIERS, modifierSummary, type CoreModifierId } from '../content
 import { EQUIPMENT_BONUS_LIMIT } from '../simulation/admin';
 import {
   AREA_THEME_IDS,
-  BAG_ITEM_IDS, BAG_ITEM_LABELS, BAG_WEIGHT_SCALE, RESOURCE_NODE_KINDS, STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, TICKS_PER_SECOND,
+  BAG_ITEM_IDS, BAG_ITEM_LABELS, BAG_WEIGHT_SCALE, RAIDER_TARGET_PRIORITIES, RESOURCE_NODE_KINDS, STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, TICKS_PER_SECOND,
   type StrikeTarget,
   TOOL_DEFINITIONS, TOOL_TIER_RANK, VARIANT_TOOL_GRADES, WALL_MATERIAL_IDS,
   variantToolGrade, type ToolDefinition,
@@ -26,7 +26,7 @@ import {
 } from '../simulation/characterProgression';
 import { applyGameBalance, applyLocalAdminUpdate, createAdminDraft, validateGameBalance, type AdminDraft } from '../simulation/admin';
 import { scaleByLevel } from '../simulation/enemyLevels';
-import type { Facing, GameBalanceState, GameState, GatherableResourceId, RaidTargetPriority } from '../simulation/state';
+import type { Facing, GameBalanceState, GameState, GatherableResourceId, RaidTargetPriority, RaiderTargetPriority } from '../simulation/state';
 import { startDangerPhaseNow, survivalSchedule } from '../simulation/survivalCycle';
 import {
   CAMERA_TENTHS_PER_DEGREE, ELARIS_CAMERA_DEFAULT_TENTHS, ELARIS_CAMERA_PITCH_RANGE, ELARIS_CAMERA_YAW_RANGE,
@@ -53,6 +53,8 @@ export interface AdminSystemControls {
   getOfflineReady?: () => boolean;
   /** Open the About/Diagnostics panel (build id, live metrics, save actions). */
   openDiagnostics?: () => void;
+  /** The on-screen frame-time strip for checking stutter on a phone. */
+  frameGraph?: { isOn: () => boolean; toggle: () => boolean };
   /** Wipe the save and restart the world from a fresh character. */
   resetGame?: () => void | Promise<void>;
   /** Save and close the current local session. */
@@ -73,7 +75,7 @@ type AdminView = 'give' | 'local' | 'global';
 
 const VIEW_LABELS: Readonly<Record<AdminView, string>> = { give: 'Give', local: 'Character', global: 'Balance' };
 
-type BalanceCategoryId = 'stats' | 'spells' | 'tools' | 'gear' | 'creatures' | 'danger' | 'world' | 'blueprints' | 'camera';
+type BalanceCategoryId = 'stats' | 'spells' | 'tools' | 'gear' | 'creatures' | 'hollow' | 'danger' | 'world' | 'blueprints' | 'camera';
 
 /** The Balance tab's sidebar, in the order it lists them. */
 const BALANCE_CATEGORIES: readonly { id: BalanceCategoryId; label: string }[] = [
@@ -82,6 +84,7 @@ const BALANCE_CATEGORIES: readonly { id: BalanceCategoryId; label: string }[] = 
   { id: 'tools', label: 'Tools & combat' },
   { id: 'gear', label: 'Gear' },
   { id: 'creatures', label: 'Creatures' },
+  { id: 'hollow', label: 'The Hollow' },
   { id: 'danger', label: 'Danger & raids' },
   { id: 'world', label: 'World' },
   { id: 'blueprints', label: 'Blueprint finds' },
@@ -93,7 +96,7 @@ const BALANCE_KEY_CATEGORY: Readonly<Record<keyof GameBalanceState, BalanceCateg
   characterDefaults: 'stats', attributeGains: 'stats', levelUp: 'stats', bagWeight: 'stats',
   camera: 'camera', hands: 'tools', tools: 'tools', lightning: 'spells', spells: 'spells', modifiers: 'spells',
   masterworks: 'spells', wands: 'spells', spellLevels: 'spells', glyphs: 'spells', equipment: 'gear',
-  objects: 'world', world: 'world', outlands: 'world', raiders: 'danger', raid: 'danger', storm: 'danger',
+  objects: 'world', world: 'world', outlands: 'world', raiders: 'hollow', raid: 'danger', storm: 'danger',
   defense: 'danger', structures: 'danger', creatures: 'creatures', blueprints: 'blueprints',
 };
 
@@ -383,6 +386,21 @@ export class AdminPanel {
       diagnostics.style.background = 'rgba(30,48,37,0.94)';
       this.systemBar.appendChild(diagnostics);
     }
+    if (this.system.frameGraph) {
+      const control = this.system.frameGraph;
+      const label = (on: boolean) => `Frame graph: ${on ? 'on' : 'off'}`;
+      const button = uiButton(label(control.isOn()), () => {
+        const on = control.toggle();
+        button.textContent = label(on);
+        button.setAttribute('aria-pressed', String(on));
+      });
+      button.dataset.frameGraphToggle = '';
+      button.setAttribute('aria-pressed', String(control.isOn()));
+      button.title = 'Show frame times, spikes and whether the CPU or GPU limits the frame';
+      button.style.minHeight = '42px';
+      button.style.background = 'rgba(30,48,37,0.94)';
+      this.systemBar.appendChild(button);
+    }
     this.syncSystemBar();
   }
 
@@ -397,7 +415,7 @@ export class AdminPanel {
       const timer = survivalSchedule(this.state);
       const running = timer.phase === 'danger';
       const label = this.raidButton.querySelector('strong') ?? this.raidButton;
-      label.textContent = timer.openingPhase !== null ? 'Finish Fog Lesson First' : running ? 'Raid Running' : 'Start Raid Now';
+      label.textContent = timer.openingPhase !== null ? 'Finish Whiteout Lesson First' : running ? 'Raid Running' : 'Start Raid Now';
       this.raidButton.disabled = running || timer.openingPhase !== null;
       this.raidButton.style.background = running ? 'rgba(30,48,37,0.94)' : '#8a3a2a';
     }
@@ -1038,6 +1056,7 @@ export class AdminPanel {
       tools: () => this.renderToolValues(),
       gear: () => this.renderEquipmentValues(),
       creatures: () => this.renderCreatureValues(),
+      hollow: () => this.renderHollowValues(),
       danger: () => this.renderRaidValues(),
       world: () => this.renderWorldCategory(),
       blueprints: () => this.renderBlueprintValues(),
@@ -1433,7 +1452,7 @@ export class AdminPanel {
       this.numberField('Flame Nova charges', wands.novaCharges, v => { wands.novaCharges = v; }, 1, MAX_WAND_CHARGES),
       this.numberField('Meteor charges', wands.meteorCharges, v => { wands.meteorCharges = v; }, 1, MAX_WAND_CHARGES),
       this.scaledField('Strongbox chance (%)', wands.strongboxBps, 100, v => { wands.strongboxBps = v; }, 0),
-      this.scaledField('Storm cache chance (%)', wands.stormCacheBps, 100, v => { wands.stormCacheBps = v; }, 0),
+      this.scaledField('Glitter drift chance (%)', wands.stormCacheBps, 100, v => { wands.stormCacheBps = v; }, 0),
       this.numberField('Raiders per wand (about; 0 = never)', wands.raiderTarget, v => { wands.raiderTarget = v; }, 0),
       this.numberField('Arcane Dust for a broken wand', wands.dust, v => { wands.dust = v; }, 0),
     ));
@@ -1658,7 +1677,7 @@ export class AdminPanel {
     const rarityHelp = div({ margin: '0 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
     rarityHelp.textContent = 'Odds a node find comes out Rare rather than Common, in basis points where 100 is 1%. '
       + 'Gathering never produces better than Rare however these are set — Epic comes from the Hollow and creatures, '
-      + 'Legendary only from arcane storm caches. Poison fog multiplies the region value up to the maximum.';
+      + 'Legendary only from glitter drifts. The Whiteout multiplies the region value up to the maximum.';
     this.sink.appendChild(rarityHelp);
     const rarity = this.grid();
     const fogged = div({ margin: '8px 0 0', opacity: '0.72', fontSize: '12px', lineHeight: '1.45' });
@@ -1704,13 +1723,13 @@ export class AdminPanel {
       this.numberField('Hollow · Common weight', raiderWeights.common, (v) => { raiderWeights.common = v; }, 0),
       this.numberField('Hollow · Rare weight', raiderWeights.rare, (v) => { raiderWeights.rare = v; }, 0),
       this.numberField('Hollow · Epic weight', raiderWeights.epic, (v) => { raiderWeights.epic = v; }, 0),
-      this.numberField('Arcane cache · Rare weight', cacheWeights.rare, (v) => { cacheWeights.rare = v; }, 0),
-      this.numberField('Arcane cache · Epic weight', cacheWeights.epic, (v) => { cacheWeights.epic = v; }, 0),
-      this.numberField('Arcane cache · Legendary weight', cacheWeights.legendary, (v) => { cacheWeights.legendary = v; }, 0),
+      this.numberField('Glitter drift · Rare weight', cacheWeights.rare, (v) => { cacheWeights.rare = v; }, 0),
+      this.numberField('Glitter drift · Epic weight', cacheWeights.epic, (v) => { cacheWeights.epic = v; }, 0),
+      this.numberField('Glitter drift · Legendary weight', cacheWeights.legendary, (v) => { cacheWeights.legendary = v; }, 0),
     );
     this.sink.appendChild(weights);
 
-    this.sink.appendChild(this.subheading('Arcane storm caches'));
+    this.sink.appendChild(this.subheading('Glitter drifts (the Shake)'));
     const cacheHelp = div({ margin: '0 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
     cacheHelp.textContent = `Caches are scattered where the player is standing when a ${DANGER_THREAT_NAMES.storm} `
       + 'begins and swept away when it ends, opened or not. They are the only routine source of a Legendary blueprint, '
@@ -1749,6 +1768,37 @@ export class AdminPanel {
       this.numberField('Danger bonus loot rolls', outlands.dangerBonusRolls, (v) => { outlands.dangerBonusRolls = v; }, 0),
     );
     this.sink.appendChild(grid);
+
+    // Hollow Heat, Warden Vaults and the Recall Flare (heat-and-vaults-plan.md).
+    this.sink.append(this.heading('Hollow Heat'));
+    const heatHelp = div({ margin: '0 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
+    heatHelp.textContent = 'Each area holds 0–100 heat. 25 Stirred, 50 Hunted, 75 a Lieutenant hunts the player. '
+      + 'Each tier adds a guard level and a roamer; from Hunted, extra loot picks. Heat cools one point per N ticks.';
+    this.sink.appendChild(heatHelp);
+    const heatGrid = this.grid();
+    heatGrid.append(
+      this.numberField('Heat per crate', outlands.heatPerCrate, (v) => { outlands.heatPerCrate = v; }, 0, 100),
+      this.numberField('Heat per strongbox', outlands.heatPerStrongbox, (v) => { outlands.heatPerStrongbox = v; }, 0, 100),
+      this.numberField('Heat per vault door', outlands.heatPerVaultDoor, (v) => { outlands.heatPerVaultDoor = v; }, 0, 100),
+      this.numberField('Heat per guard kill', outlands.heatPerGuardKill, (v) => { outlands.heatPerGuardKill = v; }, 0, 100),
+      this.numberField('Heat per roamer kill', outlands.heatPerRoamerKill, (v) => { outlands.heatPerRoamerKill = v; }, 0, 100),
+      this.numberField('Heat per Recall Flare', outlands.heatPerRecall, (v) => { outlands.heatPerRecall = v; }, 0, 100),
+      this.numberField('Cooling (ticks per point)', outlands.heatDecayTicksPerPoint, (v) => { outlands.heatDecayTicksPerPoint = v; }, 1),
+      this.numberField('Lieutenant kill cools by', outlands.heatLieutenantCooling, (v) => { outlands.heatLieutenantCooling = v; }, 0, 100),
+    );
+    this.sink.appendChild(heatGrid);
+
+    this.sink.append(this.heading('Warden Vaults and Recall Flare'));
+    const vaultGrid = this.grid();
+    vaultGrid.append(
+      this.numberField('Vault guards', outlands.vaultGuards, (v) => { outlands.vaultGuards = v; }, 0, 6),
+      this.numberField('Vault door ticks', outlands.vaultDoorSearchTicks, (v) => { outlands.vaultDoorSearchTicks = v; }, 1),
+      this.numberField('Strongboxes per Vault Key', outlands.strongboxesPerVaultKey, (v) => { outlands.strongboxesPerVaultKey = v; }, 0),
+      this.numberField('Recall channel ticks', outlands.recallChannelTicks, (v) => { outlands.recallChannelTicks = v; }, 1),
+      this.numberField('Recall radius (tiles)', outlands.recallRadiusTiles, (v) => { outlands.recallRadiusTiles = v; }, 1),
+      this.numberField('Recall alert (tiles)', outlands.recallAlertTiles, (v) => { outlands.recallAlertTiles = v; }, 0),
+    );
+    this.sink.appendChild(vaultGrid);
   }
 
   /**
@@ -1799,7 +1849,7 @@ export class AdminPanel {
       this.numberField('Hollow in the first wave', raid.waveBaseSize, (v) => { raid.waveBaseSize = v; }, 1),
       this.numberField('Maximum regular Hollow per wave', raid.waveMaxSize, (v) => { raid.waveMaxSize = v; }, 1),
       this.numberField('Extra Hollow per cycle (tenths)', raid.waveGrowthTenths, (v) => { raid.waveGrowthTenths = v; }, 0),
-      this.numberField('Extra per Homestead Rating (tenths)', raid.waveRatingTenths, (v) => { raid.waveRatingTenths = v; }, 0),
+      this.numberField('Extra per √Homestead Rating (tenths)', raid.waveRatingTenths, (v) => { raid.waveRatingTenths = v; }, 0),
       this.selectField('Target priority', raid.targetPriority, ['purifier-last', 'purifier-first', 'nearest', 'player-first'], (v) => {
         raid.targetPriority = v as RaidTargetPriority;
       }),
@@ -1807,48 +1857,6 @@ export class AdminPanel {
     this.sink.appendChild(wave);
 
     this.renderArcaneStormValues();
-
-    this.sink.append(this.heading('The Hollow'));
-    for (const definition of RAIDER_DEFINITIONS) {
-      const editable = this.draft.gameBalance.raiders[definition.kindId];
-      const details = this.details(definition.displayName, `${editable.maxHp} HP · ${editable.damage} damage`);
-      const body = details.querySelector('[data-body]')!;
-      const note = div({ marginTop: '8px', fontSize: '12px', opacity: '0.72', lineHeight: '1.45' });
-      // The level 2 row is the sanity read: the multiplier is entered in basis
-      // points, and seeing what a single level actually buys is faster than
-      // doing the arithmetic to find out that 250 was a typo for 2500.
-      const refresh = (): void => {
-        const bps = editable.levelMultiplierBps;
-        const windup = editable.windupTicks ?? definition.windupTicks ?? 0;
-        note.textContent = `Hits about every ${(editable.attackCooldownTicks / TICKS_PER_SECOND).toFixed(1)}s`
-          + (windup > 0 ? ` · winds up for ${(windup / TICKS_PER_SECOND).toFixed(2)}s` : ' · hits without warning')
-          + ` · ${Math.floor(editable.damage * editable.wallDamagePercent / 100)} damage against walls`
-          + ` · worth ${raiderBounty(editable)} coins`
-          + ` · chases from ${(editable.aggroRangePx / TILE_SIZE).toFixed(1)} tiles`
-          + ` · level 2: ${scaleByLevel(editable.maxHp, 2, bps)} HP`
-          + `, ${scaleByLevel(editable.playerDamage, 2, bps)} damage to you`
-          + `, ${raiderBounty({ maxHp: scaleByLevel(editable.maxHp, 2, bps) })} coins`;
-      };
-      const values = this.grid();
-      values.append(
-        this.numberField('Max HP', editable.maxHp, (v) => { editable.maxHp = v; refresh(); }, 1),
-        this.numberField('Speed (px/tick)', editable.speedPxPerTick, (v) => { editable.speedPxPerTick = v; }, 1),
-        this.numberField('Damage per hit', editable.damage, (v) => { editable.damage = v; refresh(); }, 0),
-        this.numberField('Damage to you', editable.playerDamage, (v) => { editable.playerDamage = v; refresh(); }, 0),
-        this.numberField('Attack cooldown (ticks)', editable.attackCooldownTicks, (v) => { editable.attackCooldownTicks = v; refresh(); }, 1),
-        // Shown with the shipped value when an older save has none stored.
-        this.numberField('Wind-up before a hit (ticks, 0 = instant)', editable.windupTicks ?? definition.windupTicks ?? 0, (v) => { editable.windupTicks = v; refresh(); }, 0),
-        this.numberField('Open after a dodge (ticks)', editable.openTicks ?? definition.openTicks ?? 0, (v) => { editable.openTicks = v; refresh(); }, 0),
-        this.numberField('Wall damage (%)', editable.wallDamagePercent, (v) => { editable.wallDamagePercent = v; refresh(); }, 0),
-        this.numberField('First raid it appears', editable.unlockCycle, (v) => { editable.unlockCycle = v; }, 0),
-        this.numberField('Aggro range (px, 0 = never)', editable.aggroRangePx, (v) => { editable.aggroRangePx = v; refresh(); }, 0),
-        this.numberField('Level Multiplier (bps)', editable.levelMultiplierBps, (v) => { editable.levelMultiplierBps = v; refresh(); }, 0),
-      );
-      body.appendChild(values);
-      refresh();
-      body.appendChild(note);
-      this.sink.appendChild(details);
-    }
 
     this.sink.append(this.heading('Defences'));
     const defense = this.draft.gameBalance.defense;
@@ -1882,6 +1890,63 @@ export class AdminPanel {
       }, 1));
     }
     this.sink.appendChild(structureValues);
+  }
+
+  /** Every Hollow kind's fighting stats, on a page of its own so it is easy to find. */
+  private renderHollowValues(): void {
+    this.sink.append(this.heading('The Hollow'));
+    const hollowHelp = div({ margin: '0 0 10px', opacity: '0.76', fontSize: '12px', lineHeight: '1.45' });
+    hollowHelp.textContent = 'Fighting stats for each Hollow kind. Speed takes decimals: 1 is one pixel a tick, '
+      + '0.5 is half that, down to 0.1. Targets first: Facilities is the usual raid; Player always hunts you; '
+      + 'a part kind breaks the nearest one of those, then moves on to facilities. Raid timing and wave sizes are under Danger & raids.';
+    this.sink.appendChild(hollowHelp);
+    for (const definition of RAIDER_DEFINITIONS) {
+      const editable = this.draft.gameBalance.raiders[definition.kindId];
+      const details = this.details(definition.displayName, `${editable.maxHp} HP · ${editable.damage} damage`);
+      const body = details.querySelector('[data-body]')!;
+      const note = div({ marginTop: '8px', fontSize: '12px', opacity: '0.72', lineHeight: '1.45' });
+      // The level 2 row is the sanity read: the multiplier is entered in basis
+      // points, and seeing what a single level actually buys is faster than
+      // doing the arithmetic to find out that 250 was a typo for 2500.
+      const refresh = (): void => {
+        const bps = editable.levelMultiplierBps;
+        const windup = editable.windupTicks ?? definition.windupTicks ?? 0;
+        const tiles = (editable.speedTenthsPerTick ?? editable.speedPxPerTick * 10) / 10 * TICKS_PER_SECOND / TILE_SIZE;
+        note.textContent = `Walks ${tiles.toFixed(1)} tiles/s · hits about every ${(editable.attackCooldownTicks / TICKS_PER_SECOND).toFixed(1)}s`
+          + (windup > 0 ? ` · winds up for ${(windup / TICKS_PER_SECOND).toFixed(2)}s` : ' · hits without warning')
+          + ` · ${Math.floor(editable.damage * editable.wallDamagePercent / 100)} damage against walls`
+          + ` · worth ${raiderBounty(editable)} coins`
+          + ` · chases from ${(editable.aggroRangePx / TILE_SIZE).toFixed(1)} tiles`
+          + ` · level 2: ${scaleByLevel(editable.maxHp, 2, bps)} HP`
+          + `, ${scaleByLevel(editable.playerDamage, 2, bps)} damage to you`
+          + `, ${raiderBounty({ maxHp: scaleByLevel(editable.maxHp, 2, bps) })} coins`;
+      };
+      const wholeSpeed = editable.speedPxPerTick;
+      const values = this.grid();
+      values.append(
+        // Facilities is the shipped raid; a part kind walks to the nearest such part, then falls back to facilities.
+        this.selectField('Targets first', editable.targetPriority ?? 'facilities', RAIDER_TARGET_PRIORITIES,
+          (v) => { editable.targetPriority = v as RaiderTargetPriority; }),
+        this.numberField('Max HP', editable.maxHp, (v) => { editable.maxHp = v; refresh(); }, 1),
+        // Tenths override the whole-pixel speed; read it last so the field tracks it.
+        this.scaledField('Speed (px/tick)', editable.speedTenthsPerTick ?? wholeSpeed * 10, 10, (v) => { editable.speedTenthsPerTick = v; refresh(); }, 0.1, wholeSpeed * 10),
+        this.numberField('Damage per hit', editable.damage, (v) => { editable.damage = v; refresh(); }, 0),
+        this.numberField('Damage to you', editable.playerDamage, (v) => { editable.playerDamage = v; refresh(); }, 0),
+        this.numberField('Attack cooldown (ticks)', editable.attackCooldownTicks, (v) => { editable.attackCooldownTicks = v; refresh(); }, 1),
+        // Shown with the shipped value when an older save has none stored.
+        this.numberField('Wind-up before a hit (ticks, 0 = instant)', editable.windupTicks ?? definition.windupTicks ?? 0, (v) => { editable.windupTicks = v; refresh(); }, 0),
+        this.numberField('Open after a dodge (ticks)', editable.openTicks ?? definition.openTicks ?? 0, (v) => { editable.openTicks = v; refresh(); }, 0),
+        this.numberField('Wall damage (%)', editable.wallDamagePercent, (v) => { editable.wallDamagePercent = v; refresh(); }, 0),
+        this.numberField('First raid it appears', editable.unlockCycle, (v) => { editable.unlockCycle = v; }, 0),
+        this.numberField('Aggro range (px, 0 = never)', editable.aggroRangePx, (v) => { editable.aggroRangePx = v; refresh(); }, 0),
+        this.numberField('Level Multiplier (bps)', editable.levelMultiplierBps, (v) => { editable.levelMultiplierBps = v; refresh(); }, 0),
+      );
+      body.appendChild(values);
+      refresh();
+      body.appendChild(note);
+      this.sink.appendChild(details);
+    }
+
   }
 
   /**
@@ -2253,10 +2318,10 @@ export class AdminPanel {
    * number the player is promised — 0.25 health a second — while what is staged
    * stays the whole number the save has to hold.
    */
-  private scaledField(label: string, stored: number, scale: number, set: (value: number) => void, min = 0): HTMLElement {
+  private scaledField(label: string, stored: number, scale: number, set: (value: number) => void, min = 0, unset?: number): HTMLElement {
     return this.numberField(label, stored / scale, (value) => {
       set(Math.round(value * scale));
-    }, min, 9_999_999, 1 / scale, scale);
+    }, min, 9_999_999, 1 / scale, scale, unset);
   }
 
   /**
@@ -2274,7 +2339,8 @@ export class AdminPanel {
     return box;
   }
 
-  private numberField(label: string, value: number, set: (value: number) => void, min: number, max = 999_999_999, step = 1, scale = 1): HTMLDivElement {
+  /** `unset` is what an absent stored value means, so the change line reads "1 → 0.3", not "— → 0.3". */
+  private numberField(label: string, value: number, set: (value: number) => void, min: number, max = 999_999_999, step = 1, scale = 1, unset?: number): HTMLDivElement {
     const path = this.consumeRead();
     const input = document.createElement('input');
     input.type = 'number'; input.step = String(step); input.min = String(min); input.max = String(max); input.value = String(value);
@@ -2284,7 +2350,10 @@ export class AdminPanel {
       set(Number(input.value));
       this.refreshChanges();
     });
-    return this.fieldBox(label, input, path, (stored) => stored === undefined ? '—' : String(Number(stored) / scale));
+    return this.fieldBox(label, input, path, (stored) => {
+      const shown = stored ?? unset;
+      return shown === undefined ? '—' : String(Number(shown) / scale);
+    });
   }
 
   private selectField(label: string, value: string, options: readonly string[], set: (value: string) => void): HTMLDivElement {

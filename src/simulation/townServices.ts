@@ -1,4 +1,4 @@
-import { BAG_ITEM_LABELS, TICKS_PER_SECOND, gameToolDefinition, variantToolGrade, type ToolDefinition } from '../config/balance';
+import { BAG_ITEM_LABELS, BERRY_HEAL_BPS, TICKS_PER_SECOND, gameToolDefinition, variantToolGrade, type ToolDefinition } from '../config/balance';
 import { BOND_LEVEL_XP, creatureBondLevel } from '../content/companionAbilities';
 import { CORNERSTONE_REWARDS } from '../content/civicBuild';
 import { SELL_PRICES } from '../content/economy';
@@ -76,7 +76,7 @@ export function buyTownStock(state: GameState, service: NpcService, resource: Re
 /* -------------------------------------------------------------- potions -- */
 
 export function potionBlockedReason(state: GameState, potion: PotionId): string | null {
-  if (state.pendingRespawn) return 'Not right now';
+  if (state.pendingRespawn) return 'Respawn first';
   if (state.inventory[potion] <= 0) return `No ${TOWN_SUPPLY_DEFINITIONS[potion].label} left`;
   const wait = state.townServices.potionReadyTick - state.tick;
   if (wait > 0) return `Potions ready in ${Math.ceil(wait / TICKS_PER_SECOND)} s`;
@@ -101,6 +101,22 @@ export function drinkPotion(state: GameState, potion: PotionId): CommandResult {
   reconcileResourceStacks(state, potion);
   state.townServices.potionReadyTick = state.tick + POTION_COOLDOWN_SECONDS * TICKS_PER_SECOND;
   return { ok: true, message: `${TOWN_SUPPLY_DEFINITIONS[potion].label}: +${restored} ${vital === 'health' ? 'HP' : vital === 'stamina' ? 'SP' : 'MP'}` };
+}
+
+/** Eat a berry for a share of max HP. It shares the potions' cooldown, so the two cannot be stacked. */
+export function eatBerry(state: GameState): CommandResult {
+  if (state.pendingRespawn) return { ok: false, message: 'Respawn first' };
+  if (state.inventory.berry <= 0) return { ok: false, message: 'No Berries left' };
+  const player = state.player;
+  if (player.hp >= player.maxHp) return { ok: false, message: 'No creature close enough to feed, and your health is full' };
+  const wait = state.townServices.potionReadyTick - state.tick;
+  if (wait > 0) return { ok: false, message: `You can eat again in ${Math.ceil(wait / TICKS_PER_SECOND)} s` };
+  const before = player.hp;
+  player.hp = Math.min(player.maxHp, before + Math.max(1, Math.floor(player.maxHp * BERRY_HEAL_BPS / 10_000)));
+  state.inventory.berry -= 1;
+  reconcileResourceStacks(state, 'berry');
+  state.townServices.potionReadyTick = state.tick + POTION_COOLDOWN_SECONDS * TICKS_PER_SECOND;
+  return { ok: true, message: `Berry: +${player.hp - before} HP` };
 }
 
 /* --------------------------------------------------------- Mara's tools -- */

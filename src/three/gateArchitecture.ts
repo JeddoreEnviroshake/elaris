@@ -25,7 +25,12 @@ function dressedBlock(size: Point) {
 }
 
 /** Private masonry and roof details, all attached to the existing gate frame. */
-export function carveGate(gate: THREE.Group, trim: Sculpt) {
+export function carveGate(gate: THREE.Group, trim: Sculpt): void {
+  for (const _ of carveGateSteps(gate, trim)) { /* run to the end */ }
+}
+
+/** `carveGate`, yielding between courses so the town can build ahead in frame slices. */
+export function* carveGateSteps(gate: THREE.Group, trim: Sculpt): Generator<void, void> {
   const stone = new Sculpt('compact'), roof = new Sculpt('compact');
   const block = (at: Point, size: Point, colour: number, angle = 0) =>
     stone.add(dressedBlock(size), colour, at, [1,1,1], [0,0,angle]);
@@ -57,7 +62,9 @@ export function carveGate(gate: THREE.Group, trim: Sculpt) {
 
     // Overlapping slate courses over the original copper flashing. The
     // exposed lips and staggered ends break up the perfectly straight eaves.
+    yield;
     for (let row=0;row<12;row++) {
+      if (row % 4 === 3) yield;
       const offset=.13+row*.26;
       const count=row%2 ? 6 : 5;
       for (let col=0;col<count;col++) {
@@ -81,6 +88,7 @@ export function carveGate(gate: THREE.Group, trim: Sculpt) {
     }
     trim.add(new THREE.BoxGeometry(1.425,.044,.059),brass,[side*.703,2.91,.34]);
     trim.add(new THREE.BoxGeometry(.05,.67,.057),brass,[side*1.368,3.23,.34]);
+    yield;
   }
   // The old flat crest sits behind a cast medallion and raised veins.
   trim.add(new THREE.CylinderGeometry(.343,.343,.066,36),0x23443c,[0,4.01,.554],[1,1,1],[Math.PI/2,0,0]);
@@ -90,6 +98,7 @@ export function carveGate(gate: THREE.Group, trim: Sculpt) {
   for (let i=0;i<5;i++) {
     roof.add(new THREE.CylinderGeometry(.108,.124,.306,10),0x678078,[0,4.745,(i-2)*.295],[1,1,1],[Math.PI/2,0,0]);
   }
+  yield;
   const piers=gate.getObjectByName('gate.weathered-masonry') as THREE.Mesh;
   piers.geometry.dispose();
   piers.geometry=stone.finishGeometry();

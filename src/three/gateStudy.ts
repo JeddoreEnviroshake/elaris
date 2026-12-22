@@ -4,8 +4,8 @@ import { artNoise } from './visualNoise';
 import { ELARIS_WEST_ENTRANCE } from '../content/townDefences';
 
 import { weather } from './gateSurfaces';
-import { carveGate } from './gateArchitecture';
-import { plantBanks } from './gatePlanting';
+import { carveGateSteps } from './gateArchitecture';
+import { plantBanksSteps } from './gatePlanting';
 
 // Only the development benchmark can opt back into the original entrance.
 export const gateStudy = () => !import.meta.env.DEV || typeof window === 'undefined'
@@ -48,7 +48,12 @@ export function buildOakDeck(root: THREE.Group, tiles: readonly {x:number;z:numb
   }
 }
 
-export function dressGateway(root: THREE.Group) {
+export function dressGateway(root: THREE.Group): void {
+  for (const _ of dressGatewaySteps(root)) { /* run to the end */ }
+}
+
+/** `dressGateway`, yielding between pieces: it is ~115 ms of sculpting at phone speed, built ahead in frame slices. */
+export function* dressGatewaySteps(root: THREE.Group): Generator<void, void> {
   const gate=root.getObjectByName('entrance.warden-gate') as THREE.Group;
   const wood=gate.getObjectByName('gate.carved-timber') as THREE.Mesh;
   weather(wood,'oak');
@@ -58,6 +63,7 @@ export function dressGateway(root: THREE.Group) {
   const trim=new Sculpt('compact');
   const bar=(p:Point,s:Point,color:number,angle=0)=>trim.add(new THREE.BoxGeometry(...s),color,p,[1,1,1],[0,0,angle]);
   for(const side of [-1,1]) {
+    yield;
     const x=side*2.3;
     for (const dy of [-.22,.22]) {
       trim.add(new THREE.IcosahedronGeometry(.032),0xefcc88,[side*1.23,3.23+dy,.343]);
@@ -80,7 +86,9 @@ export function dressGateway(root: THREE.Group) {
   }
   // Paired rows of dark fasteners along the bridge stringers.
   const centres: number[]=root.getObjectByName('study.oak-crossing')?.userData.boardCentres ?? [];
+  yield;
   for (const side of [-1,1]) for (const cx of centres) for (let row=0;row<5;row++) {
+    if (row === 0 && cx === centres[0]) yield;
     const z=gate.position.x-cx+(row-2)*.20;
     trim.add(new THREE.CylinderGeometry(.019,.022,.008,6),0x463b31,[side*1.79,.131,z]);
     if (row===2) {
@@ -89,8 +97,9 @@ export function dressGateway(root: THREE.Group) {
       trim.add(new THREE.CylinderGeometry(.08,.095,.056,4),0x956c43,[side*1.955,.559,z],[1,1,1],[0,Math.PI/4,0]);
     }
   }
-  carveGate(gate,trim);
-  plantBanks(trim);
+  yield* carveGateSteps(gate,trim);
+  yield* plantBanksSteps(trim);
+  yield;
   trim.finish(gate,'study.ironwork-and-ivy').castShadow=false;
 }
 

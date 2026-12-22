@@ -253,3 +253,21 @@ describe('Backtrack secrets: saves', () => {
     expect(() => migrateToCurrent(unmigrated)).toThrow(/temple part/);
   });
 });
+
+describe('temple treasure messages', () => {
+  it.each(Object.keys(SECRETS) as SecretTemple[])('marks the %s relic as treasure, so its message waits for the player', id => {
+    const state = veteran();
+    const temple = templeDefinition(id);
+    const [areaX, areaY] = temple.areaKey.split(',').map(Number);
+    enterWorldArea(state, areaX!, areaY!);
+    state.player.x = px(temple.door.tileX); state.player.y = px(temple.door.tileY + 1);
+    expect(enterTemple(state, id).ok).toBe(true);
+    const relic = temple.layout!.parts.find(part => part.id === SECRETS[id].relic)!;
+    state.player.x = px(relic.x); state.player.y = px(relic.y + 1);
+    const result = performTempleInteraction(state);
+    expect(result.ok, result.message).toBe(true);
+    expect(result.treasure).toEqual({ name: EQUIPMENT.find(item => item.id === SECRETS[id].equipment)!.name, place: temple.name });
+    // Only the find itself: pressing again is an ordinary line.
+    expect(performTempleInteraction(state).treasure).toBeUndefined();
+  });
+});

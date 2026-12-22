@@ -107,7 +107,7 @@ export function putAwayWand(state: GameState): CastResult {
 
 /** The wand rune and X: the next wand on the belt, then back to the player's own spells. */
 export function cycleWand(state: GameState): CastResult {
-  if (!state.wands.length) return { ok: false, message: 'No wands · look in strongboxes and storm caches, and on raiders' };
+  if (!state.wands.length) return { ok: false, message: 'No wands · look in strongboxes and glitter drifts, and on raiders' };
   const next = state.wands[state.wands.findIndex(wand => wand.id === state.drawnWandId) + 1];
   return next ? drawWand(state, next.id) : putAwayWand(state);
 }

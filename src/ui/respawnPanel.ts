@@ -348,8 +348,8 @@ function causeText(pending: PendingRespawnState): string {
       ? 'A wild creature defeated you'
       : pending.cause === 'npc' ? 'A resident defeated you while defending themself'
       : pending.cause === 'arcane-storm'
-        ? 'The Arcane Storm struck you down'
-        : 'The poison fog overcame you';
+        ? 'The Shake struck you down'
+        : 'The Whiteout overcame you';
   return `${cause} in ${pending.defeatedAreaName}.`;
 }
 

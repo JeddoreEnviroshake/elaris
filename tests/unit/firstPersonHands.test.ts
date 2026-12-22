@@ -128,6 +128,25 @@ describe('first-person hands and equipped tools', () => {
     }
   });
 
+  it.each([[1280,720],[390,844]])('lowers the held item between actions at %i by %i', (width,height) => {
+    const model = rig();
+    model.resize(width,height);
+    for (const tool of ['axe','pick','sickle','sword','staff','bow'] as const) {
+      const motion = tool === 'bow' ? 'ranged' : tool === 'sword' ? 'melee' : 'gather';
+      model.update(frame({tool}));
+      const idle = model.right.root.position.y;
+      const sample = (progress:number) => {
+        model.update(frame({tool,motion,progress}));
+        return model.right.root.position.y;
+      };
+      expect(sample(0)).toBeCloseTo(idle);
+      const lifting = sample(.08);
+      expect(lifting).toBeGreaterThan(idle);
+      expect(sample(.2)).toBeGreaterThan(lifting);
+      expect(sample(1)).toBeCloseTo(idle);
+    }
+  });
+
   it('gives each gathering tool its own follow-through and returns to the resting pose', () => {
     const model = rig();
     const paths = new Set<string>();
@@ -157,7 +176,8 @@ describe('first-person hands and equipped tools', () => {
         model.update({ ...idle, motion, progress, swingId });
         expect([model.left.root.visible, model.right.root.visible]).toEqual([left, !left]);
         const fist = left ? model.left : model.right;
-        expect(fist.grip.visible).toBe(true);
+        expect(fist.fist.visible).toBe(true);
+        expect(fist.grip.visible).toBe(false);
         if (progress === .47) expect(fist.root.position.z).toBeLessThan(-.9);
       }
       if (left) model.update(idle);
@@ -200,12 +220,18 @@ describe('first-person hands and equipped tools', () => {
       }
       return model.right.root.position.y;
     };
-    expect(sample('waiting')).toBeGreaterThan(rest[1]!);
-    expect(sample('bite')).toBeLessThan(rest[1]!);
+    const cast = sample('waiting');
+    const bite = sample('bite');
+    expect(cast).toBeGreaterThan(rest[1]!);
+    expect(bite).toBeLessThan(cast);
     const slack = sample('fight');
     const taut = sample('fight', 9000);
+    expect(bite).toBeLessThan(slack);
+    expect(slack).toBeGreaterThan(rest[1]!);
     expect(taut).toBeLessThan(slack);
     expect(sample('fight', 9000, true)).toBeGreaterThan(taut);
+    for (let i=0; i<60; i++) model.update(rod, still);
+    expect(model.right.root.position.y).toBeCloseTo(rest[1]!, 5);
     sample('fight', 9000, true, true);
     expect(pose(model.right.root)).toEqual(rest);
   });
@@ -271,14 +297,58 @@ describe('first-person hands and equipped tools', () => {
     expect(model.root.userData.tool).toBe('bow');
   });
 
-  it('keeps nails on exposed fingers and separates cloth, leather and plate finishes in both poses', () => {
+  it('keeps the bare palm, webs and digits on one closed surface on both arms', () => {
+    const model = rig();
+    for (const arm of [model.left, model.right]) for (const mesh of [arm.open, arm.grip, arm.fist]) {
+      const p = mesh.geometry.getAttribute('position');
+      const vertices = new Map<string, number>();
+      const edges = new Set<string>();
+      const ids = Array.from({length: p.count}, (_, i) => {
+        const key = [p.getX(i), p.getY(i), p.getZ(i)].join(',');
+        if (!vertices.has(key)) vertices.set(key, vertices.size);
+        return vertices.get(key)!;
+      });
+      // Each directed edge has exactly one opposite. A closed hand with
+      // no separate shells or tunnels also has Euler characteristic two.
+      for (let i = 0; i < ids.length; i += 3) for (let j = 0; j < 3; j++) {
+        edges.add(`${ids[i+j]},${ids[i+(j+1)%3]}`);
+      }
+      expect(edges.size).toBe(ids.length);
+      expect([...edges].every(edge => edges.has(edge.split(',').reverse().join(',')))).toBe(true);
+      expect(vertices.size - edges.size / 2 + ids.length / 3).toBe(2);
+    }
+  });
+
+  it('joins each nail boundary directly to the finger surface in all poses', () => {
+    const model = rig();
+    for (const arm of [model.left, model.right]) for (const mesh of [arm.open, arm.grip, arm.fist]) {
+      const p = mesh.geometry.getAttribute('position');
+      const finish = mesh.geometry.getAttribute('handFinish');
+      const point = (i: number) => [p.getX(i), p.getY(i), p.getZ(i)].join(',');
+      const edges = new Map<string, number[]>();
+      for (let i = 0; i < p.count; i += 3) {
+        if (finish.getX(i) < 2) continue;
+        for (let j = 0; j < 3; j++) {
+          const key = [point(i + j), point(i + (j + 1) % 3)].sort().join('|');
+          const ids = edges.get(key) ?? [];
+          ids.push(finish.getX(i));
+          edges.set(key, ids);
+        }
+      }
+      const nails = [...edges.values()].filter(ids => ids.includes(3));
+      expect(nails.some(ids => ids.includes(2))).toBe(true);
+      expect(nails.every(ids => ids.length === 2)).toBe(true);
+    }
+  });
+
+  it('keeps nails on exposed fingers and separates cloth, leather and plate finishes in all poses', () => {
     const model = rig();
     for (const [glovesId, expected] of [
       [undefined, [1,2,3]], ['iron-gauntlets', [0,4,5]], ['slagforged-gauntlets', [0,4,5]],
       ['cloth-gloves', [6]], ['salvager-gloves', [0]], ['spellwoven-wraps', [7]],
     ] as const) {
       model.update(frame(glovesId ? { glovesId } : {}));
-      for (const arm of [model.left, model.right]) for (const mesh of [arm.open,arm.grip]) {
+      for (const arm of [model.left, model.right]) for (const mesh of [arm.open,arm.grip,arm.fist]) {
         const finish = mesh.geometry.getAttribute('handFinish');
         expect([...new Set(finish.array)].sort()).toEqual(expected);
         expect(finish.count).toBe(mesh.geometry.getAttribute('position').count);
@@ -292,9 +362,9 @@ describe('first-person hands and equipped tools', () => {
     }
   });
 
-  it('changes both glove poses only on equipment changes and restores the original hands', () => {
+  it('changes all glove poses only on equipment changes and restores the original hands', () => {
     const model = rig();
-    const poses = [model.left.open, model.left.grip, model.right.open, model.right.grip];
+    const poses = [model.left.open, model.left.grip, model.left.fist, model.right.open, model.right.grip, model.right.fist];
     const counts = () => poses.map(mesh => mesh.geometry.getAttribute('position').count);
     const original = counts();
     const styles = new Set<number>();
@@ -302,10 +372,10 @@ describe('first-person hands and equipped tools', () => {
       const disposed = new Set<THREE.BufferGeometry>();
       for (const mesh of poses) mesh.geometry.addEventListener('dispose', e => disposed.add(e.target));
       model.update(frame({ glovesId }));
-      expect(disposed.size).toBe(4);
+      expect(disposed.size).toBe(6);
       const sizes = counts();
       expect(sizes.every((count, i) => count <= original[i]!)).toBe(true);
-      expect(sizes.slice(0, 2)).toEqual(sizes.slice(2));
+      expect(sizes.slice(0, 3)).toEqual(sizes.slice(3));
       styles.add(sizes[0]!);
       const geometries = poses.map(mesh => mesh.geometry);
       model.update(frame({ glovesId, motion: 'magic', progress: .4 }));

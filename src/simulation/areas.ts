@@ -219,6 +219,8 @@ function enterArea(state: GameState, x: number, y: number): boolean {
 function activateArea(state: GameState, area: AreaSnapshot, carriedRaiders: RaiderState[] = []): void {
   releaseOpeningProtection(state, area.key);
   const authored = describeArea(state.seed, area.x, area.y);
+  const defense = state.homesteadDefense?.active;
+  if (defense && area.key !== defense.area) defense.left = true;
   state.currentArea = activeAreaDescriptor({ ...area, ...authored });
   state.resourceNodes = area.resourceNodes;
   state.wildCreatures = area.wildCreatures;

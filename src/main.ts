@@ -1,3 +1,4 @@
+import { frameGraphOn, frameGraphWanted, setFrameGraph } from './ui/frameGraph';
 import Phaser from 'phaser';
 import { DEFAULT_WORLD_SEED } from './config/platform';
 import { globalBalanceService } from './platform/globalBalance';
@@ -6,6 +7,7 @@ import { initPwa, setBeforeReload } from './platform/updates';
 import { createInitialState } from './simulation/state';
 import { createPlayerState } from './simulation/state';
 import { createHollowRaidPlaytest } from './simulation/hollowRaidPlaytest';
+
 import { applyGameBalance } from './simulation/admin';
 import { recordHighestAreaTier } from './simulation/environmentProgress';
 import { WorldScene } from './scenes/WorldScene';
@@ -19,9 +21,20 @@ import { LocalWorlds, type LocalWorld } from './persistence/localWorlds';
 import { worldDatabaseName } from './persistence/IndexedDbSaveRepository';
 import { SessionMenu } from './ui/sessionMenu';
 import { startInputModality } from './ui/inputModality';
+import { createFrostmerePlaytest } from './simulation/frostmerePlaytest';
+
+const frostmereStart = import.meta.env.DEV && new URLSearchParams(location.search).get('frostmere');
 
 // Desktop key badges follow whichever input was used last.
 startInputModality();
+
+// A long press on a phone opens the browser's context menu (and selects text)
+// over hotbar slots and buttons; typing fields keep theirs for paste.
+document.addEventListener('contextmenu', (event) => {
+  const target = event.target;
+  if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  event.preventDefault();
+});
 
 /**
  * Menu-first boot. The local directory adopts the old save before listing
@@ -61,11 +74,15 @@ async function showMenu(): Promise<void> {
 }
 
 async function startWorld(world: LocalWorld | null, fresh = false): Promise<void> {
-  if (starting || activeController || document.documentElement.dataset.hollowRaidPlaytest) return;
+  const dataset = document.documentElement.dataset;
+  if (starting || activeController || dataset.hollowRaidPlaytest || dataset.frostmerePlaytest) return;
   let sessionGame: Phaser.Game | null = null;
   let playtestReady = false;
 
-  const state = world ? createInitialState(world.seed) : createHollowRaidPlaytest();
+  const preview = !world && frostmereStart;
+  const state = world ? createInitialState(world.seed) : preview
+    ? createFrostmerePlaytest(preview)
+    : createHollowRaidPlaytest();
   const controller = world ? new SaveController(state, {
     repository: { worldId: world.id },
     requireExistingSave: true,
@@ -150,7 +167,7 @@ async function startWorld(world: LocalWorld | null, fresh = false): Promise<void
     const systemControls = {
       quitToMenu,
       saveNow: async (): Promise<string> => {
-        if (!controller) return 'Practice raid';
+        if (!controller) return preview ? 'Frostmere practice' : 'Practice raid';
         if (!controller.repo.isWriter()) return 'Read-only';
         try {
           await controller.saveCritical();
@@ -166,6 +183,10 @@ async function startWorld(world: LocalWorld | null, fresh = false): Promise<void
       },
       getOfflineReady: () => chrome.isOfflineReady,
       openDiagnostics: () => chrome.openAbout(),
+      frameGraph: {
+        isOn: () => frameGraphOn(),
+        toggle: () => setFrameGraph(game, renderer3d, !frameGraphOn()),
+      },
       resetGame: async () => {
         if (controller) {
           await controller.reset();
@@ -260,7 +281,7 @@ async function startWorld(world: LocalWorld | null, fresh = false): Promise<void
       const lastSave = savePerformance?.last;
       const threePerformance = renderer3d.getSnapshot();
       return {
-        World: world?.name ?? 'Hollow raid playtest',
+        World: world?.name ?? (preview ? 'Frostmere practice' : 'Hollow raid playtest'),
         Viewport: `${Math.round(game.scale.gameSize.width)}×${Math.round(game.scale.gameSize.height)}`,
         Presentation: '3D',
         Renderer: 'Three.js WebGL',
@@ -367,9 +388,11 @@ async function startWorld(world: LocalWorld | null, fresh = false): Promise<void
       delete document.documentElement.dataset.worldDatabase;
       delete document.documentElement.dataset.worldId;
       if (!world) {
-        delete document.documentElement.dataset.hollowRaidPlaytest;
+        delete dataset.hollowRaidPlaytest;
+        delete dataset.frostmerePlaytest;
         const url = new URL(window.location.href);
         url.searchParams.delete('hollowRaid');
+        url.searchParams.delete('frostmere');
         window.history.replaceState(null, '', url);
       }
       await showMenu();
@@ -386,14 +409,16 @@ async function startWorld(world: LocalWorld | null, fresh = false): Promise<void
       g.__controller = controller;
       g.__renderer3d = renderer3d;
     }
-    await renderer3d.prepare();
+    await renderer3d.prepareFirstView();
+    if (frameGraphWanted()) setFrameGraph(game, renderer3d, true);
     if (world) {
       await worlds.markPlayed(world.id);
       document.documentElement.dataset.worldDatabase = worldDatabaseName('default', world.id);
       document.documentElement.dataset.worldId = world.id;
     } else {
-      document.documentElement.dataset.hollowRaidPlaytest = 'active';
-      chrome.flashSaved('Hollow raid practice · Take cover behind the wall on your left');
+      if (preview) dataset.frostmerePlaytest = 'active';
+      else dataset.hollowRaidPlaytest = 'active';
+      chrome.flashSaved(preview ? 'Frostmere · Levitation equipped · Practice only' : 'Hollow raid practice · Take cover behind the wall on your left');
       playtestReady = true;
     }
     menu.hide();
@@ -422,7 +447,7 @@ window.addEventListener('pagehide', (event: PageTransitionEvent) => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') void activeController?.flush();
 });
-if (new URLSearchParams(window.location.search).get('hollowRaid') === '1') {
+if (frostmereStart || new URLSearchParams(window.location.search).get('hollowRaid') === '1') {
   try { await startWorld(null); }
   catch (error) { menu.show([], error instanceof Error ? error.message : String(error)); }
 } else await showMenu();

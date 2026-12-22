@@ -31,6 +31,20 @@
         /* Block page scroll / pull-to-refresh / overscroll on the game surface. */
         overscroll-behavior: none;
         touch-action: none;
+        /* Press-and-hold on hotbar slots and buttons must never select text
+           or pop the iOS callout: it breaks immersion. Typing fields opt back in. */
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      input,
+      textarea,
+      select,
+      [contenteditable='true'] {
+        -webkit-user-select: text;
+        user-select: text;
+        -webkit-touch-callout: default;
       }
       #app {
         position: fixed;

@@ -1,5 +1,7 @@
 import type { GameState } from '../simulation/state';
 import { castingMagic } from '../simulation/magicStatus';
+import { survivalSchedule } from '../simulation/survivalCycle';
+import { templeTelegraphs } from '../simulation/temples';
 import { SPELL_CUES, type SfxCue } from './sfxCatalog';
 
 export type SoundSurface = 'grass' | 'wood' | 'stone';
@@ -44,6 +46,15 @@ export interface SoundFrame {
   /** Changes every time the player starts a swing, shot or cast. */
   readonly strikeId: number | null;
   readonly strikeKind: SoundStrikeKind | null;
+  /** The storm danger phase is running: in the snow globe, the Shake. */
+  readonly shaking?: boolean;
+  /**
+   * Temple boss and keeper telegraphs (temple-signs-plan.md Phase 2): a locked
+   * charge, a rising hammer or falling stone; a shining seal, glowing vein or
+   * open core. The rising edge sounds, in place of the old goal-panel callouts.
+   */
+  readonly templeDanger?: boolean;
+  readonly templeOpening?: boolean;
 }
 
 export interface SoundFrameContext {
@@ -85,7 +96,20 @@ export function soundFrameFrom(state: GameState, context: SoundFrameContext): So
     spell: castingMagic(state),
     strikeId: context.strike?.id ?? null,
     strikeKind: context.strike?.kind ?? null,
+    shaking: stormRunning(state),
+    ...telegraphFlags(state),
   };
+}
+
+function telegraphFlags(state: GameState): { templeDanger: boolean; templeOpening: boolean } {
+  if (!state.templeInstance) return { templeDanger: false, templeOpening: false };
+  const flags = templeTelegraphs(state);
+  return { templeDanger: flags.danger, templeOpening: flags.opening };
+}
+
+function stormRunning(state: GameState): boolean {
+  const schedule = survivalSchedule(state);
+  return schedule.phase === 'danger' && schedule.threat === 'storm';
 }
 
 /** Source pixels walked per footstep (a tile is 16): ~2 steps/s walking, ~3 sprinting. */
@@ -94,11 +118,22 @@ export const FOOTSTEP_STRIDE_PX = 48;
 const TELEPORT_PX = 64;
 /** Health drops smaller than this share of max are drains (fog, hunger), not hits. */
 const HURT_FRACTION = 0.03;
+/** A hit taking at least this share of max health gets the medium grunt. */
+export const HURT_MEDIUM_FRACTION = 0.08;
+/** A hit taking at least this share of max health gets the heavy grunt. */
+export const HURT_HEAVY_FRACTION = 0.2;
 
 /** Turns frame-to-frame changes into sound cues. Never plays on the first frame. */
+export interface StateSoundOptions {
+  /** Play the snow globe's Shake sounds (`?globe=1`). */
+  readonly globe?: boolean;
+}
+
 export class StateSoundWatcher {
   private previous: SoundFrame | null = null;
   private stride = 0;
+
+  constructor(private readonly options: StateSoundOptions = {}) {}
 
   observe(frame: SoundFrame): SfxCue[] {
     const before = this.previous;
@@ -113,6 +148,11 @@ export class StateSoundWatcher {
     if (frame.defeated && !before.defeated) {
       this.stride = 0;
       return ['defeat'];
+    }
+
+    if (this.options.globe) {
+      if (frame.shaking && !before.shaking) cues.push('globe-shake');
+      else if (!frame.shaking && before.shaking) cues.push('globe-settle');
     }
 
     const moved = Math.hypot(frame.x - before.x, frame.y - before.y);
@@ -131,7 +171,8 @@ export class StateSoundWatcher {
       const cast = frame.strikeKind === 'magic' && spellCue && (frame.mana < before.mana || frame.spell === 'levitation');
       cues.push(cast ? spellCue : `strike-${frame.strikeKind}`);
     }
-    if (frame.latestWindupTick > before.latestWindupTick) cues.push('enemy-windup');
+    if (frame.latestWindupTick > before.latestWindupTick || (frame.templeDanger && !before.templeDanger)) cues.push('enemy-windup');
+    if (frame.templeOpening && !before.templeOpening) cues.push('hollow-shard');
     if ((frame.latestShardId ?? 0) > (before.latestShardId ?? 0)) cues.push('hollow-shard');
     if (frame.latestOpenTick > before.latestOpenTick) cues.push('dodge');
     if (frame.latestStaggerTick > before.latestStaggerTick) cues.push('counter');
@@ -141,7 +182,10 @@ export class StateSoundWatcher {
     if (frame.gatheredFiber > before.gatheredFiber) cues.push('gather-fiber');
 
     const hurt = before.hp - frame.hp;
-    if (hurt > 0 && hurt >= Math.max(1, frame.maxHp * HURT_FRACTION)) cues.push('player-hurt');
+    if (hurt > 0 && hurt >= Math.max(1, frame.maxHp * HURT_FRACTION)) {
+      const share = hurt / Math.max(1, frame.maxHp);
+      cues.push('player-hurt', share >= HURT_HEAVY_FRACTION ? 'grunt-heavy' : share >= HURT_MEDIUM_FRACTION ? 'grunt-medium' : 'grunt-light');
+    }
 
     // One jingle at a time; a jingle covers the coins it hands out.
     if (frame.level > before.level) cues.push('level-up');

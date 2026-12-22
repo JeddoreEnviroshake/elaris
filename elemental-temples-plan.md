@@ -1,5 +1,7 @@
 # Elemental Temples Plan
 
+> Historical implementation reference. Follow the [Temple overhaul plan](temple-overhaul-plan.md) for new development. The Buried Kingdom supersedes the Earth layout and reward timing below.
+
 Status: steps 1–4 (spell locking, the puzzle-part system, Lyra's intro, the
 outer gates, the Earth Temple grey version), step 6 (the Fire Temple grey
 version, 2026-11-29), step 7 (the Water Temple grey version, 2026-12-06) and the

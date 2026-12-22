@@ -28,9 +28,9 @@ export const STARTER_MAGIC: readonly MagicAbility[] = [];
 export const MAGIC_UNLOCK_SOURCE: Readonly<Record<MagicAbility, string | null>> = {
   lightning: 'Learned by talking to Lyra', fireball: 'Earned at the Earth Temple', levitation: 'Earned at the Fire Temple', shield: 'Earned at the Water Temple',
   gale: 'Earned at the Air Temple',
-  'chain-lightning': 'Taught by Vaela in Sylvaren, or found as a scroll in storm caches and site strongboxes',
+  'chain-lightning': 'Taught by Vaela in Sylvaren, or found as a scroll in glitter drifts and site strongboxes',
   'flame-nova': 'Taught by Kael once he is home, or found as a scroll on raiders and in the mountains',
-  meteor: 'Found as a scroll on raiders and in storm caches',
+  meteor: 'Found as a scroll on raiders and in glitter drifts',
 };
 const seconds = (ticks: number): string => `${Math.round(ticks / 6) / 10}`;
 

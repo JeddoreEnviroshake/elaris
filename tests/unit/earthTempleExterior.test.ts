@@ -28,8 +28,23 @@ describe('north-facing Earth temple exterior',()=>{
     art.root.updateMatrixWorld(true);
     const sockets=art.sockets.root.getWorldPosition(new THREE.Vector3());
     expect(sockets.z).toBeCloseTo(25.92);
-    art.root.traverse(child=>{if(child instanceof THREE.Mesh){child.geometry.dispose();
-      for(const material of Array.isArray(child.material)?child.material:[child.material])material.dispose();}});
+    art.setState({earth:true,fire:false,water:false,air:false});
+    expect(art.root.getObjectByName('socket.earth')?.userData.lit).toBe(true);
+    expect(art.root.getObjectByName('socket.fire')?.userData.lit).toBe(false);
+    // Keep the scanned facade within the original exterior's mesh budget.
+    let triangles=0, meshes=0;
+    art.root.traverse(child=>{
+      if (!(child instanceof THREE.Mesh)) return;
+      meshes++;
+      triangles+=(child.geometry.index?.count ?? child.geometry.getAttribute('position').count)/3;
+      child.geometry.dispose();
+      for(const material of Array.isArray(child.material)?child.material:[child.material]) {
+        material.map?.dispose();
+        material.dispose();
+      }
+    });
+    expect(meshes).toBeLessThanOrEqual(10);
+    expect(triangles).toBeLessThanOrEqual(24096);
   });
 
   it.each([

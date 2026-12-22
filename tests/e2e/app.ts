@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { TEST_SKIP_TUTORIAL_KEY } from '../../src/content/tutorial';
 
 /**
  * Every browser test loads the app through here. `localBalance` pins the
@@ -10,8 +11,14 @@ import { expect, type Page } from '@playwright/test';
  */
 export const APP_URL = '/?localBalance=1&admin=1';
 
+/**
+ * A cold browser spends most of its first load linking shaders: 6-8 s on a
+ * desktop GPU, against about 2.5 s for a reload that finds them cached, and more when specs share the GPU.
+ */
+const WORLD_LOAD_TIMEOUT = 45_000;
+
 /** Open the app, optionally with extra query parameters (`render=3d`, …). */
-export async function openApp(page: Page, query = '', loadingTimeout = 15_000): Promise<void> {
+export async function openApp(page: Page, query = '', loadingTimeout = WORLD_LOAD_TIMEOUT): Promise<void> {
   // Existing scenarios start overhead, then toggle where needed. Keep this
   // fixture explicit now that a fresh player's default is first person.
   await page.addInitScript(() => {
@@ -21,13 +28,25 @@ export async function openApp(page: Page, query = '', loadingTimeout = 15_000): 
   await enterWorld(page, loadingTimeout);
 }
 
+/** Pages whose spec wants a new world to start the opening tutorial. */
+const skipTutorialOptOut = new WeakSet<Page>();
+
+/** Let the next New Game on this page start the opening tutorial. */
+export async function keepTutorial(page: Page): Promise<void> {
+  skipTutorialOptOut.add(page);
+  await page.addInitScript((key) => localStorage.removeItem(key), TEST_SKIP_TUTORIAL_KEY);
+}
+
 /** Existing gameplay specs explicitly choose a world through the new boot menu. */
-export async function enterWorld(page: Page, loadingTimeout = 15_000): Promise<void> {
+export async function enterWorld(page: Page, loadingTimeout = WORLD_LOAD_TIMEOUT): Promise<void> {
   const menu = page.getByRole('main', { name: 'World menu' });
   await expect(menu).toBeVisible();
   const resume = menu.getByRole('button', { name: /^Continue / }).first();
   if (await resume.count()) await resume.click();
   else {
+    // Specs predate the opening tutorial and expect the full HUD on a new
+    // world; tutorial.spec.ts clears this key to play the tutorial itself.
+    if (!skipTutorialOptOut.has(page)) await page.evaluate((key) => localStorage.setItem(key, '1'), TEST_SKIP_TUTORIAL_KEY);
     await menu.getByRole('button', { name: 'New Game', exact: true }).click();
     await menu.getByLabel('World name', { exact: true }).fill('Test world');
     await menu.getByRole('button', { name: 'Create world', exact: true }).click();
@@ -36,7 +55,7 @@ export async function enterWorld(page: Page, loadingTimeout = 15_000): Promise<v
   await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
 }
 
-export async function reloadApp(page: Page, loadingTimeout = 15_000): Promise<void> {
+export async function reloadApp(page: Page, loadingTimeout = WORLD_LOAD_TIMEOUT): Promise<void> {
   await page.reload();
   await enterWorld(page, loadingTimeout);
 }

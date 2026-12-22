@@ -52,7 +52,7 @@ describe('the first return to the Ruins of Elaris', () => {
     const state = fallen();
     // Out of order is refused and changes nothing.
     travel(state, RUINS_ARRIVAL_STEPS[2]!.target);
-    expect(restorationWalkUp(state)?.action).not.toHaveProperty('ruins');
+    expect(restorationWalkUp(state)).toBeNull();
     expect(performRestorationAction(state, { ruins: 2 }).ok).toBe(false);
     for (const [index, step] of RUINS_ARRIVAL_STEPS.entries()) {
       travel(state, step.target);

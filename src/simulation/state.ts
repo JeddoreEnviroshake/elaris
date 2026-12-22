@@ -1,4 +1,5 @@
 import { createElementalTempleState } from '../content/temples';
+import { createElarisPublicStorage } from './elarisStorage';
 import type { PlayerArrowFlightState } from './playerArrows';
 import { createDefaultGameBalance, GARDEN_BED_GROWTH_STEP_TICKS, WOODLOT_GROWTH_STEP_TICKS, type StrikeTarget } from '../config/balance';
 import type { AreaTier } from '../config/areaGates';
@@ -486,6 +487,8 @@ export interface ResourceNodeState {
 export type AreaThemeId = 'elaris' | 'forest' | 'mountain' | 'meadow' | 'thicket' | 'marsh';
 
 export interface AreaDescriptor {
+  /** Disposable Frostmere practice session only. */
+  previewBridge?: boolean;
   key: string;
   x: number;
   y: number;
@@ -579,6 +582,8 @@ export interface WildCreatureState {
   eatingUntilTick?: number;
   /** Failed snare throws at this creature; each adds a pity bonus. */
   snareMisses?: number;
+  /** Tick until which a creature the player hit chases past its leash. Refreshed by every hit. */
+  provokedUntilTick?: number;
 }
 
 /**
@@ -587,7 +592,7 @@ export interface WildCreatureState {
  * purified base and break whatever stands between them and its facilities.
  * Every field is an integer so the canonical state hash stays valid mid-raid.
  */
-export type RaiderKindId = 'scavenger' | 'breaker' | 'stalker' | 'spitter' | 'drifter' | 'poacher';
+export type RaiderKindId = 'scavenger' | 'breaker' | 'stalker' | 'spitter' | 'drifter' | 'poacher' | 'sentinel' | 'watcher';
 
 export interface HollowShard {
   id: number;
@@ -613,6 +618,7 @@ export interface RaidEmergenceState {
 }
 
 export interface RaiderState {
+  siegeStrike?: { target: string; tick: number };
   id: string;
   kindId: RaiderKindId;
   /** Integer world pixels. Raiders move whole pixels per tick, never fractions. */
@@ -646,6 +652,10 @@ export interface RaiderState {
    * the roamer quota, and a kill counts toward that site's `guardsDefeated`.
    */
   siteId?: string;
+  /** A Hollow Lieutenant sent by an area at top Heat: hunts without a leash, drops a Vault Key. */
+  lieutenant?: boolean;
+  /** Tick until which a roamer the player hit chases past its leash. Refreshed by every hit. */
+  provokedUntilTick?: number;
   /**
    * Telegraphed attack (simulation/enemyWindup). While `impactTick` is set the
    * raider stands still and winds up; at that tick it strikes the marked spot
@@ -672,6 +682,7 @@ export interface TurretState {
 
 /** Owned creatures deliberately have allocated IDs, separate from their spawn. */
 export interface OwnedCreatureState {
+  guard?: import('./siege').GuardPost;
   id: string;
   speciesId: SpeciesId;
   name: string;
@@ -776,9 +787,27 @@ export interface EditableResourceBalance {
  * non-integer numbers, so a fractional speed would break the state hash the
  * moment a raid started. Wall damage is a whole percent for the same reason.
  */
+/**
+ * What one Hollow kind goes for first. 'facilities' is the shipped raid
+ * (facilities inside sheltered rooms, breaking walls on the way, turning on
+ * a player it notices); 'player' always hunts the player; each part kind
+ * walks to the nearest such part and breaks it, falling back to 'facilities'
+ * once none are left.
+ */
+export type RaiderTargetPriority = 'player' | 'wall' | 'fence' | 'ceiling' | 'door' | 'pillar' | 'facilities';
+
 export interface EditableRaiderBalance {
   maxHp: number;
+  /** Admin: what this kind goes for first. Absent means 'facilities', the shipped raid. */
+  targetPriority?: RaiderTargetPriority;
   speedPxPerTick: number;
+  /**
+   * Admin speed in tenths of a pixel per tick, for Hollow slower than 1 px/tick.
+   * Positions stay whole pixels: the walk is spread over ticks (5 = a 1 px step
+   * every other tick). Absent means `speedPxPerTick` × 10, so older saves move
+   * exactly as before. See `raiderStepPx` in simulation/raids.ts.
+   */
+  speedTenthsPerTick?: number;
   /** Damage per landed hit against a wall or facility. */
   damage: number;
   /** Damage per landed hit against the player, tuned independently of `damage`. */
@@ -1170,6 +1199,40 @@ export interface EditableOutlandsBalance {
   strongboxBlueprintBps: number;
   /** Extra uncommon loot entries when a container is searched in a danger phase. */
   dangerBonusRolls: number;
+  /* Hollow Heat (heat-and-vaults-plan.md): what warms an area, and how fast it cools. */
+  heatPerCrate: number;
+  heatPerStrongbox: number;
+  heatPerVaultDoor: number;
+  heatPerGuardKill: number;
+  heatPerRoamerKill: number;
+  heatPerRecall: number;
+  /** Ticks for an area to lose one point of heat. */
+  heatDecayTicksPerPoint: number;
+  /** Heat removed when a Hollow Lieutenant falls. */
+  heatLieutenantCooling: number;
+  /* Warden Vaults and the Recall Flare. */
+  vaultGuards: number;
+  vaultDoorSearchTicks: number;
+  /** Strongboxes searched per Vault Key, jittered like a blueprint counter. 0 switches it off. */
+  strongboxesPerVaultKey: number;
+  recallChannelTicks: number;
+  recallRadiusTiles: number;
+  recallAlertTiles: number;
+}
+
+/** How stirred up one area is. Current heat decays lazily from `atTick`. */
+export interface RegionHeatRecord {
+  /** 0–100 at `atTick`. */
+  heat: number;
+  atTick: number;
+}
+
+/** A lit Recall Flare: stay within reach of it until the channel completes. */
+export interface ActiveRecall {
+  areaKey: string;
+  x: number;
+  y: number;
+  completesAtTick: number;
 }
 
 export interface SiteProgress {
@@ -1292,6 +1355,8 @@ export type BuildingDefinitionId =
   | 'wood-bridge' | 'stone-bridge' | 'water'
   // Structures you can climb.
   | 'wood-stairs'
+  // One-storey columns that hold up ceilings away from walls.
+  | 'wood-pillar' | 'stone-pillar'
   // The marker that anchors a named environment; its ID is the environment ID.
   | 'environment-marker'
   // Facilities.
@@ -1440,6 +1505,9 @@ export interface CarriedBlueprint {
 export type StairFacing = 'north' | 'east' | 'south' | 'west';
 
 export interface BuildingState {
+  defenseSupply?: boolean;
+  fitting?: import('./siege').Fitting;
+  triggerTick?: number;
   /** Stable, persisted entity ID allocated from nextEntityId. */
   id: string;
   definitionId: BuildingDefinitionId;
@@ -1450,6 +1518,8 @@ export interface BuildingState {
   rotated?: boolean;
   /** Boundary parts occupy this edge of the anchor cell, never the cell. */
   boundaryEdge?: BoundaryEdge;
+  /** Short fences only: edges covered when fewer than the catalog length (always 1). */
+  span?: number;
   /** Wall block's vertical index; absent means the original ground-level block. */
   wallLevel?: number;
   /** Ceiling height in wall blocks above ground. */
@@ -1618,14 +1688,22 @@ export interface GameState {
   siteProgress: Record<string, SiteProgress>;
   /** The container search under way, or null. Cancelled by movement or damage. */
   activeSearch: ActiveSearch | null;
+  /** Hollow Heat per area key. Sparse; see simulation/regionHeat. */
+  regionHeat: Record<string, RegionHeatRecord>;
+  /** The Recall Flare being channelled, or null. */
+  activeRecall: ActiveRecall | null;
   /** Board commissions, standing and the current rotation. */
   commissions: CommissionsState;
+  /** Repeatable lost-cart runs. See simulation/supplyRuns. */
+  supplyRuns: import('./supplyRuns').SupplyRunsState;
   /** Rod fishing: the cast counter, any active session and the fish journal. */
   fishing: FishingState;
   /** Timed quest challenges: the one running, those won, and the last result card. */
   questChallenges: import('./questChallenges').QuestChallengeState;
   /** The first walk through the Ruins of Elaris (simulation/ruinsArrival.ts). */
   ruinsArrival: import('./ruinsArrival').RuinsArrivalState;
+  /** Selene's "Letters on the Pane" questline (simulation/keeperChapter.ts). */
+  keeper: import('./keeperChapter').KeeperState;
   /** Single fixed-point Phase 1 currency. One integer unit is one coin. */
   coins: number;
   /** Lifetime units sold, used by economy objectives and diagnostics. */
@@ -1653,6 +1731,11 @@ export interface GameState {
   /** Findable one-shot containers in the current area. */
   containers: WorldContainerState[];
   buildings: BuildingState[];
+  /**
+   * The public Storage Box in front of the Elaris Market: one box in the
+   * street, but each player's own contents (elarisStorage.ts).
+   */
+  publicStorage: BuildingState;
   /** Highest valid enclosed area tier ever reached; never decreases. */
   highestAreaTierEver: AreaTier | 0;
   /**
@@ -1718,6 +1801,7 @@ export interface GameState {
    * player defended in person is recorded the moment its wave spawns, so the
    * end-of-round absent-base pass can never bill the same base twice.
    */
+  homesteadDefense?: import('./homesteadDefense').HomesteadDefense;
   raidSettledAreaKeys: string[];
   ownedCreatures: OwnedCreatureState[];
   /** Creatures currently away on a route; they are unavailable until they return. */
@@ -1745,6 +1829,7 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     restoration: createRestorationState(),
     questChallenges: { active: null, won: [], lastResult: null },
     ruinsArrival: { step: 0 },
+    keeper: { step: 0 },
     civic: createCivicProgressState(),
     townServices: createTownServicesState(),
     seed,
@@ -1793,6 +1878,9 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     blueprintProgress: {},
     siteProgress: {},
     activeSearch: null,
+    regionHeat: {},
+    activeRecall: null,
+    supplyRuns: { completed: 0, route: 0, active: null, readyAtTick: 0, lastAreaKey: null },
     commissions: { standing: 0, rotationIndex: 0, resolvedOfferKeys: [], active: [], completed: 0 },
     fishing: { castIndex: 0, session: null, journal: {} },
     coins: 0,
@@ -1811,6 +1899,7 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     groundDrops: [],
     containers: generateAreaContainers(seed, '', true, { x: 0, y: 0, theme: 'elaris' }, seed, '0,0'),
     buildings: [],
+    publicStorage: createElarisPublicStorage(),
     highestAreaTierEver: 0,
     highestRatingEverTenths: 0,
     resourceNodes: generateResourceNodes(seed, gameBalance.objects),

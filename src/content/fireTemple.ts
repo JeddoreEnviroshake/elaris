@@ -54,6 +54,7 @@ const chain = Array.from({ length: 9 }, (_, index) => ({
 }));
 
 export const FIRE_TEMPLE_LAYOUT: TempleLayout = {
+  wordless: true,
   spawn: { x: 80, y: 143 },
   floors: [
     { x: 74, y: 140, w: 13, h: 7 },   // vestibule
@@ -108,7 +109,7 @@ export const FIRE_TEMPLE_LAYOUT: TempleLayout = {
     { id: 'secret', name: 'The Slag Gallery', solvedBy: 'f-relic', rooms: [{ x: 88, y: 120, w: 3, h: 2 }, SLAG_GALLERY, SLAG_VAULT],
       goal: 'Slag falls on the gallery every second, too often to dodge and too hot to survive. A spell from a later temple can carry you through it.' },
     { id: 'vestibule', name: 'The Ash Gate', solvedBy: 'ash-door', rooms: [{ x: 74, y: 140, w: 13, h: 7 }, { x: 84, y: 137, w: 4, h: 3 }],
-      goal: 'Fireball damage equals the MP it spends. Strike the Ash Seal with 30 or more; the Mana Well refills you. The lava moat to the east needs a spell you have not earned yet.' },
+      goal: 'Fireball damage equals the MP it spends. Strike the Ash Seal with 30 or more; the Mana Well refills you. The lava moat to the east needs Levitation, which you earn at the end of this temple.' },
     { id: 'hub', name: 'The Forge Hall', rooms: [FORGE_HALL, { x: 79, y: 120, w: 3, h: 20 }],
       goal: 'Light each wing’s furnace to open the forge door north. West: braziers. East: seals that want an exact amount of heat. North-west: cooling valves.',
       progress: { parts: ['b-furnace', 'm-furnace', 'c-furnace'], label: 'furnaces lit' } },

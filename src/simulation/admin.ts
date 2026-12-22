@@ -1,6 +1,6 @@
 import {
   ARCANE_STORM_MAX_PLAYER_DAMAGE, AREA_THEME_IDS,
-  BAG_ITEM_IDS, RESOURCE_NODE_KINDS, STRIKE_TARGETS, STRUCTURE_FACILITY_IDS,
+  BAG_ITEM_IDS, RAIDER_TARGET_PRIORITIES, RESOURCE_NODE_KINDS, STRIKE_TARGETS, STRUCTURE_FACILITY_IDS,
   TOOL_DEFINITIONS, WALL_MATERIAL_IDS, leveledCreatureDefinition, leveledRaiderDefinition,
 } from '../config/balance';
 import { WORLD_PX } from '../config/platform';
@@ -345,6 +345,7 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
     if (!raider) return `${name} values are missing`;
     for (const [label, value] of [
       ['Max HP', raider.maxHp], ['Speed', raider.speedPxPerTick], ['Attack cooldown', raider.attackCooldownTicks],
+      ...(raider.speedTenthsPerTick === undefined ? [] : [['Speed', raider.speedTenthsPerTick] as const]),
     ] as const) if (!positiveInteger(value)) return `${name} ${label} must be a positive whole number`;
     for (const [label, value] of [
       ['damage', raider.damage], ['wall damage percent', raider.wallDamagePercent], ['unlock cycle', raider.unlockCycle],
@@ -355,6 +356,9 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
     ] as const) if (!nonNegativeInteger(value)) return `${name} ${label} must be a non-negative whole number`;
     // A wind-up as long as the cooldown would leave no gap between swings to
     // step back in, and the telegraph would stop reading as a warning.
+    if (raider.targetPriority !== undefined && !(RAIDER_TARGET_PRIORITIES as readonly string[]).includes(raider.targetPriority)) {
+      return `${name} target priority is invalid`;
+    }
     if ((raider.windupTicks ?? 0) >= raider.attackCooldownTicks) {
       return `${name} wind-up must be shorter than its attack cooldown`;
     }
@@ -417,7 +421,7 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
     ['Hollow per blueprint', blueprints.raiderTarget],
     ['Creature defeats per blueprint', blueprints.creatureTarget],
     ['Caches per storm', blueprints.stormCachesPerStorm],
-    ['Blueprint fog multiplier', blueprints.fogRareMultiplierBps],
+    ['Blueprint Whiteout multiplier', blueprints.fogRareMultiplierBps],
   ] as const) if (!nonNegativeInteger(value)) return `${label} must be a non-negative whole number`;
   for (const [label, value] of [
     ['Blueprint jitter', blueprints.jitterBps],
@@ -436,9 +440,9 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
     ['Raider Common', blueprints.raiderTierWeights.common],
     ['Raider Rare', blueprints.raiderTierWeights.rare],
     ['Raider Epic', blueprints.raiderTierWeights.epic],
-    ['Arcane cache Rare', blueprints.stormCacheTierWeights.rare],
-    ['Arcane cache Epic', blueprints.stormCacheTierWeights.epic],
-    ['Arcane cache Legendary', blueprints.stormCacheTierWeights.legendary],
+    ['Glitter drift Rare', blueprints.stormCacheTierWeights.rare],
+    ['Glitter drift Epic', blueprints.stormCacheTierWeights.epic],
+    ['Glitter drift Legendary', blueprints.stormCacheTierWeights.legendary],
   ] as const) if (!nonNegativeInteger(value)) return `${label} weight must be a non-negative whole number`;
   // Every weight at zero would leave the roll with no tier to land in, so the
   // source would silently stop producing while its counter kept resetting.
@@ -447,7 +451,7 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
   if (raiderWeightTotal <= 0) return 'Hollow tier weights cannot all be zero';
   const cacheWeightTotal = blueprints.stormCacheTierWeights.rare
     + blueprints.stormCacheTierWeights.epic + blueprints.stormCacheTierWeights.legendary;
-  if (cacheWeightTotal <= 0) return 'Arcane cache tier weights cannot all be zero';
+  if (cacheWeightTotal <= 0) return 'Glitter drift tier weights cannot all be zero';
 
   const outlands = balance.outlands;
   if (!outlands) return 'Field site values are missing';
@@ -456,11 +460,25 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
     ['Search ticks', outlands.searchTicks],
     ['Strongbox search ticks', outlands.strongboxSearchTicks],
     ['Guard leash tiles', outlands.guardLeashTiles],
+    ['Heat cooling ticks per point', outlands.heatDecayTicksPerPoint],
+    ['Vault door ticks', outlands.vaultDoorSearchTicks],
+    ['Recall channel ticks', outlands.recallChannelTicks],
+    ['Recall radius tiles', outlands.recallRadiusTiles],
   ] as const) if (!positiveInteger(value)) return `${label} must be a positive whole number`;
   for (const [label, value] of [
     ['Sites per area', outlands.sitesPerArea],
     ['Guards per site', outlands.guardsPerSite],
     ['Danger bonus rolls', outlands.dangerBonusRolls],
+    ['Heat per crate', outlands.heatPerCrate],
+    ['Heat per strongbox', outlands.heatPerStrongbox],
+    ['Heat per vault door', outlands.heatPerVaultDoor],
+    ['Heat per guard kill', outlands.heatPerGuardKill],
+    ['Heat per roamer kill', outlands.heatPerRoamerKill],
+    ['Heat per Recall Flare', outlands.heatPerRecall],
+    ['Lieutenant cooling', outlands.heatLieutenantCooling],
+    ['Vault guards', outlands.vaultGuards],
+    ['Strongboxes per Vault Key', outlands.strongboxesPerVaultKey],
+    ['Recall alert tiles', outlands.recallAlertTiles],
   ] as const) if (!nonNegativeInteger(value)) return `${label} must be a non-negative whole number`;
   if (!nonNegativeInteger(outlands.strongboxBlueprintBps) || outlands.strongboxBlueprintBps > 10_000) {
     return 'Strongbox blueprint odds must be a whole number of basis points from 0 to 10000';

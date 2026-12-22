@@ -1,3 +1,4 @@
+import { itemWord } from '../content/townSupplies';
 import type { EquipmentInstance } from './equipment';
 import { equipmentDefinition } from '../content/equipment';
 import { INTERACTION_RANGE_PX } from '../config/balance';
@@ -111,7 +112,7 @@ export function deathCacheView(state: GameState): DeathCacheView | null {
     ...cache.tools.map((tool) => ({ label: tool.definitionId.replace(/-/g, ' '), amount: 1 })),
     ...(Object.entries(cache.resources) as Array<[ResourceId, number]>)
       .filter(([, amount]) => amount > 0)
-      .map(([resource, amount]) => ({ label: resource.replace(/-/g, ' '), amount })),
+      .map(([resource, amount]) => ({ label: itemWord(resource).replace(/-/g, ' '), amount })),
   ];
   return {
     cache,

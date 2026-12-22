@@ -1,3 +1,4 @@
+import { shownInline } from './shownInline';
 import { setTempleRuneIcon } from './templeIcons';
 import { div, uiButton } from './controls';
 import {
@@ -175,7 +176,7 @@ export class SpellbookPanel {
   get element(): HTMLDivElement { return this.root; }
 
   /** Embedded, it is open whenever its tab is showing. */
-  get isOpen(): boolean { return this.embedded ? this.root.getClientRects().length > 0 : this.root.style.display !== 'none'; }
+  get isOpen(): boolean { return this.embedded ? shownInline(this.root) : this.root.style.display !== 'none'; }
 
   open(): void {
     if (!this.embedded) this.root.style.display = 'flex';
@@ -256,7 +257,7 @@ export class SpellbookPanel {
     const note = div({ fontSize: '11px', opacity: '.85', lineHeight: '1.4' });
     note.dataset.menuSearchHelp = '';
     note.textContent = 'A wand casts a spell with two modifiers, even ones you have not learned, for the spell’s own MP. It crumbles after its last charge. '
-      + 'Find them in strongboxes and storm caches, and on raiders.';
+      + 'Find them in strongboxes and glitter drifts, and on raiders.';
     return [heading, note, ...wands.map(wand => {
       const drawn = wand.id === this.state.drawnWandId, name = wandName(this.state, wand);
       const row = div({ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 8px', borderRadius: '8px', background: 'rgba(255,255,255,.04)' });

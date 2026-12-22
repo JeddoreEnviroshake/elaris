@@ -71,6 +71,7 @@ for (const id of ['earth', 'fire'] as const) {
     await expect(templeMinimap).toBeHidden();
     await mapButton.click();
     await expect(atlasTitle).toBeVisible();
+    await page.getByRole('button', { name: 'Key', exact: true }).click();
     await expect(surfaceLegend).toBeVisible();
   });
 }

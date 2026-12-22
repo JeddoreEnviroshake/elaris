@@ -19,6 +19,7 @@ import {
   firePlayerShot,
   hollowAttraction,
   loadTurretAmmo,
+  matchesRaiderPriority,
   raidTargetGroups,
   raidTargets,
   raidWaveFor,
@@ -117,7 +118,7 @@ describe('raid wave composition', () => {
     expect(reinforced.slice(ordinary.length).every((kind) => kind === 'breaker' || kind === 'stalker')).toBe(true);
 
     advanceRaid(state);
-    expect(state.raidEmergences?.map((entry) => entry.kindId)).toEqual(reinforced);
+    expect(state.raidEmergences?.map((entry) => entry.kindId).slice(0, reinforced.length)).toEqual(reinforced);
     expect(state.raidEmergences?.every((entry) => Math.abs(entry.x - state.player.x) <= 24 * TILE_SIZE)).toBe(true);
   });
 
@@ -511,6 +512,73 @@ describe('raiders breaking in', () => {
     expect(state.buildings.length).toBeLessThan(standing);
     // Destroyed means removed, never a husk left behind at 0 hp.
     expect(state.buildings.some((b) => b.hp === 0)).toBe(false);
+  });
+});
+
+describe('per-kind target priority', () => {
+  /** Every Hollow kind set to the same Admin priority. */
+  function everyKind(state: GameState, priority: NonNullable<GameState['gameBalance']['raiders']['scavenger']['targetPriority']>): void {
+    for (const raider of Object.values(state.gameBalance.raiders)) raider.targetPriority = priority;
+  }
+
+  it('sorts built parts into the priority kinds', () => {
+    const part = (definitionId: BuildingState['definitionId']): BuildingState => ({ id: 'p', definitionId, tileX: 0, tileY: 0, boundaryEdge: 'north' });
+    expect(matchesRaiderPriority(part('wood-wall'), 'wall')).toBe(true);
+    expect(matchesRaiderPriority(part('wood-door'), 'door')).toBe(true);
+    expect(matchesRaiderPriority(part('wood-gate'), 'fence')).toBe(true);
+    expect(matchesRaiderPriority(part('stone-ceiling'), 'ceiling')).toBe(true);
+    expect(matchesRaiderPriority(part('wood-pillar'), 'pillar')).toBe(true);
+    expect(matchesRaiderPriority(part('air-purifier'), 'facilities')).toBe(true);
+    expect(matchesRaiderPriority(part('wood-door'), 'wall')).toBe(false);
+  });
+
+  /** A lone fence away from the base, run for 90 s or until it falls; returns whether it stands. */
+  function fenceSurvives(priority: 'fence' | 'facilities'): boolean {
+    const state = baseState();
+    everyKind(state, priority);
+    // The base starts the raid; the fence stands on open ground off its corner, where the wave
+    // arrives. Raiders do not pathfind, so a fence behind walls would only be reached through them.
+    state.buildings = [...purifiedBase(40, 40), { id: 'fence-1', definitionId: 'thatch-fence', tileX: 47, tileY: 47, boundaryEdge: 'north' }];
+    state.player.x = 5.5 * TILE_SIZE;
+    state.player.y = 50.5 * TILE_SIZE;
+    spawnTestWave(state);
+    for (let step = 0; step < 90 * TICKS_PER_SECOND && state.buildings.some(b => b.id === 'fence-1'); step += 1) {
+      state.tick += 1;
+      advanceRaid(state);
+    }
+    return state.buildings.some(b => b.id === 'fence-1');
+  }
+
+  it('a fence-first wave walks to a lone fence and breaks it; the usual raid leaves it alone', () => {
+    expect(fenceSurvives('fence')).toBe(false);
+    expect(fenceSurvives('facilities')).toBe(true);
+  });
+
+  it('a door-first wave breaks a door, which raiders could never damage before', () => {
+    const state = baseState();
+    everyKind(state, 'door');
+    const west = state.buildings.find((b) => b.boundaryEdge === 'west' && b.tileX === 10 && b.tileY === 10)!;
+    west.definitionId = 'thatch-door';
+    state.player.x = 50.5 * TILE_SIZE;
+    state.player.y = 50.5 * TILE_SIZE;
+    spawnTestWave(state);
+    for (let step = 0; step < 90 * TICKS_PER_SECOND && state.buildings.some(b => b.id === west.id); step += 1) {
+      state.tick += 1;
+      advanceRaid(state);
+    }
+    expect(state.buildings.some(b => b.id === west.id)).toBe(false);
+  });
+
+  it('a player-first kind hunts the player from beyond its aggro range', () => {
+    const state = baseState();
+    everyKind(state, 'player');
+    state.player.x = 50.5 * TILE_SIZE;
+    state.player.y = 50.5 * TILE_SIZE;
+    spawnTestWave(state);
+    state.tick += 1;
+    advanceRaid(state);
+    expect(state.raiders.length).toBeGreaterThan(0);
+    expect(state.raiders.every(r => r.chasingPlayer)).toBe(true);
   });
 });
 

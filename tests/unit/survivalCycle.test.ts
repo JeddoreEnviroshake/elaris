@@ -434,7 +434,7 @@ describe('danger exposure and Bed respawn', () => {
       'reed-minnow': 0, 'brook-perch': 0, mudgill: 0, stonebass: 0,
       'thicket-pike': 0, 'silverfall-trout': 0, 'lantern-carp': 0, 'bramble-eel': 0,
       cornerstone: 0, 'minor-health-potion': 0, 'minor-stamina-potion': 0, 'minor-mana-potion': 0,
-      'greater-health-potion': 0, 'greater-stamina-potion': 0, 'greater-mana-potion': 0,
+      'greater-health-potion': 0, 'greater-stamina-potion': 0, 'greater-mana-potion': 0, teleporter: 0,
     });
     expect(state.inventoryStacks).toEqual({
       wood: [], stone: [], fiber: [], 'iron-ore': [], 'iron-ingot': [],
@@ -447,7 +447,7 @@ describe('danger exposure and Bed respawn', () => {
       'reed-minnow': [], 'brook-perch': [], mudgill: [], stonebass: [],
       'thicket-pike': [], 'silverfall-trout': [], 'lantern-carp': [], 'bramble-eel': [],
       cornerstone: [], 'minor-health-potion': [], 'minor-stamina-potion': [], 'minor-mana-potion': [],
-      'greater-health-potion': [], 'greater-stamina-potion': [], 'greater-mana-potion': [],
+      'greater-health-potion': [], 'greater-stamina-potion': [], 'greater-mana-potion': [], teleporter: [],
     });
     expect(state.tools).toEqual([]);
     expect(state.equippedToolId).toBeNull();

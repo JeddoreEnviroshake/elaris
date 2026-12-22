@@ -81,7 +81,23 @@ try {
       pixels.data.set([v,v*.96,v*.88,255],4*(y*512+x));
     }
     c.putImageData(pixels,0,0);save('bark');
+    // A single tapered fir bough. Its stem begins at the bottom centre.
+    stroke(256,512,256,42,7,'#504535');
+    for(let i=0;i<44;i++) {
+      const t=i/44, y=487-t*423, side=i%2?1:-1;
+      const reach=(165-145*t)*(.74+random()*.48);
+      const dx=side*reach,dy=-44-reach*.42;
+      stroke(256,y,256+dx,y+dy,3,'#42482d');
+      for(let k=0;k<85;k++) {
+        const u=random(), x=256+dx*u, z=y+dy*u;
+        const angle=Math.atan2(dy,dx)+(random()-.5)*2.4;
+        const len=13+random()*28, light=17+random()*16+u*10;
+        stroke(x,z,x+Math.cos(angle)*len,z+Math.sin(angle)*len,2+random()*3,
+          'hsl('+(134+random()*28)+' 24% '+light+'%)');
+      }
+    }
+    save('fir');
     return maps;
   });
-  for(const [name,data] of Object.entries(maps))writeFileSync(dir+'/'+name+'.png',Buffer.from(data,'base64'));
+  for(const [name,data] of Object.entries(maps))if(!process.argv[2] || process.argv[2]===name)writeFileSync(dir+'/'+name+'.png',Buffer.from(data,'base64'));
 }finally{await browser.close()}

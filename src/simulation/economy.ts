@@ -1,3 +1,4 @@
+import { bagItemLabel } from '../config/balance';
 import {
   BLACKSMITH_UPGRADE_COSTS,
   BLACKSMITH_CONTRACTS,
@@ -92,7 +93,7 @@ export function purchaseWillowRod(state: GameState): CommandResult {
 export function sellResource(state: GameState, resource: ResourceId, amount: number): CommandResult {
   const closed = serviceUnavailable(state, 'market'); if (closed) return { ok: false, message: closed };
   if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, message: 'Choose a positive whole amount' };
-  if (state.inventory[resource] < amount) return { ok: false, message: `Only ${state.inventory[resource]} ${resource} available` };
+  if (state.inventory[resource] < amount) return { ok: false, message: `Only ${state.inventory[resource]} ${bagItemLabel(resource)} available` };
   // A zero price marks a quest or key item (Sealed Satchel, Vault Key, Recall
   // Flare). Selling one would destroy it for nothing, so the trade is refused.
   if (SELL_PRICES[resource] <= 0) return { ok: false, message: 'Nobody will buy that' };
@@ -107,7 +108,7 @@ export function sellResource(state: GameState, resource: ResourceId, amount: num
 
 export function sellAllResource(state: GameState, resource: ResourceId): CommandResult {
   const amount = state.inventory[resource];
-  return amount > 0 ? sellResource(state, resource, amount) : { ok: false, message: `No ${resource} to sell` };
+  return amount > 0 ? sellResource(state, resource, amount) : { ok: false, message: `No ${bagItemLabel(resource)} to sell` };
 }
 
 /** Purchase and immediately apply one point to the trainer's named attribute. */

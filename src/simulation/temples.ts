@@ -1,3 +1,6 @@
+import { staleQuestStepMessage } from './questStepGuard';
+import { advanceKeeper, breakKeeperSeal, inStrike, keeperAtRest, keeperZone, KEEPERS, MINERS } from './earthKeepers';
+import { KINGDOM_RECORDS, WARDEN_PILLARS } from '../content/earthTemple';
 import { equipmentBonuses, grantEquipment } from './equipment';
 import { equipmentDefinition } from '../content/equipment';
 import { INTERACTION_RANGE_PX, CLOTH_MASK_PROTECTION_SECONDS, gameToolDefinition } from '../config/balance';
@@ -13,7 +16,7 @@ import {
 import {
   AIR_STORM_FIELD, FIRE_SEAL_MIN_DAMAGE, TEMPLE_DISCOVERY_RADIUS_TILES, TEMPLES, templeDefinition,
   templeForInstanceKey, templeForOverworldArea, isCinderColossus, isStoneWarden, isStormSovereign, isTideSerpent,
-  type TempleBossState, type TempleDefinition, type TempleId, type TempleInstanceState, type TempleLayout, type TempleProgress,
+  type TempleBossState, type TempleDefinition, type TempleId, type TempleInstanceState, type TempleLayout, type TempleProgress, type TempleSign,
 } from '../content/temples';
 import type { TempleWaterFloor } from '../content/templeParts';
 import { saveCurrentArea, restoreVisitedArea } from './areas';
@@ -23,8 +26,9 @@ import { equippedTool, repairBrokenToolOnUse } from './gameplayCommands';
 import { reconcileResourceStacks } from './inventoryStacks';
 import { CORNERSTONE_REWARDS } from '../content/civicBuild';
 import { grantCornerstone } from './civicBuild';
-import { isMagicUnlocked, magicAbility, magicShieldActive, unlockMagic } from './magicStatus';
-import { advanceStoneWarden, createStoneWarden, hitStoneWarden, WARDEN, wardenFogActive } from './stoneWarden';
+import { isMagicUnlocked, magicAbility, magicShieldActive, selectMagic, unlockMagic } from './magicStatus';
+import { advanceStoneWarden, createStoneWarden, hitStoneWarden, WARDEN, igniteVein, pillarState } from './stoneWarden';
+import { fireRouteTarget } from './fireTempleRoute';
 import { advanceCinderColossus, colossusImpsAfterCrack, COLOSSUS, createCinderColossus, hitCinderColossus } from './cinderColossus';
 import { advanceTideSerpent, createTideSerpent, hitTideSerpent, SERPENT } from './tideSerpent';
 import { advanceStormSovereign, createStormSovereign, hitStormSovereign, SOVEREIGN, strikeSovereignAnchor } from './stormSovereign';
@@ -55,6 +59,29 @@ export interface TempleResult {
   ok: boolean;
   message: string;
   barrierHit?: { id: string; material: 'stone' | 'tree' | 'plant'; done: boolean };
+  /** A sign the player chose to read: the presentation shows it on a card. */
+  sign?: TempleSignRead;
+  /** A one-off find (sanctum reward, hidden relic): its message stays until the player dismisses it. */
+  treasure?: { readonly name: string; readonly place: string };
+}
+
+export interface TempleSignRead { readonly chamber: string; readonly sign: TempleSign }
+
+/** Interaction ids for signs, kept apart from part ids. */
+export const TEMPLE_SIGN_PREFIX = 'sign:';
+/** A little wider than a part's reach: a sign is read, not touched. */
+export const TEMPLE_SIGN_REACH_PX = INTERACTION_RANGE_PX * 1.25;
+
+/** Every sign of the temple the player stands in, with its chamber's name. */
+export function activeTempleSigns(state: GameState): TempleSignRead[] {
+  const active = activeLayout(state);
+  if (!active) return [];
+  return active.layout.chambers.flatMap(chamber => (chamber.signs ?? []).map(sign => ({ chamber: chamber.name, sign })));
+}
+
+/** The rooms speak for themselves here: no goal panel, and a route beacon instead. */
+export function templeIsWordless(layout: TempleLayout): boolean {
+  return layout.wordless === true;
 }
 
 interface BarrierAim { x: number; y: number; minDot: number }
@@ -173,8 +200,11 @@ export function templeGateStatus(state: GameState, temple: TempleDefinition): Te
   const progress = templeProgress(state, temple.id);
   if (temple.requires && !isMagicUnlocked(state, temple.requires)) {
     const spell = magicAbility(temple.requires).label;
-    return { ok: false, message: `The ${temple.name} answers only to ${spell}. Lyra believes the previous temple holds it.` };
+    const source = TEMPLES.find(other => other.reward === temple.requires);
+    return { ok: false, message: `The ${temple.name} opens only to ${spell}.${source ? ` You learn ${spell} in the ${source.name}.` : ''}` };
   }
+  if (temple.id === 'fire' && !progress.entered && !templeProgress(state, 'earth').rewardClaimed)
+    return { ok: false, message: 'Claim the Elemental Heart beyond the Stone Warden first.' };
   if (temple.gate === 'fire-seal' && !progress.gateOpen)
     return { ok: false, message: `A Cold-Iron Seal bars the gate. It breaks only under one blow of ${FIRE_SEAL_MIN_DAMAGE} or more.` };
   if (temple.gate === 'air-storm' && !magicShieldActive(state))
@@ -195,6 +225,7 @@ export function enterTemple(state: GameState, id: TempleId): TempleResult {
   const progress = templeProgress(state, id);
   progress.discovered = true; progress.entered = true;
   saveCurrentArea(state);
+  if (state.homesteadDefense?.active) state.homesteadDefense.active.left = true;
   state.templeInstance = createTempleInstance(state, temple);
   state.currentArea = {
     key: `${temple.instance.x},${temple.instance.y}`, x: temple.instance.x, y: temple.instance.y,
@@ -207,7 +238,8 @@ export function enterTemple(state: GameState, id: TempleId): TempleResult {
   delete state.player.elevation; delete state.player.verticalVelocity; delete state.player.hoverElevation;
   state.dangerExposureStartedAtTick = null;
   reconcileLyraChapter(state);
-  return { ok: true, message: `You enter the ${temple.name}: ${temple.title}. The world’s fog, raids and storms cannot reach you here. You carry ${state.inventory['cloth-mask']} cloth masks and ${state.inventory.arrow} arrows; nothing inside will give you more.` };
+  if (id === 'earth') return { ok: true, message: 'You enter the Earth Temple · The Buried Kingdom. The ancient lift hangs silent above the court.' };
+  return { ok: true, message: `You enter the ${temple.name}: ${temple.title}. The Whiteout, raids and the Shake cannot reach you here. You carry ${state.inventory['cloth-mask']} cloth masks and ${state.inventory.arrow} arrows; nothing inside will give you more.` };
 }
 
 export function leaveTemple(state: GameState): TempleResult {
@@ -310,6 +342,10 @@ export function templeVentBlowing(state: GameState, id: string): boolean {
 export function templeTileBlocked(state: GameState, tileX: number, tileY: number): boolean {
   const active = activeLayout(state);
   if (!active) return false;
+  if (active.instance.parts['flame'] && ((tileX === 44 && tileY === 91) || (tileX === 60 && tileY === 94))) return true;
+  const warden = active.instance.boss;
+  if (isStoneWarden(warden) && tileY<=46 && tileY>=31
+    && WARDEN_PILLARS.some((p,i)=>p.x===tileX && p.y===tileY && pillarState(warden,i)==='standing')) return true;
   // A flooded passage is water to the ceiling: solid to everyone and everything.
   const water = waterFloorAt(active.layout, active.instance, tileX, tileY);
   if (water?.floor.kind === 'passage' && water.now === 'flooded') return true;
@@ -554,6 +590,15 @@ function advanceInstance(state: GameState, temple: TempleDefinition, layout: Tem
     if (state.player.hp === 0) return { changed: true, defeat: beginPlayerDefeat(state, 'exposure') };
   }
 
+  if (temple.id === 'earth' && parts['flame']) {
+    const step = advanceKeeper(state);
+    changed = changed || step.changed;
+    if (step.damage && !magicShieldActive(state) && !isRespawnProtected(state)) {
+      state.player.hp = Math.max(0,state.player.hp - Math.max(1,step.damage - equipmentBonuses(state).armour));
+      if (!state.player.hp) return {changed:true, defeat:beginPlayerDefeat(state,'creature')};
+    }
+  }
+
   // The boss.
   const boss = instance.boss;
   if (isCinderColossus(boss) && layout.boss?.kind === 'cinder-colossus') {
@@ -602,18 +647,25 @@ function advanceInstance(state: GameState, temple: TempleDefinition, layout: Tem
     if (boss.phase === 'defeated' && !progress.bossDefeated) { progress.bossDefeated = true; changed = true; }
   } else if (isStoneWarden(boss) && layout.boss?.kind === 'stone-warden') {
     const arena = layout.boss.arena;
-    const adds = state.wildCreatures.filter(creature => creature.id.startsWith('temple-add-') && creature.hp > 0);
+    // Old saves could be in the arena before Fireball was a midpoint reward.
+    if (boss.fallen===undefined && rectContainsTile(arena,tile.x,tile.y)) {
+      state.wildCreatures = state.wildCreatures.filter(creature => !creature.id.startsWith('temple-add-'));
+      if (!isMagicUnlocked(state,'fireball')) {
+        unlockMagic(state,'fireball');
+        selectMagic(state,'fireball');
+        state.player.mana=state.player.maxMana;
+        pushTempleEvent(state,'The Buried Flame answers. Fireball learned.');
+      }
+    }
     const step = advanceStoneWarden(boss, {
       tick, playerX: state.player.x, playerY: state.player.y,
       playerInArena: rectContainsTile(arena, tile.x, tile.y),
-      solidAt: (x, y) => {
-        const tx = Math.floor(x / TILE_SIZE), ty = Math.floor(y / TILE_SIZE);
-        return !rectContainsTile(arena, tx, ty) || templeTileBlocked(state, tx, ty);
-      },
-      addsAlive: adds.length,
+      // The arena perimeter stops a charge. Its pillars yield to it.
+      solidAt: (x,y) => !rectContainsTile(arena,Math.floor(x/TILE_SIZE),Math.floor(y/TILE_SIZE)),
     });
     changed = step.changed || changed;
-    spawnTempleAdds(state, instance, boss.x, boss.y, step.addsToSpawn);
+    if (step.shattered) pushTempleEvent(state,'A pillar falls. Its molten vein stays exposed.');
+    if (step.impact) wardenImpacts.add(state);
     if (step.playerDamage > 0 && !magicShieldActive(state) && !isRespawnProtected(state)) {
       state.player.hp = Math.max(0, state.player.hp - Math.max(1, step.playerDamage - equipmentBonuses(state).armour));
       if (state.player.hp === 0) return { changed: true, defeat: beginPlayerDefeat(state, 'creature') };
@@ -660,10 +712,6 @@ export function breathingFog(state: GameState, layout: TempleLayout, instance: T
   const tile = playerTile(state);
   for (const def of defsOf(layout, 'temple-fog')) {
     if (stateOf(instance, def).active && fogCovers(def, tile.x, tile.y)) return true;
-  }
-  const boss = layout.boss;
-  if (boss?.kind === 'stone-warden' && isStoneWarden(instance.boss) && wardenFogActive(instance.boss, state.tick) && rectContainsTile(boss.arena, tile.x, tile.y)) {
-    return !boss.cleanRings.some(ring => Math.hypot(state.player.x - px(ring.x), state.player.y - px(ring.y)) <= ring.r * TILE_SIZE);
   }
   return false;
 }
@@ -794,6 +842,11 @@ export function templeProjectileHit(state: GameState, arrow: TempleProjectile, b
     const { layout, instance } = active;
     const tick = state.tick;
     const progress = templeProgress(state, active.temple.id);
+    if (instance.keeper && keeperZone(state) === instance.keeper.id) {
+      const {x,y} = KEEPERS[instance.keeper.id];
+      const entry = circle(x,y,TILE_SIZE*.87);
+      if (entry !== null) candidates.push({distance:entry, apply:()=>({x,y,message:breakKeeperSeal(state).message})});
+    }
     for (const def of layout.parts) {
       const part = instance.parts[def.id]!;
       const cx = (def.x + (def.w ?? 1) / 2) * TILE_SIZE, cy = (def.y + (def.h ?? 1) / 2) * TILE_SIZE;
@@ -917,16 +970,29 @@ export function templeProjectileHit(state: GameState, arrow: TempleProjectile, b
       } });
     } else if (isStoneWarden(instance.boss) && instance.boss.phase !== 'defeated' && instance.boss.awake) {
       const boss = instance.boss;
+      for (const [index,p] of WARDEN_PILLARS.entries()) {
+        if (pillarState(boss,index)!=='vein') continue;
+        const x=px(p.x),y=px(p.y);
+        const distance=circle(x,y,TILE_SIZE*.84);
+        if (distance!==null) candidates.push({distance,apply:()=>{
+          if (projectile!=='fireball') return {message:'Only Fireball can ignite the vein.',x,y};
+          if (!igniteVein(boss,index,tick)) return {message:null,x,y};
+          state.player.mana=state.player.maxMana;
+          wardenImpacts.add(state);
+          return {x,y,message:boss.seamsBroken===WARDEN.plates
+            ? 'The last plate splits. Watch the ceiling!'
+            : 'One plate shattered. The vein restores your mana.'};
+        }});
+      }
       const entry = circle(boss.x, boss.y, WARDEN.radiusPx);
       if (entry !== null) candidates.push({ distance: entry, apply: () => {
         const hit = hitStoneWarden(boss, projectile, tick);
         if (hit === 'defeated') { progress.bossDefeated = true; state.wildCreatures = state.wildCreatures.filter(creature => !creature.id.startsWith('temple-add-')); }
         return { message: {
-          seam: `A seam cracks · ${boss.seamsBroken} of ${WARDEN.seams}`,
           defeated: 'The Stone Warden crumbles. The sanctum door grinds open.',
-          armored: 'Stone skin. Wait for it to charge into a wall, then shoot the glowing seams on its back.',
-          'seam-already-cracked': 'That seam is already cracked. Wait for the next charge.',
-          'arrows-only': 'The seams need an arrow.',
+          armoured: 'The plates absorb the hit. Ignite a shattered pillar with Fireball.',
+          closed: 'Lure the Warden into a wall to open the core.',
+          'wrong-spell': 'Strike the core with Fireball or an arrow.',
         }[hit], x: boss.x, y: boss.y };
       } });
     }
@@ -978,6 +1044,7 @@ export function templeAimAssist(state: GameState, aim: { x: number; y: number },
   const active = activeLayout(state);
   if (active) {
     const { layout, instance } = active;
+    if (instance.keeper?.phase === 'exposed' && keeperZone(state) === instance.keeper.id) targets.push(KEEPERS[instance.keeper.id]);
     for (const def of layout.parts) {
       const part = instance.parts[def.id]!;
       const wanted = projectile === 'arrow'
@@ -994,7 +1061,13 @@ export function templeAimAssist(state: GameState, aim: { x: number; y: number },
       if (boss.awake && boss.phase === 'stuck' && projectile === 'arrow') targets.push({ x: boss.x, y: boss.y });
       if (boss.awake && boss.phase === 'islands' && projectile === 'lightning' && layout.boss?.kind === 'storm-sovereign')
         layout.boss.anchors.forEach((anchor, index) => { if (!boss.anchors[index]) targets.push({ x: px(anchor.x), y: px(anchor.y) }); });
-    } else if (boss && boss.awake && boss.phase === 'stunned' && projectile === 'arrow') targets.push({ x: boss.x, y: boss.y });
+    } else if (isStoneWarden(boss) && boss.awake) {
+      if (projectile==='fireball') WARDEN_PILLARS.forEach((p,i)=>{
+        if (pillarState(boss,i)==='vein') targets.push({x:px(p.x),y:px(p.y)});
+      });
+      if (boss.seamsBroken===WARDEN.plates && boss.phase==='stunned' && projectile!=='lightning')
+        targets.push({x:boss.x,y:boss.y});
+    }
   }
   const cos = Math.cos(TEMPLE_AIM_ASSIST_DEGREES * Math.PI / 180);
   let best: { x: number; y: number; dot: number } | null = null;
@@ -1076,7 +1149,17 @@ export function nearbyTempleInteraction(state: GameState, aim?: BarrierAim): Tem
     const part = instance.parts[def.id]!;
     switch (def.kind) {
       case 'temple-exit': consider(def, def.label ?? 'Leave the temple', 'Return to the door outside · E'); break;
-      case 'attunement-shrine': consider(def, part.kind === 'attunement-shrine' && part.attuned ? 'Rest at the shrine' : 'Attune at the shrine', 'Checkpoint · full MP · E'); break;
+      case 'attunement-shrine':
+        if (def.liftTo) {
+          if (partActive(instance.parts['lift-bridge'], state.tick)) consider(def, def.label!, 'Ride the lift · checkpoint · E');
+          break;
+        }
+        if (def.teaches && !keeperAtRest(state,'foreman')) break;
+        if (def.teaches && !isMagicUnlocked(state, def.teaches)) {
+          consider(def, 'Learn Fireball', 'Buried Flame · E');
+          break;
+        }
+        consider(def, part.kind === 'attunement-shrine' && part.attuned ? 'Rest at the shrine' : 'Attune at the shrine', 'Checkpoint · full MP · E'); break;
       case 'cracked-wall': case 'root-barrier': case 'bramble': {
         if (barrierClear(part)) break;
         const tool = barrierTool(def)!;
@@ -1105,6 +1188,32 @@ export function nearbyTempleInteraction(state: GameState, aim?: BarrierAim): Tem
       default: break;
     }
   }
+  // No reading in the middle of a keeper fight: the seal owns the button.
+  const fighting = instance.keeper && keeperZone(state) === instance.keeper.id;
+  for (const { sign } of fighting ? [] : activeTempleSigns(state)) {
+    const x = px(sign.x), y = px(sign.y);
+    const distance = Math.hypot(state.player.x - x, state.player.y - y);
+    const current = best as (TempleInteraction & { distance: number }) | null;
+    if (distance > TEMPLE_SIGN_REACH_PX || (current && current.distance <= distance)) continue;
+    best = { partId: TEMPLE_SIGN_PREFIX + sign.id, label: 'Read sign', hint: 'E', x, y, distance };
+  }
+  if (!best && temple.id === 'earth') {
+    if (instance.keeper?.phase === 'exposed' && keeperZone(state) === instance.keeper.id) {
+      const {x,y} = KEEPERS[instance.keeper.id];
+      if (Math.hypot(state.player.x-x,state.player.y-y) <= TILE_SIZE*3)
+        return {partId:'keeper-seal',label:'Break seal',hint:'Exposed seal · E',x,y};
+    }
+    for (const miner of MINERS) {
+      const x=px(miner.x), y=px(miner.y);
+      if (Math.hypot(state.player.x-x,state.player.y-y) <= TILE_SIZE*2.2)
+        return {partId:miner.id,label:'Listen',hint:miner.name+' · '+miner.trade+' · E',x,y};
+    }
+    for (const record of KINGDOM_RECORDS) {
+      const x = px(record.x), y = px(record.y);
+      if (state.player.y > y && Math.hypot(state.player.x - x, state.player.y - y) <= INTERACTION_RANGE_PX)
+        return { partId: record.id, label: record.label, hint: record.hint + ' · E', x, y };
+    }
+  }
   if (!best) return null;
   const { distance: _distance, ...interaction } = best as TempleInteraction & { distance: number };
   return interaction;
@@ -1114,18 +1223,44 @@ export function performTempleInteraction(state: GameState, aim?: BarrierAim): Te
   const interaction = nearbyTempleInteraction(state, aim);
   if (!interaction) return { ok: false, message: 'Nothing here to use.' };
   if (interaction.partId.startsWith('door:')) return enterTemple(state, interaction.partId.slice(5) as TempleId);
+  if (interaction.partId.startsWith(TEMPLE_SIGN_PREFIX)) {
+    const id = interaction.partId.slice(TEMPLE_SIGN_PREFIX.length);
+    const read = activeTempleSigns(state).find(entry => entry.sign.id === id);
+    if (read) return { ok: true, message: '', sign: read };
+  }
   const active = activeLayout(state)!;
   const { layout, instance, temple } = active;
   const progress = templeProgress(state, temple.id);
+  if (temple.id === 'earth') {
+    if (interaction.partId === 'keeper-seal') return breakKeeperSeal(state);
+    const miner = MINERS.find(entry=>entry.id===interaction.partId);
+    if (miner) return {ok:true,message:miner.name+' · '+(partActive(instance.parts['lift-bridge'],state.tick) ? miner.after : miner.line)};
+    const record = KINGDOM_RECORDS.find(entry => entry.id === interaction.partId);
+    if (record) return { ok: true, message: 'awake' in record && partActive(instance.parts['lift-bridge'], state.tick) ? record.awake : record.text };
+  }
   const def = partDef(layout, interaction.partId)!;
   const part = instance.parts[def.id]!;
   const tile = playerTile(state);
   switch (def.kind) {
     case 'temple-exit': return leaveTemple(state);
     case 'attunement-shrine':
-      for (const shrine of defsOf(layout, 'attunement-shrine')) stateOf(instance, shrine).attuned = shrine.id === def.id;
-      progress.lastShrine = def.id;
+      const destination = def.liftTo ? partDef(layout, def.liftTo)! : def;
+      for (const shrine of defsOf(layout, 'attunement-shrine')) stateOf(instance, shrine).attuned = shrine.id === destination.id;
+      progress.lastShrine = destination.id;
       state.player.mana = state.player.maxMana;
+      if (def.liftTo) {
+        state.player.x = px(destination.x);
+        state.player.y = px(destination.y + (destination.y < def.y ? -2 : 2));
+        state.player.facing = destination.y < def.y ? 'up' : 'down';
+        delete state.player.elevation;
+        delete state.player.verticalVelocity;
+        delete state.player.hoverElevation;
+        return { ok: true, message: destination.y < def.y ? 'The lift descends. Checkpoint · Lower Landing' : 'The lift rises. Checkpoint · Crown Court' };
+      }
+      if (def.teaches && unlockMagic(state, def.teaches)) {
+        selectMagic(state, def.teaches);
+        return { ok: true, message: 'Fireball learned and selected. The roots in the court shudder in the heat.' };
+      }
       return { ok: true, message: `Attuned at the ${def.label ?? 'shrine'}. Your MP is full; you will wake here if you fall.` };
     case 'cracked-wall': case 'root-barrier': case 'bramble': {
       if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
@@ -1191,11 +1326,13 @@ export function claimTempleReward(state: GameState): TempleResult {
   grantCornerstone(state, CORNERSTONE_REWARDS.templeComplete);
   reconcileLyraChapter(state);
   const altar = defsOf(layout, 'reward-altar')[0];
-  const after = temple.id === 'earth' ? ' The thick bramble on the shortcut west of the sanctum will burn now.'
-    : temple.id === 'fire' ? ' Walk the Long Flue home and levitate across the lava moat into the vestibule.'
+  const label = altar?.label ?? temple.rewardLabel;
+  const treasure = { name: label.charAt(0).toUpperCase() + label.slice(1), place: temple.name };
+  if (temple.id === 'earth') return { ok: true, treasure, message: `Elemental Heart · +10 max MP · Root Sigil · +${CORNERSTONE_REWARDS.templeComplete} Elarium. The eastern passage leads outside.` };
+  const after = temple.id === 'fire' ? ' Walk the Long Flue home and levitate across the lava moat into the vestibule.'
     : temple.id === 'water' ? ' The bell door west opens onto a crushing current: raise a Shield before you step into it.'
     : temple.id === 'air' ? ' The crown door east opens onto walls of wind. Aim and cast Gale to dash straight through them.' : '';
-  return { ok: true, message: `You take ${temple.rewardLabel} from ${altar?.label ?? 'the altar'}. Elemental Heart: +10 max MP. ${temple.sigil} earned. +${CORNERSTONE_REWARDS.templeComplete} Elarium.${after}` };
+  return { ok: true, treasure, message: `You take ${temple.rewardLabel} from ${altar?.label ?? 'the altar'}. Elemental Heart: +10 max MP. ${temple.sigil} earned. +${CORNERSTONE_REWARDS.templeComplete} Elarium.${after}` };
 }
 
 /**
@@ -1214,7 +1351,7 @@ export function claimTempleSecret(state: GameState): TempleResult {
   stateOf(instance, relic).claimed = true;
   const item = equipmentDefinition(relic.equipment);
   const inBag = grantEquipment(state, item.id, px(relic.x), px(relic.y + 1));
-  return { ok: true, message: `You take the ${item.name}: a temple relic, found nowhere else.${inBag ? ' Wear it from your Bag.' : ' Your Bag is full: it lies at your feet.'}` };
+  return { ok: true, treasure: { name: item.name, place: temple.name }, message: `You take the ${item.name}: a temple relic, found nowhere else.${inBag ? ' Wear it from your Bag.' : ' Your Bag is full: it lies at your feet.'}` };
 }
 
 // ── Defeat inside: wake at the last Attunement Shrine ───────────────────────
@@ -1233,6 +1370,7 @@ export function resetTempleAfterDefeat(state: GameState): void {
   const active = activeLayout(state);
   if (!active) return;
   const { instance, layout, temple } = active;
+  delete instance.keeper;
   instance.fogExposureTicks = 0; instance.fogDamageDealt = 0;
   if (instance.boss && !templeProgress(state, temple.id).bossDefeated) {
     instance.boss = createTempleBoss(layout);
@@ -1275,7 +1413,11 @@ export function performLyraTempleAction(state: GameState, step: number): TempleR
   if (!npcCanGiveMissions(state, 'lyra-apprentice')) return { ok: false, message: 'Lyra is gone until Elaris falls. Her ghost will carry on her story in Elaris.' };
   const temples = state.elementalTemples;
   const current = LYRA_TEMPLE_STEPS[temples.lyraStep];
-  if (!current || step !== temples.lyraStep || !current.conversation) return { ok: false, message: 'That part of Lyra’s chapter is already finished or is not ready yet.' };
+  if (!current || step !== temples.lyraStep || !current.conversation) {
+    // A world step under way counts as "not yet" for a conversation that comes after it.
+    const asked = step === temples.lyraStep ? step + 1 : step;
+    return { ok: false, message: staleQuestStepMessage(asked, temples.lyraStep, current?.objective ?? null) };
+  }
   const homecoming = current.id === LYRA_SHOP_RETURN;
   const ghost = npcIsDead(state, 'lyra-apprentice');
   const target = lyraMissionTarget(state, step);
@@ -1350,6 +1492,8 @@ export function templeCompanionHold(state: GameState): { creatureId: string; x: 
 
 // ── Cause and effect: what changed this tick, said plainly ──────────────────
 
+const wardenImpacts = new WeakSet<GameState>();
+export function takeWardenImpact(state:GameState) { return wardenImpacts.delete(state); }
 const templeEvents = new WeakMap<GameState, string[]>();
 function pushTempleEvent(state: GameState, message: string): void {
   const events = templeEvents.get(state) ?? [];
@@ -1432,7 +1576,7 @@ export function templeGuidance(state: GameState): TempleGuidance | null {
       else if (boss.phase === 'fog') status.push(`Phase 3 / 3 · ${sovereign.braziers.filter(id => partActive(instance.parts[id], tick)).length} / ${sovereign.braziers.length} braziers lit`);
       else status.push(`Stuck for ${Math.max(0, Math.ceil((boss.stuckUntilTick - tick) / TICKS_PER_SECOND))} s: shoot its eye with an arrow`);
     }
-  } else if (isStoneWarden(boss) && chamber.id === 'warden' && boss.awake) status.push(`Seams ${boss.seamsBroken} / ${WARDEN.seams}`);
+  }
   // Every valve of this chamber: where its water stands, and when a sluice refills.
   for (const def of defsOf(layout, 'water-valve')) {
     if (def.chamber !== chamber.id) continue;
@@ -1447,6 +1591,108 @@ export function templeGuidance(state: GameState): TempleGuidance | null {
   const holder = holdingCompanion(state, instance);
   const plate = instance.companionPlateId ? partDef(layout, instance.companionPlateId) : undefined;
   if (holder && plate) status.push(`${holder.name} is holding the ${(plate.label ?? 'plate').toLowerCase()}`);
+  if (temple.id === 'earth' && instance.parts['lift-bridge']) {
+    const flame = isMagicUnlocked(state, 'fireball');
+    const restored = partActive(instance.parts['lift-bridge'], tick);
+    let goal = chamber.goal;
+    if (chamber.id === 'hub') goal = restored ? 'Ride the lift north of the court.' :
+      flame ? 'Free the lift from the petrified roots.' : 'Restore the lift · Seek the buried flame west of the court.';
+    if (chamber.id === 'street' && partActive(instance.parts['fs-bridge'], tick))
+      goal = flame ? 'Return east to the court.' : 'Explore the excavation across the bridge.';
+    if (instance.keeper && instance.keeper.id === keeperZone(state)) {
+      const fight = instance.keeper, def = KEEPERS[fight.id];
+      const action = fight.phase === 'raising' ? (inStrike(state,fight) ? 'In danger · Step clear of the marked ground.' : 'Clear · Stay outside the rings.') :
+        fight.phase === 'exposed' ? 'Break the bright seal up close or shoot it.' : 'Watch for the next strike.';
+      const seconds = Math.max(0,Math.ceil((fight.until-tick)/TICKS_PER_SECOND));
+      const timer = fight.phase === 'raising' ? ' · Impact in '+seconds+' s' : fight.phase === 'exposed' ? ' · Open for '+seconds+' s' : '';
+      return {title:def.name,goal:action,status:`Seals ${fight.broken} / ${def.seals}`+timer};
+    }
+    if (chamber.id === 'dig' && flame) goal = 'Return east to the court.';
+    if (chamber.id==='warden') {
+      goal='Enter the sanctum to the north.';
+      if (isStoneWarden(boss) && !progress.bossDefeated) {
+        const armoured=boss.seamsBroken<WARDEN.plates;
+        const vein=WARDEN_PILLARS.some((_,i)=>pillarState(boss,i)==='vein');
+        const left=boss.phaseUntilTick-tick;
+        if (boss.rockfall) {
+          goal=Math.hypot(state.player.x-boss.rockfall.x,state.player.y-boss.rockfall.y)<=WARDEN.rockRadius
+            ? 'Falling stone · Leave the red circle!' : 'Clear · Stay out of the collapse.';
+        } else if (boss.phase==='charge' || (boss.phase==='windup' && left<=WARDEN.lockTicks)) goal='Charge locked · Sidestep!';
+        else if (state.player.mana===0 && (vein || !armoured)) goal='Refill at the blue well near the south gate.';
+        else if (armoured) goal=vein ? 'Cast Fireball at a glowing pillar stump.' : 'Lead the charge through a brass-banded pillar.';
+        else goal=boss.phase==='stunned' ? 'Core open · Fireball or shoot the Warden!' : 'Dodge a charge into the wall.';
+        status.push(armoured ? 'Armour · '+(boss.seamsBroken ? '1 plate left' : '2 plates left') : 'Armour gone');
+        if (boss.rockfall || (boss.phase==='stunned' && !armoured))
+          status.push(Math.ceil(((boss.rockfall?.at??boss.phaseUntilTick)-tick)/TICKS_PER_SECOND)+' s');
+      }
+    }
+    if (progress.rewardClaimed && chamber.id === 'exit') goal = 'Leave through the eastern passage.';
+    return { title: chamber.name, goal, status: status.filter(item => item !== 'Solved').join(' · ') };
+  }
   status.push(`${state.inventory['cloth-mask']} masks · ${state.inventory.arrow} arrows`);
   return { title: chamber.name, goal: chamber.goal, status: status.join(' · ') };
+}
+
+// ── Route and telegraphs (temple-signs-plan.md Phase 2) ─────────────────────
+
+/**
+ * The tile the route beacon stands on: what the player needs next, in the
+ * temple they stand in. Only wordless temples have a route (Earth and Fire so far).
+ * Null when the next step is a fight, a choice, or explained on a sign
+ * (luring a charge), so a beacon never points the wrong way. Reads only.
+ */
+export function templeRouteTarget(state: GameState): { x: number; y: number } | null {
+  const active = activeLayout(state);
+  if (!active || !templeIsWordless(active.layout) || state.pendingRespawn) return null;
+  const { instance, temple } = active;
+  const progress = templeProgress(state, temple.id);
+  const tile = playerTile(state);
+  if (temple.id === 'fire') return fireRouteTarget(state, instance, progress, tile);
+  if (temple.id !== 'earth') return null;
+  // A keeper fight owns the moment: its marked ground and seal are the cues.
+  if (instance.keeper && keeperZone(state) === instance.keeper.id) return null;
+  if (progress.bossDefeated) {
+    if (!progress.rewardClaimed) return { x: 80, y: 15 };
+    return tile.y < 26 ? { x: 85, y: 16 } : null;
+  }
+  const boss = instance.boss;
+  if (isStoneWarden(boss) && boss.awake) {
+    const armoured = boss.seamsBroken < WARDEN.plates;
+    const vein = WARDEN_PILLARS.findIndex((_, i) => pillarState(boss, i) === 'vein');
+    const needsMana = state.player.mana === 0 && (vein >= 0 || !armoured);
+    if (needsMana) return { x: 80, y: 47 };
+    if (armoured && vein >= 0) return WARDEN_PILLARS[vein]!;
+    return null;
+  }
+  if (partActive(instance.parts['lift-bridge'], state.tick)) {
+    // Below the lift: the Warden's arena lies north of the landing.
+    if (tile.y < 62) return tile.y >= 53 ? { x: 80, y: 51 } : null;
+    return { x: 80, y: 77 };
+  }
+  if (isMagicUnlocked(state, 'fireball')) return { x: 80, y: 84 };
+  if (partActive(instance.parts['fs-bridge'], state.tick)) return { x: 41, y: 91 };
+  return { x: 55, y: 91 };
+}
+
+/**
+ * Boss and keeper telegraphs as two flags the sound layer watches: `danger`
+ * (a locked charge, a hammer rising, stone about to fall) and `opening`
+ * (a seal shines, a vein glows, the core is open). A false → true edge is the
+ * event. Pure reads; the world already shows each of these.
+ */
+export function templeTelegraphs(state: GameState): { danger: boolean; opening: boolean } {
+  const active = activeLayout(state);
+  if (!active) return { danger: false, opening: false };
+  const { instance } = active;
+  const keeper = instance.keeper && keeperZone(state) === instance.keeper.id ? instance.keeper : null;
+  if (keeper) return { danger: keeper.phase === 'raising', opening: keeper.phase === 'exposed' };
+  const boss = instance.boss;
+  // Slag gathering under the player; the shell standing open.
+  if (isCinderColossus(boss)) return { danger: boss.awake && boss.slag.length > 0, opening: boss.awake && boss.phase === 'overheated' };
+  if (!isStoneWarden(boss) || !boss.awake || boss.phase === 'defeated') return { danger: false, opening: false };
+  const tick = state.tick;
+  const locked = boss.phase === 'charge' || (boss.phase === 'windup' && boss.phaseUntilTick - tick <= WARDEN.lockTicks);
+  const armoured = boss.seamsBroken < WARDEN.plates;
+  const vein = WARDEN_PILLARS.some((_, i) => pillarState(boss, i) === 'vein');
+  return { danger: locked || !!boss.rockfall, opening: armoured ? vein : boss.phase === 'stunned' };
 }

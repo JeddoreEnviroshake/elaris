@@ -1,5 +1,6 @@
 import { hollowLandscape } from './hollowStage';
 import * as THREE from 'three';
+import { disposeSharedMaterial, shareMaterial } from './sharedMaterials';
 import { dressOak, forestLook } from './forest';
 import type { AreaThemeId } from '../simulation/state';
 import { Sculpt, type Point } from './characterSculpt';
@@ -9,6 +10,7 @@ import { REGIONAL_ART } from './regionalPalette';
 /** Small immutable geometry library. Individual trees own their fading/wind
  * materials while regional variants reuse the expensive sculpted surfaces. */
 export class RegionalTrees {
+  private readonly ditheredMaterials = new Map<THREE.Material, THREE.Material>();
   private readonly templates=new Map<string,THREE.Group>();
   private readonly distantTemplates=new Map<AreaThemeId,THREE.Group>();
 
@@ -32,21 +34,7 @@ export class RegionalTrees {
   /** A regional silhouette keeps resource trees visible beyond interaction
    * range without sending every twig and sculpted leaf to the CPU rasterizer. */
   addDistantVersion(root: THREE.Group, theme: AreaThemeId): void {
-    let template = this.distantTemplates.get(theme);
-    if (!template) {
-      const profile = REGIONAL_ART[theme], distant = new THREE.Group();
-      const trunk = new Sculpt('compact'), crown = new Sculpt('compact');
-      trunk.add(new THREE.CylinderGeometry(.10, .28, 3.9, 5), profile.bark[1], [0, 1.95, 0]);
-      if (profile.tree === 'fir') {
-        for (const [y, radius] of [[2.8, 1.5], [4.0, 1.0], [4.9, .55]])
-          crown.add(new THREE.ConeGeometry(radius!, 2.1, 7), profile.foliage[1], [0, y!, 0]);
-      } else {
-        for (const [x, y, z, radius] of [[-.85, 3.5, 0, 1.2], [.75, 3.9, .25, 1.2], [0, 4.65, -.3, 1.15]])
-          crown.add(new THREE.IcosahedronGeometry(radius!, 0), profile.foliage[1], [x!, y!, z!]);
-      }
-      trunk.finish(distant, 'tree.distant-bark', 1); crown.finish(distant, 'tree.distant-crown', 1);
-      template = distant; this.distantTemplates.set(theme, distant);
-    }
+    const template = this.distantTemplate(theme);
     const near = new THREE.Group(); near.name = 'tree.detail.near';
     near.add(...root.children); root.add(near);
     const far = template.clone(true); far.name = 'tree.detail.far'; far.visible = false;
@@ -54,6 +42,51 @@ export class RegionalTrees {
       child.material = (child.material as THREE.Material).clone(); child.userData.sharedModelGeometry = true;
     } });
     root.add(far); root.userData.performanceTree = true;
+  }
+
+  /** The theme's distant silhouette, sculpted once. */
+  private distantTemplate(theme: AreaThemeId): THREE.Group {
+    let template = this.distantTemplates.get(theme);
+    if (!template) {
+      const profile = REGIONAL_ART[theme], distant = new THREE.Group();
+      const trunk = new Sculpt('compact'), crown = new Sculpt('compact');
+      trunk.add(new THREE.CylinderGeometry(.10, .28, 3.9, 5), profile.bark[1], [0, 1.95, 0]);
+      const textured = forestLook && theme !== 'elaris' && (theme !== 'meadow' || hollowLandscape);
+      if (textured) {
+        // Stay below the old 60-triangle broadleaf / 42-triangle fir crowns.
+        const fir = profile.tree === 'fir', willow = profile.tree === 'willow';
+        for (let i=0;i<(fir ? 10 : 14);i++) {
+          const angle = i*2.4;
+          if (fir) {
+            const tier = Math.floor(i/4);
+            bough(crown,[0,1.12+tier*1.18,0],angle,.22-tier*.09,
+              2.98-tier*.24,3.46-tier*.93,0xdce4db);
+          } else {
+            // Keep the cards upright at eye level, overlapping the trunk.
+            const low = i<8, hanging = willow && low;
+            const reach = hanging ? 1.08 : low ? .78 : .28;
+            const y = hanging ? 4.8 : low ? 2.23 : 2.95;
+            const base:Point = [Math.sin(angle)*reach,y,Math.cos(angle)*reach];
+            bough(crown,base,angle,hanging ? 2.92 : low ? .43 : .23,
+              low ? 2.46 : 2.85,hanging ? 1.75 : 2.82,low ? 0xc7d2b5 : 0xfafadf);
+          }
+        }
+      } else if (profile.tree === 'fir') {
+        for (const [y, radius] of [[2.8, 1.5], [4.0, 1.0], [4.9, .55]])
+          crown.add(new THREE.ConeGeometry(radius!, 2.1, 7), profile.foliage[1], [0, y!, 0]);
+      } else {
+        for (const [x, y, z, radius] of [[-.85, 3.5, 0, 1.2], [.75, 3.9, .25, 1.2], [0, 4.65, -.3, 1.15]])
+          crown.add(new THREE.IcosahedronGeometry(radius!, 0), profile.foliage[1], [x!, y!, z!]);
+      }
+      const wood = trunk.finish(distant, 'tree.distant-bark', 1);
+      const leaves = crown.finish(distant, 'tree.distant-crown', 1);
+      if (textured) {
+        finishTree(wood, leaves, theme);
+        (wood.material as THREE.MeshStandardMaterial).bumpMap = null;
+      }
+      template = distant; this.distantTemplates.set(theme, distant);
+    }
+    return template;
   }
 
   /**
@@ -68,7 +101,8 @@ export class RegionalTrees {
     const byTemplate=new Map<THREE.Group,typeof trees[number][]>();
     for(const tree of trees){
       let template:THREE.Group;
-      if(far){this.addDistantVersion(new THREE.Group(),theme);template=this.distantTemplates.get(theme)!;}
+      // The silhouette template only; cloning a throwaway tree per entry cost ~36 ms per border at phone speed.
+      if(far)template=this.distantTemplate(theme);
       else{
         const bucket=Math.min(2,Math.floor(tree.variation*3)),key=`${theme}:${bucket}`;
         template=this.templates.get(key)??sculptRegionalTree(theme,bucket);this.templates.set(key,template);
@@ -80,7 +114,10 @@ export class RegionalTrees {
       template.updateMatrixWorld(true);
       template.traverse(child=>{
         if(!(child instanceof THREE.Mesh))return;
-        const material=(child.material as THREE.Material).clone();ditherBetweenCameraAndPlayer(material);
+        // One dithered copy per template part, shared by every chunk (the cutaway uniforms are global).
+        const source=child.material as THREE.Material;
+        let material=this.ditheredMaterials.get(source);
+        if(!material){material=shareMaterial(source.clone());ditherBetweenCameraAndPlayer(material);this.ditheredMaterials.set(source,material);}
         const mesh=new THREE.InstancedMesh(child.geometry,material,list.length);
         mesh.name=`${child.name}.batch`;mesh.castShadow=!far;mesh.receiveShadow=true;
         mesh.userData.sharedModelGeometry=true;
@@ -105,6 +142,8 @@ export class RegionalTrees {
       if (child instanceof THREE.Mesh) { child.geometry.dispose(); (child.material as THREE.Material).dispose(); }
     });
     this.distantTemplates.clear();
+    for (const material of this.ditheredMaterials.values()) disposeSharedMaterial(material);
+    this.ditheredMaterials.clear();
   }
 }
 
@@ -146,6 +185,16 @@ function ditherBetweenCameraAndPlayer(material:THREE.Material):void {
   material.customProgramCacheKey=()=>`batched-tree-cutaway:${(material as THREE.MeshStandardMaterial).vertexColors}`;
 }
 
+// Fold each spray down the midrib so edge-on branches still catch light.
+function bough(crown: Sculpt, base: Point, angle: number, tilt: number, length: number, width: number, tint: number) {
+  const blade = new THREE.PlaneGeometry(width, length, 2, 1);
+  const points = blade.getAttribute('position');
+  for (const i of [0,2,3,5]) points.setZ(i, width*.16);
+  blade.computeVertexNormals();
+  blade.translate(0,length*.5,0).rotateX(tilt).rotateY(angle);
+  crown.add(blade, tint, base);
+}
+
 function sculptRegionalTree(theme:AreaThemeId,variant:number):THREE.Group {
   const profile=REGIONAL_ART[theme],root=new THREE.Group(),bark=new Sculpt('compact'),crown=new Sculpt('compact');
   const silver=profile.tree==='silverwood',willow=profile.tree==='willow',thorn=profile.tree==='thorn',fir=profile.tree==='fir';
@@ -162,8 +211,19 @@ function sculptRegionalTree(theme:AreaThemeId,variant:number):THREE.Group {
     bark.tube([[side*.13,y,-.09],[0,y+.025,-.19],[-side*.08,y+.04,-.16]], [.012,.017,.006],profile.bark[0],5,4);
   }
   if(fir) {
+    if (forestLook) bark.add(new THREE.CylinderGeometry(.009,.073,1.94,5),profile.bark[0],[0,4.49,0]);
     for(let tier=0;tier<5;tier++) {
       const radius=1.5-tier*.25,y=2.2+tier*.74;
+      if (forestLook) {
+        for (let j=0;j<10;j++) {
+          const angle=j*Math.PI/5+tier*2.4+variant;
+          bough(crown,[0,y+.22,0],angle,1.85+.28*Math.sin(j*4+tier),
+            radius*1.16,radius*.91,j%2 ? 0xb9c9c2 : 0xf4f4db);
+        }
+        if (tier===4) for (let j=0;j<4;j++)
+          bough(crown,[0,y,0],j*1.57,.24,1.12,.52,0xe4f1da);
+        continue;
+      }
       const cone=new THREE.CylinderGeometry(.02,radius,1.85-tier*.17,12,2);
       const positions=cone.getAttribute('position');
       for(let i=0;i<positions.count;i++) {
@@ -182,6 +242,19 @@ function sculptRegionalTree(theme:AreaThemeId,variant:number):THREE.Group {
       [[-1.02,3.3,.15],[.94,3.55,-.15],[-.2,4.65,-.2],[-.6,4.05,-.85],[.6,4.3,.8],[-.6,3.85,.9],[.75,3.9,-.95]];
     centers.forEach(([x,y,z],i)=>{
       bark.tube([[0,1.65+i*.08,0],[x*.46,2.8,z*.5],[x,y-.15,z]],[.13,.075,.012],profile.bark[1],8,6);
+      if (forestLook && (willow || silver || thorn)) {
+        const phase=i*2.4+variant;
+        oakFan(crown,[x,y,z],phase,thorn ? .92 : 1.2,false);
+        for(let j=0;j<6;j++) {
+          const a=phase+j*2.4;
+          const spread=willow ? .67 : .4;
+          const base:Point=[x+spread*Math.sin(a),y+.12,z+spread*Math.cos(a)];
+          if (willow) bough(crown,base,a,2.73,1.48+.38*Math.cos(a*3),.59,0xb3cabc);
+          else bough(crown,base,a,thorn ? 1.84 : .9+.5*Math.cos(a),
+            thorn ? .85 : 1.07,thorn ? .93 : 1.16,j%2 ? 0xc7d0ab : 0xfafadf);
+        }
+        return;
+      }
       if (theme === 'elaris' || (hollowLandscape && theme==='meadow')) {
         const phase = i * 2.4 + variant;
         oakFan(crown, [x,y,z], phase, 1.19, false);
@@ -212,7 +285,20 @@ function sculptRegionalTree(theme:AreaThemeId,variant:number):THREE.Group {
   const foliage=crown.finish(root,'regional.tree-foliage',.97);
   (foliage.material as THREE.MeshStandardMaterial).emissive.setHex(profile.foliage[1]);
   (foliage.material as THREE.MeshStandardMaterial).emissiveIntensity=.12;
-  if (forestLook && (theme==='elaris' || (hollowLandscape && theme==='meadow'))) dressOak(trunk,foliage);
+  if (forestLook && (theme!=='meadow' || hollowLandscape)) {
+    finishTree(trunk, foliage, theme);
+  }
   root.scale.set(1,height,1);root.userData.theme=theme;root.userData.treeStyle=profile.tree;
   return root;
+}
+
+function finishTree(trunk: THREE.Mesh, foliage: THREE.Mesh, theme: AreaThemeId) {
+  const profile = REGIONAL_ART[theme];
+  dressOak(trunk, foliage, profile.tree === 'fir');
+  if (profile.tree === 'oak') return;
+  const leaves = foliage.material as THREE.MeshStandardMaterial;
+  leaves.emissive.setHex(profile.foliage[2]);
+  leaves.emissiveIntensity = .45;
+  if (profile.tree === 'silverwood' || profile.tree === 'willow') leaves.color.setRGB(.54,.89,1.86);
+  if (profile.tree === 'thorn') leaves.color.setRGB(1.12,.78,.62);
 }

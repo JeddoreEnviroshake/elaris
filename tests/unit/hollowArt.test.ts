@@ -6,7 +6,7 @@ import { flagstone, hollowSite } from '../../src/three/hollowDepths';
 import { DUNGEONS } from '../../src/content/dungeons';
 
 describe('Hollow presentation',()=>{
-  for(const kind of ['scavenger','stalker','breaker','spitter'] as const){
+  for(const kind of ['scavenger','stalker','breaker','spitter','drifter','poacher'] as const){
     it(kind+' shares geometry but keeps its own telegraph and detail level',()=>{
       const a=createRaiderRig(kind),b=createRaiderRig(kind);
       const name='hollow.'+kind+(kind==='spitter'?'.carapace':'.mask');
@@ -45,9 +45,27 @@ describe('Hollow presentation',()=>{
       }
     });
   }
-  it('does not dress shared roamer rigs',()=>{
+  it('dresses the roamers outside raids in their own hide',()=>{
     for(const kind of ['poacher','drifter'] as const)
-      expect(createRaiderRig(kind).root.userData.hollow).toBeUndefined();
+      expect(createRaiderRig(kind).root.userData.hollow).toBe(true);
+    const hue=(kind:'drifter'|'scavenger')=>{
+      const mesh=createRaiderRig(kind).root.getObjectByName('hollow.'+kind+'.mantle') as THREE.Mesh;
+      return mesh.geometry.getAttribute('color').getX(0);
+    };
+    expect(hue('drifter')).not.toBe(hue('scavenger'));
+  });
+  it('stands in its own coarse Hollow twin at range, never the old rig',()=>{
+    for(const kind of ['scavenger','stalker','breaker','spitter','drifter','poacher'] as const){
+      const root=createRaiderRig(kind).root;
+      const tris=(m:THREE.Mesh)=>(m.geometry.index?.count??m.geometry.getAttribute('position').count)/3;
+      const visible=()=>{const meshes:THREE.Mesh[]=[];root.traverseVisible(m=>{if(m instanceof THREE.Mesh)meshes.push(m);});return meshes;};
+      const near=visible().reduce((n,m)=>n+tris(m),0);
+      raiderDetail(root,30**2,false);
+      const far=visible();
+      expect(far.some(m=>m.name.endsWith('.far'))).toBe(true);
+      for(const m of far)expect(m.name.startsWith('hollow.')||m.material instanceof THREE.MeshStandardMaterial&&m.material.emissiveIntensity>0||m.name==='spitter.jaw').toBe(true);
+      expect(far.reduce((n,m)=>n+tris(m),0)).toBeLessThan(near*.6);
+    }
   });
   it('keeps the walking surface at the original height and only dresses evidence sites',()=>{
     const slab=flagstone(.994);

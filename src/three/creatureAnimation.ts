@@ -135,7 +135,11 @@ export class CreatureAnimator {
     for(const wing of this.wings){
       const moth=this.species==='mistmoth',rate=moth?6.2:walking?15:3.2;
       const amplitude=moth?.40:walking?.72:.055;
-      wing.root.rotation.z=-wing.side*(.12+Math.sin(t*rate)*amplitude*still);
+      // A resting finch folds the primaries back against its sides. The
+      // moth holds its wings in a shallow V between downstrokes.
+      const folded=!moth&&(reduced||(!walking&&motion!=='attack'&&motion!=='assist'));
+      wing.root.rotation.y=folded?-wing.side*.38:0;
+      wing.root.rotation.z=-wing.side*((folded?1.02:moth?-.1:.12)+Math.sin(t*rate)*amplitude*still);
       wing.root.rotation.x=Math.cos(t*rate-.7)*(moth?.09:.06)*still;
       wing.flex.angles.set(Math.sin(t*rate-.65)*.12*still,Math.sin(t*rate-1.3)*.18*still);
     }

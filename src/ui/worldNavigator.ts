@@ -1,6 +1,8 @@
+import type { QuestGuide } from '../content/quests';
 import { drawMapRelief, drawPlayerArrow } from './mapArt';
 import { drawWildernessContours } from './geographyMap';
 import { WORLD_PX, WORLD_TILES } from '../config/platform';
+import { FROSTMERE, basinPlatforms, joinedPlatforms } from '../content/frostmere';
 import type { GameState, ResourceNodeState } from '../simulation/state';
 import { areaDisplayName } from '../simulation/elarisFall';
 import { pinQuest, pinnedQuest } from './questPin';
@@ -17,6 +19,7 @@ import { drawUndergroundMap, undergroundMapFor } from './undergroundMap';
 import { regionalIdentityForArea } from '../content/regions';
 import { hasDiscoveredRegionalLandmark } from '../simulation/regionalProgress';
 import { isNearWaystone, waystoneOriginView, waystoneDestinations, type WaystoneTravelResult } from '../simulation/waystones';
+import type { TeleportSpot } from '../simulation/teleporter';
 import { ELARIS_WAYSTONE_TILE } from '../content/townDefences';
 import { siteViewsForArea } from '../presentation/siteViews';
 import { drawSiteMarker } from './mapMarkers';
@@ -92,6 +95,7 @@ export class WorldNavigator {
     parent: HTMLElement,
     private readonly state: GameState,
     onWaystoneTravel?: (destinationAreaKey: string) => WaystoneTravelResult,
+    onTeleport?: (spot: TeleportSpot) => WaystoneTravelResult,
   ) {
     this.root = document.createElement('div');
     this.root.dataset.worldJournal = '';
@@ -166,7 +170,7 @@ export class WorldNavigator {
     this.mapPanel.addEventListener('click', this.openWorldMap);
     this.mapPanel.addEventListener('keydown', this.onKeyDown);
 
-    this.worldMap = new WorldMapPanel(parent, state, onWaystoneTravel);
+    this.worldMap = new WorldMapPanel(parent, state, onWaystoneTravel, onTeleport);
 
     this.questPanel = document.createElement('div');
     Object.assign(this.questPanel.style, {
@@ -232,7 +236,17 @@ export class WorldNavigator {
       fontSize: '11px',
       opacity: '0.82',
     } satisfies Partial<CSSStyleDeclaration>);
-    this.questList.append(this.questTitle, this.questObjective);
+    // Go: the pinned quest's page, when it has no place to point at (quest-clarity-plan.md Phase 2).
+    this.questGo = document.createElement('button');
+    this.questGo.type = 'button';
+    this.questGo.dataset.pinnedQuestGo = '';
+    Object.assign(this.questGo.style, {
+      display: 'none', marginTop: '6px', minHeight: '32px', padding: '4px 10px', borderRadius: '7px',
+      border: '1px solid #ffd23f', background: 'rgba(58,42,8,0.9)', color: '#ffe08a',
+      font: '700 11px system-ui, sans-serif', cursor: 'pointer', touchAction: 'manipulation',
+    } satisfies Partial<CSSStyleDeclaration>);
+    this.questGo.addEventListener('click', this.goToPinnedQuest);
+    this.questList.append(this.questTitle, this.questObjective, this.questGo);
     this.questPanel.append(this.questButton, this.questList);
     // Contextual messages sit top-center under the compass, never in the left
     // column where they used to grow down over the movement pad. The cards are
@@ -288,6 +302,11 @@ export class WorldNavigator {
     else this.openWorldMap();
   }
 
+  /** The Teleporter: open the world map ready to pick a destination. */
+  openTeleportMap(): void {
+    if (!this.battleMode) this.worldMap.showTeleport(this.mapPanel);
+  }
+
   /** Called every frame; the small map itself redraws at most eight times/sec. */
   refresh(force = false): void {
     if (this.battleMode) return;
@@ -316,6 +335,9 @@ export class WorldNavigator {
     this.questPanel.style.display = quest ? 'block' : 'none';
     this.questTitle.textContent = quest?.title ?? '';
     this.questObjective.textContent = quest?.objective ?? '';
+    this.questGuide = quest?.guide?.kind === 'page' ? quest.guide : null;
+    this.questGo.style.display = this.questGuide && this.onQuestGo ? 'inline-block' : 'none';
+    if (this.questGuide && this.questGo.textContent !== this.questGuide.label) this.questGo.textContent = this.questGuide.label;
     const now = performance.now();
     if (!force && now - this.lastDrawAt < 125) return;
     this.lastDrawAt = now;
@@ -327,6 +349,7 @@ export class WorldNavigator {
     this.mapPanel.removeEventListener('click', this.openWorldMap);
     this.mapPanel.removeEventListener('keydown', this.onKeyDown);
     this.questButton.removeEventListener('click', this.toggleQuests);
+    this.questGo.removeEventListener('click', this.goToPinnedQuest);
     this.waystoneButton.removeEventListener('click', this.openWaystone);
     this.waystoneDismiss.removeEventListener('click', this.dismissWaystone);
     this.worldMap.destroy();
@@ -338,6 +361,12 @@ export class WorldNavigator {
   attachPromptsTo(host: HTMLElement): void {
     host.append(this.prompts);
   }
+
+  /** Set by the scene: opens the menu page a quest guide names. */
+  onQuestGo: ((guide: Extract<QuestGuide, { kind: 'page' }>) => void) | null = null;
+  private readonly questGo: HTMLButtonElement;
+  private questGuide: Extract<QuestGuide, { kind: 'page' }> | null = null;
+  private goToPinnedQuest = (): void => { if (this.questGuide) this.onQuestGo?.(this.questGuide); };
 
   private dismissWaystone = (): void => {
     this.waystoneDismissed = true;
@@ -369,7 +398,7 @@ export class WorldNavigator {
     const area = this.state.currentArea;
     const landscape = this.state.buildings.filter((building) => building.definitionId === 'water'
       || building.definitionId === 'wood-bridge' || building.definitionId === 'stone-bridge');
-    const signature = JSON.stringify([this.state.seed, area.key, area.seed, area.theme,
+    const signature = JSON.stringify([this.state.seed, area.key, area.seed, area.theme, area.previewBridge,
       area.landClearingTiles, landscape.map((building) => [building.definitionId, building.tileX, building.tileY, building.rotated])]);
     if (this.terrainLayer && signature === this.terrainSignature) return this.terrainLayer;
     const layer = this.terrainLayer ?? document.createElement('canvas');
@@ -382,6 +411,13 @@ export class WorldNavigator {
     drawMapRelief(ctx, MAP_SIZE, 2, area.theme, (x, y) =>
       terrainAtWithBuildings(this.state.seed, area, this.state.buildings, x, y));
     drawWildernessContours(ctx, this.state.seed, area, MAP_SIZE);
+    if (import.meta.env.DEV && area.key === FROSTMERE) {
+      const scale = MAP_SIZE / WORLD_TILES;
+      ctx.fillStyle = '#dbc69d';
+      for (const p of area.previewBridge ? joinedPlatforms : basinPlatforms) {
+        ctx.fillRect(p.x * scale, p.y * scale, p.w * scale, p.h * scale);
+      }
+    }
     ctx.fillStyle = '#fff0c1'; ctx.font = 'bold 9px Georgia, serif';
     ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText('N', 4, 3);
 

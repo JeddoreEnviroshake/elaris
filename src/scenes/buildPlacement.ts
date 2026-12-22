@@ -74,6 +74,8 @@ const BUILD_DESCRIPTIONS: Readonly<Record<BuildableId, string>> = {
   'metal-gate': 'Fortified walk-through boundary for yards.',
   'wood-bridge': 'Two-tile wooden crossing. Place over water and rotate to span either direction.',
   'wood-stairs': 'Four-tile staircase up to a two-block wall top or roof. Climbs away from where you stand; rotate to turn it.',
+  'wood-pillar': 'One-storey column. Holds up ceiling tiles on top of it, up to 3 tiles out, like a wall.',
+  'stone-pillar': 'Durable one-storey column. Holds up ceiling tiles on top of it, up to 3 tiles out, like a wall.',
   'stone-bridge': 'Two-tile stone crossing. Place over water and rotate to span either direction.',
   water: 'Shape the map with shallow, boatable water. Bridges can be placed over it.',
   'environment-marker': 'Legacy environment anchor retained for existing saves.',
@@ -93,7 +95,7 @@ const BUILD_DESCRIPTIONS: Readonly<Record<BuildableId, string>> = {
   'woodlot-planter': 'Grows renewable wood wherever its footprint is open.',
   'war-table': 'Plans the defence of your base. Unlocks Turrets and reports the coming raid.',
   turret: 'Shoots the Hollow during a raid. Load it with arrows to keep it firing.',
-  'practice-dummy': 'Takes every spell, arrow and status and shows the numbers. It never falls and never counts toward a rank.',
+  'practice-dummy': 'Takes every swing, arrow, spell and status and shows the numbers. It never falls and never counts toward a rank.',
 };
 
 export function describeBuildable(id: BuildableId): string {

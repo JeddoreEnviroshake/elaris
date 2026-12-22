@@ -14,7 +14,7 @@ export function effectiveDimensions(definition: BuildableDefinition, rotated = f
 export function effectiveBuildingDimensions(building: BuildingState): BuildingDimensions {
   const definition = buildableById(building.definitionId);
   return definition.layer === 'boundary'
-    ? boundaryDimensions(definition, effectiveBoundaryEdge(building))
+    ? boundaryDimensions(definition, effectiveBoundaryEdge(building), building.span)
     : effectiveDimensions(definition, building.rotated === true);
 }
 
@@ -23,9 +23,17 @@ export function boundarySpan(definition: BuildableDefinition): number {
   return Math.max(definition.tilesWide, definition.tilesHigh);
 }
 
+/**
+ * Edges a placed boundary covers. A short fence (`span: 1`) fills the one-edge
+ * gap a two-edge fence can never fit, e.g. on any odd-length side.
+ */
+export function buildingBoundarySpan(building: Pick<BuildingState, 'definitionId' | 'span'>): number {
+  return building.span ?? boundarySpan(buildableById(building.definitionId));
+}
+
 /** Axis-aligned cells alongside a boundary, used for bounds and terrain checks. */
-export function boundaryDimensions(definition: BuildableDefinition, edge: BoundaryEdge): BuildingDimensions {
-  const span = boundarySpan(definition);
+export function boundaryDimensions(definition: BuildableDefinition, edge: BoundaryEdge, spanOverride?: number): BuildingDimensions {
+  const span = spanOverride ?? boundarySpan(definition);
   return edge === 'north' || edge === 'south'
     ? { tilesWide: span, tilesHigh: 1 }
     : { tilesWide: 1, tilesHigh: span };
@@ -33,10 +41,10 @@ export function boundaryDimensions(definition: BuildableDefinition, edge: Bounda
 
 export function placementDimensions(
   definition: BuildableDefinition,
-  options: { boundaryEdge?: BoundaryEdge | undefined; rotated?: boolean | undefined } = {},
+  options: { boundaryEdge?: BoundaryEdge | undefined; rotated?: boolean | undefined; span?: number | undefined } = {},
 ): BuildingDimensions {
   return definition.layer === 'boundary'
-    ? boundaryDimensions(definition, effectiveBoundaryEdge(options))
+    ? boundaryDimensions(definition, effectiveBoundaryEdge(options), options.span)
     : effectiveDimensions(definition, options.rotated === true);
 }
 
@@ -98,5 +106,5 @@ export function buildingCenterPx(building: BuildingState): { x: number; y: numbe
     };
   }
   const edge = effectiveBoundaryEdge(building);
-  return boundaryCenterPx(building.tileX, building.tileY, edge, boundarySpan(definition));
+  return boundaryCenterPx(building.tileX, building.tileY, edge, buildingBoundarySpan(building));
 }

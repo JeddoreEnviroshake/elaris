@@ -1,5 +1,6 @@
+import { buildFountain, courtBench } from './fountainCourt';
 import * as THREE from 'three';
-import { ELARIS_LOTS } from '../content/elarisLots';
+import { ELARIS_LOTS, FOUNTAIN } from '../content/elarisLots';
 import { townBuildingsInArea, type TownBuildingId } from '../content/townBuildings';
 import { hasElarisFallen, isElarisCoreRebuilt, isTownBuildingStanding } from '../simulation/elarisFall';
 import { lotAvailable } from '../simulation/elarisLots';
@@ -10,8 +11,13 @@ import { finishTownMesh, townArt } from './townFinishes';
 const wood = 0x593729, oak = 0xa3673d, limestone = 0xc9b99c, slate = 0x59616b;
 const brass = 0xd89a43, leaves = 0x477244;
 
-/** Two merged surfaces per town, without additional light sources or frame updates. */
+/** Merged street furniture and lanterns, without additional light sources or frame updates. */
 export function addDistrictArt(root: THREE.Group, state: GameState): void {
+  for (const _ of addDistrictArtSteps(root, state)) { /* run to the end */ }
+}
+
+/** `addDistrictArt`, yielding between lots, lamps and planters: ~100 ms of sculpting at phone speed, built ahead in frame slices. */
+export function* addDistrictArtSteps(root: THREE.Group, state: GameState): Generator<void, void> {
   const art = new Sculpt('compact'), glow = new Sculpt('compact');
   const living = new Set(townBuildingsInArea('0,0').filter(b => isTownBuildingStanding(state,b)).map(b => b.id));
   const renewed = !hasElarisFallen(state) || isElarisCoreRebuilt(state);
@@ -78,25 +84,6 @@ export function addDistrictArt(root: THREE.Group, state: GameState): void {
       const dx=x+(i-2)*.32;
       art.ellipsoid([dx,.47,z],[.26,.24,.29],leaves);
       art.ellipsoid([dx,.68+(i%2)*.08,z-.07],[.125,.11,.125],i%2 ? color : 0xffe5a1);
-    }
-  }
-  function fountain(x:number,z:number) {
-    pot(x,.12,z,1.43,1.5,.24,slate);
-    pot(x,.34,z,1.34,1.24,.34,limestone);
-    pot(x,.53,z,1.42,1.42,.14,slate);
-    pot(x,.62,z,1.36,1.4,.08,limestone);
-    pot(x,.67,z,1.19,1.19,.04,renewed ? 0x479aa1 : 0x796f62);
-    pot(x,.87,z,.23,.45,.42,slate);
-    if (!renewed) return;
-    pot(x,1.26,z,.18,.23,.55,limestone);
-    pot(x,1.59,z,.71,.24,.32,slate);
-    pot(x,1.78,z,.76,.76,.11,limestone);
-    pot(x,1.85,z,.65,.65,.04,0x54bcbc);
-    art.add(new THREE.OctahedronGeometry(.32),brass,[x,2.15,z],[.8,1.45,.8]);
-    for (const side of [-1,1]) for (const axis of [0,1]) {
-      const dx=axis*side, dz=(1-axis)*side;
-      art.tube([[x+.55*dx,1.87,z+.55*dz],[x+.84*dx,1.82,z+.84*dz],[x+dx,.7,z+dz]],
-        [.065,.055,.09],0x94dbe1,10);
     }
   }
   function stall(x:number,z:number,cloth:number) {
@@ -172,23 +159,33 @@ export function addDistrictArt(root: THREE.Group, state: GameState): void {
         box(x,.21,z,2.7,.42,1.35,slate);
         box(x-.4,.48,z,.32,.22,1.65,wood,.22);
       }
-    } else if (lot.kind === 'fountain') fountain(x,z);
+    } else if (lot.kind === 'fountain') buildFountain(root,x,z,renewed);
+    else if (lot.kind === 'bench') {
+      const side = x < FOUNTAIN.x ? -1 : 1;
+      courtBench(art,x,z,side,renewed);
+      lamp(x-side*.22,z-1.16,side<0?'weaponsmith':'armoury');
+    }
     else if (lot.kind === 'stall') stall(x,z,x<93 ? 0xa53738 : 0x247a7e);
     else cottage(x,z,x<86 ? 0x915039 : 0x486478);
+    yield;
   }
-  lamp(74,82,'weaponsmith'); lamp(89,82,'armoury');
-  lamp(75,88,'tavern'); lamp(88,88,'market');
-  lamp(101,82,'magic-shop'); lamp(69,96,'arena');
-  lamp(68.5,78,'church'); lamp(86,101,'tavern');
-  if (living.has('church')) for (const z of [76,78,80]) flowers(63.6,z,0xa37cb9);
+  for (const [x,z,district] of [[74,82,'weaponsmith'],[75,88,'tavern'],[88,88,'market'],
+    [101,82,'magic-shop'],[69,96,'arena'],[68.5,78,'church'],[86,101,'tavern']] as const) {
+    lamp(x,z,district);
+    yield;
+  }
+  if (living.has('church')) for (const z of [76,78,80]) { flowers(63.6,z,0xa37cb9); yield; }
   if (living.has('tavern')) {
     flowers(70.9,87.55,0xe25e3d);
+    yield;
     flowers(85.8,103,0xe25e3d);
+    yield;
   }
   if (living.has('magic-shop')) for (const i of [-1,0,1]) {
     art.add(new THREE.OctahedronGeometry(.47),0xab87df,[96.5+i*.43,.56,81],
       [.58,i===0 ? 2.35 : 1.36,.58],[0,0,-i*.34]);
   }
+  yield;
   finishTownMesh(art.finish(root,'elaris.districts'),'street');
   if (lit) glow.finish(root,'elaris.lanterns',.55,0xffac42).castShadow=false;
 }

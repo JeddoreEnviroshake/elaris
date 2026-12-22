@@ -51,7 +51,7 @@ test(`interface art stays usable and save-safe on ${view.name}`,async({page})=>{
   const stable=await menu.locator('.elaris-inventory-slot').first().elementHandle();await page.waitForTimeout(1000);
   expect(await stable!.evaluate(el=>el.isConnected)).toBe(true);
   await page.keyboard.press('Escape');await expect(menu).toBeHidden();
-  await expect(page.getByRole('button',{name:'Menu',exact:true})).toBeFocused();
+  await expect(page.getByRole('button',{name:'Menu',exact:true})).not.toBeFocused();
   await page.evaluate(()=>{
     const d=globalThis as any,s=d.__game.scene.getScene('world');s.state.player.x=43*16;s.state.player.y=85*16;
     s.state.gameBalance.camera.yawTenths=0;s.snapRenderPoseToState();

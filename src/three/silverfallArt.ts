@@ -12,7 +12,6 @@ import { SILVERFALL_PAVING } from './routeScenery';
 export class SilverfallArt {
   readonly root = new THREE.Group();
   private readonly bars: THREE.Object3D[] = [];
-  private readonly signs: THREE.Sprite[] = [];
   private readonly waterTime = { value: 0 };
   private spray: THREE.Points | null = null;
   private readonly sprayPositions = new Float32Array(24 * 3);
@@ -79,7 +78,7 @@ export class SilverfallArt {
       const book = box('silverfall.journal', 119, 7.56, 66, .8, .11, .55, brass);
       book.rotation.x = -.18; this.journal = book;
     }
-    const arch = (x: number, z: number, height: number, label: string) => {
+    const arch = (x: number, z: number, height: number) => {
       if (protectedAt(x, z)) return;
       for (const dx of [-1.25, 1.25]) box('silverfall.passage-jamb', x + dx, height + 1.2, z, .6, 2.4, .7, stone);
       box('silverfall.passage-lintel', x, height + 2.55, z, 3.2, .6, .9, stone);
@@ -87,14 +86,9 @@ export class SilverfallArt {
         new THREE.MeshBasicMaterial({ color: 0x172126 }));
       shade.castShadow = false;
       this.bars.push(box('silverfall.passage-crossbar', x, height + 1.3, z - .2, 2.2, .16, .15, timber));
-      this.sign(label, x, height + 3.3, z, 5.5);
     };
-    arch(62, 133.5, 0, 'SILVERFALL HEIGHTS');
-    arch(124, 46.5, 6.6, 'THE SURVEYOR’S PASSAGE');
-    this.sign('ELARIS  ↓     TERRACE TRAIL  ↑', 65.5, 1.8, 138, 6);
-    this.sign('←  FOLLOW THE OLD STEPS', 62, 3.5, 115, 5.2);
-    this.sign('BROKEN AQUEDUCT  ·  JUMP THE GAP', 82.5, 8.2, 49, 7);
-    this.sign('SILVERFALL OVERLOOK', 119, 9.1, 63.5, 7);
+    arch(62, 133.5, 0);
+    arch(124, 46.5, 6.6);
     // Trail cairns give a quiet cue at each turn.
     for (const [x, z, y] of [[39, 108, 2.2], [38, 76, 4.4], [48, 54, 6.6], [106, 55, 6.6]]) {
       if (protectedAt(x!, z!)) continue;
@@ -210,17 +204,6 @@ export class SilverfallArt {
     }
   }
 
-  private sign(text: string, x: number, y: number, z: number, width: number): void {
-    const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 128;
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#243831'; ctx.fillRect(0, 0, 1024, 128); ctx.strokeStyle = '#b9aa7c'; ctx.lineWidth = 5; ctx.strokeRect(4, 4, 1016, 120);
-    ctx.fillStyle = '#f1e3bd'; ctx.font = 'bold 32px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 512, 64, 980);
-    const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace;
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: true }));
-    sprite.name = 'silverfall.trail-sign'; sprite.position.set(x, y, z); sprite.scale.set(width, width / 8, 1);
-    this.signs.push(sprite); this.root.add(sprite);
-  }
-
   private buildWaterfall(): void {
     const material = new THREE.ShaderMaterial({
       uniforms: { uTime: this.waterTime }, transparent: true, side: THREE.DoubleSide, depthWrite: false,
@@ -254,11 +237,10 @@ export class SilverfallArt {
     this.spray.name = 'silverfall.falls-mist'; this.spray.frustumCulled = false; this.root.add(this.spray);
   }
 
-  update(state: GameState, seconds: number, reduced: boolean, firstPerson: boolean): void {
+  update(state: GameState, seconds: number, reduced: boolean, _firstPerson: boolean): void {
     this.waterTime.value = reduced ? 0 : seconds;
     for (const bar of this.bars) bar.visible = !state.silverfall?.shortcutOpen;
     if (this.journal) (this.journal as THREE.Mesh).visible = true;
-    for (const sign of this.signs) sign.visible = !firstPerson;
     if (this.spray) {
       for (let i = 0; i < 24; i++) {
         const t = reduced ? i / 24 : (seconds * .25 + i / 24) % 1;

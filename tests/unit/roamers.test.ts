@@ -114,6 +114,27 @@ describe('roaming hostiles', () => {
     expect(roamer.x).toBeGreaterThan(returning);
   });
 
+  it('comes for a player who hit it from outside its aggro range and leash', () => {
+    const state = inTheWild();
+    const leash = state.gameBalance.defense.roamerLeashTiles * TILE_SIZE;
+    const roamer = addRoamer(state, state.player.x + leash + 4 * TILE_SIZE, state.player.y);
+    damageRaider(state, roamer, 1, 'tool:wooden-bow');
+    expect(roamer.chasingPlayer).toBe(true);
+    const before = roamer.x;
+    advanceRoamers(state);
+    expect(roamer.x).toBeLessThan(before);
+    expect(roamer.chasingPlayer).toBe(true);
+  });
+
+  it('is not provoked by a turret or an ally', () => {
+    const state = inTheWild();
+    const roamer = addRoamer(state, state.player.x + 20 * TILE_SIZE, state.player.y);
+    damageRaider(state, roamer, 1, 'turret');
+    damageRaider(state, roamer, 1, 'companion');
+    expect(roamer.chasingPlayer).toBeUndefined();
+    expect(roamer.provokedUntilTick).toBeUndefined();
+  });
+
   it('leaves buildings alone', () => {
     const state = inTheWild();
     addRoamer(state, state.player.x + 4 * TILE_SIZE, state.player.y);

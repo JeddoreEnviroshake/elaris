@@ -55,6 +55,7 @@ export function dispatchBlockedReason(
   // Resting is the only free state: a follower is at the player's side and a
   // worker is mid-shift, and silently pulling either would undo a instruction
   // the player gave somewhere else.
+  if (creature.guard) return 'Recall this defender in Stats first';
   if (creature.role !== 'rest') return `Set ${creature.name} to Rest before sending them out`;
   if (!EXPEDITION_ROUTES.some((route) => route.id === routeId)) return 'Unknown route';
   return null;

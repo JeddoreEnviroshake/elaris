@@ -1,13 +1,15 @@
 import { setTempleRuneIcon } from './templeIcons';
 import { MAGIC_LOADOUT_SLOTS, equippedMagic, magicAbility, magicDescription, magicForRuneKey, drawnWand, selectedMagic, type MagicAbility } from '../simulation/magicStatus';
 import { SpellbookPanel } from './spellbookPanel';
+import { setAttr } from './domWrites';
 import type { InventoryPanel } from './inventoryPanel';
 import { anyPendingPathPick } from '../simulation/spellMastery';
 import { toolDefinition } from '../config/balance';
 import type { GameState, ResourceId } from '../simulation/state';
-import { isHotbarItem } from '../simulation/hotbarItems';
+import { isHotbarItem, QUICK_ITEM_IDS } from '../simulation/hotbarItems';
 import { durabilityColor, inventorySlotEntries, type SlotEntry } from './inventorySlots';
-import { createUiIcon, setUiIcon, type UiIconName } from './icons';
+import { createUiIcon, setUiIcon } from './icons';
+import { RESOURCE_ART } from './resourceArt';
 import { setKeyHint } from './inputModality';
 import { GrimoirePanel } from './grimoirePanel';
 import { wandName } from '../simulation/wands';
@@ -20,12 +22,14 @@ const DRAG_HOLD_MS = 550;
 /** Preference-sized, so localStorage rather than the save repository. */
 const LAYOUT_STORAGE_KEY = 'elaris.hotbar-layout';
 
-/** Layout entries for items are prefixed so they can share the list with tool instance ids. */
+/** Layout entries for items are prefixed so the hidden list can hold them beside tool instance ids. */
 const ITEM_PREFIX = 'item:';
-const ITEM_ICONS: Partial<Record<ResourceId, UiIconName>> = {
-  berry: 'berry', fiber: 'fiber', stone: 'stone', wood: 'wood', 'iron-ore': 'ore',
-  'taming-snare': 'snare', 'reinforced-snare': 'snare',
-};
+const itemResource = (id: string): ResourceId => id.slice(ITEM_PREFIX.length) as ResourceId;
+
+/** The hotbar's pages, in the order Tab and the page button walk them. */
+const PAGES = ['tools', 'magic', 'items'] as const;
+type HotbarPage = typeof PAGES[number];
+const PAGE_LABELS: Readonly<Record<HotbarPage, string>> = { tools: 'Tools', magic: 'Magic', items: 'Items' };
 
 type ToolSlot = Extract<SlotEntry, { kind: 'tool' }>;
 type HotbarEntry = { kind: 'tool'; entry: ToolSlot } | { kind: 'item'; resource: ResourceId; count: number };
@@ -39,15 +43,20 @@ export interface HotbarActions {
   onEquipTool: (toolId: string) => void;
   /** A slot holding a usable item (food, snare) was selected: use it now. */
   onUseItem?: (resource: ResourceId) => void;
-  /** An empty slot or the dedicated 0 shortcut was selected. */
+  /** An empty slot on the Items page was selected. */
+  onEmptyItemSlot?: () => void;
+  /** An empty tool slot or the dedicated 0 shortcut was selected. */
   onEquipBareHands: () => void;
   /** The spellbook changed the rune bar (or refused to); save and say so. */
   onLoadoutChanged?: (message: string, ok: boolean) => void;
 }
 
 /**
- * Bottom-center 1–5 hotbar mirroring the first HOTBAR_SLOTS tool slots of the
- * inventory. Selecting an equipped tool switches to bare hands; selecting
+ * Bottom-center hotbar with three pages: Tools, Magic and Items. Tools mirrors
+ * the first HOTBAR_SLOTS tool slots of the inventory; Items holds what is used
+ * up on use (potions, berries, snares) and fills itself from the Bag. Both draw
+ * into the same five slots, so 1–5 act on whichever is showing (Tools while
+ * Magic is up, whose runes have their own keys). Selecting an equipped tool switches to bare hands; selecting
  * another equips it. Hold to drag a slot into a new position, or drop it above
  * the bar to remove it. Removal only hides the tool here — it stays in
  * the inventory, and equipping it there puts it back on the bar. Slots shrink
@@ -72,7 +81,7 @@ export class Hotbar {
   private readonly pages: HTMLDivElement;
   private grimoire: GrimoirePanel | null = null;
   private readonly pageToggle: HTMLButtonElement;
-  private magicPage = false;
+  private page: HotbarPage = 'tools';
   private swipe: { pointerId: number; x: number; y: number } | null = null;
   /** Arrow readout above the strip; only on screen while a Bow is equipped. */
   private readonly quiver: HTMLDivElement;
@@ -87,10 +96,18 @@ export class Hotbar {
   private readonly slotSignatures:string[]=Array(HOTBAR_SLOTS).fill('');
   private quiverSignature='';
   private suppressed = false;
-  /** Tool instance ids the player dragged off the bar. */
+  /** Tool instance ids, and prefixed items, the player dragged off the bar. */
   private readonly hidden: Set<string>;
   /** Tool instance ids assigned from the Bag, in slot order. */
   private assigned: string[];
+  /** Prefixed items the player placed on the Items page, in slot order. */
+  private assignedItems: string[];
+  /**
+   * Prefixed items the page picked up by itself, after the placed ones. They
+   * keep their slot at ×0 for the session, so drinking the last potion never
+   * slides another item under the same key.
+   */
+  private autoItems: string[] = [];
   private holdTimer = 0;
   private gesture: { index: number; id: string; pointerId: number; x: number; y: number;
     startX: number; startY: number; dragging: boolean } | null = null;
@@ -107,6 +124,7 @@ export class Hotbar {
     const layout = readLayout();
     this.hidden = new Set(layout.hidden);
     this.assigned = layout.assigned.slice(0, HOTBAR_SLOTS);
+    this.assignedItems = layout.items.slice(0, HOTBAR_SLOTS);
     this.column = document.createElement('div');
     this.column.dataset.hotbarDock='';
     Object.assign(this.column.style, {
@@ -310,37 +328,51 @@ export class Hotbar {
       fontSize: '10px', lineHeight: '1.1', touchAction: 'none', whiteSpace: 'normal',
     });
     this.pageToggle.addEventListener('pointerdown', event => event.stopPropagation());
-    this.pageToggle.addEventListener('click', event => { event.stopPropagation(); this.showPage(!this.magicPage); });
-    // Desktop: the mouse is usually captured, so Tab flips the page (WorldScene).
+    this.pageToggle.addEventListener('click', event => { event.stopPropagation(); this.stepPage(1); });
+    // Desktop: the mouse is usually captured, so Tab turns the page (WorldScene).
     setKeyHint(this.pageToggle, 'Tab');
-    this.showPage(false);
+    this.showPage('tools');
     const strip = document.createElement('div');
     strip.dataset.hotbarStrip = '';
     Object.assign(strip.style, { display: 'flex', alignItems: 'stretch', gap: '4px', pointerEvents: 'none' });
     strip.append(pages, this.pageToggle);
     this.column.append(strip);
+    this.column.dataset.tutorialGate = 'hotbar';
     parent.appendChild(this.column);
     this.refresh();
   }
 
-  private showPage(magic: boolean): void {
-    this.magicPage = magic;
+  private showPage(page: HotbarPage): void {
+    // Tools and Items share the slots, so a hold must not carry over to the other page.
+    this.cancelHold();
+    this.page = page;
+    const magic = page === 'magic';
+    this.root.dataset.hotbarPage = page;
     this.root.style.display = magic ? 'none' : 'flex';
     this.runeBar.style.display = magic ? 'flex' : 'none';
-    this.pageToggle.textContent = magic ? 'Magic 2/2' : 'Tools 1/2';
-    this.pageToggle.setAttribute('aria-label', `Show ${magic ? 'tools' : 'magic'} hotbar`);
+    this.pageToggle.textContent = `${PAGE_LABELS[page]} ${PAGES.indexOf(page) + 1}/${PAGES.length}`;
+    this.pageToggle.setAttribute('aria-label', `Show ${this.pageAt(1)} hotbar`);
     this.pageToggle.title = 'Swipe left or right on the hotbar, or press Tab, to switch';
+    this.refresh();
   }
 
-  /** Flip between the tools and magic pages; the desktop Tab key. */
+  private pageAt(step: 1 | -1): HotbarPage {
+    return PAGES[(PAGES.indexOf(this.page) + step + PAGES.length) % PAGES.length]!;
+  }
+
+  private stepPage(step: 1 | -1): void {
+    this.showPage(this.pageAt(step));
+  }
+
+  /** Turn to the next page, Tools → Magic → Items; the desktop Tab key. */
   togglePage(): void {
     if (this.suppressed) return;
-    this.showPage(!this.magicPage);
+    this.stepPage(1);
   }
 
   /** Whether the magic (rune) page is the one showing. */
   get showingMagic(): boolean {
-    return this.magicPage;
+    return this.page === 'magic';
   }
 
   private beginSwipe = (event: PointerEvent): void => {
@@ -362,7 +394,8 @@ export class Hotbar {
       event.stopPropagation();
       this.cancelHold();
       this.suppressClick = true;
-      this.showPage(!this.magicPage);
+      // Like turning a page: dragging left brings in the next one.
+      this.stepPage(dx < 0 ? 1 : -1);
     }
     this.cancelSwipe();
   };
@@ -413,12 +446,13 @@ export class Hotbar {
     this.wandRune.setAttribute('aria-label', label);
   }
 
-  /** Equip a tool, use an item, or select bare hands for an empty slot. */
+  /** Act on a slot of the showing page: use an item, equip a tool, or go bare-handed on an empty tool slot. */
   select(index: number): void {
     const entry = this.entries()[index];
     if (entry?.kind === 'item') this.actions.onUseItem?.(entry.resource);
     else if (entry?.entry.equipped) this.selectBareHands();
     else if (entry) this.actions.onEquipTool(entry.entry.tool.instanceId);
+    else if (this.page === 'items') this.actions.onEmptyItemSlot?.();
     else this.selectBareHands();
   }
 
@@ -428,14 +462,17 @@ export class Hotbar {
   }
 
   /**
-   * Drop the tool in the given 0-based slot off the bar. The tool itself is
-   * untouched; the Bag's "Assign to Hotbar" action puts it back.
+   * Drop the tool or item in the given 0-based slot off the bar. It stays in
+   * the Bag, whose hotbar action puts it back.
    */
   removeSlot(index: number): void {
     const slot = this.entries()[index];
     if (!slot) return;
     if (slot.kind === 'item') {
-      this.assigned = this.assigned.filter((id) => id !== ITEM_PREFIX + slot.resource);
+      const id = ITEM_PREFIX + slot.resource;
+      this.assignedItems = this.assignedItems.filter((entry) => entry !== id);
+      this.autoItems = this.autoItems.filter((entry) => entry !== id);
+      this.hidden.add(id);
     } else {
       const entry = slot.entry;
       if (entry.equipped) this.actions.onEquipBareHands();
@@ -447,20 +484,22 @@ export class Hotbar {
   }
 
   /**
-   * Put a usable item (food, a snare) on the bar from the Bag. It takes the
-   * first slot, like an assigned tool, and stays there when the stack runs
-   * out so restocking puts it straight back into reach.
+   * Put a usable item (food, a potion, a snare) on the Items page from the Bag
+   * and show that page. It takes the first slot, like an assigned tool, and
+   * stays there when the stack runs out so restocking puts it straight back
+   * into reach.
    */
   assignItem(resource: ResourceId): void {
     if (!isHotbarItem(resource)) return;
     const id = ITEM_PREFIX + resource;
-    this.assigned = [id, ...this.assigned.filter((entry) => entry !== id)].slice(0, HOTBAR_SLOTS);
+    this.hidden.delete(id);
+    this.assignedItems = [id, ...this.assignedItems.filter((entry) => entry !== id)].slice(0, HOTBAR_SLOTS);
     this.persist();
-    this.refresh();
+    this.showPage('items');
   }
 
   isItemAssigned(resource: ResourceId): boolean {
-    return this.entries().some((entry) => entry.kind === 'item' && entry.resource === resource);
+    return this.itemIds().includes(ITEM_PREFIX + resource);
   }
 
   /**
@@ -477,7 +516,7 @@ export class Hotbar {
 
   /** Whether the tool currently occupies one of the visible slots. */
   isAssigned(instanceId: string): boolean {
-    return this.entries().some((entry) => entry.kind === 'tool' && entry.entry.tool.instanceId === instanceId);
+    return this.toolEntries().some((entry) => entry.kind === 'tool' && entry.entry.tool.instanceId === instanceId);
   }
 
   private entryId(entry: HotbarEntry): string {
@@ -569,7 +608,8 @@ export class Hotbar {
             const ids = entries.map((entry) => this.entryId(entry));
             ids.splice(source, 1);
             ids.splice(Math.min(target, ids.length), 0, gesture.id);
-            this.assigned = ids;
+            if (this.page === 'items') this.assignedItems = ids;
+            else this.assigned = ids;
             this.persist();
             this.refresh();
           }
@@ -635,7 +675,7 @@ export class Hotbar {
         rune.style.opacity = id ? '1' : '.55';
       }
       const active = id !== null && id === selected && !wand;
-      rune.setAttribute('aria-pressed', String(active));
+      setAttr(rune, 'aria-pressed', String(active));
       rune.style.border = active ? '2px solid #b9d9ff' : '1px solid rgba(255,255,255,.2)';
       rune.style.background = active ? '#344b78' : 'rgba(9,20,14,.9)';
     });
@@ -650,6 +690,7 @@ export class Hotbar {
         ? 'Spellbook · a spell rank is waiting · choose its path at a Workbench'
         : 'Spellbook · choose the four spells on your rune bar';
     }
+    this.collectItems();
     const entries = this.entries();
     this.refreshQuiver();
     for (let index = 0; index < HOTBAR_SLOTS; index += 1) {
@@ -668,7 +709,7 @@ export class Hotbar {
         slot.style.borderColor = 'rgba(255,224,138,0.45)';
         slot.setAttribute('aria-pressed', 'false');
         slot.setAttribute('aria-label', `Hotbar slot ${index + 1}: ${label} ×${current.count}. Tap to use. Hold and drag to rearrange; drag up to remove from the bar.`);
-        setUiIcon(icon, ITEM_ICONS[current.resource] ?? 'bag', 19);
+        setUiIcon(icon, RESOURCE_ART[current.resource] ?? 'bag', 19);
         bar.style.display = 'none';
         let count = slot.querySelector<HTMLSpanElement>('[data-item-count]');
         if (!count) {
@@ -739,23 +780,52 @@ export class Hotbar {
     this.column.style.display = suppressed ? 'none' : 'flex';
   }
 
+  /** What the five slots hold on the showing page. */
+  private entries(): HotbarEntry[] {
+    return this.page === 'items'
+      ? this.itemIds().map((id) => ({ kind: 'item', resource: itemResource(id), count: this.carried(id) }))
+      : this.toolEntries();
+  }
+
+  private carried(id: string): number {
+    return this.state.inventory[itemResource(id)] ?? 0;
+  }
+
+  private itemIds(): string[] {
+    return [...this.assignedItems, ...this.autoItems.filter((id) => !this.assignedItems.includes(id))].slice(0, HOTBAR_SLOTS);
+  }
+
+  /**
+   * Give newly carried consumables a slot on the Items page: a free one, or
+   * one the page filled itself whose stack has run out. Slots the player
+   * placed are never taken.
+   */
+  private collectItems(): void {
+    const auto = this.autoItems.filter((id) => !this.assignedItems.includes(id))
+      .slice(0, HOTBAR_SLOTS - this.assignedItems.length);
+    for (const resource of QUICK_ITEM_IDS) {
+      const id = ITEM_PREFIX + resource;
+      if (!this.carried(id) || this.hidden.has(id) || this.assignedItems.includes(id) || auto.includes(id)) continue;
+      if (auto.length + this.assignedItems.length < HOTBAR_SLOTS) { auto.push(id); continue; }
+      const spent = auto.findIndex((entry) => !this.carried(entry));
+      if (spent === -1) break;
+      auto[spent] = id;
+    }
+    this.autoItems = auto;
+  }
+
   /**
    * Slot order: tools the player assigned from the Bag first, then the tools
    * they never touched, so a fresh save still auto-fills the bar and a removed
    * tool stays off it until it is assigned again.
    */
-  private entries(): HotbarEntry[] {
+  private toolEntries(): HotbarEntry[] {
     const tools = inventorySlotEntries(this.state)
       .filter((entry): entry is ToolSlot => entry.kind === 'tool');
     this.forgetUnownedTools(tools);
     const byId = new Map(tools.map((entry) => [entry.tool.instanceId, entry]));
     const assigned: HotbarEntry[] = [];
     for (const id of this.assigned) {
-      if (id.startsWith(ITEM_PREFIX)) {
-        const resource = id.slice(ITEM_PREFIX.length) as ResourceId;
-        if (isHotbarItem(resource)) assigned.push({ kind: 'item', resource, count: this.state.inventory[resource] ?? 0 });
-        continue;
-      }
       const tool = byId.get(id);
       if (tool) assigned.push({ kind: 'tool', entry: tool });
     }
@@ -769,12 +839,12 @@ export class Hotbar {
   private forgetUnownedTools(tools: ToolSlot[]): void {
     if (!this.hidden.size && !this.assigned.length) return;
     const owned = new Set(tools.map((entry) => entry.tool.instanceId));
-    // Item slots survive an empty stack on purpose; only tools can be lost.
-    const kept = this.assigned.filter((id) => id.startsWith(ITEM_PREFIX) || owned.has(id));
+    const kept = this.assigned.filter((id) => owned.has(id));
     let changed = kept.length !== this.assigned.length;
     this.assigned = kept;
     for (const id of [...this.hidden]) {
-      if (owned.has(id)) continue;
+      // An item stays off the bar even with none carried; only tools can be lost.
+      if (id.startsWith(ITEM_PREFIX) || owned.has(id)) continue;
       this.hidden.delete(id);
       changed = true;
     }
@@ -783,11 +853,11 @@ export class Hotbar {
 
   private persist(): void {
     try {
-      if (!this.hidden.size && !this.assigned.length) window.localStorage.removeItem(LAYOUT_STORAGE_KEY);
+      if (!this.hidden.size && !this.assigned.length && !this.assignedItems.length) window.localStorage.removeItem(LAYOUT_STORAGE_KEY);
       else {
         window.localStorage.setItem(
           LAYOUT_STORAGE_KEY,
-          JSON.stringify({ hidden: [...this.hidden], assigned: this.assigned }),
+          JSON.stringify({ hidden: [...this.hidden], assigned: this.assigned, items: this.assignedItems } satisfies HotbarLayout),
         );
       }
     } catch {
@@ -821,21 +891,31 @@ export class Hotbar {
 }
 
 interface HotbarLayout {
-  /** Tools dragged off the bar. */
+  /** Tools and prefixed items dragged off the bar. */
   hidden: string[];
   /** Tools assigned from the Bag, in slot order. */
   assigned: string[];
+  /** Prefixed items placed on the Items page, in slot order. */
+  items: string[];
 }
 
 function readLayout(): HotbarLayout {
-  const empty: HotbarLayout = { hidden: [], assigned: [] };
+  const empty: HotbarLayout = { hidden: [], assigned: [], items: [] };
   try {
     const raw = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
     if (!raw) return empty;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return empty;
     const record = parsed as Partial<Record<keyof HotbarLayout, unknown>>;
-    return { hidden: stringList(record.hidden), assigned: stringList(record.assigned) };
+    // Layouts from before the Items page kept items among the assigned tools.
+    const isItem = (id: string): boolean => id.startsWith(ITEM_PREFIX);
+    const assigned = stringList(record.assigned);
+    const items = [...stringList(record.items), ...assigned].filter((id) => isItem(id) && isHotbarItem(itemResource(id)));
+    return {
+      hidden: stringList(record.hidden),
+      assigned: assigned.filter((id) => !isItem(id)),
+      items: [...new Set(items)],
+    };
   } catch {
     return empty;
   }

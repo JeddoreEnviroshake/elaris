@@ -28,6 +28,7 @@ export type SfxCue =
   | 'temple-shift'
   | 'respawn'
   | 'player-hurt'
+  | HurtGruntCue
   | 'enemy-windup'
   | 'hollow-shard'
   | 'dodge'
@@ -38,7 +39,12 @@ export type SfxCue =
   | 'forge-reopened'
   | 'blueprint'
   | 'tamed'
-  | 'defeat';
+  | 'defeat'
+  | 'globe-shake'
+  | 'globe-settle';
+
+/** The player's pained voice, by how much one hit took (HaelDB, CC0). */
+export type HurtGruntCue = 'grunt-light' | 'grunt-medium' | 'grunt-heavy';
 
 /** One cast sound per spell (Elemental Forces pack, CC0). */
 export const SPELL_CUES = {
@@ -109,6 +115,10 @@ function elemental(...names: string[]): string[] {
   return names.map((name) => `${ELEMENTAL}/${name}.wav`);
 }
 
+function hurtGrunts(tier: 'light' | 'medium' | 'heavy'): string[] {
+  return [1, 2, 3].map(n => `/audio/hurt/grunt-${tier}-${n}.wav`);
+}
+
 function numbered(folder: string, stem: string, from: number, to: number, pad = 3): string[] {
   const files: string[] = [];
   for (let index = from; index <= to; index += 1) files.push(`${KENNEY}/${folder}/${stem}${String(index).padStart(pad, '0')}.ogg`);
@@ -154,6 +164,11 @@ export const SFX_CATALOG: Readonly<Record<SfxCue, SfxCueDefinition>> = {
   'temple-shift': { files: elemental('temple-shift'), volume: 0.5, cooldownMs: 600 },
   respawn: { files: elemental('respawn'), volume: 0.5, cooldownMs: 2_000 },
   'player-hurt': { files: numbered('impact-sounds', 'impactPunch_heavy_', 0, 4), volume: 0.45, cooldownMs: 400 },
+  // One voice (HaelDB voice 1) at three strengths, played over the thud. The
+  // long cooldowns keep a steady drain from turning into constant grunting.
+  'grunt-light': { files: hurtGrunts('light'), volume: 0.32, cooldownMs: 1_200, vary: { pitch: 0.04, volume: 0.15 } },
+  'grunt-medium': { files: hurtGrunts('medium'), volume: 0.42, cooldownMs: 1_000, vary: { pitch: 0.04, volume: 0.12 } },
+  'grunt-heavy': { files: hurtGrunts('heavy'), volume: 0.52, cooldownMs: 700, vary: { pitch: 0.03, volume: 0.1 } },
   // Telegraphed attacks (combat-feel-plan.md): the tell, the whiff, the punish.
   'enemy-windup': { files: elemental('windup-1', 'windup-2', 'windup-3'), volume: 0.55, cooldownMs: 150 },
   'hollow-shard': { files: numbered('impact-sounds', 'impactGlass_light_', 0, 4), volume: 0.46, cooldownMs: 100 },
@@ -167,6 +182,10 @@ export const SFX_CATALOG: Readonly<Record<SfxCue, SfxCueDefinition>> = {
   blueprint: { files: [`${KENNEY}/music-jingles/steel/jingles_STEEL02.ogg`], volume: 0.4, cooldownMs: 1_000 },
   tamed: { files: [`${KENNEY}/music-jingles/pizzicato/jingles_PIZZI07.ogg`], volume: 0.4, cooldownMs: 1_000 },
   defeat: { files: [`${KENNEY}/music-jingles/pizzicato/jingles_PIZZI13.ogg`], volume: 0.4, cooldownMs: 2_000 },
+  // The snow globe's Shake (scripts/globe-sounds.mjs): the glass rolls as it
+  // starts, and glitter chimes as it settles.
+  'globe-shake': { files: ['/audio/globe/glass-rumble.wav'], volume: 0.5, cooldownMs: 5_000 },
+  'globe-settle': { files: ['/audio/globe/settle-chimes.wav'], volume: 0.32, cooldownMs: 5_000 },
 };
 
 /** Every distinct file the catalog can play, for warming the decode cache. */

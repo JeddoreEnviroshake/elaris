@@ -85,9 +85,9 @@ export class PoisonMist {
   private readonly dummy = new THREE.Object3D();
   private readonly yaw = new THREE.Euler(0, 0, 0, 'YXZ');
 
-  constructor() {
+  constructor(whiteout = false) {
     this.material = new THREE.MeshBasicMaterial({
-      color: 0xd6eab0,
+      color: whiteout ? 0xf4faff : 0xd6eab0,
       map: softBlobTexture(),
       transparent: true,
       opacity: 0,

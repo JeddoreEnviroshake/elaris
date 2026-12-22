@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { TILE_SIZE } from '../../src/config/platform';
 import { WALL_MAX_HP } from '../../src/config/balance';
+import { PART_HP_PERCENT_OF_WALL } from '../../src/config/balance';
+import { BUILDABLES } from '../../src/content/buildingParts';
+import { raidCanDamage, structureHp, structureMaxHp, attackStructure } from '../../src/simulation/gameplayCommands';
 import {
   attackFacedWall, isWallDamaged, nearestFacedWall, repairWall, wallHp, wallMaxHp,
 } from '../../src/simulation/gameplayCommands';
@@ -27,7 +30,7 @@ function swing(state: GameState): ReturnType<typeof attackFacedWall> {
 }
 
 describe('wall health', () => {
-  it('gives walls material health and leaves other parts unbreakable', () => {
+  it('gives walls material health; the faced-wall fallback still finds walls only', () => {
     // Wood outlasts thatch by a wide margin; both are sized so a raider needs
     // several seconds on a wall rather than a single swing.
     expect(WALL_MAX_HP.wood).toBeGreaterThan(WALL_MAX_HP.thatch);
@@ -35,7 +38,7 @@ describe('wall health', () => {
     const thatch = stateFacingWall('thatch-wall').buildings[0]!;
     expect([wallMaxHp(wood), wallHp(wood)]).toEqual([WALL_MAX_HP.wood, WALL_MAX_HP.wood]);
     expect([wallMaxHp(thatch), wallHp(thatch)]).toEqual([WALL_MAX_HP.thatch, WALL_MAX_HP.thatch]);
-    // Only walls take weapon damage: doors, fences, and gates are not targets.
+    // Doors, fences and gates break too, but by aim (attackStructure), not the faced-wall fallback.
     for (const id of ['wood-door', 'wood-fence', 'wood-gate'] as const) {
       const state = stateFacingWall(id);
       expect(wallMaxHp(state.buildings[0]!)).toBeNull();
@@ -112,7 +115,7 @@ describe('wall health', () => {
 
     // A Wood Wall costs 1 wood; half of that still rounds up to 1, because a
     // repair is never free. No discount for light damage either.
-    expect(repairWall(state, 'wall-1')).toMatchObject({ ok: false, message: 'Need 1 more wood' });
+    expect(repairWall(state, 'wall-1')).toMatchObject({ ok: false, message: 'Need 1 more Wood' });
     state.inventory.wood = 3;
     expect(repairWall(state, 'wall-1')).toMatchObject({ ok: true, message: 'Repaired Wood Wall' });
     expect(state.inventory.wood).toBe(2);
@@ -132,7 +135,7 @@ describe('wall health', () => {
     expect(isWallDamaged(state.buildings[0]!)).toBe(true);
 
     // A Stone Wall costs 3 stone, so a repair costs 2 — half, rounded up.
-    expect(repairWall(state, 'wall-1')).toMatchObject({ ok: false, message: 'Need 2 more stone' });
+    expect(repairWall(state, 'wall-1')).toMatchObject({ ok: false, message: 'Need 2 more Stone' });
     state.inventory.stone = 5;
     expect(repairWall(state, 'wall-1')).toMatchObject({ ok: true, message: 'Repaired Stone Wall' });
     expect(state.inventory.stone).toBe(3);
@@ -163,5 +166,64 @@ describe('wall health', () => {
     // A persisted value above the material maximum still clamps to full.
     wall.hp = 999;
     expect(wallHp(wall)).toBe(WALL_MAX_HP.wood);
+  });
+});
+
+describe('every player-built part breaks', () => {
+  /** Strike a part by id bare-handed, clearing the cooldown first. */
+  function strike(state: GameState, id: string): ReturnType<typeof attackStructure> {
+    state.tick = state.actionCooldownUntilTick;
+    state.player.stamina = state.player.maxStamina;
+    return attackStructure(state, id);
+  }
+
+  it('gives every buildable but the practice dummy and dug water a health pool', () => {
+    for (const def of BUILDABLES) {
+      const max = structureMaxHp({ id: 'b', definitionId: def.id, tileX: 0, tileY: 0, boundaryEdge: 'north' });
+      if (def.id === 'practice-dummy' || def.landscapeKind === 'water') expect(max, def.id).toBeNull();
+      else expect(max, def.id).toBeGreaterThan(0);
+    }
+  });
+
+  it('sizes doors, fences, floors and ceilings from the wall of their material', () => {
+    const hp = (definitionId: BuildingDefinitionId) => structureMaxHp({ id: 'b', definitionId, tileX: 0, tileY: 0, boundaryEdge: 'north' });
+    expect(hp('stone-door')).toBe(Math.floor(WALL_MAX_HP.stone * PART_HP_PERCENT_OF_WALL.door / 100));
+    expect(hp('wood-fence')).toBe(Math.floor(WALL_MAX_HP.wood * PART_HP_PERCENT_OF_WALL.fence / 100));
+    expect(hp('thatch-floor')).toBe(Math.floor(WALL_MAX_HP.thatch * PART_HP_PERCENT_OF_WALL.floor / 100));
+    expect(hp('metal-ceiling')).toBe(Math.floor(WALL_MAX_HP.metal * PART_HP_PERCENT_OF_WALL.ceiling / 100));
+    expect(hp('metal-door')!).toBeGreaterThan(hp('wood-door')!);
+  });
+
+  it('breaks a door with readable hits and no refund', () => {
+    const state = stateFacingWall('thatch-door');
+    const max = structureMaxHp(state.buildings[0]!)!;
+    expect(strike(state, 'wall-1')).toMatchObject({ ok: true, message: `Thatch Door ${max - 3}/${max}` });
+    let last = strike(state, 'wall-1');
+    while (state.buildings.length) last = strike(state, 'wall-1');
+    expect(last).toMatchObject({ ok: true, message: 'Thatch Door destroyed', depleted: true });
+  });
+
+  it('breaks a floor the player is looking at', () => {
+    const state = stateFacingWall('thatch-floor');
+    state.buildings[0] = { id: 'wall-1', definitionId: 'thatch-floor', tileX: 41, tileY: 40 };
+    const max = structureMaxHp(state.buildings[0]!)!;
+    expect(strike(state, 'wall-1')).toMatchObject({ ok: true, message: `Thatch Floor ${max - 3}/${max}` });
+    expect(structureHp(state.buildings[0]!)).toBe(max - 3);
+  });
+
+  it('never pulls a bridge out from under the player', () => {
+    const state = stateFacingWall('wood-bridge');
+    state.buildings[0] = { id: 'wall-1', definitionId: 'wood-bridge', tileX: 40, tileY: 39 };
+    expect(strike(state, 'wall-1')).toMatchObject({ ok: false, message: 'Step off the Wood Bridge first' });
+    expect(state.buildings[0]!.hp).toBeUndefined();
+  });
+
+  it('keeps the shipped raid target set to walls and facilities', () => {
+    const part = (definitionId: BuildingDefinitionId) => ({ id: 'b', definitionId, tileX: 0, tileY: 0, boundaryEdge: 'north' as const });
+    expect(raidCanDamage(part('wood-wall'))).toBe(true);
+    expect(raidCanDamage(part('workbench'))).toBe(true);
+    for (const id of ['wood-door', 'wood-fence', 'wood-gate', 'wood-floor', 'wood-ceiling', 'wood-stairs', 'wood-bridge'] as const) {
+      expect(raidCanDamage(part(id)), id).toBe(false);
+    }
   });
 });

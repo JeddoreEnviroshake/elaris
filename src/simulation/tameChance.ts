@@ -154,7 +154,7 @@ function rosterBlockedReason(state: GameState, wild: WildCreatureState): string 
 export function snareThrowBlockedReason(
   state: GameState, creatureId: string, range = SNARE_THROW_RANGE_PX, snareItemId?: SnareItemId,
 ): string | null {
-  if (state.pendingRespawn) return 'Not right now';
+  if (state.pendingRespawn) return 'Respawn first';
   if (snareItemId ? state.inventory[snareItemId] <= 0 : !activeSnare(state)) return 'Craft a Taming Snare first';
   const wild = findWild(state, creatureId);
   if (!wild || wild.hp <= 0) return 'Move closer to a wild creature';
@@ -179,7 +179,7 @@ export function acceptsOffer(state: GameState, wild: WildCreatureState, item: Re
 }
 
 export function offerBlockedReason(state: GameState, creatureId: string, range = OFFER_RANGE_PX, item?: ResourceId): string | null {
-  if (state.pendingRespawn) return 'Not right now';
+  if (state.pendingRespawn) return 'Respawn first';
   const wild = findWild(state, creatureId);
   if (!wild || wild.hp <= 0) return 'Move closer to a wild creature';
   const boss = dungeonBossFor(state.currentArea.key, wild.id);

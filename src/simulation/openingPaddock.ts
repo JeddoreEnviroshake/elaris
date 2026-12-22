@@ -114,7 +114,8 @@ export function reconcileOpeningPaddock(state: GameState): boolean {
 
 export function claimPaddockSupplies(state: GameState): CommandResult {
   const chapter = state.onboarding;
-  if (chapter.status !== 'active' || !chapter.completedMilestoneIds.includes('weather-fog') || chapter.issuedRewardIds.includes('paddock-supplies')) return { ok: false, message: 'Paddock supplies are not available or already collected' };
+  if (chapter.issuedRewardIds.includes('paddock-supplies')) return { ok: false, message: 'You’ve already collected the paddock supplies.' };
+  if (chapter.status !== 'active' || !chapter.completedMilestoneIds.includes('weather-fog')) return { ok: false, message: 'Paddock supplies open after you get through your first Whiteout.' };
   for (const [id, amount] of Object.entries(PADDOCK_SUPPLIES)) if (!tryAddResource(state, id as ResourceId, amount)) addGroundDrop(state, id as ResourceId, amount, state.player.x, state.player.y);
   chapter.issuedRewardIds.push('paddock-supplies');
   return { ok: true, message: 'Paddock supplies: 10 wood and 12 fiber. Overflow waits on the ground beside you.' };
@@ -130,7 +131,7 @@ export function movePaddockPlan(state: GameState, dx: number, dy: number): Comma
 }
 
 export function startOpeningWork(state: GameState): CommandResult {
-  if (!state.onboarding.completedMilestoneIds.includes('weather-fog')) return { ok: false, message: 'Weather the first fog before this lesson' };
+  if (!state.onboarding.completedMilestoneIds.includes('weather-fog')) return { ok: false, message: 'Weather the first Whiteout before this lesson' };
   const view = paddockView(state);
   if (!view.creature || !view.housing || !view.canReserve || view.away) return { ok: false, message: view.status };
   if (view.working) return { ok: false, message: 'Your Tuftle is already working' };

@@ -58,7 +58,7 @@ export function releaseOpeningProtection(state: GameState, destinationKey: strin
 
 export function acknowledgeOpeningFog(state: GameState) {
   const lesson = state.onboarding.firstThreat;
-  if (!lesson || lesson.aftermathAcknowledged || !state.onboarding.completedMilestoneIds.includes('weather-fog') && lesson.releasedAtTick === null) return { ok: false, message: 'No fog lesson notice to dismiss' };
+  if (!lesson || lesson.aftermathAcknowledged || !state.onboarding.completedMilestoneIds.includes('weather-fog') && lesson.releasedAtTick === null) return { ok: false, message: 'No Whiteout lesson notice to dismiss' };
   lesson.aftermathAcknowledged = true;
   return { ok: true, message: 'Your progress is saved. The ordinary threat cycle continues.' };
 }
@@ -68,23 +68,23 @@ export function openingFogGuidance(state: GameState): { title: string; detail: s
   const chapter = state.onboarding; const lesson = chapter.firstThreat;
   if (!lesson) return null;
   if (chapter.completedMilestoneIds.includes('weather-fog')) return lesson.aftermathAcknowledged ? null : {
-    title: 'The air is clear', detail: 'You and your Tuftle weathered the fog. Purified air keeps you safe; storage and building remain usable during fog. Your home is ready for the next adventure.', notice: true };
+    title: 'The air is clear', detail: 'You and your Tuftle weathered the Whiteout. Purified air keeps you safe; storage and building remain usable during the Whiteout. Your home is ready for the next adventure.', notice: true };
   if (lesson.releasedAtTick !== null && !lesson.aftermathAcknowledged) return {
-    title: 'Guided protection ended', detail: 'Leaving Elaris started the ordinary threat cycle. Returning will not restart the lesson. Build a shelter and weather a fog in purified air to finish this objective.', notice: true };
+    title: 'Guided protection ended', detail: 'Leaving Elaris started the ordinary threat cycle. Returning will not restart the lesson. Build a shelter and weather a Whiteout in purified air to finish this objective.', notice: true };
   const schedule = survivalSchedule(state);
   if (lesson.mode === 'guided' && lesson.releasedAtTick === null && schedule.openingPhase !== null
     && Math.min(state.player.x, state.player.y, WORLD_PX - state.player.x, WORLD_PX - state.player.y) <= 4 * TILE_SIZE) return {
-      title: 'Leaving Elaris ends guided protection', detail: 'Crossing into another region starts the ordinary threat cycle. Returning will not restart introductory protection. Stay in Elaris to finish the guided fog lesson.', notice: false, departureWarning: true };
+      title: 'Leaving Elaris ends guided protection', detail: 'Crossing into another region starts the ordinary threat cycle. Returning will not restart introductory protection. Stay in Elaris to finish the guided Whiteout lesson.', notice: false, departureWarning: true };
   if (schedule.openingPhase === 'waiting') return {
-    title: 'First fog waits for your shelter', detail: 'Finish a working home before the preparation countdown begins. Leaving Elaris ends guided protection and starts the ordinary threat cycle.', notice: false };
+    title: 'First Whiteout waits for your shelter', detail: 'Finish a working home before the preparation countdown begins. Leaving Elaris ends guided protection and starts the ordinary threat cycle.', notice: false };
   if (!chapter.completedMilestoneIds.includes('build-shelter')) return null;
   if (schedule.phase === 'danger' && schedule.threat === 'fog') {
-    return { title: `Fog clears in ${schedule.label}`, detail: isPlayerSheltered(state)
-      ? 'You are protected here. Organize your Storage Box or finish safe construction while the fog passes. Keep the purifier inside an enclosed room.'
+    return { title: `Whiteout clears in ${schedule.label}`, detail: isPlayerSheltered(state)
+      ? 'You are protected here. Organize your Storage Box or finish safe construction while the Whiteout passes. Keep the purifier inside an enclosed room.'
       : `You are exposed. Enter purified air now. A broken enclosure reduces the purifier to its nearby tiles. Repair the missing edge or reach Elaris sanctuary at X ${ELARIS_SANCTUARY_TILE.x}, Y ${ELARIS_SANCTUARY_TILE.y}.`, notice: false };
   }
   if (schedule.openingPhase === 'preparing') return {
-    title: `First fog in ${schedule.label}`, detail: `Get inside purified air before the countdown ends. The Purified air indicator confirms protection. Place or inspect an Air Purifier to see its coverage. Prepare storage and keep your entrance clear. Elaris sanctuary at X ${ELARIS_SANCTUARY_TILE.x}, Y ${ELARIS_SANCTUARY_TILE.y} is a fallback. Leaving Elaris ends guided protection.`, notice: false };
+    title: `First Whiteout in ${schedule.label}`, detail: `Get inside purified air before the countdown ends. The Purified air indicator confirms protection. Place or inspect an Air Purifier to see its coverage. Prepare storage and keep your entrance clear. Elaris sanctuary at X ${ELARIS_SANCTUARY_TILE.x}, Y ${ELARIS_SANCTUARY_TILE.y} is a fallback. Leaving Elaris ends guided protection.`, notice: false };
   const home = chapter.shelterHome;
-  return { title: 'Weather the next fog', detail: `The ordinary threat cycle is running. Spend time in purified air during a fog and survive until it clears.${home ? ` Your home is in ${home.areaKey} at X ${home.tileX}, Y ${home.tileY}.` : ''} Elaris sanctuary at X ${ELARIS_SANCTUARY_TILE.x}, Y ${ELARIS_SANCTUARY_TILE.y} is a fallback.`, notice: false };
+  return { title: 'Weather the next Whiteout', detail: `The ordinary threat cycle is running. Spend time in purified air during a Whiteout and survive until it clears.${home ? ` Your home is in ${home.areaKey} at X ${home.tileX}, Y ${home.tileY}.` : ''} Elaris sanctuary at X ${ELARIS_SANCTUARY_TILE.x}, Y ${ELARIS_SANCTUARY_TILE.y} is a fallback.`, notice: false };
 }

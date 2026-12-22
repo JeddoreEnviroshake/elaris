@@ -22,6 +22,43 @@ async function quit(page: Page): Promise<void> {
   await expect(page.locator('#elaris-three-canvas')).toHaveCount(0);
 }
 
+test('menu snow falls inside the glass and respects reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/?localBalance=1');
+  const glass = menu(page).locator('.elaris-snow-glass');
+  await expect(glass).toBeVisible();
+  const flake = glass.locator('i').first();
+  const position = () => flake.evaluate(el => getComputedStyle(el).transform);
+  const start = await position();
+  await expect.poll(position).not.toBe(start);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(glass).toBeHidden();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(glass).toBeVisible();
+});
+
+test('title artwork loads offline and Escape returns to New Game', async ({ page, context }) => {
+  await page.goto('/?localBalance=1');
+  await expect(menu(page)).toBeVisible();
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await context.setOffline(true);
+  await page.reload();
+  await expect(menu(page)).toBeVisible();
+  await menu(page).evaluate(async element => {
+    const artwork = getComputedStyle(element).backgroundImage.match(/url\("([^"]+)"\)/);
+    if (!artwork?.[1]) throw new Error('Missing title artwork');
+    if (!await caches.match(artwork[1], { ignoreSearch: true })) throw new Error('Title artwork was not precached');
+    const image = new Image();
+    image.src = artwork[1];
+    await image.decode();
+  });
+  const start = menu(page).getByRole('button', { name: 'New Game', exact: true });
+  await start.click();
+  await expect(menu(page).getByLabel('World name')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(start).toBeFocused();
+});
+
 test('menu creates, switches and resumes independent worlds offline', async ({ page, context }, testInfo) => {
   test.setTimeout(120_000);
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));

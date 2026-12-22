@@ -3,7 +3,7 @@ import { wallPlacementLevel } from '../simulation/wallStacking';
 import { ceilingPlacementLevel } from '../simulation/ceilingSupport';
 
 import type { BoundaryEdge, BuildingState, EnvironmentKind, GameState } from '../simulation/state';
-import type { CommandResult } from '../simulation/gameplayCommands';
+import { fitFenceToGap, type CommandResult, type PlacementOptions } from '../simulation/gameplayCommands';
 import { effectiveBoundaryEdge, effectiveBuildingDimensions, effectiveDimensions, placementDimensions } from '../simulation/buildingGeometry';
 
 import type { BuildPlacementPresentation } from '../three/presentationState';
@@ -50,7 +50,9 @@ export class BuildModeController {
   private lastValidity: PlacementCheck | null = null;
   private readonly placementHistory: string[][] = [];
   private shape: PlacementShape = 'single';
-  private batchAnchor: { tileX: number; tileY: number; edge: BoundaryEdge } | null = null;
+  private batchAnchor: { tileX: number; tileY: number; edge: BoundaryEdge; ceilingLevel?: number } | null = null;
+  /** Ceilings: the wall level the crosshair aimed at; undefined means the highest connected one. */
+  private ghostCeilingLevel: number | undefined = undefined;
   private wallHeight = 1;
   private fixedBatch: BuildRequest[] | null = null;
   private batchCacheKey = '';
@@ -91,17 +93,20 @@ export class BuildModeController {
       return this.fixedBatch.map((request) => ({ ...request, tileX: request.tileX + this.ghostTileX - first.tileX, tileY: request.tileY + this.ghostTileY - first.tileY }));
     }
     if (this.shape === 'single' || !this.batchAnchor) return [];
-    return shapedBuildRequests(this.def.id, this.shape, this.batchAnchor, { tileX: this.ghostTileX, tileY: this.ghostTileY }, this.batchAnchor.edge, this.wallHeight);
+    const requests = shapedBuildRequests(this.def.id, this.shape, this.batchAnchor, { tileX: this.ghostTileX, tileY: this.ghostTileY }, this.batchAnchor.edge, this.wallHeight);
+    // A ceiling area stays on the level its first corner was set at.
+    const ceilingLevel = this.batchAnchor.ceilingLevel;
+    return ceilingLevel === undefined ? requests : requests.map((request) => ({ ...request, ceilingLevel }));
   }
 
   getBatchPresentationStates(): BuildPlacementPresentation[] {
-    const requests = orderedBuildRequests(this.state.buildings, this.batchRequests());
+    const requests = orderedBuildRequests(this.state.buildings, this.batchRequests(), this.state.player.elevation ?? 0);
     const draft = [...this.state.buildings];
     const check = this.lastValidity ?? { ok: true, message: '' };
     return requests.map((request) => {
       const definition = buildableById(request.definitionId);
-      const wallLevel = wallPlacementLevel(draft, definition, request.tileX, request.tileY, request);
-      const ceilingLevel = definition.layer === 'ceiling' ? ceilingPlacementLevel(draft, request.tileX, request.tileY) ?? 1 : undefined;
+      const wallLevel = wallPlacementLevel(draft, definition, request.tileX, request.tileY, request, this.state.player.elevation ?? 0);
+      const ceilingLevel = definition.layer === 'ceiling' ? ceilingPlacementLevel(draft, request.tileX, request.tileY, request.ceilingLevel) ?? request.ceilingLevel ?? 1 : undefined;
       draft.push({ id: `preview-${draft.length}`, ...request, wallLevel, ...(ceilingLevel !== undefined ? { ceilingLevel } : {}) });
       return { definitionId: request.definitionId, tileX: request.tileX, tileY: request.tileY,
         wallLevel,
@@ -119,18 +124,23 @@ export class BuildModeController {
       this.state, this.state.buildings, this.def, this.ghostTileX, this.ghostTileY,
       this.placementOptions(),
     );
+    // A fence aimed into a one-edge gap previews as the short fence it will place.
+    const fit = this.def.layer === 'boundary'
+      ? fitFenceToGap(this.state.buildings, this.def, this.ghostTileX, this.ghostTileY, this.placementOptions())
+      : { tileX: this.ghostTileX, tileY: this.ghostTileY, options: this.placementOptions() };
     const dimensions = this.def.layer === 'boundary'
       ? placementDimensions(this.def, {
         rotated: this.ghostRotated,
         ...(this.ghostBoundaryEdge ? { boundaryEdge: this.ghostBoundaryEdge } : {}),
+        span: fit.options.span,
       })
       : effectiveDimensions(this.def, this.ghostRotated);
     return {
       definitionId: this.def.id,
-      wallLevel: wallPlacementLevel(this.state.buildings, this.def, this.ghostTileX, this.ghostTileY, this.placementOptions()),
-      ...(this.def.layer === 'ceiling' ? { ceilingLevel: ceilingPlacementLevel(this.state.buildings, this.ghostTileX, this.ghostTileY) ?? 1 } : {}),
-      tileX: this.ghostTileX,
-      tileY: this.ghostTileY,
+      wallLevel: wallPlacementLevel(this.state.buildings, this.def, this.ghostTileX, this.ghostTileY, this.placementOptions(), this.state.player.elevation ?? 0),
+      ...(this.def.layer === 'ceiling' ? { ceilingLevel: ceilingPlacementLevel(this.state.buildings, this.ghostTileX, this.ghostTileY, this.ghostCeilingLevel) ?? this.ghostCeilingLevel ?? 1 } : {}),
+      tileX: fit.tileX,
+      tileY: fit.tileY,
       tilesWide: dimensions.tilesWide,
       tilesHigh: dimensions.tilesHigh,
       rotated: this.ghostRotated,
@@ -162,6 +172,7 @@ export class BuildModeController {
       ? placementDimensions(def, {
         rotated: building.rotated === true,
         ...(building.boundaryEdge ? { boundaryEdge: building.boundaryEdge } : {}),
+        span: building.span,
       })
       : effectiveBuildingDimensions(building);
     return {
@@ -321,9 +332,14 @@ export class BuildModeController {
     this.refreshValidity(true);
   }
 
-  /** Snap the ghost to the tile under a world position (pointer move/tap). */
-  moveGhostToWorld(worldX: number, worldY: number, preserveRotation = false): void {
+  /**
+   * Snap the ghost to the tile under a world position (pointer move/tap).
+   * `ceilingLevel` is the wall level a first-person aim picked for a ceiling.
+   */
+  moveGhostToWorld(worldX: number, worldY: number, preserveRotation = false, ceilingLevel?: number): void {
     if (!this.def) return;
+    const levelChanged = this.def.layer === 'ceiling' && ceilingLevel !== this.ghostCeilingLevel;
+    if (this.def.layer === 'ceiling') this.ghostCeilingLevel = ceilingLevel;
     const placement = placementTargetFromWorld(
       this.state,
       this.def,
@@ -347,7 +363,10 @@ export class BuildModeController {
       this.refreshValidity();
       return;
     }
-    if (placement.tileX === this.ghostTileX && placement.tileY === this.ghostTileY) return;
+    if (placement.tileX === this.ghostTileX && placement.tileY === this.ghostTileY) {
+      if (levelChanged) this.refreshValidity();
+      return;
+    }
     this.ghostTileX = placement.tileX;
     this.ghostTileY = placement.tileY;
 
@@ -357,12 +376,12 @@ export class BuildModeController {
   /** Aim the placement ghost at the 3D raycast ground position. */
   handleWorldPointerDown(worldX: number, worldY: number, _pointerId = 0): void {
     if (!this.def) return;
-    this.moveGhostToWorld(worldX, worldY);
+    this.moveGhostToWorld(worldX, worldY, false, this.ghostCeilingLevel);
   }
 
   handleWorldPointerMove(worldX: number, worldY: number, _pointerId: number | null = null): void {
     if (!this.def) return;
-    this.moveGhostToWorld(worldX, worldY);
+    this.moveGhostToWorld(worldX, worldY, false, this.ghostCeilingLevel);
   }
 
   /** Vertical drag keeps the selected starting edge and adds whole wall rows. */
@@ -444,7 +463,8 @@ export class BuildModeController {
   confirm(advance = true): boolean {
     if (!this.def) return false;
     if (this.shape !== 'single' && !this.fixedBatch && !this.batchAnchor) {
-      this.batchAnchor = { tileX: this.ghostTileX, tileY: this.ghostTileY, edge: this.ghostBoundaryEdge ?? 'north' };
+      this.batchAnchor = { tileX: this.ghostTileX, tileY: this.ghostTileY, edge: this.ghostBoundaryEdge ?? 'north',
+        ...(this.def.layer === 'ceiling' && this.ghostCeilingLevel !== undefined ? { ceilingLevel: this.ghostCeilingLevel } : {}) };
       this.refreshValidity(true);
       return true;
     }
@@ -506,6 +526,7 @@ export class BuildModeController {
     this.lastValidity = null;
     this.ghostRotated = false;
     this.ghostBoundaryEdge = null;
+    this.ghostCeilingLevel = undefined;
     this.lastStep = null;
     this.placementHistory.length = 0;
     this.callbacks.onUndoAvailable(false);
@@ -558,11 +579,12 @@ export class BuildModeController {
     return buildingAtWorld(this.state.buildings, worldX, worldY);
   }
 
-  private placementOptions() {
+  private placementOptions(): PlacementOptions {
     return {
       rotated: this.ghostRotated,
       ...(this.ghostBoundaryEdge ? { boundaryEdge: this.ghostBoundaryEdge } : {}),
       ...(this.def?.footprintKind === 'marker' ? { environmentKind: this.markerKind } : {}),
+      ...(this.def?.layer === 'ceiling' && this.ghostCeilingLevel !== undefined ? { ceilingLevel: this.ghostCeilingLevel } : {}),
     };
   }
 

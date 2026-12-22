@@ -11,6 +11,8 @@ export const RAIDER_BODY = {
   spitter: { radius: .42, top: 1.18, chest: .74 },
   drifter: { radius: .3, top: 1.6, chest: .78 },
   poacher: { radius: .3, top: 1.6, chest: .96 },
+  sentinel: { radius: .7, top: 2.45, chest: 1.6 },
+  watcher: { radius: .42, top: 1.75, chest: 1.28 },
 } as const satisfies Record<RaiderKindId, { radius: number; top: number; chest: number }>;
 
 /**
@@ -27,6 +29,13 @@ export interface RaiderDefinition {
   displayName: string;
   maxHp: number;
   speedPxPerTick: number;
+  /**
+   * Admin speed in tenths of a pixel per tick, for Hollow slower than 1 px/tick.
+   * Positions stay whole pixels: the walk is spread over ticks (5 = a 1 px step
+   * every other tick). Absent means `speedPxPerTick` × 10, so older saves move
+   * exactly as before. See `raiderStepPx` in simulation/raids.ts.
+   */
+  speedTenthsPerTick?: number;
   /**
    * Damage per landed hit against a wall or facility. Deliberately low: a
    * player who sits out the raid behind a sealed wall should lose some
@@ -81,6 +90,11 @@ export interface RaiderDefinition {
    * feed the supply line rather than only the purse.
    */
   loot?: Readonly<Partial<Record<ResourceId, number>>>;
+  /**
+   * A built Warden guard (heat-and-vaults-plan.md). Constructs stand only at
+   * Warden Vaults: they never join a raid wave or the ambient roamer quota.
+   */
+  construct?: boolean;
 }
 
 export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
@@ -187,6 +201,46 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     levelMultiplierBps: 2_500,
     roaming: true,
     loot: { arrow: 6, fiber: 2, 'cloth-mask': 1 },
+  },
+  {
+    // A Warden construct: slow, three Breakers of health, and a slam you see
+    // coming. Step off the mark during the long wind-up and punish the opening.
+    kindId: 'sentinel',
+    displayName: 'Sentinel',
+    maxHp: 270,
+    speedPxPerTick: 1,
+    // 0.6 px a tick: you can always walk away from one.
+    speedTenthsPerTick: 6,
+    damage: 0,
+    playerDamage: 20,
+    attackCooldownTicks: 90,
+    windupTicks: 54,
+    openTicks: 60,
+    wallDamagePercent: 0,
+    unlockCycle: 0,
+    aggroRangePx: 96,
+    levelMultiplierBps: 2_500,
+    construct: true,
+    loot: { 'construct-core': 1 },
+  },
+  {
+    // The vault's eye: fragile and fast, it sees far, and when it spots the
+    // player every guard of its vault wakes with it.
+    kindId: 'watcher',
+    displayName: 'Watcher',
+    maxHp: 28,
+    speedPxPerTick: 2,
+    damage: 0,
+    playerDamage: 6,
+    attackCooldownTicks: 36,
+    windupTicks: 22,
+    openTicks: 34,
+    wallDamagePercent: 0,
+    unlockCycle: 0,
+    aggroRangePx: 224,
+    levelMultiplierBps: 2_500,
+    construct: true,
+    loot: { clockwork: 2, 'arcane-dust': 1 },
   },
 ];
 

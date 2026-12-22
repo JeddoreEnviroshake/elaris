@@ -1,5 +1,411 @@
 # Elaris development checkpoint
 
+## Fire Temple: cues instead of goal text — December 21, 2026 (local, uncommitted, not deployed)
+
+Fire shows no goal panel and has no sign. `TempleLayout.wordless` (Earth, Fire) turns the panel off and the route beacon, door gems and floor channels on; `?templeText=1` brings the panel back.
+
+- **Beacon:** `src/simulation/fireTempleRoute.ts`. Follows the wing the player walked into; from the Forge Hall it marks the first cold furnace (braziers, measure, cooling). Marks the Mana Well when MP is too low for the next blow.
+- **Cues (grey stand-ins for ChatGPT, contract in the file):** `src/three/templePlaceholders/fireCues.ts`. Heat gauges on seals and the Colossus fill with the player's own MP, with a cage at the heat needed, gold when a Fireball would break it and a red ring where a failed blow landed. Mural braziers carry one, two or three embers. Spent arrows stick in cooling valves. A ghost block stands on the plate. Three gems over the Colossus light with its braziers.
+- **Sounds:** `templeTelegraphs` covers slag gathering and the shell opening.
+- **Unchanged:** event toasts and walk-up prompts.
+- **Tests:** `tests/unit/fireTempleRoute.test.ts`, `tests/e2e/fire-temple-signs.spec.ts` (desktop and phone). `fireTemple.spec.ts` and `templeSecrets.spec.ts` now open with `?templeText=1`. Not played start to finish.
+- **Next:** Water, then Air.
+
+## Earth Temple: one sign instead of seven — December 21, 2026 (local, uncommitted, not deployed)
+
+- **Rule (user):** at most one sign per Temple, only if needed; the visuals say what to do. A unit test holds every Temple to it.
+- **Earth:** `sign-warden` on the Lower Landing is the only one left. It teaches luring the charge, which no beacon marks. It moved out of the arena so it can be read before the fight and after a respawn. The court, road, dig, vault, landing and sanctum signs are gone, and so is the floating "High road · Optional jump" label.
+- **Unchanged:** the miners' three story records, and Fire, Water and Air, which have no signs but still show the goal panel until their visual cues are built.
+
+## Night raids: spare Hollow, all up with a minute left — December 21, 2026 (local, uncommitted, not deployed)
+
+- **Timing:** `raidSpreadTicks` (raids.ts) keeps the last 60 s (`RAID_FINISH_SECONDS`) free of new arrivals, including the 2 s warning and the rise. The published night is 120 s with no spawn delay, so everything is up by 1:00. If less than 2 minutes remain when the wave is scheduled, half the remaining time is kept instead.
+- **Spares:** a defended base gets 25% extra Hollow, at least 2 (`raidSpares`). `round.needed` is the old wave size; the counter, the third star and the result banner use it (`defeatsNeeded`). `needed` is optional in saves, so no version bump.
+- **Coins:** the raid purse still covers only `needed` kills. Kills past it drop loot but pay no raid coins.
+- **Unchanged:** raids on bases you are away from (no spares, old timing).
+
+## Repeatable supply runs — December 21, 2026 (local, uncommitted, not deployed)
+
+Once the first cart is recovered, the Journal's Supply Run page has a "Lost carts" board.
+
+- **Offers:** one cart per distance: Near (1 region out), Far (2, opens after 2 carts), Distant (3, opens after 5). Cargo and coins are in `src/content/supplyRuns.ts` and are first guesses. Seeded, and never the same region as the last cart.
+- **Run:** one at a time. Taking it tracks "Find the lost cart" on the compass. Opening the cart pays on the spot; what the bag cannot hold drops beside it. New carts are posted 5 minutes after a cart is recovered or given up.
+- **Rules:** `src/simulation/supplyRuns.ts`. The cart becomes a `supply-cache` container with a `supply-run-` id when its region is entered; it is placed near a road where it can.
+- **Goals:** Cart Finder (1), Cart Runner (5), Keeper of the Roads (15).
+- **Save v163 / content 129:** adds `state.supplyRuns`.
+- **Art:** `src/three/supplyCart.ts` is a grey stand-in; the contract for ChatGPT is in its comment.
+- **Checked:** unit tests, build, and one Near run in the real game on desktop (the player was moved to the region, not walked). Not checked: walking there, Far and Distant in the real game, online worlds, a phone.
+- **Button:** the action button reads "Open" beside any unopened cart or cache (`containerPrompt`), except while fighting, building or aiming at a resource.
+
+## Journal tabs: story-only Quests, starter quests, Goals — December 21, 2026 (local, uncommitted, not deployed)
+
+- **Where quests live:** `src/content/journal.ts` gives every quest a Journal tab and a line (`journalPlace`). Quests holds the story alone, one card per open storyline. Shelter, Supply Run and Garden hold their own questlines. Goals (new) holds the optional rest. Quest ids and categories did not change. A new quest needs a place there: other story ids fall under "The Hollow", other categories under Goals.
+- **Starter quests:** `starter-shelter`, `starter-supply-run`, `starter-garden` (5 coins each) finish with the opening steps build-shelter, recover-supplies and harvest-garden. Until then the tab's other quests are unavailable (`withStarterGate` in quests.ts). Earlier progress counts and pays when the tab opens; quests already finished stay finished; legacy characters have every tab open and no starters.
+- **Pages:** `ProgressionGuide` renders one page per tab. The Shelter, Supply Run and Garden walkthroughs sit in a fold below the quests (`InventoryPanel.mountGuide`), open until their lesson ends. Quests always shows the tracked quest first, whichever tab it is from. Reward counts sit on the tab that holds the reward.
+- **Rebuild Elaris** is hidden until the fall (`setTabHidden`). With no story open before the fall, Quests says the story continues at level 8.
+- **Save v162 / content 128:** no data change; it stops older builds from opening saves that hold the new quest ids.
+- **Opening e2e:** the four opening specs (garden, supply run, shelter, fog) were rewritten the same day and reported passing. The slow first load (13-19 s) was traced to shaders compiling one at a time before `prepare()` finishes; not changed.
+
+Repeatable supply runs followed the same day (section above).
+
+## Provoked chases, paged fall story, Mara cleanup, portrait residents everywhere — December 21, 2026 (deployed as `index-C6qWY80O.js`, not committed)
+
+Deployed at the user's request to Firebase Hosting as `index-C6qWY80O.js` (SHA-256 `69233acfc0b2b37b05e6497b6e5cea80b1672169261a6fe7692493e5a1bafa36`) with the whole working tree, including other sessions' work; live entry, sw.js and the bundle hash match the build. Waiting on the user's test.
+
+- **Hit it and it comes for you.** Creatures and the Hollow the player hits now chase even from beyond their leash. `provokeCreature` sets `provokedUntilTick` (non-skittish only); `damageRaider` calls `provokeRaider` for `tool:`/`spell:` sources and `strikeRaiderMelee` for fists (turrets, siege allies and companions don't provoke). While `provokedUntilTick > tick` (`PROVOKED_CHASE_TICKS` = 900, 15 s, refreshed by every hit) the leash is ignored; after that the usual leash rules apply. Raid-wave raiders hit by the player get `chasingPlayer`. Optional integer field on creatures and raiders, accepted by the validators; no save version bump.
+- **Fall text pages.** The fall announcement, each ruins clue (gate, purifier, Ward), Nell's and the board's results, and any restoration result over 90 characters open in the conversation panel as whole-sentence pages with Next, then Continue (`storyPages`/`storyView` in `src/presentation/ruinsArrival.ts`, `WorldScene.showStory`). Falls back to a 9 s toast if an NPC conversation is open. Seen in the real game (`tmp/fall-story/check.mjs`).
+- **Dialogue.** Mara's "Train me" and "What are you working on?" (and their nodes) are gone; "Let me see your tools" already opens her shop with the training. Journey topics (Orin's blight, Tavi's shipments, Lyra, Selene) stay: they carry the main-quest story.
+- **Residents outside Elaris** use the portrait look (`townPortrait: true` for every room's NPCs and patrons in `townRooms.ts`). Not seen on screen yet.
+
+Typecheck clean, 2,501 unit tests pass. e2e `three-mode.spec.ts` Mara step now clicks "Let me see your tools" (not run).
+
+## Deploy: opening tutorial Phases 1–5 — December 21, 2026 (deployed as `index-s6A4-tV-.js`, not committed)
+
+Deployed at the user's request to Firebase Hosting (https://elaris-abb6d.web.app) as `index-s6A4-tV-.js` (SHA-256 `e57ba5cc8e88e6df1dde208301cc3bf9f8e8eb5432bd9501e42dff2630a098d1`). The build is the whole working tree, including other sessions' uncommitted work. The live entry and sw.js match the build. Before the deploy: typecheck clean, 2,496 unit tests passed (16 skipped). New Game starts the tutorial; saves move to v160 (public Storage Box). Waiting on the user's phone and desktop test (Phase 6).
+
+## Opening tutorial · Phase 5 handoff, tutorial ON — December 21, 2026 (local, uncommitted, not deployed)
+
+Built Phase 5 of `tutorial-plan.md`. **`TUTORIAL_ENABLED = true`: every world made with New Game now starts the tutorial.**
+- **Where it starts:** `beginNewCharacter` (src/simulation/tutorial.ts), called by `localWorlds.create` and `SaveController.reset`. `createInitialState` still has `tutorial: null`, so sim tests and playtest builders are unchanged.
+- **Chain order:** craft-axe → craft-snare → pick-berries → meet-tuftle. The finished tutorial hands off to "Set a snare"; a skip starts at the axe.
+- **Browser tests:** e2e `enterWorld` sets `elaris.testSkipTutorial`. `keepTutorial(page)` opts back in (tests/e2e/tutorial.spec.ts).
+
+Checks:
+- e2e: tutorial, holdGather, hud-cleanup, hud-rewards, opening-partnership and local-worlds pass (desktop-chrome, GPU config).
+- Real game: a fresh New Game opens on "Look around"; when the tutorial finishes, "Set a snare" is active.
+- Typecheck clean, 2,496 unit tests pass.
+
+Next: Phase 6, the user's phone and desktop playthrough.
+
+## Opening tutorial · Phase 4 wood, Storage Box, axe — December 21, 2026 (local, uncommitted, not deployed)
+
+Built Phase 4 of `tutorial-plan.md`.
+- **Grove refill:** trees regrow in 20 s while the tutorial runs (`damageResourceNode` in gameplayCommands.ts).
+- **Bag lesson:** the `gather-wood` card names the Storage Box and Tavi. During the wood and axe beats the compass marks both (`compassTargets` in siteViews.ts).
+- **Public Storage Box:** `src/simulation/elarisStorage.ts`. It stands in front of the Market at X 79, Y 90. Each player has their own contents in `state.publicStorage`, never in `state.buildings`. Save v160 adds an empty one; it is validated like any box, and blueprints are refused. `cacheById` resolves it. WorldScene offers it by crosshair, tap and walk-up, like the public workbench. The renderer draws the ordinary Storage Box model there. Six spaces, no upgrades, "Supply defenses" hidden. It stays usable after the fall (open question in the plan).
+- **Axe walkthrough:** `pulse` is now a list. The axe beat lights Menu → Make tab → Wooden Axe card. While the Menu or a box panel is open, the card moves to the bottom.
+
+Seen in the real game (tmp/tutorial/box.mjs):
+- E on the box opens it.
+- The axe card glows.
+- Crafting advances the tutorial to `axe-chop`.
+
+**Still `TUTORIAL_ENABLED = false`.** Next: Phase 5 (reorder onboarding.ts, make e2e `openApp` skip the tutorial, then flip the flag). Typecheck clean, 2,494 unit tests pass.
+
+## Opening tutorial · Phase 3 Lyra's first talk — December 21, 2026 (local, uncommitted, not deployed)
+
+Built Phase 3 of `tutorial-plan.md`. `LYRA_FIRST_TALK` (5 pages in `src/content/tutorial.ts`): Elarium under Elaris, the keystone and the Ward against the Whiteout and the Shake, the Ward flickering and scratching in the shafts (the Hollow is never named), then Bolt. Dialogue condition `tutorial-beat` and action `learn-bolt` in `src/content/dialogues.ts`, handled in `src/presentation/npcDialogue.ts`. While the tutorial runs, opening Lyra no longer teaches Bolt. The arrival line is the `look` beat's `lead`. The card hides during conversations. Lore glossary entry "Before the fall" in docs/dialogue-style.md. Played in the real game: 5 pages → Bolt learned → reward banner. **Still `TUTORIAL_ENABLED = false`.** Next: Phase 4 (grove refill, bag/weight prompt with Tavi and the public Storage Box, axe payoff), or flip the flag and fix e2e `openApp`. Typecheck clean, 2,486 unit tests pass.
+
+## Opening tutorial · Phase 2 prompts and gating — December 21, 2026 (local, uncommitted, not deployed)
+
+Built Phase 2 of `tutorial-plan.md`. `src/ui/tutorialPrompt.ts`: prompt card plus CSS gating (`data-tutorial-gate` tags on action, magic, craft, menu, build, creatures, character, hotbar column, survival timer; the compass via `[data-compass-strip]`) and a gold outline pulse on the taught control. The Menu is never hidden (Save/Quit live there) and the axe beat pulses it. Desktop lock fires when the crosshair rests on a tree during `lock-tree`. Settings → Replay tutorial (`replayTutorial`, optional `replay: true` so finished players aren't paid twice). `?tutorial=1` starts it on any character. Seen in the real game via `tmp/tutorial/*.mjs` (headless GPU Playwright on `vite --port 4173`): live walk and sprint detection, phone wording after a tap, Skip. **Still `TUTORIAL_ENABLED = false`**: turning it on will need e2e `openApp` to skip it (new worlds would hide Gather etc.). Next: Phase 3 (Lyra's Elarium talk). Typecheck clean, 2,481 unit tests pass.
+
+## Opening tutorial · Phase 1 engine — December 21, 2026 (local, uncommitted, not deployed)
+
+Built Phase 1 of `tutorial-plan.md`. Beat table `src/content/tutorial.ts` (14 beats: look, walk, Lyra, claim, sprint, hit, lock, Bolt, fell, wood `n/5`, make axe, hold axe, axe chop, claim). Engine `src/simulation/tutorial.ts` (`recordTutorialEvent`, `reconcileTutorial` riding `reconcileQuestProgress`, `claimTutorialReward` via `claimQuestReward('tutorial-…')`, skip, admin jump). Save v159 adds `onboarding.tutorial` (null for old saves; validated). `tutorialQuestView` leads `activeQuest` and `pendingQuestRewards`, so the compass, beam and reward banner need no new code. `src/presentation/tutorialWatcher.ts` diffs frames in `WorldScene.update`; tap-lock on a tree reports `lock-tree`. Danger hold already existed (guided first Whiteout stays "waiting" until the shelter). **`TUTORIAL_ENABLED = false`**, so new characters don't get it yet. Next: Phase 2 (prompt card, HUD gating, desktop lock, skip/replay), then flip the flag. Typecheck clean, 2,477 unit tests pass (13 new).
+
+## Opening tutorial plan — December 21, 2026 (plan only, nothing built)
+
+Agreed with the user: a linear opening tutorial in repo-root `tutorial-plan.md`. Move and look → compass + Lyra (action button; her first talk explains Elarium and the Ward, and hints that the Elarium is weakening) → tree (sprint/SP, hit, lock, Bolt/MP) → more wood with a bag/weight prompt (store or sell) → make and use the Wooden Axe → handoff to the onboarding chain. Sell prompt points to Tavi; a new public Storage Box (per-player contents) goes in front of the Market. HUD buttons hidden until taught; danger held until the end. Six phases; Phase 1 (engine + save) is next.
+
+## Whiteout rename, white sky in shelter, hurt grunts — December 21, 2026 (deployed as `index-Dr6mFC0-.js`, not committed)
+
+Deployed at the user's request to Firebase Hosting as `index-Dr6mFC0-.js` (SHA-256 `91DD2D9038E6E1A05E42D4305B9A22BF17198B16EE88D089E0F5ED88DBFF3848`) with the whole working tree, including other sessions' work; live entry, sw.js and `audio/hurt/*.wav` match the build. Before the deploy: typecheck clean, 2,464 unit tests passed (16 skipped). Waiting on the user's test.
+
+**Rename.** Poison Fog is now **Whiteout** in every player-facing string (timer `WHITEOUT`, HUD, first-Whiteout lesson, masks, purifier quests, respawn, Admin, lore in docs/dialogue-style.md). The internal key stays `fog` (`weather-fog` milestone, save data); temple fog keeps its name.
+
+**Sky.** In globe mode the sky, distant haze and Far Room light take the full Whiteout strength even in purified air (`skyEventStrength` in Elaris3DRenderer.updateAtmosphere), so looking out of a shelter shows white. Close haze, wisps and the screen tint still follow exposure. Not seen on screen yet.
+
+**Hurt grunts.** `grunt-light` / `grunt-medium` / `grunt-heavy` play over the `player-hurt` thud by share of max HP in one hit (<8%, 8–20%, ≥20%; drains under 3% stay silent). Nine CC0 takes of HaelDB's first voice in `public/audio/hurt/`, made by `scripts/hurt-sounds.mjs` from `assets-src/audio/hurt-haeldb/`. Picked by length and strain, not by ear: the user should listen. Typecheck clean, 2,464 unit tests pass.
+
+## Redeploy for testing — December 21, 2026 (deployed as `index-9Rx4PiMS.js`, not committed)
+
+Deployed at the user's request to Firebase Hosting as `index-9Rx4PiMS.js` (SHA-256 `2D6225E67FAD17C5EA5F3A86DCF6DD300850FE66B11D11C27D0FC184F3D98270`) with the whole working tree, including the Earth Temple signs Phases 0–2 below and other sessions' work; live entry and sw.js match the build. Before the deploy: typecheck clean, 2,463 unit tests passed (16 skipped). Waiting on the user's test.
+
+## Earth Temple · Phase 2 of the temple signs plan — December 21, 2026 (local, uncommitted, not deployed)
+
+**Route beacon.** `templeRouteTarget(state)` in `src/simulation/temples.ts` (Earth only) picks the tile you need next. In order: the treadle, then the Buried Flame, then the roots (once you know Fireball), then the lift top, then the arena mouth from the landing. In the fight it points at a glowing stump while armoured, or at the blue well when MP is 0. Then the Heart, and finally the sanctum exit. It returns null during a keeper fight, while luring a charge, and with the core open. WorldScene feeds it to the existing `QuestBeam` in first person (quests never point inside temples), so there is no new renderer code.
+
+**Telegraph sounds.** `templeTelegraphs(state)` gives `danger` (charge locked, rockfall, keeper hammer rising) and `opening` (vein glowing, core open, keeper seal exposed). `soundFrameFrom` carries them, and `StateSoundWatcher` plays `enemy-windup` and `hollow-shard` on the rising edge. These replace the hidden panel's callouts. The world art already shows each state: the lane turns red, the rockfall ring, vein glow, plates on the model, the marked ground and the cyan seal.
+
+**Puzzle links.** `PuzzleLinks(layout, sockets)`: temples with signs draw gem sockets on what an input drives (1.6 up) and a floor channel from the input to the target's nearest edge, instead of floating lines. Other temples are unchanged.
+
+**Tests.** 4 new unit tests in `tests/unit/templeSigns.test.ts`. The browser test "route beacon and floor channel" is in `tests/e2e/temple-signs.spec.ts` (dev-chrome). Typecheck clean, 2,463 unit tests pass.
+
+**Seen in screenshots.** The beam reads pale, almost white, in the dark cavern. The treadle channel is only 1.5 tiles long, so it is hard to spot. Earth has no seal stones, so the plan's seal gauge and MP bracket wait for Fire.
+
+## Earth Temple signs · Phase 0–1 of the temple signs plan — December 21, 2026 (local, uncommitted, not deployed)
+
+Follow [temple-signs-plan.md](../temple-signs-plan.md): no words on screen inside a Temple, hints on readable signs. Earth is done for Phase 1. `TempleChamber.signs` (`src/content/temples.ts`): id, tile, facing, pictogram, one to three hint lines (landmark, ability, solution). Earth has seven signs (court, road, dig, vault, landing, arena, sanctum). The three story rooms keep their records instead. The action button reads a sign (`sign:<id>` in `nearbyTempleInteraction`, skipped during a keeper fight). `performTempleInteraction` returns `sign` and changes no state. `src/ui/templeSignCard.ts` shows it with Read closer and Close, sits above the phone controls, and closes when you walk away. Per-visit read level lives in `src/presentation/templeSigns.ts`, which is never saved. `src/three/templeSigns.ts` draws a lectern with a pictogram, plus a floor ring and halo that glow until read (unlit, shared materials). A temple with any sign hides the chamber panel. `?templeText=1` brings it back, and the existing Earth e2e specs now open with it. `goal` stays on Earth chambers for that debug panel only. Toasts, walk-up prompt text and the state cues of Phase 2 are untouched. Tests: `tests/unit/templeSigns.test.ts`, `tests/e2e/temple-signs.spec.ts` (dev-chrome and dev-mobile-chrome, both pass; screenshots in test-results). Typecheck clean, 2,459 unit tests pass. Before this change, three `earth-elevation.spec.ts` tests already failed (gallery elevation, hub stairs, Warden vein cast), and they fail the same way with the signs switched off. Next: Phase 2 (door sockets and channels, seal gauge, Warden telegraph stings, route beacon), which matters because the panel's fight callouts are now hidden in Earth.
+
+## Stale quest-step messages say which case — December 20, 2026 (deployed as `index-BknPsTxf.js`, not committed)
+
+Deployed at the user's request to Firebase Hosting as `index-BknPsTxf.js` (SHA-256 `EFA576C6D4EF5A427AA646324CA980E6371FE7FC0EACB0F5B36A7A830692B40D`) with the whole working tree; live entry and sw.js match the build. Before the deploy: 2,452 unit tests passed (16 skipped), typecheck clean. Waiting on the user's phone read-through.
+
+Replaced every "already finished or not ready yet" guard. `staleQuestStepMessage(asked, current, objective)` in `src/simulation/questStepGuard.ts` says "You’ve already done that. Next: …", "Not yet. First: …" (with the current step's objective) or "You’ve finished this quest." Used by Mara, resident, protection, Keeper, Ruins-arrival and Lyra temple actions (a Lyra conversation asked during a world step reads "Not yet. First: <world objective>"). Being defeated now says "Respawn first" in all of them instead of a misleading "begins after the fall". The paddock, shelter and supply-run discovery claims now give separate already-collected and not-yet messages (not-yet says what unlocks it). Test `tests/unit/questStepGuard.test.ts`; typecheck clean, 2,452 unit tests pass.
+
+## Dialogue lint test and bark rewrite — December 20, 2026 (deployed with `index-CcobKQ7N.js`, not committed)
+
+The user still wants the dialogue more direct. `tests/unit/dialogueStyle.test.ts` now enforces `docs/dialogue-style.md`: it walks NPC definitions, dialogues, resident/protection/Lyra/Keeper/Ruins-arrival chapters, Nell's pages, quest challenges, quests and opening milestones, and fails on banned phrases, dashes or ellipses in speech, questline objectives without "X n, Y n", and barks over 22 words. Every bark of all 25 NPCs in `src/content/npcs.ts` was rewritten to say what the NPC offers or give a true tip (spell-combo tips kept). Lines the test caught were fixed: Nell's and Bram's "Good.", four "something"s (Tavi's wagon clue and the fall objective now name the Hollow), titles "A Town Worth Guarding" and "The Broken Ward", and 26 objectives gained coordinates (temple steps read "Inside the X Temple (region, door at X, Y): …"). Text only; no ids or save data changed. Typecheck clean, 2,451 unit tests pass. Next agreed step: a full audit of text written since Dec 13 (temples, spell modifiers, Silverfall, snow-globe chapters) and system toasts/refusals, which the test doesn't cover yet.
+
+## Dialogue audit of newer text — December 20, 2026 (deployed as `index-CcobKQ7N.js`, not committed)
+
+Deployed at the user's request to Firebase Hosting as `index-CcobKQ7N.js` (SHA-256 `15F87E1C2892A35C2667CD4CD321FDCA2CEA3CEE3979555F27CA0B847A1ED9C8`) with the whole working tree (includes the lint and bark rewrite below and other sessions' work); live entry and sw.js match the build. Before the deploy: typecheck clean, 2,451 unit tests passed (16 skipped). Waiting on the user's phone read-through.
+
+
+Follow-up to the lint above. The lint now also walks every export of every `src/content/*.ts` module (`import.meta.glob`), so new content text is checked automatically. Read-through fixes: Earth Temple chamber goals now say what to do (burn the petrified roots with Fireball to open the lift, treadle lowers the Miners' bridge, the three story rooms are marked Optional); Air Temple's opening goal, the miasma challenge win text and the Rimegate clue's dangling last sentence were made plain; all interior examine hotspots were rewritten from sayings into facts (anvil, pen, scale, chapel window, dummies, staves, notices, arena ring); codex Elarium, Safeguard Charm (now says what it keeps, in order) and Sealed Satchel notes. Toasts: new `bagItemLabel(id)` in `src/config/balance.ts`; "Need N more …", "No … to sell", "Only N … available", storage and housing messages now show item names (they printed raw ids like `iron-ore`). "Not right now"/"Not now" while defeated now say "Respawn first"; defence upgrades distinguish already-owned and give the fragment shortfall; the waystone danger refusal says to wait; a locked temple gate names the temple that teaches the spell. Kept on purpose: backtrack-secret goals never name their spell (`templeSecrets.test.ts` enforces it); masterwork hints stay riddles; Kingdom Records stay as found writing. Typecheck clean, 2,451 unit tests pass. Not done: no in-game read-through (the guard messages are fixed in the entry above).
+
+## Redeploy for phone test — December 20, 2026 (deployed as `index-DTYlNGdu.js`, not committed)
+
+Deployed at the user's request to Firebase Hosting as `index-DTYlNGdu.js` (SHA-256 `1C6E57F37689F6C66D50654D8F8614234AD2AA94532FE6F47887627F05D7D521`) with the whole working tree, including other sessions' work; the live entry matches the build. Before the deploy: typecheck clean, 2,445 unit tests passed (16 skipped). Waiting on the user's phone test.
+
+## Snow globe rim and walnut base deployed — December 20, 2026 (deployed as `index-CLiiaB4P.js`, not committed)
+
+The art session's rim pass (globe base `src/three/globeBase.ts` with `public/assets/sky/rim-walnut-v1.webp`, rim/lip changes in `globeRim.ts`, corner trim in `townEntrance.ts`; see `GLOBE-ART-HANDOFF.md`) went live with the whole working tree on top of Phase 6. Before the deploy: typecheck clean, 2,445 unit tests passed (16 skipped). Live entry, sw.js and the walnut texture match the build. Not phone-tested (check first-approach texture load and frame times near the rim).
+
+## Snow globe Phase 6: the Keeper — December 20, 2026 (deployed as `index-BNRGHNJO.js`, not committed)
+
+The user chose: **Selene** tells it, the ending **keeps the mystery**, and **winding the key** is in. Writing on the Pane: `src/presentation/paneWriting.ts` derives one word (of 8) for about one day in three from the survival cycle, shown 90 s after dawn for 4 minutes, safe phase only, the same for everyone; stand-in shader `src/three/paneWriting.ts` (`paneWritingOver` after the crack in `woodlandSky.ts`, one canvas texture; `patch` is a reserved GLSL word, so don't use it). Questline "Letters on the Pane": `src/content/keeperChapter.ts`, `src/simulation/keeperChapter.ts`, `state.keeper.step` (six steps: Selene at Sylvaren → frost at Ironwatch X 80 Y 4 → wiped frost at Cinderpost X 4 Y 80 → Selene → lay the Globe Key → listen at it). Opens after the fall; Selene's talks rank after Lyra's conversations and shop rebuild in her dialogue. The Globe Key is civic project `globe-key` (`project` field, excluded from core and district lists, opened by the questline) at X 92, Y 80; its last stage winds it; then the music box plays everywhere (`musicBox: 'world'`, level 0.07). Stand-in model `src/three/globeKey.ts`. Save v158 / CONTENT 126, migration `157`, validator `validateKeeper`. Quest count 309. Tests `tests/unit/keeperChapter.test.ts`; 2,445 unit tests pass, typecheck clean. Screenshots `tmp/globe-keeper/v3-*.png` (no shader errors). Deployed with the whole working tree; live entry and sw.js match the build. Not done: phone test.
+
+## Snow globe Phase 5: giant objects, clockwork, music box — December 20, 2026 (deployed as `index-BDVRbb8c.js`, not committed)
+
+Giant fallen objects are **solid** (user's choice): `src/simulation/giantObjects.ts` (`areaGiantObject`, seed-derived, ~1/3 of the 35 procedural areas, kind + quarter turn, placed clear of roads/water/sites incl. max admin site count/vault/highlands/cave mouths/rim). Collision through `terrainAtWithBuildings` only (`giantObjectSolidAt`), so `terrainAt`, sites and highlands never move; neighbour previews skip it; minimap shows it. Generation keeps nodes/caches/creatures off it (`giantObjectReserved`); relief flattens under it; vegetation excluded. A save clears a giant by listing its anchor (`giantObjectClearingKey`) in `landClearingTiles`. Save v157 / WORLD_GEN 25 migration `156`: building or player in/beside a footprint → clearing; else nodes/containers under it dropped. Renderer `buildGiantObject` (one static group). Underground: `dressClockwork` (`src/three/globeClockworkPlacement.ts`) adds ≤24 instanced wall gears and one hanging music box to every dungeon interior (globe mode). Music box loop: `synthMusicBox` + `musicBox` ambience layer (`ambienceBeds.ts`), set by `musicBoxPlace` in `gameSounds.ts`: faint in dungeons, clearer in Elaris at crack stage 1. Credits line added. Salvage notes rewritten (`codex.ts`). Lore entries for giants and the hollow base. Tests `giantObjects.test.ts`, music box in `ambienceBeds.test.ts`; 2,436 unit tests pass, typecheck clean. Screenshots `tmp/globe-giants/`. Not done: gears in road shafts; music box not framed in a screenshot; no phone test.
+
+## Snow globe Phase 4: the crack in the Pane — December 20, 2026 (deployed as `index-qOTmqxEP.js`, not committed)
+
+`globeCrackStage(state)` (`src/presentation/globeCrack.ts`): 0 glass whole, 1 sealed scar, 2–4 open with 1–3 protections unbuilt; uses `hasElarisFallen` + `isElarisProtectionRebuilt` (not `elarisProtectionHolds`, which is Elaris-only). The renderer calls `woodlandSky.setGlobeCrack` next to `updateGlobe`; `GLOBE_CRACK_GLSL` (`src/three/globeCrack.ts`) draws a grey stand-in through `globeCrackOver(n, color)` after `globeView` — one uniform, no new draws. Impact point `GLOBE_CRACK_AXIS`, high in the south-west (~52° up from Elaris). Words: Nell's second page ("the sky tipped… look up to the south-west"), the Ward socket step result (also fixed: no Ward means the Shake reaches you, not raids and fog), Lyra's first and last Ward lines, and a crack entry in `docs/dialogue-style.md`. Tests `tests/unit/globeCrack.test.ts`; 2,425 unit tests pass, typecheck clean. Screenshots `tmp/globe-crack/v2-*.png`. Crack art handed to ChatGPT in `GLOBE-ART-HANDOFF.md`.
+
+## Snow globe Phase 2: rounded corners and the rim — December 20, 2026 (deployed as `index-CmZy5IIu.js`, not committed)
+
+Corner radius `GLOBE_CORNER_RADIUS_TILES` = 44 (user chose a gentle, equal curve so the Earth ziggurat and Water lake stay whole). `isBeyondGlobeRim` / `globeRimTiles` in `src/content/snowGlobe.ts`; only a corner area's own tiles can be rim. `terrainAt` returns `rock-wall` there (checked before roads in `computeTerrainAt` and after land clearings in `naturalTerrainAt`), so movement, placement and spawning refuse it. Save v156 (WORLD_GEN_VERSION 24): a corner tip holding a building or the player becomes saved land clearings; otherwise stranded nodes and containers in the tip are dropped. `tests/unit/globeRim.test.ts` guards temple/landmark/cave/site footprints (4-tile margin), rim terrain, generation and the migration. Stand-in edge art `src/three/globeRim.ts` (drift floor 6 tiles down + lip strip, one group, wired next to `updateGlobe`). World map draws the rounded outline. Lyra's temple overview says the temples stand "right up against the Pane". Per-temple Far Room lines not written. 2,419 unit tests pass, typecheck clean. Screenshots `tmp/globe-rim/`. Rim art handed to ChatGPT in `GLOBE-ART-HANDOFF.md`.
+
+## Snow globe live for everyone — December 20, 2026 (deployed, not committed)
+
+The user phone-tested the globe ("Feels great!") and approved it for the main game. `globeModeWanted()` (`src/presentation/globeMode.ts`) is now on by default; `?globe=0` turns it off per device (remembered), `?globe=1` clears that. Renames: the storm threat is "The Shake" (`DANGER_THREAT_COPY.storm`, HUD, respawn, homestead outlook, Ward quest text), its strike countdown "Glitter strike", storm caches "Glitter Drift" (container label, admin labels, wand/spell source hints). Ids stay `storm` / `storm-cache`. Air Temple storm text is unchanged (its own storm). Lore entries (globe, Pane, Far Room, Keeper, Shake, Elarium as glitter) added to `docs/dialogue-style.md`. Deployed as `index-MUKYKDgD.js` (SHA-256 `0388A154596CFA5A0CAD26DED1526C4263A24E531370948F108232C2C6E67DFA`) with the whole working tree; live entry matches. 2,409 unit tests pass.
+
+## Snow globe Phase 3: glitter snow and Shake sounds — December 20, 2026 (deployed, not committed)
+
+Deployed at the user's request to Firebase Hosting as `index-bR8hLArX.js` (SHA-256 `4F57342AFFE31CEA9474CA085E266306C67049A1535F221052AA6FE5F98E944E`) with the whole working tree, including other sessions' work; the live entry, sw.js and `audio/globe/*.wav` match the build. The globe stays off unless a device opens `?globe=1` (`?globe=0` turns it off). Before the deploy: typecheck clean, 2,409 unit tests passed (16 skipped). Waiting on the user's phone test.
+
+Behind `?globe=1` (switch now in `src/presentation/globeMode.ts`). `src/three/globeSnow.ts` `GlobeSnow`: one Points draw, 640 flakes (260 on performance graphics), positions computed in the vertex shader from shared drift/fall offsets (whole-eighth flake speeds, so the offsets wrap seamlessly). Calm shows 30%, the Shake all of them with swinging gusts. Hidden indoors, in temples and caves. Wired in `Elaris3DRenderer` next to the poison mist; reads the Far Room cue kept from `updateAtmosphere` (`this.globeRoom`). Sounds: `scripts/globe-sounds.mjs` synthesises `public/audio/globe/glass-rumble.wav` and `settle-chimes.wav`; cues `globe-shake` / `globe-settle` come from `StateSoundWatcher({ globe })` on storm start/end. Tests in `tests/unit/globeSnow.test.ts`; 2,408 unit tests pass, typecheck clean. Screenshots `tmp/globe-sky/p3-*.png`. Renames to "the Shake" are deferred until the globe goes live. ChatGPT's glass, eye and flake art reviewed and in place. Globe fog/horizon colours wired via `src/three/globeHaze.ts` (fog, background and sky horizon only; lighting untouched). 2,409 unit tests pass. Not phone-tested.
+
+## Snow globe Phase 1: glass sky stand-in — December 20, 2026 (not committed, not deployed)
+
+The user chose the snow globe as the game's identity (plan: repo-root `snow-globe-plan.md`). Visuals now go to ChatGPT; Claude builds everything else and ships a grey stand-in plus a contract for each visual (`src/three/GLOBE-ART-HANDOFF.md`).
+
+- Off by default; `?globe=1` turns it on (remembered, `?globe=0` off). With it off the sky is unchanged.
+- `src/content/snowGlobe.ts`: glass geometry in tiles (ground radius ≈750 for the planned rounded corners, centre 240 up, glass radius ≈787). `src/three/globeSky.ts`: switch, `globeRoomCue`, Far Room loader (ChatGPT's paintings, drawn down to 1024×512), `GLOBE_SKY_GLSL` with `globeView`. `WoodlandSky` takes `{ globe }` and `updateGlobe(areaX, areaY, cue)`; `Elaris3DRenderer.updateAtmosphere` calls it.
+- Tests: `tests/unit/snowGlobe.test.ts`. Screenshots in all lighting states: `tmp/globe-sky/v3-*.png` via `node tmp/globe-sky/shoot.mjs <label>` on the dev server (5173). Not phone-tested; the world edge is still the old fog (Phase 2).
+
+## Held action/magic buttons aim while attacking — December 20, 2026 (deployed, not committed)
+
+Deployed at the user's request to Firebase Hosting as `index-DV_pSnQE.js` (SHA-256 `215BD2101B903894BF6814B23534BA4F0A05C1B040DE1812B486C5640FF33690`) with the whole working tree; the live entry and sw.js match the build. Before the deploy: typecheck clean, 2,395 unit tests passed (16 skipped).
+
+On mobile, a held action or magic thumb keeps repeating and dragging it turns the view (`onHeldLook`, same sensitivity as the look pad). The jump survives as a flick: upward travel of at least 28px within 250 ms of the press, before the press starts looking. A 10px dead zone applies, and only lifting the thumb releases. Held melee now repeats at an in-reach raider, creature or hostile NPC (`heldMeleeTarget`). Held magic repeats Bolt, Fireball and the area spells, never Levitation, Shield or Gale (`repeatHeldMagic`). A refused held swing or cast waits 400 ms before trying again. Code is in src/ui/gameplayHud.ts and src/scenes/WorldScene.ts, with tests in tests/unit/gameplayHud.test.ts. Waiting on the user's phone test, mainly the flick window and the drag-aim speed.
+
+## Redeploy of the whole working tree — December 20, 2026 (deployed, not committed)
+
+Deployed at the user's request to Firebase Hosting as `index-DLvYdLim.js` (SHA-256 `4A8E143091527979E970A829816EDE3C52BC67F3B335789F91DECCFD5A7C8A2E`) with the whole working tree, which now includes changes from other sessions since `index-BoRcKktD.js`; the live entry and sw.js match the build. Before the deploy: typecheck clean, 2,390 unit tests passed (16 skipped). Waiting on the user's phone test.
+
+## Night-raid slowdown: raider pathfinding 6–8× cheaper — December 20, 2026 (deployed, not committed)
+
+Deployed at the user's request to Firebase Hosting as `index-BoRcKktD.js` (SHA-256 `B7BE456435BE4E2BEF5DA0285C0035A15D071897E120747774622899F97CC404`) with the whole working tree; the live entry and sw.js match the build. Waiting on the user's phone test.
+
+Prompted by a phone frame graph during a night raid next to a big metal base: 10 fps, "CPU-bound, spikes: simulation ~100 ms". Profiled with `tmp/perf/raidStep.perf.test.ts` (run `npx vitest run -c tmp/perf/vitest.config.ts`; env `OX`/`OY`/`W`/`H`/`EXTRA` place the base and add raiders). 84% of a raid tick was `raidDetour` (the 400-node A*), re-run every 15 ticks by each raider stalled at a wall, with every node recomputing terrain from river noise, roads and the Elaris water outline. Metal walls made it worse only because raiders stay stalled longer.
+
+- `terrainAt` (`src/simulation/landscape.ts`) memoises answers in a per-region lazy `Int8Array` tile grid (key: seed, region, key, clearing-array identity + length; 6 regions kept; last-region fast path). Clearing lists are replaced, never edited in place, as `clearingSet` already assumed.
+- `raidDetour` (`src/simulation/raids.ts`): binary heap ordered by (f, queue order), which reproduces the old linear scan's tie-break exactly; integer tile keys; each blocked tile tested once per search; walls flag and the landscape pieces (`landscapeBuildings`) prepared once per search via `groundBlockedFor`.
+- `buildOccupancy` / `environments` (`src/simulation/environmentProgress.ts`) memoised (4 entries) behind an exact check: same building objects in the same order with the same layout fields (definitionId, tile, edge, rotated, span, wallLevel, environmentKind). HP changes keep the cache; place/destroy/upgrade/rotate miss it. Results are shared and read-only; `environments` returns a fresh outer array.
+- Measured (desktop, 391 pieces, 23 raiders): base by the Elaris walls 29.0 → 4.8 ms per tick; open-field base 11.9 → 1.5 ms. An old-code copy run on the same scenario ends in a byte-identical state. Typecheck clean, 2,387 unit tests pass. No visual change. Not seen on the phone.
+
+## Floor hidden in a yard: name the tile, soil rim on Ground — December 20, 2026 (deployed, not committed)
+
+Deployed to Firebase Hosting as `index-hDyeW7jc.js` (SHA-256 `C39085F26283A1D9CF1F9A394030ECF7B55CB3354507146F5C79E6F7DA99A15F`) with the whole working tree; live entry matches. Typecheck clean, 2,390 unit tests passed.
+
+- The user's Barn yard (Ruins, around X 35, Y 90) has a Floor tile at X 36, Y 90 among Ground tiles: Floor and Ground of one material rendered identically, so it was invisible. The message now names that tile and its part ("X 36, Y 90 is Metal Floor, not Ground: remove it and lay Ground…").
+- Ground surfaces now wear a dark soil rim in `createConstructionModel` (src/three/constructionModels.ts) so they read differently from Floor. Not looked at in 3D or on the phone.
+
+## Enclosure lock names the open edge — December 19, 2026 (deployed, not committed)
+
+Deployed at the user's request to Firebase Hosting as `index-BZIvC1pc.js` (SHA-256 `E77562A92C1E48D51ADB70558281D9DBA7078085F1F86D31F27E735ED3AE2CF9`) with the whole working tree; the live entry matches the build. Before the deploy: typecheck clean, 2,387 unit tests passed (16 skipped).
+
+- Prompted by a Barn that would not place in a fenced yard: enclosure is judged on the connected Ground (or Floor) patch, so a bare tile, a Floor tile, a wall on a yard edge or a raised fence leaves an edge open even when the fence ring looks closed.
+- `evaluateFacilityGate` now appends the first open edge of that environment (top-left first) to "Enclose the space fully…": position as X, Y, plus the cause (missing boundary, next tile is the other surface, or wrong boundary class). Helpers `firstOpenEdge` / `describeOpenEdge` in `src/simulation/environmentProgress.ts`; test in `tests/unit/environmentProgress.test.ts`. Not seen in the running game.
+
+## Fences fit their gaps — December 19, 2026 (deployed, not committed)
+
+Deployed at the user's request to Firebase Hosting as `index-CSuqrZf9.js` (SHA-256 `DB5ACB9A14D4DCB6C558D79A3A74050C90CC707F289C1CB2487C3CDE9407D467`) with the whole working tree; the live entry matches the build. Before the deploy: typecheck clean, 2,381 unit tests passed (9 skipped). Waiting on the user's phone test.
+
+- The aimed edge is a fence's first edge, so aiming at the far half of a two-edge gap put the fence over its neighbour ("Edge occupied"). `fitFenceToGap` in gameplayCommands: when the aimed fence overlaps another boundary on exactly one edge, it slides one edge back to fill the gap at full length; only a true one-edge gap gets a **short fence** (`BuildingState.span: 1`, fences only, same cost as a full fence so refunds stay honest).
+- `validatePlacement`, `placeBuilding` and the build-mode ghost (`getPresentationState`) all apply the fit, so the preview shows where it lands. Every placed-boundary length goes through `buildingBoundarySpan(building)` (occupancy/collision, hit tests, ray pick, construction art). Half-length fence model via `createConstructionModel(id, active, span)`. Save validator accepts `span: 1` on fences only.
+- Tests in `tests/unit/buildPlacement.test.ts`. Not seen in the 3D view or on the phone.
+
+## Storm ambience, long-press, raid toast, roof stairs — December 19, 2026 (deployed, not committed)
+
+Deployed at the user's request to Firebase Hosting as `index-CInqtA7X.js` (SHA-256 `C875FDC0652B0DD7CEC393712286432EF3FE513D4A2EF89B8243DE489C84B29D`) with the whole working tree; the live entry matches the build. Waiting on the user's phone test.
+
+- Arcane Storm ambience: the watery rain loop is gone; the storm is gale (0.7) over `synthArcane()` (a soft synthesized drone, layer `arcane`) in `src/audio/ambienceBeds.ts`. `public/audio/ambience/rain.wav` is no longer referenced.
+- Mobile long-press: `index.html` body sets `user-select: none`, `-webkit-touch-callout: none`, no tap highlight (inputs/textareas opt back in); `src/main.ts` blocks the context menu outside typing fields.
+- Dawn raid report: `onAbsentBaseRaids` in WorldScene shows one count line ("The Hollow hit X · N structures lost"), never the list of names.
+- Roof stairs: `stairPlacementLevel` takes the stairs' facing; roof stairs need a ceiling under the foot (lowest step) only, upper steps may overhang the roof edge when you stand on that roof; stacked roofs pick the one under your feet. `strandedStairs` now checks the foot only. `newStairLevel(state, …)` in gameplayCommands is the one caller path (placement + 3D ghost). Not play-tested in the game or on the phone.
+
+## Quest clarity Phase 3: a beam over the tracked target — December 19, 2026 (local, not deployed, not committed)
+
+Plan: repo-root `quest-clarity-plan.md` Phase 3 (now built).
+
+- `src/three/questBeam.ts`: a 16-tile gold column (thin bright core + soft glow, one unlit `MeshBasicMaterial` with vertex-alpha fade, no depth write, no light) in `feedbackRoot`, so terrain relief lifts it. Hidden = parked at y −10 000, never `visible = false`, so the scene precompile still builds its shader. Steps aside within 2.5 tiles of you. No animation (comfort rule).
+- Source: `trackedQuestBeamTile(spot, areaKey)` in `src/presentation/questCompass.ts` — the tracked spot's tile when it is in your region; region-only quests and other regions get none (the compass leads there first). WorldScene passes it as `ThreePresentationState.questBeam` from the same 500 ms tracked-quest refresh, first person only.
+- Tests: `tests/unit/questBeam.test.ts`. Live check: `tmp/beam/verify-beam.mjs` (dev server 5173) shows the beam over Elaris with no shader errors. 2,346 unit tests pass; the 3 failures (`buildPlacement`, `gameplay` mount message) are mojibake in codex's in-progress `src/simulation/gameplayCommands.ts`; the one typecheck error is codex's `src/three/raiderRigs.ts`. Not on the phone.
+- The opening "Forage" quest names only the Elaris region (no tile), so it gets no beam; the garden guide's waypoint covers it.
+
+## Quest clarity Phase 2: every quest leads somewhere — December 19, 2026 (local, not deployed, not committed)
+
+Plan: repo-root `quest-clarity-plan.md` Phase 2 (now built).
+
+- `QuestDefinition.guide(state)` / `QuestView.guide` (`src/content/quests.ts`): `gather` (resources), `creature` (species or any untamed), `building` (your own facility), `npc` (shop counter), `explore` (nearest unvisited region) or `page` (Go button: menu page + search query). Assigned in the `GUIDES` table and `familyGuide()` for generated families; `withGuide` attaches them to `QUEST_DEFINITIONS`. Guides re-read state, so "Basic Stockpile" points at whichever resource is short and making quests open Blueprints until the recipe is registered.
+- Compass: `trackedQuestSpot(quest, state)` / `guideSpot` in `src/presentation/questCompass.ts` resolve the nearest live node / wild creature / own building / NPC counter (`npcServiceTarget`) / unvisited region. Runs on WorldScene's existing 500 ms tracked-quest refresh, never per frame.
+- Go button: on quest cards (`data-quest-go`) and the pinned panel (`data-pinned-quest-go`); `InventoryPanel.openTabSearching(tab, query)` opens a page and types into its own search bar.
+- Travel quests (Missing Farm Shipments, The Blight’s Trail, News for Elaris) point at Orin, Selene and Lyra’s counters via `npcCounterTarget` (any region). The world map’s "Next journey" now names the NPC.
+- Progress note: `trackedProgressNote` shows "First Materials · 3/5" when the tracked quest's first counter rises.
+- Tests: `tests/unit/questGuides.test.ts` (coverage: a fresh world has 226 open quests, all with a place or guide; also after the fall and at the reunion). 2,338 unit tests pass; typecheck clean. Not played in the game or on the phone.
+
+## Quest clarity: waiting quests name the next move — December 19, 2026 (local, not deployed, not committed)
+
+The user got stuck on "Elaris walls 2/4 rebuilt · needs every stage". Plan: repo-root `quest-clarity-plan.md` (Phase 2 slice).
+
+- Bug fixed: a homecoming / bar-the-gate step targets the same worksite as the building, so its dead "needs every stage" walk-up hid the lay button. `unfinished()` in `src/presentation/restorationWalkUp.ts` now offers `Lay: <stage>` (`{ civic }` action) when you stand at that building; elsewhere it names the next stage.
+- `civicNextAction(state, id)` in `src/simulation/civicBuild.ts` writes "Walls: 2/4 stages built. Next: lay “…” (stage 3/4) at the … worksite in Elaris, X, Y. Needs 12/40 stone and 0/1 Elarium." plus Elarium sources when short, or the mortar / 3-a-day reason. `residentChapterStepAt`, `protectionChapterStepAt` and `maraChapterStepAt` use it for rebuild/return steps while the building is unfinished, so the quest log, pinned panel and compass all show it. The Rebuild Elaris guide uses it too (`ELARIUM_SOURCES_TEXT`).
+- Quest log (`src/ui/progressionGuide.ts`): the tracked quest (pinned, else Up next) carries a gold "◆ On your compass" tag; a pinned quest gets its own "Tracking" card above Up next. Pin/Unpin buttons now read Track/Untrack.
+- Tests: `tests/unit/questNextAction.test.ts`; 2,322 unit tests pass. Not checked in the running game or on the phone.
+
+## Earth Temple · the Stone Warden — December 19, 2026 (local, uncommitted)
+
+Step 6 of the [Temple overhaul plan](../temple-overhaul-plan.md) is playable. Lead a charge through a banded pillar, sidestep when the lane turns red and cast Fireball at the exposed vein. Each distinct ignition strips one plate and restores mana. After two plates the other pillars crumble. Escape the rockfall circle and lure a fresh charge into a wall. Finish the open core with Fireball or an arrow. The Heart remains a separate one-time reward. Older saves keep broken seams as progress. Keep WARDEN_PILLARS in stable order for saved masks.
+
+See src/simulation/stoneWarden.ts and src/three/wardenArena.ts. The production build and 2,292 unit tests passed. The Warden arena walkthrough in tests/e2e/earth-elevation.spec.ts passed in desktop and emulated mobile Chrome with scripted positioning and real spell clicks. Desktop captures are in tmp/buried-kingdom/warden-*. Next, polish the cavern's lighting, sound and victory transition, then check uncoached play on desktop and a physical phone. Preserve [resident-led rebuilding](../elaris-rebuilding-plan.md).
+
+## Earth Temple · the Last Foreman — December 19, 2026 (local, uncommitted)
+
+Follow the [Temple overhaul plan](../temple-overhaul-plan.md) and [resident-led rebuilding plan](../elaris-rebuilding-plan.md). Orra at the west road, Iven at the Lampworks and Sella in the memorial are lantern-bearing echoes. Listen before and after the lift comes online. No dialogue gate. The optional Road Sentinel guards the lower road and retires once the bridge is lowered. The Last Foreman guards the Buried Flame. Dodge marked hammer strikes and break one exposed seal per opening with the action button, Bolt or an arrow. The three strikes change shape. A hit gives no opening. Backing out resets an unfinished encounter. Defeated keepers stay down through solvedChambers. Existing Fireball and Earth completion saves bypass both fights. The Stone Warden and final Heart still own Temple completion.
+
+See src/simulation/earthKeepers.ts, src/three/earthKeepers.ts and the temple simulation, renderer and save validator. Active battles use optional templeInstance.keeper, so existing saves need no new field. All 2,289 unit tests passed. tests/e2e/earth-elevation.spec.ts “Last Foreman” passed on desktop and emulated mobile with scripted positioning and real button interactions. Screenshots in tmp/buried-kingdom. Still pending physical phone and unguided playtesting. Next major encounter is the pillar and armour overhaul for the Stone Warden. No deployment this pass.
+
+## Earth Temple · the missing shift — December 19, 2026 (local, uncommitted)
+
+Continue with the [Temple overhaul plan](../temple-overhaul-plan.md) and [rebuilding plan](../elaris-rebuilding-plan.md). The deployed layout below now has a local settlement pass. Walk north from the Miners’ Road into the home (57,79) and Lampworks (65,79), or east from Crown Court into the Hall of the Forty (97,88). Use the action button at the table, tally and wall. The three accounts are optional, with a changed memorial reading, glowing inscriptions, terrace windows and road studs once the lift works. No quest gates or new saved state. The earlier completion flags still drive the transformation.
+
+Layout and writing in src/content/earthTemple.ts, inspection in src/simulation/temples.ts, architecture and lights in src/three/lostCity.ts and templePlaceholders. Browser walkthrough in tests/e2e/earth-elevation.spec.ts (Buried Kingdom). Use first person for normal play. The overhead cutaway is a test view. Next work can build settlement encounters and the excavation mini-boss around this route, leaving homes and the memorial safe. No deployment for this pass.
+
+## Warden constructs: Sentinel and Watcher — December 19, 2026 (deployed, not committed)
+
+Deployed at the user's request on 2026-12-19 at 19:46 EST, together with every other session's uncommitted work in the tree, as
+`index-B59yVOV7.js` (SHA-256 `114BB3C32F1223A4D43586684DBEB0524015038AB13A6B91D3143296C142D395`). The live entry and sw.js
+match the build. Before the deploy: typecheck clean, 2,361/2,361 unit tests (the mojibake in gameplayCommands.ts had been
+fixed by its own session). Waiting on the phone play test; choose **Save & update**.
+
+Builds on the vault section below. Save 155 / content 125: migration `154` adds the two `gameBalance.raiders` rows.
+- `sentinel` (270 HP = 3 Breakers, 0.6 px/tick via `speedTenthsPerTick: 6`, 20 damage slam with a 54-tick wind-up and a
+  60-tick opening, drops 1 construct core) and `watcher` (28 HP, 2 px/tick, 224 px sight, drops 2 clockwork + 1 arcane dust).
+  Both carry `construct: true`: never in a raid wave (`RAID_WAVE_KINDS`) or the roamer quota.
+- Every vault is now guarded by Sentinel, Watcher, Sentinel, Watcher (`VAULT_GUARD_KINDS`). A Watcher that spots the player
+  wakes every guard of its vault (`alertSiteGuards` in `raids.ts`); construct guards' leash stretches to the Watcher's sight
+  + 2 tiles so woken guards keep coming.
+- Rigs in `src/three/raiderRigs.ts` (`sentinelRig`, `watcherRig`): stone-and-brass, hard-surface, skip the Hollow sculpt dress
+  (`animated(..., dress=false)`); the chest core / lens is the wind-up glow. Preview: `tmp/construct-preview.html` +
+  `tmp/construct-preview.mjs` (vite on 5199), shots `tmp/construct-*.png`.
+- Tests: `tests/unit/constructs.test.ts`.
+
+## Hollow Heat, Warden Vaults, Recall Flare — December 19, 2026 (deployed, not committed)
+
+Deployed at the user's request on 2026-12-19 to Firebase Hosting as `index-tdELHkmA.js` (SHA-256
+`12B5E789CBA67240BD45DFCBF9BB329F7D5DCEDEC5067884B4CA0FA747D49915`) with the whole working tree; the live entry and sw.js
+match the build. Waiting on the user's phone play test; choose **Save & update**.
+
+Plan: repo-root [heat-and-vaults-plan.md](../heat-and-vaults-plan.md) (also delivers Phase 6 of the Outlands plan, minus construct kinds).
+- **Hollow Heat** (`src/simulation/regionHeat.ts`): sparse `state.regionHeat[areaKey] = { heat, atTick }`, cooled lazily. Searches,
+  guard/roamer kills and flares warm an area. Tiers at 25/50/75 add guard levels, roamers (`raids.ts`) and uncommon loot picks
+  (`siteContainerLoot` `heatTier` arg, default 0 so old rolls are unchanged). Tier 3 sends one unleashed Breaker
+  `lieutenant` (+3 levels, 1.3× rig) that drops a Vault Key and cools the area by 40. HUD badge under the danger timer.
+- **Warden Vaults** (`sites.ts`): `${areaKey}:vault`, ring 2+, ~half of areas, laid out after the six candidate sites in the
+  same steppable generator. Four guards (Breaker/Stalker/Poacher/Spitter, +2 levels). The door needs a Vault Key
+  (button reads `0/1 Vault Key`), spent only on completion; it pays alloy, cores, 80–150 coins, Epic-ceiling paper and Rare gear.
+  Keys also come from a jittered counter every ~6 strongboxes (`blueprintProgress['vault-key']`).
+- **Recall Flare** (`src/simulation/recallFlare.ts`): crafted in Make (2 arcane dust, 1 lens, 2 fiber), lit from the hotbar.
+  10 s channel within 3 tiles, alerts roamers within 20 tiles; the scene's `performRecall` carries you to the first bed or Elaris.
+- Save 154 / content 124. All values in Admin → Field sites (Hollow Heat, Warden Vaults sections).
+- Checks: `tests/unit/heatAndVaults.test.ts` (19), full suite 2,311 passing, build passes, `fieldSites.spec.ts` passes on desktop
+  and mobile. **Not yet seen in play**: the heat badge, a vault, a Lieutenant fight, a flare trip home.
+- Next: play test and tune the heat numbers; construct kinds (Sentinel/Watcher) with rigs; a distinct vault model and door;
+  compass mark for the flare.
+
+## Temple overhaul · The Buried Kingdom — December 19, 2026 (local, uncommitted)
+
+Use the [new Temple overhaul plan](../temple-overhaul-plan.md). The original elemental plan remains a technical reference. Keep the [resident-led rebuilding plan](../elaris-rebuilding-plan.md) and Lyra’s existing quest progression.
+
+Earth steps 1–2 have a playable first pass. Enter in region 3,3 at X 80, Y 28. From Crown Court take the lower west road or optional high jump to the bridge treadle. Learn Fireball at the Excavation, return east and burn the roots at close range. The lift connects two checkpoints instantly. The existing Warden now accepts Fireball or arrows during stuns. The Heart grants the completion rewards and unlocks onward progression. The Levitation vault remains. Fire, Water and Air interiors have not been rebuilt.
+
+Save 153 / content 123 migrates active legacy Earth instances. Removed rooms return to court, live arena fights and completed sanctums retain their location. Completed wings credit the miners’ crossing, defeated guardians credit the lift. Retired mechanics remain testable with tests/unit/legacyEarth.ts. See tests/unit/temples.test.ts and tests/e2e/earthTemple.spec.ts.
+
+Production build, 2,285 unit tests and four Playwright checks passed. Desktop Chrome and emulated Pixel 7 each covered the main controls and companion crossing. Browser fixtures skip travel between rooms and seed the last Warden hit.
+
+Next work is uncoached navigation testing, optional hints, settlement encounters, mini-boss, pillar and armour fight, lift animation and art. The current route is a short prototype. Observe desktop and physical phone before moving on to Fire.
+
+Deployed at the user's request on 2026-12-19 to Firebase Hosting as `index-DnL9XVom.js` (SHA-256 `C513CDF0455AF6BD11A6D77619C64520BFCD88D18695EC17ADDC49749419B640`) with the whole working tree, including save 153 / content 123; the live entry and sw.js match the build. Not committed.
+
+## Admin: The Hollow page + speeds below 1 — December 19, 2026 (deployed, not committed)
+Deployed to Firebase Hosting as `index-Md_wFgJA.js` (SHA-256 `33AE270DC0954580E11DBA1C18E29DC764C12F6BC894868A2A367F68A0600A62`)
+with the whole working tree, including the Phase 0 frame graph below; the live entry matches the build and sw.js precaches it.
+Hollow stats moved from Danger & raids to their own Balance category, "The Hollow". Speed takes decimals down to 0.1 px/tick:
+stored as optional `speedTenthsPerTick` (absent = `speedPxPerTick` × 10, so old saves are unchanged), walked in whole pixels
+by `raiderStepPx` in `simulation/raids.ts`. Checks: `tests/unit/raiderSlowSpeed.test.ts`, `adminBalance.spec.ts` "The Hollow
+page". 2,283 unit tests pass. Not seen moving in the running game yet.
+
+## Stutter fix Phase 0: on-phone frame graph — December 19, 2026 (local, not deployed, not committed)
+`src/ui/frameGraph.ts`, on with `?frames=1` (remembered; `?frames=0` off) or Admin → "Frame graph". Shows fps,
+p50/p95/max, share over 25/33 ms, CPU vs GPU time (GPU via `EXT_disjoint_timer_query_webgl2` where offered) with a
+CPU-bound / GPU-bound / headroom verdict, and the three worst spikes named by phase. Costs nothing while off.
+Check: `tests/perf/frame-graph.perf.ts`. Next: the user reads it on the phone; that decides whether Phase 5 is needed.
+
+## Stutter fix: highland plan spike — December 19, 2026 (deployed, not committed)
+Deployed to Firebase Hosting as `index-Tx6lcidK.js` (SHA-256 `21E289A948C02C142976ADF6CA0EBACA4FA15054F9FA5A1B98107E67CC4C8F2B`) with the rest of the working tree; the live entry matches the build. Waiting on the user's phone test.
+A new mountain area's highland plan cost 31–40 ms at 4× in one frame. It is now steppable
+(`prepareRegionalHighlandPlanSteps` in `content/regionalHighlands.ts`, codex's lane, additive with the same output)
+and warmed by the build-ahead relief pre-pass: 21 steps of at most ~4 ms. Probe `tests/perf/highland-plan.perf.ts`.
+2,276 unit tests pass. Remaining in the plan: Phase 0 phone graph and Phase 5 only if the phone needs it.
+
+## Stutter fix Phase 4: HUD refresh — December 19, 2026 (deployed, not committed)
+Deployed to Firebase Hosting as `index-DqwMWJ_y.js` (SHA-256 `56DAABF588358F7D806A62D2BB56C0389BA4310421227BBEECF6A6DEDF9192E0`); the live entry matches the build. The deploy shipped the whole working tree, including other sessions' uncommitted wildlife art (`src/three/wildlifeArt.ts`, `public/assets/3d/wildlife/`), creature model and animation edits, and ambience audio. Waiting on the user's phone test.
+At 4× CPU a HUD refresh cost 8–12 ms in one frame. Timed refreshes now cost under 2.2 ms per frame (script), and
+the sprint walk's worst refresh fell from 19 to 3.2 ms. The embedded spellbook's `getClientRects` layout read
+became `shownInline`; the quest log and Equipment page only rebuild while showing; `ui/domWrites.ts` skips no-op
+writes (154 → 16.5 per refresh); and the timed refresh does the menu pages one frame later (`refreshMenusNow`).
+Probe: `tests/perf/hud-refresh.perf.ts`. 2,276 unit tests pass; `equipment.spec.ts:21` fails as it did before.
+Remaining: the highland-plan spike and the Phase 0 phone graph. Details in `stutter-reduction-plan.md`.
+
+## Stutter fix Phase 2: per-frame waste — December 19, 2026 (deployed, not committed)
+Deployed to Firebase Hosting as `index-BM9l1bef.js` (SHA-256 `29C41223627FEEC0064256EC2030D7164BBE001A833A5F8250271D9A5F00C5A5`); the live entry matches the build. Waiting on the user's phone test.
+
+
+Sprint walk at 4× CPU: frames over 25 ms fell from 313–515 to 43–60 per 30 s, and p95 from 33.4 to 16.8 ms. Relief
+dressing now touches only newly attached objects (a safety net after each render catches the rest). Look-alike
+scenery batches share materials (`src/three/sharedMaterials.ts`). Site layout is steppable
+(`prepareAreaSitesSteps`, additive in `simulation/sites.ts`). Remaining: a one-off ~40 ms highland plan per new
+highland area (`regionalHighlandPlan`), HUD refresh spikes (Phase 4), Phase 0 phone graph. All 2276 unit tests pass;
+screenshots checked. Details in repo-root `stutter-reduction-plan.md`.
+
+## Stutter fix: build-ahead steps split — December 19, 2026 (deployed, not committed)
+
+Deployed to Hosting on 2026-12-19 as `index-GTx_j1x3.js` (SHA-256
+`6292CA8C5F10223B966247EC97D1A2CA5BA67412C49A0FC12016BDA6C83F9A3F`). The live entry matches dist and sw.js
+precaches it. Hosting only, whole working tree, which includes another session's ambience beds (brook, embers,
+leaves). Build passed and all 2275 unit tests passed; e2e not run. Phone check pending; choose **Save & update**.
+
+- Phase 3.1 of repo-root `stutter-reduction-plan.md`: the area built ahead of the player no longer stalls a frame.
+  The worst build step at 4× CPU fell from 221 to 25 ms (toward Elaris) and from 71 to 14 ms (toward Sylvaren).
+  Visuals are unchanged. Details and the probe (`tests/perf/build-ahead-steps.perf.ts`) are in the plan.
+- The Phase 1 shadow cache was tried and dropped. Next: Phase 2 (main render fixed cost, per-frame relief dress),
+  then Phase 4 (HUD refresh spikes).
+
 ## Commit and deploy of the whole tree, swing swishes — December 18, 2026
 
 Committed as `3eb2b85` on `elemental-temples-earth` (not pushed). It includes everything in the tree: the Admin

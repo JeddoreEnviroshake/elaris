@@ -44,16 +44,16 @@ test('buttons, footsteps and gathering play recorded sounds', async ({ page }) =
   await page.keyboard.press('Escape');
 
   // Gather first: walking would carry the player out of the grove's reach.
-  // Each tap also clicks, so a landed swing shows as more sounds than taps.
+  // The action button itself is silent, so any sound here is the swing landing.
   // A tap can lock the target before it swings, so keep tapping like the gather helper does.
   const beforeGather = await startedBuffers(page);
   let taps = 0;
-  while (taps < 10 && (await startedBuffers(page)) - beforeGather <= taps) {
+  while (taps < 10 && (await startedBuffers(page)) === beforeGather) {
     await page.locator('[data-action-button]').click();
     taps += 1;
     await page.waitForTimeout(250);
   }
-  expect((await startedBuffers(page)) - beforeGather).toBeGreaterThan(taps);
+  expect(await startedBuffers(page)).toBeGreaterThan(beforeGather);
 
   const beforeWalk = await startedBuffers(page);
   await page.keyboard.down('ArrowDown');
@@ -75,7 +75,7 @@ test('the first gesture starts the daytime ambience beds', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.keyboard.press('Escape');
-  // A fresh world opens in daylight: only the synthesised birds (the wind bed was removed).
+  // A fresh world opens in daylight: birds and any nearby environmental sounds, without wind.
   await expect.poll(loops, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
   expect(beds.map((bed) => bed.url.split('/').pop())).not.toContain('wind.wav');
   expect(beds.filter((bed) => bed.status !== 200)).toEqual([]);

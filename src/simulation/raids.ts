@@ -1,3 +1,7 @@
+import { recordRemote, remoteGarrison } from './remoteDefense';
+import { supplyInRange, takeSupply, towerHeat } from './defenseLegacy';
+import { advanceGarrison, bossHealth, nextEvent, siegeRoster } from './siege';
+import { buildingCenterPx } from './buildingGeometry';
 import { equipmentBonuses } from './equipment';
 import { recordCommissionKill } from './commissions';
 import { recordCivicRaiderKill } from './civicBuild';
@@ -6,7 +10,7 @@ import { playerOutOfGroundReach, playerSupport } from './verticalMovement';
 import { silverfallGroundBlocked } from '../content/silverfall';
 import { dungeonPathClear, isSouthwatchBreaker } from '../content/dungeons';
 import { wildernessGroundBlocked } from '../content/wildernessLandforms';
-import { terrainAtWithBuildings, terrainCapabilities } from './landscape';
+import { landscapeBuildings, terrainAtWithBuildings, terrainCapabilities } from './landscape';
 import { isTownPositionBlocked, townBuildingAroundPlayer, townBuildingContaining, townShellFor } from './town';
 import { shellDoorstep } from '../content/interiors';
 import { TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
@@ -29,12 +33,12 @@ import {
   raiderWindingUp,
 } from './enemyWindup';
 import { prepareCompanionAttack, finishCompanionAttack } from './companionCombat';
-import { INTERACTION_RANGE_PX, TICKS_PER_SECOND, gameRaiderDefinition, gameToolDefinition, leveledRaiderDefinition } from '../config/balance';
+import { INTERACTION_RANGE_PX, RAID_FINISH_SECONDS, RAID_SPARE_MIN, RAID_SPARE_PERCENT, TICKS_PER_SECOND, gameRaiderDefinition, gameToolDefinition, leveledRaiderDefinition } from '../config/balance';
 import { scaleByLevel, spawnLevel } from './enemyLevels';
 import { TILE_SIZE, WORLD_PX } from '../config/platform';
-import { buildableById } from '../content/buildingParts';
+import { buildableById, isPillar } from '../content/buildingParts';
 import { RAIDER_BODY, RAIDER_KIND_IDS, raiderBounty, raiderDefinition, type RaiderDefinition } from '../content/raiders';
-import { addGroundDrop, damageStructure, equippedBow, repairBrokenToolOnUse, structureMaxHp, tryAddResource, type CommandResult } from './gameplayCommands';
+import { addGroundDrop, damageStructure, structureHp, isStructureDamaged, equippedBow, repairBrokenToolOnUse, structureMaxHp, raidCanDamage, tryAddResource, type CommandResult } from './gameplayCommands';
 import { boundaryEdgeKey, buildOccupancy, cellKey } from './environmentProgress';
 import { effectiveBuildingDimensions } from './buildingGeometry';
 import { solidBoundaryBetween } from './buildingCollision';
@@ -45,7 +49,9 @@ import { rollRaiderWand } from './wands';
 import { BLUEPRINT_EXTRA_RAIDERS, blueprintWaveBonus, boxHoldsBlueprint, effectiveAggroRangePx } from './blueprintHeat';
 import { createRng } from './rng';
 import { currentSiteProgress, ensureSiteProgress, liveAreaSites } from './sites';
-import { turretStats } from './facilityLevels';
+import { VAULT_GUARD_LEVEL_BONUS } from '../content/sites';
+import { addHeat, currentHeatTier, heatGuardLevelBonus, heatRoamerBonus } from './regionHeat';
+import { beginDefense, defeatsNeeded, finishDefense, defenseTurretStats, hollowWallDamage, wallDamagePercent } from './homesteadDefense';
 import { snarlfoxDetectionMultiplierBps } from './creatureRoles';
 import { rangedDamageBonus } from './characterProgression';
 import { hollowShardStep, hollowShardWallEntry, launchHollowShard, SPITTER_RANGE_PX } from './hollowShards';
@@ -68,7 +74,7 @@ import {
 } from './survivalCycle';
 import type {
   AreaSnapshot, BuildingState, EditableRaidBalance, GameBalanceState, GameState,
-  RaiderKindId, RaiderState, ResourceId, RaidEmergenceState,
+  RaiderKindId, RaiderState, RaiderTargetPriority, ResourceId, RaidEmergenceState,
 } from './state';
 
 /**
@@ -127,7 +133,7 @@ export interface RaidAdvanceResult {
 /* Wave composition                                                            */
 /* -------------------------------------------------------------------------- */
 
-const RAID_WAVE_KINDS = RAIDER_KIND_IDS.filter((id) => !raiderDefinition(id).roaming);
+const RAID_WAVE_KINDS = RAIDER_KIND_IDS.filter((id) => !raiderDefinition(id).roaming && !raiderDefinition(id).construct);
 const MAX_MAGIC_REINFORCEMENTS = 3;
 
 /** A practiced spellcaster carries a stronger signature even when low on mana. */
@@ -160,11 +166,15 @@ export function raidWaveFor(
   const rng = createRng(waveSeed(worldSeed, areaKey, raidNumber));
   // The bonus is added after the cap so blueprint heat is felt even by a
   // late-game base whose waves already sit at the ceiling.
+  // Rating already compounds with footprint and material. Soften that curve
+  // and limit the opening surge before players have found turret plans.
+  const ratingBonus = Math.min(2 + Math.floor(raidNumber / 2),
+    Math.floor(Math.sqrt(ratingTenths / 10) * raid.waveRatingTenths / 10));
   const size = Math.min(
     raid.waveMaxSize,
     raid.waveBaseSize
       + Math.floor((raidNumber * raid.waveGrowthTenths) / 10)
-      + Math.floor((ratingTenths * raid.waveRatingTenths) / 100),
+      + ratingBonus,
   ) + Math.max(0, blueprintBonus);
 
   // The regular wave keeps its existing pacing. Only the Hollow drawn by a
@@ -192,8 +202,82 @@ export function currentAreaRaidWave(
   raidNumber: number,
   exposed = raidableBuildings(state.buildings, elarisProtectionHolds(state, 'walls')),
 ): RaiderKindId[] {
-  return raidWaveFor(state.seed, state.currentArea.key, raidNumber, ratingTenths(exposed), state.gameBalance,
-    blueprintWaveBonus(state), hollowAttraction(state));
+  const wave = raidWaveFor(state.seed, state.currentArea.key, raidNumber, ratingTenths(exposed), state.gameBalance,
+    blueprintWaveBonus(state) + towerHeat(exposed), hollowAttraction(state));
+  return raidTargets(exposed, state.gameBalance.raid.targetPriority, state.gameBalance).length
+    ? siegeRoster(state, wave, raidNumber) : wave;
+}
+
+/** Extra Hollow for a live defense, drawn from the wave's own kinds without shared RNG. */
+export function raidSpares(wave: readonly RaiderKindId[]): RaiderKindId[] {
+  if (!wave.length) return [];
+  const count = Math.max(RAID_SPARE_MIN, Math.ceil(wave.length * RAID_SPARE_PERCENT / 100));
+  return Array.from({ length: count }, (_, index) => wave[(wave.length - 1 - index % wave.length)]!);
+}
+
+/** Ticks over which warnings are spread, leaving the end of the night to finish the fight. */
+export function raidSpreadTicks(remaining: number): number {
+  const finish = Math.min(RAID_FINISH_SECONDS * TICKS_PER_SECOND, Math.floor(remaining / 2));
+  return Math.max(0, remaining - finish - RAID_EMERGENCE_WARNING_TICKS - RAID_RISE_TICKS);
+}
+
+// Share a maximum purse across the scheduled roster. Each kill pays its
+// share immediately, including kills in a failed defense.
+function defenseBounty(bounty: number, total: number, cycle: number) {
+  const purse = Math.min(480, 260 + raidNumberFor(cycle) * 12);
+  return total ? Math.min(bounty, Math.floor(purse / total)) : bounty;
+}
+
+export function defenseForecast(state: GameState, cycle: number) {
+  const balance = state.gameBalance;
+  const buildings = raidableBuildings(state.buildings, elarisProtectionHolds(state, 'walls'));
+  const target = raidTargets(buildings, balance.raid.targetPriority, balance)[0];
+  const anchor = target && balance.raid.targetPriority !== 'player-first' && !hollowAttraction(state)
+    ? buildingCenter(target) : state.player;
+  const level = spawnLevel(state.currentArea.key, Math.round(anchor.x), Math.round(anchor.y), balance.world);
+  const wave = currentAreaRaidWave(state, raidNumberFor(cycle), buildings);
+  const counts = new Map<string, number>();
+  let hp = 0;
+  let bounty = 0;
+  let bowShots = 0;
+  const bowDamage = playerShotDamage(state);
+  const event = target ? nextEvent(state, raidNumberFor(cycle)) : undefined;
+  for (const [i, kindId] of wave.entries()) {
+    const enemy = leveledRaiderDefinition(state, { kindId, level });
+    counts.set(enemy.displayName, (counts.get(enemy.displayName) ?? 0) + 1);
+    const health = enemy.maxHp * (i === 0 ? bossHealth(event) : 1);
+    hp += health;
+    if (bowDamage > 0) bowShots += Math.ceil(health / bowDamage);
+    bounty += defenseBounty(raiderBounty(enemy), target ? wave.length : 0, cycle);
+  }
+  const guns = turrets(state.buildings);
+  // Reserve shared arrows only in the forecast, in the same stable order as combat.
+  const stock = state.buildings.filter(b => b.defenseSupply && b.storage?.arrow)
+    .map(box => ({box, arrows:box.storage!.arrow!}));
+  let power = 0, empty = 0, reserve = 0;
+  for (const gun of guns) {
+    const stats = defenseTurretStats(state,gun);
+    const ticks = (balance.raid.dangerPhaseSecondsByThreat.raid - balance.raid.spawnDelaySeconds) * TICKS_PER_SECOND;
+    const cap = Math.min(balance.defense.turretAbsentRoundShots,Math.max(0,Math.ceil(ticks/stats.cooldownTicks)));
+    let shots = Math.min(gun.turret?.ammo ?? 0,cap);
+    for (const supply of stock) {
+      if (shots === cap) break;
+      if (!supply.arrows || !supplyInRange(state,supply.box,gun)) continue;
+      const taken = Math.min(cap-shots,supply.arrows);
+      shots += taken;
+      reserve += taken;
+      supply.arrows -= taken;
+    }
+    power += shots * stats.damage;
+    if (!shots) empty++;
+  }
+  return {
+    towerHeat: towerHeat(buildings), event, eligible: !!target && !inUndergroundSanctuary(state), hp, power, bounty, bowShots,
+    spares: target ? raidSpares(wave).length : 0,
+    roster: [...counts].map(([name, count]) => count + ' × ' + name).join(' · '),
+    damaged: buildings.filter(b => isStructureDamaged(b, balance)).length,
+    empty, reserve,
+  };
 }
 
 function waveSeed(worldSeed: number, areaKey: string, raidNumber: number): number {
@@ -237,7 +321,8 @@ export function raidTargetGroups(
   const others: BuildingState[] = [];
   for (const building of buildings) {
     const definition = buildableById(building.definitionId);
-    if (definition.footprintKind !== 'facility' || structureMaxHp(building, balance) === null) continue;
+    if (definition.footprintKind !== 'facility' || !raidCanDamage(building, balance)) continue;
+    if (building.definitionId === 'workbench' && building.hp === 1) continue;
     if (!inside.has(cellKey(building.tileX, building.tileY))) continue;
     if (building.definitionId === 'air-purifier') purifiers.push(building);
     else others.push(building);
@@ -337,36 +422,62 @@ export function spawnRaidersForCurrentArea(state: GameState): boolean {
   const timer = survivalSchedule(state);
   if (timer.phase !== 'danger' || timer.threat !== 'raid') return false;
   const raidNumber = raidNumberFor(timer.cycleIndex);
-  const wave = currentAreaRaidWave(state, raidNumber, exposed);
+  const required = currentAreaRaidWave(state, raidNumber, exposed);
+  // Only a defended base counts defeats, so only it needs spares.
+  const wave = targets.length ? [...required, ...raidSpares(required)] : required;
   const rng = createRng(waveSeed(state.seed ^ 0x47524f55, state.currentArea.key, raidNumber));
   const base = targets[0] ? buildingCenter(targets[0]) : state.player;
   const anchor = balance.raid.targetPriority === 'player-first' || hollowAttraction(state) > 0 ? state.player : base;
   const remaining = Math.max(0, (timer.dangerDurationTicks ?? 0) - (timer.dangerElapsedTicks ?? 0));
-  // Reserve a final fighting window; never produce a warning that outlives dawn.
-  const spreadTicks = Math.max(0, remaining - RAID_EMERGENCE_WARNING_TICKS - 8 * TICKS_PER_SECOND);
+  const spreadTicks = raidSpreadTicks(remaining);
   const queue = state.raidEmergences ??= [];
+  const first = queue.length;
+  const event = targets.length ? nextEvent(state, raidNumber) : undefined;
+  const split = Math.ceil(wave.length / 2);
+  let champion: string | undefined;
   // Deep inside expanded Elaris the normal search ring can end in the moat.
   const insideWalls = elarisProtectionHolds(state, 'walls') && isWithinTownSafeZoneWorldPosition(anchor.x, anchor.y);
   wave.forEach((kindId, index) => {
     let spawn: { x: number; y: number } | undefined;
     for (let attempt = 0; attempt < 240; attempt += 1) {
-      const radius = insideWalls && attempt >= 60 ? rng.nextInt(23, 34) : rng.nextInt(9, 23);
+      const tunneling = index === 0 && event === 'burrower' && attempt < 120;
+      const origin = tunneling ? base : anchor;
+      const radius = tunneling ? rng.nextInt(4, 8) : insideWalls && attempt >= 60 ? rng.nextInt(23, 34) : rng.nextInt(9, 23);
       const angle = rng.nextFloat() * Math.PI * 2;
       const candidate = {
-        x: Math.floor(clampToWorld(anchor.x + Math.cos(angle) * radius * TILE_SIZE) / TILE_SIZE) * TILE_SIZE + TILE_SIZE / 2,
-        y: Math.floor(clampToWorld(anchor.y + Math.sin(angle) * radius * TILE_SIZE) / TILE_SIZE) * TILE_SIZE + TILE_SIZE / 2,
+        x: Math.floor(clampToWorld(origin.x + Math.cos(angle) * radius * TILE_SIZE) / TILE_SIZE) * TILE_SIZE + TILE_SIZE / 2,
+        y: Math.floor(clampToWorld(origin.y + Math.sin(angle) * radius * TILE_SIZE) / TILE_SIZE) * TILE_SIZE + TILE_SIZE / 2,
       };
-      if (canRaidEmergeAt(state, candidate.x, candidate.y)
+      if (canRaidEmergeAt(state, candidate.x, candidate.y, tunneling ? 2 : 6)
         && queue.every((entry) => squaredDistance(entry.x, entry.y, candidate.x, candidate.y) >= (2 * TILE_SIZE) ** 2)) {
         spawn = candidate; break;
       }
     }
     if (!spawn || remaining < RAID_EMERGENCE_WARNING_TICKS) return;
-    const warningAtTick = state.tick + emergenceOffsetTicks(state.seed, state.currentArea.key, raidNumber, index, wave.length, spreadTicks);
+    const second = event === 'long' && index >= split;
+    const offset = event === 'long'
+      ? (second ? Math.floor(spreadTicks * 0.7) : 0) + emergenceOffsetTicks(state.seed, state.currentArea.key,
+        raidNumber, second ? index - split : index, split, Math.floor(spreadTicks * 0.3))
+      : emergenceOffsetTicks(state.seed, state.currentArea.key, raidNumber, index, wave.length, spreadTicks);
+    const warningAtTick = state.tick + offset;
+    if (!index && bossHealth(event) > 1) champion = `raider-${state.nextEntityId}`;
     queue.push({ id: `raider-${state.nextEntityId++}`, areaKey: state.currentArea.key, cycleIndex: timer.cycleIndex,
       kindId, ...spawn, level: spawnLevel(state.currentArea.key, Math.round(anchor.x), Math.round(anchor.y), balance.world),
       warningAtTick, emergesAtTick: warningAtTick + RAID_EMERGENCE_WARNING_TICKS });
   });
+  if (queue.length > first && targets.length) {
+    beginDefense(state, timer.cycleIndex, queue.slice(first).map(e => e.id),
+      exposed.filter(b => raidCanDamage(b, balance)).map(b => b.id), targets, required.length);
+    const round = state.homesteadDefense?.active;
+    if (event && round && round.area === state.currentArea.key && !round.left && (champion || bossHealth(event) === 1)) {
+      round.event = event;
+      if (champion) {
+        round.bossId = champion;
+        delete state.homesteadDefense!.readyArea;
+      }
+      if (event === 'long') round.secondWave = state.tick + Math.floor(spreadTicks * 0.7);
+    }
+  }
   return queue.length > 0;
 }
 
@@ -384,10 +495,18 @@ function advanceEmergences(state: GameState): boolean {
     if (state.tick < entry.emergesAtTick) return true;
     changed = true;
     // Building over a warning, or moving onto it, must never create an indoor ambush.
-    if (!canRaidEmergeAt(state, entry.x, entry.y, 2)) return false;
+    const active = state.homesteadDefense?.active;
+    const boss = active?.bossId === entry.id;
+    if (!canRaidEmergeAt(state, entry.x, entry.y, 2)) {
+      if (boss && active) { delete active.bossId; delete active.event; }
+      const round = state.homesteadDefense?.active;
+      if (round) round.enemies = round.enemies.filter(id => id !== entry.id);
+      return false;
+    }
     const definition = leveledRaiderDefinition(state, entry);
+    const hp = definition.maxHp * (boss ? bossHealth(active?.event) : 1);
     state.raiders.push({ id: entry.id, kindId: entry.kindId, x: entry.x, y: entry.y, level: entry.level,
-      hp: definition.maxHp, maxHp: definition.maxHp, targetBuildingId: null,
+      hp, maxHp: hp, targetBuildingId: null,
       emergedAtTick: state.tick, nextAttackTick: state.tick + RAID_RISE_TICKS + definition.attackCooldownTicks });
     return false;
   });
@@ -419,6 +538,7 @@ export function advanceRaid(state: GameState): RaidAdvanceResult {
     // this is the one place a finished round is settled. A fog cycle has nothing
     // to settle: no base anywhere was raided during it.
     if (state.raidCycleIndex !== null && dangerThreatFor(state.raidCycleIndex) === 'raid') {
+      finishDefense(state, state.raidCycleIndex);
       const reports = resolveAbsentBaseRaids(state, state.raidCycleIndex);
       if (reports.length > 0) absentReports = reports;
     }
@@ -475,6 +595,7 @@ export function advanceRaid(state: GameState): RaidAdvanceResult {
     if (defeat) return { changed, defeat, ...(absentReports ? { absentReports } : {}) };
   }
 
+  if (advanceGarrison(state)) changed = true;
   if (state.raiders.length === 0) return absentReports ? { changed: true, absentReports } : { changed };
 
   const advance = advanceRaiders(state);
@@ -507,11 +628,15 @@ export function playerIsHuntable(state: GameState): boolean {
 
 function advanceRaiders(state: GameState): RaiderAdvance {
   const balance = state.gameBalance;
-  const groups = raidTargetGroups(
-    raidableBuildings(state.buildings, elarisProtectionHolds(state, 'walls')),
-    balance.raid.targetPriority,
-    balance,
-  );
+  const raidable = raidableBuildings(state.buildings, elarisProtectionHolds(state, 'walls'));
+  const groups = raidTargetGroups(raidable, balance.raid.targetPriority, balance);
+  // Each part kind's candidates, gathered once per tick and only for kinds a raider here asks for.
+  const partsByPriority = new Map<RaiderTargetPriority, BuildingState[]>();
+  const partsFor = (priority: RaiderTargetPriority): BuildingState[] => {
+    let parts = partsByPriority.get(priority);
+    if (!parts) partsByPriority.set(priority, parts = raidable.filter(b => matchesRaiderPriority(b, priority)));
+    return parts;
+  };
   // Admin player-first overrides initial detection range; shelter still blocks damage.
   const alwaysHunts = balance.raid.targetPriority === 'player-first';
   // The magic stays with the player. A loose blueprint gives off its own signal.
@@ -530,16 +655,33 @@ function advanceRaiders(state: GameState): RaiderAdvance {
     if (raider.roaming) continue;
     const definition = leveledRaiderDefinition(state, raider);
     if (raider.emergedAtTick !== undefined && state.tick < raider.emergedAtTick + RAID_RISE_TICKS) continue;
+    const strike = raider.siegeStrike;
+    if (strike) {
+      const wall = state.buildings.find(b => b.id === strike.target);
+      if (wall && state.tick < strike.tick) continue;
+      delete raider.siegeStrike;
+      if (wall && Math.hypot(raider.x - buildingCenterPx(wall).x, raider.y - buildingCenterPx(wall).y) < 3 * TILE_SIZE) {
+        const boss = state.homesteadDefense?.active?.bossId === raider.id;
+        damageStructure(state, wall.id, hollowWallDamage(state, definition.damage * (boss ? 6 : 3)));
+        raider.nextAttackTick = state.tick + definition.attackCooldownTicks;
+        changed = true;
+        continue;
+      }
+    }
     const distance = squaredDistance(raider.x, raider.y, state.player.x, state.player.y);
     const hasBaseTarget = (groups[0]?.length ?? 0) > 0;
+    // Admin's per-kind priority: a part-hunter holds its part unless the player is in swing reach.
+    const priority = raiderTargetPriority(balance, raider.kindId);
+    const partTarget = priority === 'player' || priority === 'facilities' ? null : nearestTarget(raider, partsFor(priority));
+    const holdsPart = partTarget !== null && distance > ATTACK_REACH_SQ;
     // Breakers hold their siege assignment unless the player is in melee range.
     // Stalkers detect farther out; every detected wave enemy remembers the player.
     const detects = distance <= (raider.kindId === 'spitter' ? definition.aggroRangePx ** 2
       : aggroRangeSq * (raider.kindId === 'stalker' ? 4 : 1));
-    const pursues = alwaysHunts || raider.chasingPlayer || detects || !hasBaseTarget;
+    const pursues = alwaysHunts || priority === 'player' || raider.chasingPlayer || detects || (!hasBaseTarget && !partTarget);
     const breakerSieging = raider.kindId === 'breaker' && hasBaseTarget && distance > ATTACK_REACH_SQ;
     const mayPursue = state.player.hp > 0 && !isRespawnProtected(state) && !inUndergroundSanctuary(state);
-    if (mayPursue && pursues && !breakerSieging) {
+    if (mayPursue && pursues && !breakerSieging && !holdsPart) {
       raider.chasingPlayer = true;
       const hunt = huntPlayer(state, raider, definition);
       if (hunt.changed) changed = true;
@@ -549,7 +691,7 @@ function advanceRaiders(state: GameState): RaiderAdvance {
     // A swing at a player who is no longer pursued never lands.
     if (cancelRaiderWindup(raider)) changed = true;
 
-    const target = nearestTarget(raider, groups[0] ?? []);
+    const target = partTarget ?? nearestTarget(raider, groups[0] ?? []);
     if (!target) {
       // Nothing left worth breaking: the raid has already won here.
       raider.targetBuildingId = null;
@@ -558,8 +700,9 @@ function advanceRaiders(state: GameState): RaiderAdvance {
 
     const center = buildingCenter(target);
     if (squaredDistance(raider.x, raider.y, center.x, center.y) <= ATTACK_REACH_SQ) {
-      raider.targetBuildingId = target.id;
-      if (attack(state, raider, definition, target)) changed = true;
+      const exposed = solidBoundaryBetween(state.buildings, raider.x, raider.y, center.x, center.y) ?? target;
+      raider.targetBuildingId = exposed.id;
+      if (attack(state, raider, definition, exposed)) changed = true;
       continue;
     }
 
@@ -798,11 +941,12 @@ function hitPlayer(state: GameState, damage: number): RaiderAdvance {
 function raidSupportTarget(state: GameState): BuildingState | null {
   const support = playerSupport(state);
   if (!support) return null;
+  // Everything built has health now, so the part underfoot is hit directly.
   if (structureMaxHp(support, state.gameBalance) !== null) return support;
   const reach = (10 * TILE_SIZE) ** 2;
   let best: BuildingState | null = null, bestDistance = reach;
   for (const building of state.buildings) {
-    if (buildableById(building.definitionId).boundaryClass !== 'wall' || structureMaxHp(building, state.gameBalance) === null) continue;
+    if (buildableById(building.definitionId).boundaryClass !== 'wall' || !raidCanDamage(building, state.gameBalance)) continue;
     const center = buildingCenter(building);
     const distance = squaredDistance(center.x, center.y, state.player.x, state.player.y);
     if (distance < bestDistance) { best = building; bestDistance = distance; }
@@ -846,6 +990,25 @@ export function raidPursuitPoint(state: GameState, raider: RaiderState): { x: nu
   return { x: clampToWorld(x), y: clampToWorld(y) };
 }
 
+/** A Hollow kind's Admin target priority; absent is the shipped 'facilities' raid. */
+export function raiderTargetPriority(balance: GameBalanceState, kindId: RaiderKindId): RaiderTargetPriority {
+  return balance.raiders[kindId]?.targetPriority ?? 'facilities';
+}
+
+/** Whether a built part is the kind a raider with this priority goes for. */
+export function matchesRaiderPriority(building: BuildingState, priority: RaiderTargetPriority): boolean {
+  const def = buildableById(building.definitionId);
+  switch (priority) {
+    case 'wall': return def.boundaryClass === 'wall';
+    case 'door': return def.boundaryClass === 'door';
+    case 'fence': return def.boundaryClass === 'fence' || def.boundaryClass === 'gate';
+    case 'ceiling': return def.layer === 'ceiling';
+    case 'pillar': return isPillar(def.id);
+    case 'facilities': return def.footprintKind === 'facility' && raidCanDamage(building);
+    case 'player': return false;
+  }
+}
+
 function nearestTarget(raider: RaiderState, targets: readonly BuildingState[]): BuildingState | null {
   let nearest: BuildingState | null = null;
   let nearestDistance = Number.POSITIVE_INFINITY;
@@ -860,6 +1023,16 @@ function nearestTarget(raider: RaiderState, targets: readonly BuildingState[]): 
     }
   }
   return nearest;
+}
+
+/**
+ * Whole pixels a Hollow walks this tick. Speed is tenths of a pixel per tick,
+ * spread over ticks so a 0.5 px/tick walker steps 1 px every other tick and the
+ * average is exact; positions stay integers (sim-state-must-be-integers).
+ */
+export function raiderStepPx(tick: number, definition: Pick<RaiderDefinition, 'speedPxPerTick' | 'speedTenthsPerTick'>): number {
+  const tenths = Math.max(1, Math.floor(definition.speedTenthsPerTick ?? definition.speedPxPerTick * 10));
+  return Math.floor((tick + 1) * tenths / 10) - Math.floor(tick * tenths / 10);
 }
 
 /**
@@ -882,7 +1055,7 @@ function stepRaider(
     && squaredDistance(raider.x, raider.y, waypoint.x, waypoint.y) > 1) destination = waypoint;
   else delete raider.raidWaypoint;
   // Root, chill or a shove in progress (spellStatus.ts).
-  const speed = spellMoveStep(state, 'raider', raider.id, definition.speedPxPerTick);
+  const speed = spellMoveStep(state, 'raider', raider.id, raiderStepPx(state.tick, definition));
   if (speed <= 0) return null;
   let dx = destination.x - raider.x, dy = destination.y - raider.y;
   let horizontal = Math.abs(dx) >= Math.abs(dy);
@@ -902,6 +1075,13 @@ function stepRaider(
   const directionY = horizontal ? 0 : Math.sign(dy) as -1 | 0 | 1;
   if (directionX === 0 && directionY === 0) return null;
   const blocking = blockingBoundary(state.buildings, raider.x, raider.y, directionX, directionY);
+  if (blocking && raider.kindId === 'scavenger' && !raider.roaming) {
+    // Inspect just the two perpendicular edges at this corner.
+    for (const sign of [-1, 1]) {
+      const other = blockingBoundary(state.buildings, raider.x, raider.y, directionY * sign, directionX * sign);
+      if (other && (structureHp(other, state.gameBalance) ?? Infinity) < (structureHp(blocking, state.gameBalance) ?? Infinity)) return other;
+    }
+  }
   if (blocking) return blocking;
   const step = Math.min(speed, Math.abs(horizontal ? dx : dy));
   const nextX = raider.x + directionX * step, nextY = raider.y + directionY * step;
@@ -913,42 +1093,105 @@ function stepRaider(
 
 /** Ground a raider cannot stand on: off-map, town shells, cliffs, water, the walled town. Spell shoves use it too. */
 export function raidGroundBlocked(state: GameState, x: number, y: number, enteringFromOutside = false): boolean {
+  return groundBlockedFor(state, x, y, enteringFromOutside, elarisProtectionHolds(state, 'walls'), state.buildings);
+}
+
+/**
+ * raidGroundBlocked with its per-call lookups supplied: a search asking about
+ * hundreds of tiles reads the walls and filters the landscape pieces once.
+ */
+function groundBlockedFor(
+  state: GameState,
+  x: number,
+  y: number,
+  enteringFromOutside: boolean,
+  wallsHold: boolean,
+  landscape: readonly BuildingState[],
+): boolean {
   if (x < 0 || y < 0 || x >= WORLD_PX || y >= WORLD_PX) return !enteringFromOutside;
   return isTownPositionBlocked(state, x, y)
     || wildernessGroundBlocked(state.seed, state.currentArea, x / TILE_SIZE, y / TILE_SIZE)
     || silverfallGroundBlocked(state.currentArea.key, state.currentArea.landClearingTiles, x / TILE_SIZE, y / TILE_SIZE)
-    || (elarisProtectionHolds(state, 'walls') && isWithinTownSafeZoneWorldPosition(x, y))
-    || !terrainCapabilities(terrainAtWithBuildings(state.seed, state.currentArea, state.buildings,
+    || (wallsHold && isWithinTownSafeZoneWorldPosition(x, y))
+    || !terrainCapabilities(terrainAtWithBuildings(state.seed, state.currentArea, landscape,
       Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))).walkable;
 }
 
 /** Bounded deterministic A*: route around authored shells/water, break player walls. */
 function raidDetour(state: GameState, raider: RaiderState, target: { x: number; y: number }): { x: number; y: number } {
   const sx = Math.floor(raider.x / TILE_SIZE), sy = Math.floor(raider.y / TILE_SIZE);
-  type Node = { x: number; y: number; cost: number; first: { x: number; y: number } };
+  // seq is queue order: ties on f go to the node queued first, exactly as the
+  // old linear scan over an insertion-ordered list picked them.
+  type Node = { x: number; y: number; cost: number; f: number; seq: number; first: { x: number; y: number } };
   const heuristic = (x: number, y: number) => Math.abs(x - target.x / TILE_SIZE) + Math.abs(y - target.y / TILE_SIZE);
-  const open: Node[] = [{ x: sx, y: sy, cost: 0, first: { x: raider.x, y: raider.y } }];
-  const seen = new Set<string>();
-  const queued = new Set<string>([`${sx},${sy}`]);
-  let best = open[0]!;
-  for (let count = 0; open.length && count < 400; count++) {
-    let index = 0;
-    for (let i = 1; i < open.length; i++) if (open[i]!.cost + heuristic(open[i]!.x, open[i]!.y) < open[index]!.cost + heuristic(open[index]!.x, open[index]!.y)) index = i;
-    const node = open.splice(index, 1)[0]!;
-    const key = `${node.x},${node.y}`;
+  const open = new DetourHeap<Node>((a, b) => a.f < b.f || (a.f === b.f && a.seq < b.seq));
+  const start: Node = { x: sx, y: sy, cost: 0, f: heuristic(sx, sy), seq: 0, first: { x: raider.x, y: raider.y } };
+  open.push(start);
+  let seq = 1;
+  // One integer per tile; a 400-node search never strays 2^15 tiles away.
+  const tileKey = (x: number, y: number) => (x + 32768) * 65536 + (y + 32768);
+  const seen = new Set<number>();
+  const queued = new Set<number>([tileKey(sx, sy)]);
+  // A blocked tile is asked about once per search, not once per neighbour.
+  const blocked = new Set<number>();
+  const wallsHold = elarisProtectionHolds(state, 'walls');
+  const landscape = landscapeBuildings(state.buildings);
+  let best = start;
+  for (let count = 0; open.size && count < 400; count++) {
+    const node = open.pop()!;
+    const key = tileKey(node.x, node.y);
     if (seen.has(key)) continue;
     seen.add(key);
     if (heuristic(node.x, node.y) < heuristic(best.x, best.y)) best = node;
     if (heuristic(node.x, node.y) <= 1) return node.first;
     for (const [ox, oy] of [[1,0],[0,1],[-1,0],[0,-1]] as const) {
       const x = node.x + ox, y = node.y + oy;
+      const neighbour = tileKey(x, y);
+      if (queued.has(neighbour) || blocked.has(neighbour)) continue;
       const point = { x: x * TILE_SIZE + TILE_SIZE / 2, y: y * TILE_SIZE + TILE_SIZE / 2 };
-      if (queued.has(`${x},${y}`) || raidGroundBlocked(state, point.x, point.y)) continue;
-      queued.add(`${x},${y}`);
-      open.push({ x, y, cost: node.cost + 1, first: node.cost === 0 ? point : node.first });
+      if (groundBlockedFor(state, point.x, point.y, false, wallsHold, landscape)) { blocked.add(neighbour); continue; }
+      queued.add(neighbour);
+      const cost = node.cost + 1;
+      open.push({ x, y, cost, f: cost + heuristic(x, y), seq: seq++, first: node.cost === 0 ? point : node.first });
     }
   }
   return best.first;
+}
+
+/** Minimal binary heap for raidDetour; `before(a, b)` is true when a pops first. */
+class DetourHeap<T> {
+  private readonly items: T[] = [];
+  constructor(private readonly before: (a: T, b: T) => boolean) {}
+  get size(): number { return this.items.length; }
+  push(item: T): void {
+    const items = this.items;
+    let index = items.push(item) - 1;
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      if (!this.before(items[index]!, items[parent]!)) break;
+      [items[index], items[parent]] = [items[parent]!, items[index]!];
+      index = parent;
+    }
+  }
+  pop(): T | undefined {
+    const items = this.items;
+    const top = items[0];
+    const last = items.pop();
+    if (items.length && last !== undefined) {
+      items[0] = last;
+      let index = 0;
+      for (;;) {
+        const left = index * 2 + 1, right = left + 1;
+        let first = index;
+        if (left < items.length && this.before(items[left]!, items[first]!)) first = left;
+        if (right < items.length && this.before(items[right]!, items[first]!)) first = right;
+        if (first === index) break;
+        [items[index], items[first]] = [items[first]!, items[index]!];
+        index = first;
+      }
+    }
+    return top;
+  }
 }
 
 /**
@@ -1042,10 +1285,9 @@ export function blockingBoundary(
   const edge = directionX < 0 ? 'west' : directionX > 0 ? 'east' : directionY < 0 ? 'north' : 'south';
   const boundary = buildOccupancy(buildings).boundaries.get(boundaryEdgeKey(tileX, tileY, edge));
   if (!boundary) return null;
-  // Doors and gates deliberately share an enclosure edge without blocking, so
-  // a raider walks straight through one — an unwalled doorway is a real hole.
+  // Only reinforced doors and gates stop a Hollow.
   const boundaryClass = buildableById(boundary.definitionId).boundaryClass;
-  if (boundaryClass !== 'wall' && boundaryClass !== 'fence') return null;
+  if (boundaryClass !== 'wall' && boundaryClass !== 'fence' && boundary.fitting !== 'gate') return null;
   return boundary;
 }
 
@@ -1057,11 +1299,21 @@ function attack(
 ): boolean {
   if (state.tick < raider.nextAttackTick) return false;
   raider.nextAttackTick = state.tick + definition.attackCooldownTicks;
+  if (raider.kindId === 'breaker' && state.homesteadDefense?.active?.enemies.includes(raider.id)
+    && buildableById(target.definitionId).layer === 'boundary') {
+    raider.siegeStrike = {target: target.id, tick: state.tick + 75};
+    return true;
+  }
   const isBoundary = buildableById(target.definitionId).layer === 'boundary';
   const damage = spellWeakenedDamage(state, 'raider', raider.id, isBoundary
     ? Math.floor(definition.damage * definition.wallDamagePercent / 100)
     : definition.damage);
-  return damageStructure(state, target.id, damage).ok;
+  if (target.definitionId === 'workbench' && damage >= (structureHp(target,state.gameBalance) ?? Infinity)) {
+    target.hp = 1;
+    return true;
+  }
+  const wall = buildableById(target.definitionId).boundaryClass === 'wall';
+  return damageStructure(state, target.id, wall ? hollowWallDamage(state, damage) : damage).ok;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1073,15 +1325,14 @@ export function turrets(buildings: readonly BuildingState[]): BuildingState[] {
 }
 
 function advanceTurrets(state: GameState): { changed: boolean; bounty: number } {
-  const defense = state.gameBalance.defense;
   let changed = false;
   let bounty = 0;
   for (const turret of turrets(state.buildings)) {
     const ammunition = turret.turret;
-    if (!ammunition || ammunition.ammo <= 0 || state.tick < ammunition.nextFireTick) continue;
+    if (!ammunition || state.tick < ammunition.nextFireTick) continue;
 
     // Level adjusts this turret's damage, reach and rate of fire.
-    const stats = turretStats(turret, defense);
+    const stats = defenseTurretStats(state, turret);
     const rangePx = stats.rangeTiles * TILE_SIZE;
     const center = buildingCenter(turret);
     const range = rangePx * rangePx;
@@ -1092,14 +1343,16 @@ function advanceTurrets(state: GameState): { changed: boolean; bounty: number } 
       // turn a loaded turret into an idle coin generator.
       if (raider.roaming) continue;
       const distance = squaredDistance(center.x, center.y, raider.x, raider.y);
-      if (distance <= range && distance < victimDistance) {
+      const priority = turret.fitting === 'ballista' && raider.kindId === 'breaker' ? distance - range : distance;
+      if (distance <= range && priority < victimDistance) {
         victim = raider;
-        victimDistance = distance;
+        victimDistance = priority;
       }
     }
     if (!victim) continue;
 
-    ammunition.ammo -= 1;
+    if (ammunition.ammo > 0) ammunition.ammo--;
+    else if (!takeSupply(state,state.buildings,turret,'arrow')) continue;
     ammunition.nextFireTick = state.tick + stats.cooldownTicks;
     bounty += damageRaider(state, victim, stats.damage, 'turret').bounty;
     changed = true;
@@ -1144,6 +1397,7 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
   const acceptsRoamers = areaAcceptsRoamers(state);
   if (acceptsRoamers && spawnRoamersIfShort(state)) changed = true;
   if (acceptsRoamers && spawnSiteGuardsIfShort(state)) changed = true;
+  if (acceptsRoamers && spawnLieutenantIfDue(state)) changed = true;
 
   const balance = state.gameBalance.defense;
   const huntable = playerIsHuntable(state);
@@ -1151,6 +1405,9 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
   const roamerLeashSq = (balance.roamerLeashTiles * TILE_SIZE) ** 2;
   // Guards give up at a shorter distance from the player than other roamers.
   const guardLeashSq = (state.gameBalance.outlands.guardLeashTiles * TILE_SIZE) ** 2;
+  // Vault constructs hold the chase out past the Watcher's sight, so the guards
+  // a Watcher wakes do not give up the moment they turn.
+  const constructLeashSq = Math.max(guardLeashSq, (gameRaiderDefinition(state, 'watcher').aggroRangePx + 2 * TILE_SIZE) ** 2);
 
   // Copied so defeat can stop hostility immediately without carrying on
   // through stale combat decisions.
@@ -1168,11 +1425,14 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
     // Raid nights and sanctuaries still pause their resident population, but
     // must not freeze pursuers carried in from another area.
     if (!acceptsRoamers && !foreignHome && !archiveBreaker) continue;
-    const leashSq = roamer.siteId ? guardLeashSq : roamerLeashSq;
+    const leashSq = roamer.siteId ? (definition.construct ? constructLeashSq : guardLeashSq) : roamerLeashSq;
     const playerDistanceSq = squaredDistance(roamer.x, roamer.y, state.player.x, state.player.y);
     const outsideArchive = archiveBreaker
       && squaredDistance(home.x, home.y, state.player.x, state.player.y) > (8 * TILE_SIZE) ** 2;
-    const leashed = playerDistanceSq > leashSq || outsideArchive;
+    // A Lieutenant was sent for the player: it does not give up at the leash.
+    // Nor does a roamer the player just hit, however far away they stood.
+    const provoked = (roamer.provokedUntilTick ?? 0) > state.tick;
+    const leashed = !roamer.lieutenant && !provoked && (playerDistanceSq > leashSq || outsideArchive);
     // Per kind, so a Drifter is something to walk past and a Poacher something
     // that comes for you. The zone stays at its base size however high the
     // roamer's level is: a levelled enemy should be a longer fight, never one
@@ -1181,9 +1441,13 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
 
     if (huntable
       && !leashed
-      && definition.aggroRangePx > 0
-      && (roamer.chasingPlayer || playerDistanceSq <= aggroSq)) {
-      if (!roamer.chasingPlayer) changed = true;
+      && (definition.aggroRangePx > 0 || provoked)
+      && (roamer.chasingPlayer || provoked || playerDistanceSq <= aggroSq)) {
+      if (!roamer.chasingPlayer) {
+        changed = true;
+        // A Watcher that spots the player wakes every guard of its vault.
+        if (roamer.kindId === 'watcher' && roamer.siteId) alertSiteGuards(state, roamer.siteId);
+      }
       roamer.chasingPlayer = true;
       const hunt = huntPlayer(state, roamer, definition);
       if (hunt.changed) changed = true;
@@ -1196,6 +1460,7 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
       roamer.chasingPlayer = false;
       changed = true;
     }
+    if (roamer.provokedUntilTick !== undefined) delete roamer.provokedUntilTick;
 
     if (foreignHome && outsideArea(roamer.x, roamer.y)) {
       state.raiders.splice(state.raiders.indexOf(roamer), 1);
@@ -1215,6 +1480,17 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
   return { changed };
 }
 
+/** Every standing guard of one site turns on the player at once. */
+export function alertSiteGuards(state: GameState, siteId: string): number {
+  let woken = 0;
+  for (const raider of state.raiders) {
+    if (raider.siteId !== siteId || raider.chasingPlayer) continue;
+    raider.chasingPlayer = true;
+    woken += 1;
+  }
+  return woken;
+}
+
 function outsideArea(x: number, y: number): boolean {
   return x < 0 || y < 0 || x > WORLD_PX || y > WORLD_PX;
 }
@@ -1229,8 +1505,9 @@ function spawnRoamersIfShort(state: GameState): boolean {
   const balance = state.gameBalance.defense;
   if (ROAMER_KIND_IDS.length === 0) return false;
   // Site guards are their own population: they never use up the roamer quota.
-  const alive = state.raiders.filter((raider) => raider.roaming && !raider.siteId).length;
-  if (alive >= balance.roamersPerArea) return false;
+  const alive = state.raiders.filter((raider) => raider.roaming && !raider.siteId && !raider.lieutenant).length;
+  // Hollow Heat: a stirred-up area sends more of them.
+  if (alive >= balance.roamersPerArea + heatRoamerBonus(currentHeatTier(state))) return false;
   if (state.tick % Math.max(1, balance.roamerRespawnTicks) !== 0) return false;
 
   // The tick joins the seed so a rejected attempt picks somewhere else next
@@ -1272,6 +1549,8 @@ function spawnRoamersIfShort(state: GameState): boolean {
 
 /** Phase 1 guards are existing kinds, posted in this order around each site. */
 const SITE_GUARD_KINDS: readonly RaiderKindId[] = ['poacher', 'drifter'];
+/** Warden Vault guards: the Warden's constructs, a Sentinel and a Watcher per pair of posts. */
+const VAULT_GUARD_KINDS: readonly RaiderKindId[] = ['sentinel', 'watcher'];
 /** How often guard posts are checked, in ticks: once a second is plenty for a post. */
 const SITE_GUARD_CHECK_TICKS = 60;
 
@@ -1283,22 +1562,27 @@ const SITE_GUARD_CHECK_TICKS = 60;
  */
 function spawnSiteGuardsIfShort(state: GameState): boolean {
   if (state.tick % SITE_GUARD_CHECK_TICKS !== 0) return false;
-  const perSite = Math.max(0, Math.floor(state.gameBalance.outlands.guardsPerSite));
-  if (perSite === 0) return false;
+  const outlands = state.gameBalance.outlands;
   const minimumDistance = widestRoamerAggroPx(state) + TILE_SIZE * 2;
+  const heatLevels = heatGuardLevelBonus(currentHeatTier(state));
   let changed = false;
   for (const site of liveAreaSites(state)) {
+    const vault = site.kind === 'warden-vault';
+    const perSite = Math.max(0, Math.floor(vault ? outlands.vaultGuards : outlands.guardsPerSite));
+    if (perSite === 0) continue;
     const wanted = perSite - currentSiteProgress(state, site.id).guardsDefeated;
     let standing = state.raiders.filter((raider) => raider.siteId === site.id).length;
     for (let slot = standing; slot < wanted; slot += 1) {
       const post = site.guardPosts[slot % site.guardPosts.length]!;
       if (squaredDistance(post.x, post.y, state.player.x, state.player.y) < minimumDistance * minimumDistance) continue;
-      const kindId = SITE_GUARD_KINDS[slot % SITE_GUARD_KINDS.length]!;
+      const kinds = vault ? VAULT_GUARD_KINDS : SITE_GUARD_KINDS;
+      const kindId = kinds[slot % kinds.length]!;
       // A level above the ground it stands on: a guarded site is the harder
-      // fight in its area, which is what the loot is paying for.
+      // fight in its area, which is what the loot is paying for. Vaults stand
+      // higher still, and Hollow Heat raises both.
       const level = Math.min(
         Math.max(1, Math.floor(state.gameBalance.world.maxEnemyLevel)),
-        spawnLevel(state.currentArea.key, post.x, post.y, state.gameBalance.world) + 1,
+        spawnLevel(state.currentArea.key, post.x, post.y, state.gameBalance.world) + 1 + (vault ? VAULT_GUARD_LEVEL_BONUS : 0) + heatLevels,
       );
       const definition = leveledRaiderDefinition(state, { kindId, level });
       state.raiders.push({
@@ -1322,6 +1606,63 @@ function spawnSiteGuardsIfShort(state: GameState): boolean {
     }
   }
   return changed;
+}
+
+/** The Lieutenant is a Breaker: slow, heavy and hard to ignore. */
+const LIEUTENANT_KIND: RaiderKindId = 'breaker';
+/** Eight bearings in tenths, diagonals scaled to about the same reach. */
+const LIEUTENANT_BEARINGS: ReadonlyArray<readonly [number, number]> = [
+  [10, 0], [7, 7], [0, 10], [-7, 7], [-10, 0], [-7, -7], [0, -10], [7, -7],
+];
+/** Levels a Lieutenant stands above the ground it arrives on. */
+export const LIEUTENANT_LEVEL_BONUS = 3;
+
+/**
+ * Hollow Heat at its top tier sends one Lieutenant after the player. It arrives
+ * out of sight, already hunting, and stays on them past the leash. Killing it
+ * cools the area below the top tier, which is what stops the next one.
+ */
+function spawnLieutenantIfDue(state: GameState): boolean {
+  if (state.tick % SITE_GUARD_CHECK_TICKS !== 0) return false;
+  if (currentHeatTier(state) < 3) return false;
+  if (!playerIsHuntable(state)) return false;
+  if (state.raiders.some((raider) => raider.lieutenant)) return false;
+  // Out of sight: beyond the widest aggro reach, on a bearing hashed from the tick.
+  const distance = widestRoamerAggroPx(state) + TILE_SIZE * 4;
+  const rng = createRng(roamerSeed(state.seed, state.currentArea.key, state.tick ^ 0x4c54));
+  const start = rng.nextInt(0, LIEUTENANT_BEARINGS.length);
+  for (let attempt = 0; attempt < LIEUTENANT_BEARINGS.length; attempt += 1) {
+    // Integer bearings, not trig, so every engine agrees on the spot.
+    const [bx, by] = LIEUTENANT_BEARINGS[(start + attempt) % LIEUTENANT_BEARINGS.length]!;
+    const x = Math.round(clampToWorld(state.player.x + Math.trunc((bx * distance) / 10)));
+    const y = Math.round(clampToWorld(state.player.y + Math.trunc((by * distance) / 10)));
+    if (isWithinTownSafeZoneWorldPosition(x, y)) continue;
+    if (squaredDistance(x, y, state.player.x, state.player.y) < (distance / 2) ** 2) continue;
+    const level = Math.min(
+      Math.max(1, Math.floor(state.gameBalance.world.maxEnemyLevel)),
+      spawnLevel(state.currentArea.key, x, y, state.gameBalance.world) + LIEUTENANT_LEVEL_BONUS,
+    );
+    const definition = leveledRaiderDefinition(state, { kindId: LIEUTENANT_KIND, level });
+    state.raiders.push({
+      id: `lieutenant-${state.nextEntityId}`,
+      kindId: LIEUTENANT_KIND,
+      x,
+      y,
+      hp: definition.maxHp,
+      maxHp: definition.maxHp,
+      level,
+      targetBuildingId: null,
+      nextAttackTick: state.tick + definition.attackCooldownTicks,
+      roaming: true,
+      chasingPlayer: true,
+      homeX: x,
+      homeY: y,
+      lieutenant: true,
+    });
+    state.nextEntityId += 1;
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -1353,6 +1694,19 @@ export interface RaiderDamageResult {
 }
 
 /**
+ * How long an enemy the player hit keeps chasing past its leash (15 s). Every
+ * hit refreshes it, so a creature or roamer struck from range always comes for
+ * the shooter instead of ignoring them for being out of reach.
+ */
+export const PROVOKED_CHASE_TICKS = 900;
+
+/** A Hollow the player hit turns on them, and a roamer chases past its leash. */
+export function provokeRaider(state: GameState, raider: RaiderState): void {
+  raider.chasingPlayer = true;
+  if (raider.roaming) raider.provokedUntilTick = state.tick + PROVOKED_CHASE_TICKS;
+}
+
+/**
  * Apply damage and, at zero, remove the raider and pay its bounty.
  *
  * The single death chokepoint for live raiders, which is why the coins are
@@ -1369,19 +1723,42 @@ export type RaiderDamageSource = `spell:${string}` | `tool:${string}` | 'turret'
 export function damageRaider(state: GameState, raider: RaiderState, amount: number, source: RaiderDamageSource = 'other',
   spendsMark = true): RaiderDamageResult {
   // A spell Mark makes the next hit from any source land harder (spellStatus.ts).
+  const siege = state.homesteadDefense?.active;
+  if (siege?.event === 'frenzy' && source.startsWith('spell:') && siege.enemies.includes(raider.id)) amount = Math.ceil(amount / 2);
   const dealt = spendsMark ? spendSpellMark(state, 'raider', raider.id, Math.floor(amount)) : amount;
   raider.hp = Math.max(0, raider.hp - Math.max(0, Math.floor(dealt)));
-  if (raider.hp > 0) return { killed: false, bounty: 0, blueprintId: null };
+  if (raider.hp > 0) {
+    // The player's own tool, bow or spell: it comes for them (fists: strikeRaiderMelee).
+    if ((source.startsWith('tool:') || source.startsWith('spell:')) && dealt > 0) provokeRaider(state, raider);
+    return { killed: false, bounty: 0, blueprintId: null };
+  }
   // A timed challenge's raider records what finished it (simulation/questChallenges.ts).
   const challenge = state.questChallenges.active;
   if (challenge?.raiderIds.includes(raider.id)) (challenge.kills ??= []).push(source);
 
   const definition = leveledRaiderDefinition(state, raider);
-  const bounty = raiderBounty(definition);
   const index = state.raiders.indexOf(raider);
-  if (index >= 0) state.raiders.splice(index, 1);
+  if (index < 0) return { killed: false, bounty: 0, blueprintId: null };
+  // The purse covers the count the night asks for; spares past it drop loot, not raid coins.
+  const needed = siege?.enemies.includes(raider.id) ? defeatsNeeded(siege, siege.enemies.length) : 0;
+  const bounty = siege && needed && siege.kills >= needed ? 0 : defenseBounty(raiderBounty(definition), needed, siege?.cycle ?? 0);
+  const round = siege;
+  if (round && !round.left && round.enemies.includes(raider.id)) {
+    round.kills++;
+    if (round.bossId === raider.id) round.slain = true;
+    if (source === 'turret') round.turret++;
+    if (source === 'companion') round.companion++;
+  }
+  state.raiders.splice(index, 1);
   // A fallen guard stays fallen until the site refills.
   if (raider.siteId) ensureSiteProgress(state, raider.siteId).guardsDefeated += 1;
+  // Hollow Heat: killing out here stirs the area; felling a Lieutenant settles it.
+  const outlands = state.gameBalance.outlands;
+  if (raider.lieutenant) {
+    addHeat(state, -outlands.heatLieutenantCooling);
+    addGroundDrop(state, 'vault-key', 1, raider.x, raider.y);
+  } else if (raider.siteId) addHeat(state, outlands.heatPerGuardKill);
+  else if (raider.roaming) addHeat(state, outlands.heatPerRoamerKill);
   recordCommissionKill(state, state.currentArea.key);
   recordCivicRaiderKill(state, raider.x, raider.y);
   recordTrialRaiderKill(state);
@@ -1395,7 +1772,9 @@ export function damageRaider(state: GameState, raider: RaiderState, amount: numb
     if (payout > 0) addGroundDrop(state, resource, payout, raider.x, raider.y);
   }
   if (bounty > 0) {
-    creditCoins(state, bounty, `Level ${raider.level} ${definition.displayName} down · +${bounty} coins`);
+    creditCoins(state, bounty, raider.lieutenant
+      ? `Hollow Lieutenant down · +${bounty} coins · it dropped a Vault Key · the area cools`
+      : `Level ${raider.level} ${definition.displayName} down · +${bounty} coins`);
   }
   // Raiders hunt blueprint carriers, so a defeated one may be carrying what it
   // came for. Rolled from the raider's own position, not a running RNG, so the
@@ -1590,6 +1969,7 @@ export function strikeRaiderMelee(state: GameState, raiderId?: string): PlayerSh
   const counter = counterRaiderHit(state, target, profile.damage);
   const { killed, bounty, blueprintId } = damageRaider(state, target, counter.damage + assist.damage,
     profile.tool ? `tool:${profile.tool.definitionId}` : 'other');
+  if (!killed && !profile.tool) provokeRaider(state, target);
   finishCompanionAttack(state, assist, killed);
   const looted = blueprintId ? ` · Blueprint: ${blueprintId.replace(/-/g, ' ')}` : '';
   const toolBroke = payStrikeCost(state, profile);
@@ -1637,12 +2017,17 @@ export function nearestRaiderInRange(
  */
 export function resolveAbsentBaseRaids(state: GameState, cycleIndex: number): AbsentBaseRaidReport[] {
   const reports: AbsentBaseRaidReport[] = [];
-  for (const [key, area] of Object.entries(state.visitedAreas) as Array<[string, AreaSnapshot]>) {
+  let rewardsLeft = 3 - (state.homesteadDefense?.remote?.filter(r => r.cycle === cycleIndex && r.awarded).length ?? 0);
+  for (const key of Object.keys(state.visitedAreas).sort()) {
+    const area = state.visitedAreas[key]!;
+    const previous = state.homesteadDefense?.remote?.find(r => r.area === key);
+    if (previous && previous.cycle >= cycleIndex) continue;
     if (state.raidSettledAreaKeys.includes(key)) continue;
     const exposedBuildings = raidableBuildings(area.buildings, absentElarisWallsHold(state, key));
     if (raidTargets(exposedBuildings, state.gameBalance.raid.targetPriority, state.gameBalance).length === 0) continue;
 
-    const report = settleBase(state, key, area, exposedBuildings, cycleIndex);
+    const report = settleBase(state, key, area, exposedBuildings, cycleIndex, rewardsLeft > 0);
+    if (report && state.homesteadDefense?.remote?.some(r => r.area === key && r.awarded)) rewardsLeft--;
     if (report) reports.push(report);
   }
   reports.sort((left, right) => left.areaKey.localeCompare(right.areaKey));
@@ -1655,22 +2040,12 @@ function settleBase(
   area: AreaSnapshot,
   exposedBuildings: readonly BuildingState[],
   cycleIndex: number,
+  rewardAvailable: boolean,
 ): AbsentBaseRaidReport | null {
   const balance = state.gameBalance;
-  const defense = balance.defense;
   const stashedBlueprintBonus = area.buildings.some(boxHoldsBlueprint) ? BLUEPRINT_EXTRA_RAIDERS : 0;
-  const wave = raidWaveFor(state.seed, key, raidNumberFor(cycleIndex), ratingTenths(exposedBuildings), balance, stashedBlueprintBonus);
+  const wave = raidWaveFor(state.seed, key, raidNumberFor(cycleIndex), ratingTenths(exposedBuildings), balance, stashedBlueprintBonus + towerHeat(exposedBuildings));
   if (wave.length === 0) return null;
-
-  // Firepower the base can pay for this round, in hit points of damage.
-  let firepower = 0;
-  for (const turret of turrets(exposedBuildings)) {
-    const ammunition = turret.turret;
-    if (!ammunition || ammunition.ammo <= 0) continue;
-    const shots = Math.min(ammunition.ammo, defense.turretAbsentRoundShots);
-    ammunition.ammo -= shots;
-    firepower += shots * turretStats(turret, defense).damage;
-  }
 
   // The absent round is priced against the same danger minute the live path
   // plays out, minus the warning window nobody is being attacked during.
@@ -1683,24 +2058,27 @@ function settleBase(
   // The same anchor the live path levels against — the first prioritised
   // target — so an absent outpost far from town is not quietly raided by
   // weaker enemies than a watched one would face.
-  const anchor = buildingCenter(
-    raidTargets(exposedBuildings, balance.raid.targetPriority, balance)[0] ?? exposedBuildings[0]!,
-  );
+  const targets = raidTargets(exposedBuildings, balance.raid.targetPriority, balance);
+  const anchor = buildingCenter(targets[0]!);
+  const garrison = remoteGarrison(state,key,exposedBuildings,targets[0]!,roundTicks);
   const level = spawnLevel(key, anchor.x, anchor.y, balance.world);
   for (const [index, kindId] of wave.entries()) {
     const definition = leveledRaiderDefinition(state, { kindId, level });
-    if (firepower >= definition.maxHp) {
-      firepower -= definition.maxHp;
-      defeated += 1;
-      continue;
-    }
     const span = Math.max(0, roundTicks - RAID_EMERGENCE_WARNING_TICKS - 8 * TICKS_PER_SECOND);
     const arrival = emergenceOffsetTicks(state.seed, key, raidNumberFor(cycleIndex), index, wave.length, span);
     const fightingTicks = Math.max(0, roundTicks - arrival - RAID_EMERGENCE_WARNING_TICKS - RAID_RISE_TICKS);
+    if (garrison.engage(index,definition.maxHp,fightingTicks)) {
+      defeated++;
+      continue;
+    }
     structureDamage += definition.damage * Math.floor(fightingTicks / definition.attackCooldownTicks);
   }
 
   const destroyed = applyStructureDamage(state, area, exposedBuildings, structureDamage);
+  garrison.repair(area.buildings);
+  const held = targets.some(b => b.definitionId === 'air-purifier' && area.buildings.includes(b));
+  recordRemote(state,{area:key,cycle:cycleIndex,defeated,total:wave.length,held,losses:destroyed.length,
+    ...garrison.used, arrows:0,fragments:0, awarded: rewardAvailable && held && defeated > 0});
   return {
     areaKey: key,
     areaName: area.name,
@@ -1725,15 +2103,24 @@ function applyStructureDamage(state: GameState, area: AreaSnapshot, exposedBuild
   // area snapshot and state.buildings reference the same array for the current
   // area, which is exactly why an already-settled area is skipped upstream.
   const activeBuildings = state.buildings;
+  const activeDrops = state.groundDrops;
+  state.groundDrops = area.groundDrops;
   state.buildings = area.buildings;
   try {
     let remaining = budget;
     for (const building of orderedTargets(exposedBuildings, state.gameBalance)) {
       if (remaining <= 0) break;
       const health = structureMaxHp(building, state.gameBalance);
-      if (health === null) continue;
-      const spent = Math.min(remaining, building.hp ?? health);
-      remaining -= spent;
+      if (health === null || !raidCanDamage(building, state.gameBalance)) continue;
+      const hp = building.hp ?? health;
+      const percent = buildableById(building.definitionId).boundaryClass === 'wall' ? wallDamagePercent(state) : 100;
+      const raw = Math.min(remaining, Math.floor((hp - 1) * 100 / percent) + 1);
+      const spent = Math.ceil(raw * percent / 100);
+      remaining -= raw;
+      if (building.definitionId === 'workbench' && spent >= hp) {
+        building.hp = 1;
+        continue;
+      }
       if (damageStructure(state, building.id, spent).destroyed) {
         destroyed.push(buildableById(building.definitionId).displayName);
       }
@@ -1741,6 +2128,7 @@ function applyStructureDamage(state: GameState, area: AreaSnapshot, exposedBuild
   } finally {
     area.buildings = state.buildings;
     state.buildings = activeBuildings;
+    state.groundDrops = activeDrops;
   }
   return destroyed;
 }
@@ -1755,7 +2143,7 @@ function orderedTargets(buildings: readonly BuildingState[], balance: GameBalanc
   const walls: BuildingState[] = [];
   const facilities: BuildingState[] = [];
   for (const building of buildings) {
-    if (structureMaxHp(building, balance) === null) continue;
+    if (!raidCanDamage(building, balance)) continue;
     if (buildableById(building.definitionId).layer === 'boundary') walls.push(building);
     else facilities.push(building);
   }

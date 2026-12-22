@@ -35,7 +35,7 @@ describe('crafted cloth equipment', () => {
   it('refuses when short of fiber or when the Bag has no room', () => {
     const state = createInitialState(1);
     state.inventory.fiber = 3;
-    expect(craftEquipment(state, 'cloth-hood')).toMatchObject({ ok: false, message: 'Need 3 more fiber' });
+    expect(craftEquipment(state, 'cloth-hood')).toMatchObject({ ok: false, message: 'Need 3 more Fiber' });
     expect(state.inventory.fiber).toBe(3);
     state.inventory.fiber = 60;
     while (usedInventorySlots(state) < INVENTORY_SLOTS) state.equipment.push({ instanceId: `fill-${state.nextEntityId++}`, definitionId: 'salvager-gloves' });

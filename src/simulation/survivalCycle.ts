@@ -331,7 +331,7 @@ export interface DangerPhaseSkipResult {
  */
 export function startDangerPhaseNow(state: GameState): DangerPhaseSkipResult {
   const opening = survivalSchedule(state);
-  if (opening.openingPhase !== null) return { ok: false, message: 'Finish the guided fog lesson before skipping threat phases', skippedTicks: 0 };
+  if (opening.openingPhase !== null) return { ok: false, message: 'Finish the guided Whiteout lesson before skipping threat phases', skippedTicks: 0 };
   if (opening.phase === 'danger') {
     return { ok: false, message: 'The danger phase is already running', skippedTicks: 0 };
   }
@@ -606,6 +606,8 @@ export function beginPlayerDefeat(
       pendingRespawn: true,
     };
   }
+  const defense = state.homesteadDefense?.active;
+  if (defense?.bossId && !defense.slain) defense.defeated = true;
   // Safeguard Charms are spent for the player, exactly as a Cloth Mask is:
   // being defeated is already the punishment, and someone who paid Elowen in
   // advance should not also have to remember to use what they bought.

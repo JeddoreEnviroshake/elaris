@@ -1,22 +1,26 @@
 import * as THREE from 'three';
+import { isBasin } from '../content/frostmere';
 import { GROUND_CONTACT_FRAGMENT, GROUND_CONTACT_VARYING } from './realismFinish';
 import { WORLD_TILES } from '../config/platform';
 import { describeArea } from '../simulation/areas';
 import { terrainAt } from '../simulation/landscape';
-import { areaSites } from '../simulation/sites';
+import { areaSites, prepareAreaSitesSteps } from '../simulation/sites';
 import { townPrecinctForArea } from '../content/townBuildings';
 import { TEMPLE_CORNERS } from './templeExteriors';
 import { isSilverfallReserved } from '../content/silverfall';
 import { geographyHash, geographyHeight, geographyInfluence, isWildernessArea } from '../content/worldGeography';
 import { biomeHeight } from './biomeTerrain';
-import { wildernessReserved } from '../content/wildernessLandforms';
+import { wildernessBluffs } from '../content/wildernessLandforms';
+import { cinderQuarryPlan, quarryReserved } from '../content/cinderpostQuarry';
+import { prepareRegionalHighlandPlanSteps } from '../content/regionalHighlands';
 import { isRoadPosition } from '../content/roads';
 import { dungeonForInstance, isDungeonApproach } from '../content/dungeons';
+import { GIANT_OBJECT_REACH_TILES, areaGiantObject, standingGiantObject, type GiantObjectPlacement } from '../simulation/giantObjects';
 import type { AreaDescriptor, AreaThemeId, GameState } from '../simulation/state';
 
 const BORDER = 80;
 const SIZE = WORLD_TILES + BORDER * 2 + 1;
-export const HEIGHT_RANGE = 4;
+export const HEIGHT_RANGE = 10;
 const smooth = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 const profiles: Record<AreaThemeId, { height: number; rx: number; rz: number }> = {
   elaris: { height: .85, rx: 23, rz: 20 },
@@ -70,39 +74,62 @@ export class TerrainRelief {
    */
   *compute(state: GameState): Generator<void, Uint8Array> {
     const data = new Uint8Array(SIZE * SIZE);
-    if (dungeonForInstance(state.currentArea.key)) return data;
+    if (dungeonForInstance(state.currentArea.key) || import.meta.env.DEV && isBasin(state.currentArea.key)) return data;
     // Interiors have authored floors; temple exteriors retain their approaches.
     const areas = new Map<string, { area: AreaDescriptor; precinct: ReturnType<typeof townPrecinctForArea>;
-      sites: ReturnType<typeof areaSites>; variation: number; sin: number; cos: number; phase: number | null }>();
+      bluffs: ReturnType<typeof wildernessBluffs>; quarry: ReturnType<typeof cinderQuarryPlan> | null;
+      sites: ReturnType<typeof areaSites>; giant: GiantObjectPlacement | null; variation: number; sin: number; cos: number; phase: number | null }>();
     const distances = new Float32Array(SIZE * SIZE).fill(1000);
     const heights = new Float32Array(SIZE * SIZE);
+    const context = (ax: number, az: number) => {
+      const key = `${ax},${az}`;
+      const variation = ((Math.imul(ax + 7, 73856093) ^ Math.imul(az + 7, 19349663) ^ state.seed) >>> 0) / 4294967296;
+      const area = key === state.currentArea.key ? state.currentArea : state.visitedAreas[key] ?? describeArea(state.seed, ax, az);
+      const made = { area,
+        bluffs: wildernessBluffs(state.seed, area).filter(b => !b.landmark),
+        quarry: key === '-3,0' ? cinderQuarryPlan(state.seed) : null,
+        phase: isWildernessArea(area) ? geographyHash(state.seed ^ 0x6b12,ax,az) : null,
+        precinct: townPrecinctForArea(key), sites: areaSites(state.seed, area, state.gameBalance.outlands.sitesPerArea),
+        giant: standingGiantObject(state.seed, area), variation,
+        sin: Math.sin(variation * Math.PI), cos: Math.cos(variation * Math.PI) };
+      areas.set(key, made);
+      return made;
+    };
+    // The border reaches one area into each neighbour. Set each one up first,
+    // over several steps: an area's first `areaSites` call lays out its field
+    // sites (~40 ms at phone speed), and the first row alone crosses three areas.
+    // A mountain area's highland plan goes first (~35 ms): site layout asks for it.
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const ax = state.currentArea.x + dx, az = state.currentArea.y + dz, key = `${ax},${az}`;
+      const neighbour = key === state.currentArea.key ? state.currentArea : state.visitedAreas[key] ?? describeArea(state.seed, ax, az);
+      yield* prepareRegionalHighlandPlanSteps(state.seed, neighbour);
+      yield* prepareAreaSitesSteps(state.seed, neighbour);
+      // A giant's spot is chosen around the sites (a few ms the first time).
+      areaGiantObject(state.seed, ax, az);
+      context(ax, az);
+      yield;
+    }
     for (let row = 0; row < SIZE; row++) {
-      if (row % 4 === 3) yield;
+      // One row per step: four rows ran 5–15 ms at phone speed, over the 4 ms build budget.
+      if (row) yield;
       for (let col = 0; col < SIZE; col++) {
       const x = col - BORDER, z = row - BORDER;
       const dx = Math.floor(x / WORLD_TILES), dz = Math.floor(z / WORLD_TILES);
       const ax = state.currentArea.x + dx, az = state.currentArea.y + dz;
       const key = `${ax},${az}`;
-      let context = areas.get(key);
-      if (!context) {
-        const variation = ((Math.imul(ax + 7, 73856093) ^ Math.imul(az + 7, 19349663) ^ state.seed) >>> 0) / 4294967296;
-        const area = key === state.currentArea.key ? state.currentArea : state.visitedAreas[key] ?? describeArea(state.seed, ax, az);
-        context = { area,
-          phase: isWildernessArea(area) ? geographyHash(state.seed ^ 0x6b12,ax,az) : null,
-          precinct: townPrecinctForArea(key), sites: areaSites(state.seed, area, state.gameBalance.outlands.sitesPerArea), variation,
-          sin: Math.sin(variation * Math.PI), cos: Math.cos(variation * Math.PI) };
-        areas.set(key, context);
-      }
-      const { area, precinct, variation, sin, cos, sites } = context;
+      const here = areas.get(key) ?? context(ax, az);
+      const { area, precinct, variation, sin, cos, sites, giant } = here;
       const lx = x - dx * WORLD_TILES, lz = z - dz * WORLD_TILES;
       const index = row * SIZE + col;
       const flat = Math.abs(ax) > 3 || Math.abs(az) > 3 || !!TEMPLE_CORNERS[key]
         || !!area.landClearingTiles?.includes(`${Math.floor(lx)},${Math.floor(lz)}`)
         || isRoadPosition(key, lx, lz)
         || isDungeonApproach(key, lx, lz, 2)
-        || wildernessReserved(state.seed, area, lx, lz, 3)
+        || (here.quarry && quarryReserved(here.quarry, lx, lz, 3))
         || isSilverfallReserved(key, lx, lz, 5)
         || sites.some(site => Math.abs(lx - site.anchorTileX) < 5 && Math.abs(lz - site.anchorTileY) < 5)
+        || (!!giant && Math.abs(lx - giant.tileX - .5) <= GIANT_OBJECT_REACH_TILES[giant.kind] + 3
+          && Math.abs(lz - giant.tileY - .5) <= GIANT_OBJECT_REACH_TILES[giant.kind] + 3)
         || (precinct.tilesWide > 0 && lx >= precinct.tileX - 3 && lx <= precinct.tileX + precinct.tilesWide + 3
           && lz >= precinct.tileY - 3 && lz <= precinct.tileY + precinct.tilesHigh + 3);
       if (flat || terrainAt(state.seed, area, Math.floor(lx), Math.floor(lz)) !== 'ground') {
@@ -123,13 +150,27 @@ export class TerrainRelief {
       heights[index] = heights[index]! * smooth(Math.min(lx, lz, WORLD_TILES - lx, WORLD_TILES - lz) / 10);
       const gx = ax * WORLD_TILES + lx, gz = az * WORLD_TILES + lz, influence = geographyInfluence(gx, gz);
       heights[index] = heights[index]! * (1 - influence) + geographyHeight(state.seed, gx, gz) * influence;
-      if (context.phase!==null) heights[index]=biomeHeight(area.theme,heights[index]!,lx,lz,context.phase);
+      if (here.phase!==null) heights[index]=biomeHeight(area.theme,heights[index]!,lx,lz,here.phase);
+      // Lift the entire approach under each climb. Offset the crest toward
+      // the upper trail and break the shoulders into two uneven spurs.
+      for (const bluff of here.bluffs) {
+        const u = lx - bluff.x - bluff.w * .5, v = lz - bluff.y - bluff.h * .43;
+        const a = u / (bluff.w * .5 + 22), b = v / (bluff.h * .5 + 21);
+        if (a*a + b*b >= 1) continue;
+        const bend = .11 * Math.sin(v * .16 + here.phase! * 6.28);
+        const ridge = Math.abs(a + bend) * .36 + Math.abs(b - a * .35) * .18;
+        const shoulder = (1 - a*a - b*b) ** 2 * (1 - ridge);
+        const lift = bluff.formation ? 9.8 : area.theme === 'marsh' ? 5.4 : 7.6;
+        const apron = smooth(Math.min(lx, lz, WORLD_TILES - lx, WORLD_TILES - lz) / 15);
+        heights[index] = Math.max(heights[index]!, lift * shoulder * apron);
+      }
       }
     }
     yield;
     // Distance to water, bridges, level precincts and temple reservations.
     // Include diagonals so the twelve-tile falloff rounds reserved corners.
     for (let row = 0; row < SIZE; row++) for (let col = 0; col < SIZE; col++) {
+      if (!col && row % 48 === 47) yield;
       const i = row * SIZE + col;
       if (col) distances[i] = Math.min(distances[i]!, distances[i - 1]! + 1);
       if (row) distances[i] = Math.min(distances[i]!, distances[i - SIZE]! + 1);
@@ -137,12 +178,27 @@ export class TerrainRelief {
       if (row && col < SIZE-1) distances[i] = Math.min(distances[i]!, distances[i-SIZE+1]! + Math.SQRT2);
     }
     for (let row = SIZE - 1; row >= 0; row--) for (let col = SIZE - 1; col >= 0; col--) {
+      if (col === SIZE - 1 && row % 48 === 0) yield;
       const i = row * SIZE + col;
       if (col < SIZE - 1) distances[i] = Math.min(distances[i]!, distances[i + 1]! + 1);
       if (row < SIZE - 1) distances[i] = Math.min(distances[i]!, distances[i + SIZE]! + 1);
       if (row < SIZE-1 && col) distances[i] = Math.min(distances[i]!, distances[i+SIZE-1]! + Math.SQRT2);
       if (row < SIZE-1 && col < SIZE-1) distances[i] = Math.min(distances[i]!, distances[i+SIZE+1]! + Math.SQRT2);
-      data[i] = Math.round(255 * heights[i]! * smooth((distances[i]! - 2) / 12) / HEIGHT_RANGE);
+      const room = Math.max(0, distances[i]! - 2);
+      const h = Math.min(heights[i]! * smooth(room / 12), room * .31, HEIGHT_RANGE);
+      data[i] = Math.round(255 * h / HEIGHT_RANGE);
+    }
+    // Limit the grade in encoded units (8/255 of ten tiles). Both sweeps
+    // only lower samples, so level reservations always remain at zero.
+    for (let i = 0; i < data.length; i++) {
+      if (i % (SIZE * 48) === 0) yield;
+      if (i >= SIZE) data[i] = Math.min(data[i]!, data[i-SIZE]! + 8);
+      if (i % SIZE) data[i] = Math.min(data[i]!, data[i-1]! + 8);
+    }
+    for (let i = data.length - 1; i >= 0; i--) {
+      if (i % (SIZE * 48) === 0) yield;
+      if (i < data.length - SIZE) data[i] = Math.min(data[i]!, data[i+SIZE]! + 8);
+      if (i % SIZE !== SIZE - 1) data[i] = Math.min(data[i]!, data[i+1]! + 8);
     }
     return data;
   }
@@ -194,8 +250,9 @@ export class TerrainRelief {
   *groundGeometrySteps(width: number, depth: number, centerX: number, centerZ: number): Generator<void, THREE.PlaneGeometry> {
     const geometry = new THREE.PlaneGeometry(width, depth, Math.ceil(width), Math.ceil(depth)).rotateX(-Math.PI / 2);
     const positions = geometry.getAttribute('position');
+    yield;
     for (let i = 0; i < positions.count; i++) {
-      if (i % 8192 === 8191) yield;
+      if (i % 2048 === 2047) yield;
       positions.setY(i, this.heightAt(positions.getX(i) + centerX, positions.getZ(i) + centerZ));
     }
     yield;
@@ -238,6 +295,9 @@ export class TerrainRelief {
       }
     });
   }
+
+  /** Whether a material already carries the relief patch, or is ground that must not. */
+  covers(material: THREE.Material): boolean { return this.patched.has(material) || this.fixed.has(material); }
 
   private patch(material: THREE.Material): void {
     if (this.patched.has(material) || this.fixed.has(material)) return;

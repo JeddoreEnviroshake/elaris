@@ -4,7 +4,7 @@ import { WORLD_BLACKSMITH_MAX_RANK } from '../content/economy';
 import type { ToolKind } from '../config/balance';
 import type { ToolInstance } from '../simulation/state';
 
-const finishes = { matte: 0, wood: 1, stone: 2, iron: 3, brass: 4, crystal: 5 } as const;
+const finishes = { matte: 0, wood: 1, stone: 2, iron: 3, brass: 4, crystal: 5, hide: 6 } as const;
 export type ToolFinish = keyof typeof finishes;
 
 // Local centre and direction of the row of three smith's marks. Direction
@@ -70,7 +70,7 @@ export class ToolSculpt extends Sculpt {
     const mesh = super.finish(parent, name);
     const material = mesh.material as THREE.MeshStandardMaterial;
     const state = this.finishState;
-    material.customProgramCacheKey = () => 'elaris-held-surfaces-v2';
+    material.customProgramCacheKey = () => 'elaris-held-surfaces-v3';
     material.onBeforeCompile = shader => {
       shader.uniforms.uCondition = { value: state.condition };
       shader.uniforms.uMarks = { value: state.marks };
@@ -83,10 +83,21 @@ export class ToolSculpt extends Sculpt {
         uniform vec4 uCondition;
         uniform vec4 uMarks;
         uniform vec2 uCrystal;
+        float toolHash(vec2 p) {
+          vec3 a=fract(p.xyx*vec3(.1031,.103,.0973));
+          a+=dot(a,a.yzx+31.32);
+          return fract((a.x+a.y)*a.z);
+        }
+        float toolNoise(vec2 p) {
+          vec2 i=floor(p), f=fract(p);
+          f=f*f*(3.-2.*f);
+          return mix(mix(toolHash(i),toolHash(i+vec2(1.,0.)),f.x),
+            mix(toolHash(i+vec2(0.,1.)),toolHash(i+1.),f.x),f.y);
+        }
       ` + shader.fragmentShader
         .replace('#include <color_fragment>', paintedSurface)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          if (polished) roughnessFactor = (isBrass ? 0.39 : 0.32) + wear * 0.31;
+          if (polished) roughnessFactor = (isBrass ? 0.39 : 0.32) + wear * 0.31 + patina*.23 - score*.14;
           if (gem) roughnessFactor = 0.23;`)
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
           if (polished) metalnessFactor = isBrass ? 0.39 : 0.31;`)
@@ -104,20 +115,32 @@ const paintedSurface = `#include <color_fragment>
   bool polished = isBrass || finishId == ${finishes.iron}.0;
   bool gem = finishId == ${finishes.crystal}.0;
   vec3 q = vTool.xyz;
-  if (finishId == ${finishes.wood}.0) {
+  vec2 plane=q.xy+q.z*vec2(.67,-.39);
+  float patina=toolNoise(plane*64.)-.5;
+  float fine=1.-smoothstep(.55,2.,length(fwidth(plane*490.)));
+  float grit=(toolNoise(plane*490.)-.5)*fine;
+  float score=0.;
+  if (polished) {
+    vec2 grind=vec2(plane.x+.32*plane.y,plane.y-.32*plane.x);
+    score=smoothstep(.64,.9,toolNoise(grind*vec2(73.,810.)))*fine;
+    float pits=smoothstep(.24,.51,grit+.24*patina);
+    diffuseColor.rgb*=1.+.46*patina+.37*grit+.55*score-.43*pits;
+  } else if (finishId == ${finishes.hide}.0) {
+    diffuseColor.rgb*=1.+patina*.42+grit*.52;
+  } else if (finishId == ${finishes.wood}.0) {
     float across = q.x + q.z * 0.56;
-    float grain = across * 530.0 + 1.7 * sin(24.0 * q.y + across * 53.0)
+    float grain = 1.9*patina + across * 530.0 + 1.7 * sin(24.0 * q.y + across * 53.0)
       + 0.65 * sin(69.0 * q.y + 97.0 * across);
     float detail = 1.0 - smoothstep(1.3, 3.2, fwidth(grain));
     float rings = smoothstep(0.45, 0.99, sin(grain));
-    diffuseColor.rgb *= 1.04 + 0.095 * sin(grain * 0.37) - detail * rings * 0.28;
+    diffuseColor.rgb *= 1.04 + .34*patina+.23*grit + 0.16 * sin(grain * 0.37) - detail * rings * 0.39;
   } else if (finishId == ${finishes.stone}.0) {
     vec3 cell = q * 155.0;
     float detail = 1.0 - smoothstep(0.4, 1.5, length(fwidth(cell)));
     vec3 seed = fract(floor(cell) * vec3(0.113, 0.137, 0.157));
     seed += dot(seed, seed.yzx + 19.19);
     float fleck = fract((seed.x + seed.y) * seed.z);
-    diffuseColor.rgb *= 1.0 + detail * (fleck - 0.5) * 0.32;
+    diffuseColor.rgb *= 1.0 + .59*patina+.48*grit + detail * (fleck - 0.5) * 0.27;
   }
   float wear = uCondition.x;
   if (wear > 0.0 && !gem) {

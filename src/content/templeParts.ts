@@ -114,7 +114,7 @@ export type TemplePartDefinition =
   /** Telegraphs then strikes the tiles in `rect` on a fixed rhythm; Shield blocks it. */
   | PartBase & { readonly kind: 'storm-ring'; readonly rect: TileRect; readonly periodTicks: number; readonly warningTicks: number; readonly damage: number }
   /** Touch: checkpoint plus a full MP refill. */
-  | PartBase & { readonly kind: 'attunement-shrine' }
+  | PartBase & { readonly kind: 'attunement-shrine'; readonly teaches?: 'fireball'; readonly liftTo?: string }
   /** Opens only from the side named by `insideDy`/`insideDx` (the player must stand there). */
   | PartBase & { readonly kind: 'shortcut-door'; readonly insideDx: -1 | 0 | 1; readonly insideDy: -1 | 0 | 1 }
   /** Opens when `when` holds. `latch` keeps it open afterwards. */

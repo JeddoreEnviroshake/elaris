@@ -14,8 +14,15 @@ function ivyLeaf() {
   return surface(vertices,new Array(vertices.length/3*2).fill(0),faces);
 }
 
-export function plantBanks(trim: Sculpt) {
+export function plantBanks(trim: Sculpt): void {
+  for (const _ of plantBanksSteps(trim)) { /* run to the end */ }
+}
+
+/** `plantBanks`, yielding between strands and clumps so the town can build ahead in frame slices. */
+export function* plantBanksSteps(trim: Sculpt): Generator<void, void> {
   const leaf = ivyLeaf();
+  // Pigments run per vertex: reuse colours instead of allocating them there.
+  const shade = new THREE.Color(), root = new THREE.Color(0x2e391e), seedHead = new THREE.Color(0xd1a864), bladeTip = new THREE.Color(0xaab65b);
   for (const side of [-1,1]) {
     const seed = 6201+side;
     for (let strand=0; strand<21; strand++) {
@@ -31,10 +38,11 @@ export function plantBanks(trim: Sculpt) {
         knots.push([x,y,z]);
         const w=.047+r*.055, angle=(i%2 ? 1 : -1)*(.42+r*.95);
         const tint = new THREE.Color(0x19311e).lerp(new THREE.Color(0x9fa64b),.08+.78*r*r);
-        trim.add(leaf.clone(),p=>tint.clone().multiplyScalar(.76+p.z*2.3-p.y*.12).getHex(),
+        trim.add(leaf.clone(),p=>shade.copy(tint).multiplyScalar(.76+p.z*2.3-p.y*.12).getHex(),
           [x,y,z],[w,w,w],[.39-r*.85,r-.5,angle]);
       }
       trim.tube(knots,[.012,.009,.002],0x645437,length*2,3);
+      yield;
     }
 
     // All roots stay out of the crossing. Mix tall seed heads and short sedges.
@@ -49,13 +57,15 @@ export function plantBanks(trim: Sculpt) {
         const blade=surface([-.02,0,0,.02,0,0,bend*.21,h*.58,.012,bend*.21+.031,h*.58,.012,
           bend*.62,h*.91,0,bend*.62+.021,h*.91,0,bend,h*(1-bend*.22),.016],
           new Array(14).fill(0),[0,1,2,1,3,2,2,3,4,3,5,4,4,5,6]);
-        trim.add(blade,p=>new THREE.Color(0x2e391e).lerp(new THREE.Color(j%5 ? 0xaab65b : 0xd1a864),p.y/h).getHex(),
+        const tip = j%5 ? bladeTip : seedHead;
+        trim.add(blade,p=>shade.copy(root).lerp(tip,p.y/h).getHex(),
           [x+(r-.5)*.34,-.042,z+.19*Math.sin(j)],[1,1,1],[0,j*2.4+u,0]);
       }
       if (height>.6) {
         trim.add(new THREE.CylinderGeometry(.006,.012,height,4),0x767338,[x,height/2,z]);
         trim.add(new THREE.CylinderGeometry(.018,.024,.166,6),0x714124,[x,height+.069,z]);
       }
+      if (clump % 3 === 2) yield;
     }
   }
   leaf.dispose();

@@ -68,12 +68,12 @@ export const QUEST_CHALLENGES: readonly QuestChallengeDefinition[] = [
   {
     id: 'armoury-route-miasma',
     title: 'Hold the Retreat Line',
-    start: { areaKey: '0,0', tileX: 91, tileY: 80, label: 'Armoury evacuation approach' },
+    start: { areaKey: '0,0', tileX: 91, tileY: 78, label: 'Armoury evacuation approach' },
     intro: 'Hollow miasma still hangs where the recruit held the retreat. Stand inside the ring until it thins and you can read the scuffs on the road. It burns while you wait. Eat if you need to, but don’t step out.',
     goalText: 'Stay inside the ring until the miasma thins',
     seconds: 40,
     goal: { kind: 'endure', ringTiles: 5, drainPercentPerSecond: 2 },
-    winText: 'The miasma thins to nothing. In the road you can see where one person held a whole crowd’s escape.',
+    winText: 'The miasma is gone. The scuffs show the recruit held this spot alone while everyone else got away.',
   },
   {
     id: 'kestrel-notice-raiders',

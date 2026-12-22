@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readySupplyRun } from '../helpers/openingJourney';
 import { openApp, reloadApp } from './app';
-import { openMenuTab } from './menu';
+import { openMenuTab, openTabGuide } from './menu';
+import { walkTo } from './routeInput';
 import { releaseSaveWriter, readSavedState } from './save';
 import { inventoryCapacity } from '../../src/simulation/characterProgression';
 import { usedInventorySlots } from '../../src/simulation/gameplayCommands';
@@ -33,28 +34,27 @@ async function loadFixture(page: Page, fullBag = false) {
     });
   }, state);
   await reloadApp(page);
-  await expect(page.getByRole('button', { name: 'Supply run guide', exact: true })).toBeVisible();
+  await openTabGuide(page, 'Supply Run');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
   return state;
 }
 
 test('3D supply run walks to the cart and saves one discovery', async ({ page }, testInfo) => {
   const errors: string[] = []; page.on('pageerror', (error) => errors.push(error.message));
   const initial = await loadFixture(page); const site = initial.onboarding.supplyRun!.site!;
-  await page.getByRole('button', { name: 'Supply run guide', exact: true }).click();
+  await openTabGuide(page, 'Supply Run');
   await expect(page.getByLabel('Supply run route', { exact: true })).toContainText(`cart at X ${site.tileX}, Y ${site.tileY}`);
   await expect(page.getByLabel('Supply run route', { exact: true })).toContainText('walking tiles remaining');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.screenshot({ path: `tmp/supply-run-route-${testInfo.project.name}.png` });
-  await page.keyboard.down('a');
-  try {
-    await expect.poll(async () => Number((await page.getByRole('button', { name: 'Toggle world map', exact: true }).textContent())?.match(/X (\d+)/)?.[1]), { timeout: 30_000, intervals: [100, 100, 250] }).toBeLessThanOrEqual(site.tileX + 1);
-  } finally { await page.keyboard.up('a'); }
-  await page.getByRole('button', { name: 'Supply run guide', exact: true }).click();
+  await walkTo(page, initial, { tileX: site.tileX + 1, tileY: site.tileY });
+  await openTabGuide(page, 'Supply Run');
   await page.getByRole('button', { name: 'Recover lost supplies', exact: true }).click();
   await expect.poll(async () => (await saved(page)).onboarding.completedMilestoneIds).toContain('collect-discovery');
   const recovered = await saved(page);
   expect(recovered.carriedBlueprints.filter((paper) => paper.blueprintId === 'garden-bed')).toHaveLength(1);
   expect(recovered.unlockedItemIds).not.toContain('garden-bed');
+  await openTabGuide(page, 'Supply Run', 'over');
   await expect(page.getByLabel('Supply run route', { exact: true })).toContainText('public workbench at X 84, Y 83');
   await expect(page.getByRole('button', { name: 'Discovery collected', exact: true })).toBeDisabled();
   await page.screenshot({ path: `tmp/supply-run-discovery-${testInfo.project.name}.png` });
@@ -65,7 +65,7 @@ test('3D supply run walks to the cart and saves one discovery', async ({ page },
 
 test('3D supply discovery waits through a full bag and reload until a real space is freed', async ({ page }) => {
   await loadFixture(page, true);
-  await page.getByRole('button', { name: 'Supply run guide', exact: true }).click();
+  await openTabGuide(page, 'Supply Run');
   await page.getByRole('button', { name: 'Recover lost supplies', exact: true }).click();
   await expect.poll(async () => (await saved(page)).onboarding.supplyRun!.suppliesRecovered).toBe(true);
   expect((await saved(page)).onboarding.supplyRun!.blueprintClaimed).toBe(false);

@@ -204,7 +204,7 @@ export function solidBoundaryBetween(
     const boundary = occupancy.boundaries.get(crossing.key);
     if (!boundary) continue;
     const boundaryClass = buildableById(boundary.definitionId).boundaryClass;
-    if (boundaryClass === 'wall' || boundaryClass === 'fence') return boundary;
+    if (boundaryClass === 'wall' || boundaryClass === 'fence' || boundary.fitting === 'gate') return boundary;
   }
   return null;
 }

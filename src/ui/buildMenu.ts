@@ -1,3 +1,4 @@
+import { setDisabled, setText } from './domWrites';
 import {
   BUILDABLES,
   buildableLockedReason,
@@ -196,6 +197,7 @@ export class BuildMenu {
 
     this.buildButton = railButton('build', 'Build', () => this.toggle());
     this.buildButton.style.bottom = RAIL_BOTTOMS.build;
+    this.buildButton.dataset.tutorialGate = 'build';
     setKeyHint(this.buildButton, 'B');
 
     this.palette = div({
@@ -707,7 +709,7 @@ export class BuildMenu {
   refreshAffordability(): void {
     const bestTier = AREA_TIERS.find((candidate) => candidate.area === this.state.highestAreaTierEver);
     const bestArea = bestTier ? `${bestTier.label} (${bestTier.area} tiles)` : 'None (0 tiles)';
-    this.points.textContent = `Best enclosed area: ${bestArea} · Workbench target: Shelter (8 tiles)`;
+    setText(this.points, `Best enclosed area: ${bestArea} · Workbench target: Shelter (8 tiles)`);
     let owned = 0;
     for (const def of BUILDABLES.filter((candidate) => candidate.availableInPalette !== false)) {
       const entry = this.entries.get(def.id);
@@ -718,9 +720,9 @@ export class BuildMenu {
       entry.style.display = locked ? 'none' : 'block';
       if (locked) continue;
       owned += 1;
-      entry.disabled = missingCost(this.state, def.cost) !== null;
-      cost.textContent = stockedCostText(this.state, def.cost);
-      detail.textContent = describeBuildable(def.id);
+      setDisabled(entry, missingCost(this.state, def.cost) !== null);
+      setText(cost, stockedCostText(this.state, def.cost));
+      setText(detail, describeBuildable(def.id));
     }
     // A section heading with every entry hidden would read as an empty group.
     for (const section of this.sections) {

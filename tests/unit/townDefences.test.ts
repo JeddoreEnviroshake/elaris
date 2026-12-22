@@ -5,6 +5,8 @@ import { terrainAt, terrainCapabilities } from '../../src/simulation/landscape';
 import { describe, expect, it } from 'vitest';
 import { TILE_SIZE } from '../../src/config/platform';
 import {
+  ELARIS_WAYSTONE_TILE,
+  inWaystoneClearing,
   PERMANENT_AIR_PURIFIER,
   PERMANENT_PURIFIER_RADIUS_TILES,
   TOWN_AIR_PURIFIERS,
@@ -185,7 +187,11 @@ describe('Elaris town defences', () => {
   });
 
   it('keeps the permanent purifier breathing after Elaris falls', () => {
-    expect(PERMANENT_AIR_PURIFIER).toEqual({ x: 112, y: 77 });
+    const { x, y } = PERMANENT_AIR_PURIFIER;
+    // The 1.46-wide pad must clear the terrace's outer step on the diagonal.
+    expect(Math.hypot(ELARIS_WAYSTONE_TILE.x - x, ELARIS_WAYSTONE_TILE.y - y))
+      .toBeGreaterThan(2.92 + Math.SQRT2 * .73);
+    expect(inWaystoneClearing(x - .2, y + 1.2)).toBe(true);
 
     const state = createInitialState(4242);
     state.player.level = ELARIS_LAST_SAFE_LEVEL + 1;
@@ -199,6 +205,7 @@ describe('Elaris town defences', () => {
 
     // Its own tile and the far edge of its reach both save a roaming player.
     for (const tile of [
+      ELARIS_WAYSTONE_TILE,
       { x: PERMANENT_AIR_PURIFIER.x, y: PERMANENT_AIR_PURIFIER.y },
       { x: PERMANENT_AIR_PURIFIER.x + PERMANENT_PURIFIER_RADIUS_TILES, y: PERMANENT_AIR_PURIFIER.y },
       { x: PERMANENT_AIR_PURIFIER.x, y: PERMANENT_AIR_PURIFIER.y - PERMANENT_PURIFIER_RADIUS_TILES },

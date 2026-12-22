@@ -7,6 +7,7 @@ import { templePlatforms } from './temples';
 import { creditCoins } from './coins';
 import { buildableById } from '../content/buildingParts';
 import { wildernessPlatforms } from '../content/wildernessLandforms';
+import { basinPlatforms, joinedPlatforms, FROSTMERE, EMPTY_BASIN } from '../content/frostmere';
 
 export interface SilverfallProgress { surveyed: boolean; shortcutOpen: boolean }
 
@@ -25,6 +26,8 @@ export function silverfallGuidance(state: GameState): { title: string; goal: str
 }
 
 export function worldPlatforms(state: GameState): readonly TemplePlatform[] {
+  if (import.meta.env.DEV && state.currentArea.key === FROSTMERE) return state.currentArea.previewBridge ? joinedPlatforms : basinPlatforms;
+  if (import.meta.env.DEV && state.currentArea.key === EMPTY_BASIN) return [];
   if (state.currentArea.key === SILVERFALL.areaKey) return silverfallPlatforms(state.currentArea.landClearingTiles);
   const temple = templePlatforms(state);
   return temple.length ? temple : wildernessPlatforms(state.seed, state.currentArea);

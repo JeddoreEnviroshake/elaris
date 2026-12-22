@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { LEGACY_EARTH } from './legacyEarth';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { createGridMovementState, NO_MOVE, stepMovement, type MoveIntent } from '../../src/simulation/commands';
 import { FIXED_STEP_MS, TILE_SIZE } from '../../src/config/platform';
 import { enterWorldArea } from '../../src/simulation/areas';
-import { autoTargetArrowAim, fireDirectionalArrow, playerArrows } from '../../src/simulation/playerArrows';
+import { autoTargetArrowAim, fireDirectionalArrow } from '../../src/simulation/playerArrows';
 import { castSelectedMagic } from '../../src/simulation/magicAbilities';
 import { isMagicUnlocked, magicForRuneKey, selectedMagic, selectMagic, unlockMagic } from '../../src/simulation/magicStatus';
 import {
@@ -12,7 +13,7 @@ import {
 } from '../../src/simulation/temples';
 import { templeLayoutTerrain } from '../../src/simulation/templeTerrain';
 import { EARTH_TEMPLE_LAYOUT } from '../../src/content/earthTemple';
-import { templeDefinition, WATER_CAUSEWAY, WATER_ISLAND } from '../../src/content/temples';
+import { isStoneWarden, templeDefinition, WATER_CAUSEWAY, WATER_ISLAND } from '../../src/content/temples';
 import { LYRA_TEMPLE_STEPS } from '../../src/content/lyraTempleChapter';
 import { isPlayerSheltered, respawnDestinations, chooseRespawn } from '../../src/simulation/survivalCycle';
 import { terrainAt } from '../../src/simulation/landscape';
@@ -20,7 +21,7 @@ import { describeArea } from '../../src/simulation/areas';
 import { migrateToCurrent } from '../../src/persistence/migrations';
 import { APP_VERSION, CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
 import { NpcDialogueController } from '../../src/presentation/npcDialogue';
-import { WARDEN } from '../../src/simulation/stoneWarden';
+import { WARDEN, advanceStoneWarden, createStoneWarden, hitStoneWarden, igniteVein, pillarState } from '../../src/simulation/stoneWarden';
 import { Hotbar } from '../../src/ui/hotbar';
 import { acquireWildCreature } from '../../src/simulation/creatureAcquisition';
 import { setCreatureRole } from '../../src/simulation/gameplayCommands';
@@ -41,6 +42,12 @@ function adventurer(): GameState {
   state.tools = [tool('bow', 'bow'), tool('pick', 'iron-pick'), tool('axe', 'iron-axe'), tool('sickle', 'iron-sickle')];
   state.inventory.arrow = 20; state.inventory['cloth-mask'] = 6;
   return state;
+}
+// Exercise retired components against the original save layout.
+function legacyRooms() {
+  const temple = templeDefinition('earth');
+  Object.assign(temple, { layout: LEGACY_EARTH });
+  onTestFinished(() => { Object.assign(temple, { layout: EARTH_TEMPLE_LAYOUT }); });
 }
 class Run {
   readonly movement = createGridMovementState();
@@ -286,7 +293,7 @@ describe('Lyra’s temple chapter', () => {
     state.elementalTemples.temples.earth.rewardClaimed = true;
     run.tick(60);
     expect(state.elementalTemples.lyraStep).toBe(3);
-    run.at(80, 145); run.interact();
+    run.at(80, 100); run.interact();
     const report = new NpcDialogueController();
     expect(report.start(state, 'selene-arcanist').nodeId).toBe('lyra-temple-3');
     report.choose('lyra-temple-progress');
@@ -325,6 +332,7 @@ describe('temple interior instance', () => {
   });
 
   it('aim assist snaps a camera-relative or coarse shot onto a nearby temple target, never through a wall', () => {
+    legacyRooms();
     const run = atEarthDoor(adventurer());
     run.interact();
     run.at(55, 91).equip('bow');
@@ -340,6 +348,7 @@ describe('temple interior instance', () => {
   });
 
   it('a following companion (no battle pick needed) holds a plate where you can see it until called back', () => {
+    legacyRooms();
     const state = adventurer();
     const wild = newWildCreature('wild-pip', 'tuftle', state.player.x, state.player.y);
     state.wildCreatures.push(wild);
@@ -372,6 +381,7 @@ describe('temple interior instance', () => {
   });
 
   it('shows each chamber’s goal with live progress and a countdown for timed sigils', () => {
+    legacyRooms();
     const run = atEarthDoor(adventurer());
     run.interact();
     expect(templeGuidance(run.state)?.title).toBe('The Entry Hall');
@@ -387,9 +397,9 @@ describe('temple interior instance', () => {
   it('keeps player progress apart from instance state and survives a save round trip', () => {
     const run = atEarthDoor(adventurer());
     run.interact();
-    run.at(80, 140);
+    run.at(80, 98);
     expect(migrateToCurrent(portable(run.state)).save.state).toEqual(run.state);
-    run.at(80, 145);
+    run.at(80, 100);
     expect(run.interact()).toContain('step out');
     expect(run.state.templeInstance).toBeNull();
     expect(run.state.currentArea.key).toBe('3,3');
@@ -397,6 +407,7 @@ describe('temple interior instance', () => {
   });
 
   it('temple fog bites at once without a mask and spends masks when you have them', () => {
+    legacyRooms();
     const run = atEarthDoor(adventurer());
     run.interact();
     run.state.inventory['cloth-mask'] = 0;
@@ -424,8 +435,10 @@ describe('outer gates', () => {
     const state = adventurer();
     enterWorldArea(state, -3, -3); state.wildCreatures = []; state.raiders = [];
     const run = new Run(state).at(80, 134);
-    expect(enterTemple(state, 'fire').message).toContain('answers only to Fireball');
+    expect(enterTemple(state, 'fire').message).toContain('opens only to Fireball');
     unlockMagic(state, 'fireball'); selectMagic(state, 'fireball');
+    expect(enterTemple(state, 'fire').message).toContain('Elemental Heart');
+    state.elementalTemples.temples.earth.rewardClaimed = true;
     expect(enterTemple(state, 'fire').message).toContain('Cold-Iron Seal');
     state.player.mana = 29; run.cast(80, 132);
     expect(state.elementalTemples.temples.fire.gateOpen).toBe(false);
@@ -466,12 +479,69 @@ describe('outer gates', () => {
   });
 });
 
-describe('Earth Temple, grey version, start to finish', () => {
+describe('Stone Warden', () => {
+  it('requires distinct shattered pillars and a fresh wall stun before the finishing shot', () => {
+    const w = createStoneWarden(EARTH_TEMPLE_LAYOUT);
+    w.awake = true;
+    w.phase = 'stunned';
+    expect(hitStoneWarden(w,'arrow',1)).toBe('armoured');
+    expect(igniteVein(w,0,2)).toBe(false);
+    w.fallen = 3;
+    expect(igniteVein(w,0,3)).toBe(true);
+    expect(igniteVein(w,0,4)).toBe(false);
+    expect(igniteVein(w,1,5)).toBe(true);
+    expect(pillarState(w,5)).toBe('ruin');
+    expect(hitStoneWarden(w,'fireball',6)).toBe('closed');
+    w.phase = 'stunned';
+    expect(hitStoneWarden(w,'lightning',7)).toBe('wrong-spell');
+    expect(hitStoneWarden(w,'arrow',8)).toBe('defeated');
+  });
+
+  it('restores a pre-pillar save without trapping the player or losing damage', () => {
+    const state = adventurer();
+    const run = atEarthDoor(state);
+    run.interact();
+    const w = state.templeInstance!.boss;
+    if (!isStoneWarden(w)) throw new Error('Expected Stone Warden');
+    delete w.fallen;
+    delete w.kindled;
+    w.seamsBroken = 1;
+    run.at(80,42);
+    const restored = migrateToCurrent(portable(state)).save.state;
+    new Run(restored).tick();
+    expect(restored.unlockedMagic).toContain('fireball');
+    expect(restored.templeInstance!.boss).toMatchObject({seamsBroken:1,fallen:1});
+    expect(templeTileBlocked(restored,80,42)).toBe(false);
+  });
+
+  it('resolves a marked collapse once and cancels it on retreat', () => {
+    const w = createStoneWarden(EARTH_TEMPLE_LAYOUT);
+    w.seamsBroken = 2;
+    w.awake = true;
+    w.phase = 'recover';
+    const step = (tick:number,playerInArena=true)=>advanceStoneWarden(w,{
+      tick,playerInArena,playerX:px(84),playerY:px(36),solidAt:()=>false,
+    });
+    step(1);
+    const impact = 1 + WARDEN.rockWarning;
+    expect(step(impact-1).playerDamage).toBe(0);
+    expect(step(impact).playerDamage).toBe(WARDEN.rockDamage);
+    expect(step(impact+1).playerDamage).toBe(0);
+    w.rockfall = {at:impact+3,x:px(84),y:px(36)};
+    step(impact+2,false);
+    expect(w.rockfall).toBeUndefined();
+    expect(step(impact+3).playerDamage).toBe(0);
+    expect(w.seamsBroken).toBe(2);
+  });
+});
+
+describe('Earth Temple · The Buried Kingdom', () => {
   it.each([
     [50, 53, 'axe', 'r-root', 'tree'],
     [52, 50, 'pick', 'r-crack', 'stone'],
     [51, 45, 'sickle', 'r-bramble-1b', 'plant'],
   ] as const)('requires an aimed %s,%s %s swing and reports each impact', (x, y, tool, id, material) => {
+    legacyRooms();
     const state = adventurer();
     const run = atEarthDoor(state);
     run.interact();
@@ -487,162 +557,232 @@ describe('Earth Temple, grey version, start to finish', () => {
     }
   });
 
-  it('can be completed solo: three wings, the shaft, the Stone Warden, Fireball, and out through the bramble', () => {
+  it('moves an old active run out of removed rooms and credits the bridge', () => {
+    legacyRooms();
+    const run = atEarthDoor(adventurer());
+    run.interact();
+    run.at(125, 93);
+    run.state.elementalTemples.temples.earth.solvedChambers.push('held-breath');
+    Object.assign(templeDefinition('earth'), { layout: EARTH_TEMPLE_LAYOUT });
+    const next = migrateToCurrent(portable(run.state, 152)).save.state;
+    expect(next.player.x).toBe(px(80));
+    expect(next.player.y).toBe(px(94));
+    expect(next.templeInstance!.parts['fs-bridge']).toMatchObject({ lowered: true });
+    expect(next.templeInstance!.parts['lift-bridge']).toMatchObject({ lowered: false });
+    expect(next.inventory).toEqual(run.state.inventory);
+  });
+
+  it('preserves a completed old sanctum without paying the Heart or relic twice', () => {
+    legacyRooms();
+    const state = adventurer();
+    const progress = state.elementalTemples.temples.earth;
+    Object.assign(progress, { bossDefeated: true, rewardClaimed: true, secretClaimed: true, solvedChambers: ['warden', 'shaft'] });
+    unlockMagic(state, 'fireball');
+    state.player.maxMana += 10;
+    const run = atEarthDoor(state);
+    run.interact();
+    run.at(80, 17);
+    Object.assign(templeDefinition('earth'), { layout: EARTH_TEMPLE_LAYOUT });
+    const next = migrateToCurrent(portable(state, 152)).save.state;
+    expect(next.player.y).toBe(px(17));
+    expect(next.player.maxMana).toBe(state.player.maxMana);
+    expect(next.unlockedMagic).toContain('fireball');
+    expect(next.templeInstance!.parts['molten-heart']).toMatchObject({ claimed: true });
+    expect(next.templeInstance!.parts['e-relic']).toMatchObject({ claimed: true });
+    expect(next.templeInstance!.parts['lift-bridge']).toMatchObject({ lowered: true });
+    expect(nearbyTempleInteraction(next)).toBeNull();
+  });
+
+  it('lets the player investigate the missing shift without spending supplies or progressing the quest', () => {
     const state = adventurer();
     const run = atEarthDoor(state);
     run.interact();
-    const spawn = EARTH_TEMPLE_LAYOUT.spawn;
-    expect(run.reachable(spawn.x, spawn.y, 80, 90)).toBe(true);
-
-    // No caches anywhere: the run below starts with this stack and never refills it.
-    const MASKS = 12, ARROWS = 25;
-    state.inventory['cloth-mask'] = MASKS; state.inventory.arrow = ARROWS;
-    run.at(77, 142); expect(run.interact()).toContain('Attuned');
-    // Entry Hall, walked for real.
-    run.at(80, 143).walk(80, 97);
-    const masksAfterHall = state.inventory['cloth-mask'];
-
-    // ── Wing of Far Sight ──
-    // Walking reaches each side; the new gallery break between them requires
-    // the real jump arc, covered by earthElevation.test.ts.
-    expect(run.reachable(80, 90, 64, 91)).toBe(true);
-    expect(run.reachable(61, 91, 55, 91)).toBe(true);
-    expect(run.reachable(80, 90, 47, 91)).toBe(false);
-    run.at(55, 91); run.shoot(49, 91);
-    expect(run.part<{ lowered: boolean }>('fs-bridge').lowered).toBe(true);
-    expect(run.reachable(61, 91, 35, 91)).toBe(true);
-    run.at(35, 91);
-    run.shoot(31, 91); run.shoot(35, 87); run.shoot(35, 95);
-    expect(run.part<{ open: boolean }>('fs-timed-door').open).toBe(true);
-    expect(run.reachable(35, 91, 35, 75)).toBe(true);
-    expect(run.reachable(35, 91, 35, 66)).toBe(false);
-    run.at(30, 77); run.shoot(30, 72);
-    expect(run.part<{ pressedBy: string }>('fs-weight-plate').pressedBy).toBe('weight');
-    expect(run.reachable(35, 75, 35, 67)).toBe(true);
-    run.at(35, 67); run.cast(35, 65);
-    expect(run.part<{ lit: boolean }>('fs-brazier').lit).toBe(true);
-
-    // ── Wing of Held Breath ── push the block onto the plate; it holds vent B open.
-    run.at(97, 95);
-    for (let index = 0; index < 400 && run.part<{ tileX: number }>('hb-block').tileX !== 92; index++) run.tick(1, { x: -1, y: 0, slow: false, continuous: true });
-    run.tick(2);
-    expect(run.part<{ pressedBy: string }>('hb-plate').pressedBy).toBe('block');
-    expect(run.part<{ active: boolean }>('hb-fog-b').active).toBe(false);
-    // Vent A's valve is only reachable from inside the fog: mask up and shoot it.
-    run.at(97, 91).walk(104, 89);
-    run.shoot(104, 84);
-    expect(run.part<{ active: boolean }>('hb-fog-a').active).toBe(false);
-    run.walk(129, 92); run.cast(131, 92);
-    expect(run.part<{ lit: boolean }>('hb-brazier').lit).toBe(true);
-    // And back out through the maze once vent A has closed again.
-    run.tick(720);
-    run.walk(95, 91);
-
-    // ── Wing of Roots ── axe the root, pick the right wall (not the pale decoy), sickle the brambles.
-    expect(run.reachable(80, 90, 51, 53)).toBe(true);
-    run.at(51, 53).equip('axe'); run.interact(3);
-    run.at(51, 50).equip('pick'); expect(run.interact(3)).toBe('The wall crumbles.');
-    expect(run.part<{ broken: boolean }>('r-decoy').broken).toBe(false);
-    expect(run.part<{ active: boolean }>('r-flood').active).toBe(false);
-    run.at(51, 48).equip('sickle').walk(51, 45);
-    for (let swing = 0; swing < 3; swing++) { run.tick(state.actionCooldownUntilTick - state.tick + 1); expect(performTempleInteraction(state).ok).toBe(true); }
-    expect(run.part<{ phase: string }>('r-bramble-1b').phase).toBe('gone');
-    run.walk(51, 40);
-    for (let swing = 0; swing < 3; swing++) { run.tick(state.actionCooldownUntilTick - state.tick + 1); expect(performTempleInteraction(state).ok).toBe(true); }
-    run.walk(51, 34);
-    expect(run.reachable(51, 53, 46, 27)).toBe(true);
-    run.at(46, 27); run.cast(46, 25);
-    expect(run.part<{ lit: boolean }>('r-brazier').lit).toBe(true);
-    // The thick bramble cannot be cut.
-    run.at(49, 24);
-    expect(nearbyTempleInteraction(state)?.label).toContain('too thick');
-
-    // ── Central Shaft ── walk it for real: the seal opened, masks carry you through the fog.
-    run.tick(2);
-    expect(run.part<{ open: boolean }>('shaft-door').open).toBe(true);
-    state.player.hp = state.player.maxHp;
-    run.at(80, 85).walk(80, 57);
-    expect(state.pendingRespawn).toBeNull();
-    run.at(76, 57); run.interact();
-    expect(state.elementalTemples.temples.earth.lastShrine).toBe('shrine-warden');
-
-    // ── The Stone Warden ── dodge each charge, shoot a seam while it is stuck in the wall.
-    const masksBeforeWarden = state.inventory['cloth-mask'];
-    run.at(80, 48);
-    const boss = () => state.templeInstance!.boss!;
-    const clampX = (x: number) => Math.min(96, Math.max(64, Math.round(x)));
-    const clampY = (y: number) => Math.min(50, Math.max(28, Math.round(y)));
-    for (let index = 0; index < 60 * 180 && boss().phase !== 'defeated'; index++) {
-      const warden = boss();
-      const wx = warden.x / TILE_SIZE, wy = warden.y / TILE_SIZE;
-      if (warden.phase === 'windup' && state.tick === warden.phaseUntilTick - WARDEN.lockTicks) {
-        // The lock is the tell: sidestep out of the charge lane.
-        const perpendicular = { x: -warden.dirY / 1000, y: warden.dirX / 1000 };
-        const px0 = state.player.x / TILE_SIZE, py0 = state.player.y / TILE_SIZE;
-        const sign = clampX(px0 + perpendicular.x * 4) === Math.round(px0 + perpendicular.x * 4) && clampY(py0 + perpendicular.y * 4) === Math.round(py0 + perpendicular.y * 4) ? 1 : -1;
-        run.at(clampX(px0 + sign * perpendicular.x * 4), clampY(py0 + sign * perpendicular.y * 4));
-      }
-      if (warden.phase === 'stunned' && !warden.seamHitThisStun) {
-        // Behind it, where the seams are, and shoot.
-        run.at(clampX(wx - warden.dirX / 1000 * 4), clampY(wy - warden.dirY / 1000 * 4));
-        state.equippedToolId = 'bow';
-        if (playerArrows(state).length === 0) fireDirectionalArrow(state, { x: warden.x - state.player.x, y: warden.y - state.player.y });
-      }
-      if ((warden.phase === 'stunned' || warden.phase === 'recover') && warden.seamHitThisStun) {
-        // Back off before it wakes.
-        run.at(clampX(wx - warden.dirX / 1000 * 12), clampY(wy - warden.dirY / 1000 * 12));
-      }
-      // Pebble-mites that come close get a Lightning bolt.
-      const mite = state.wildCreatures.find(creature => creature.hp > 0 && Math.hypot(creature.x - state.player.x, creature.y - state.player.y) < TILE_SIZE * 2.8);
-      if (mite && state.tick >= state.actionCooldownUntilTick && state.player.mana >= 2) castSelectedMagic(state, { x: mite.x - state.player.x, y: mite.y - state.player.y });
-      run.tick();
+    const progress = structuredClone(state.elementalTemples);
+    for (const [x,y,word] of [[57,79,'soup'],[65,79,'lamps'],[97,88,'child']] as const) {
+      expect(run.reachable(80,94,x,y)).toBe(true);
+      run.at(x,y);
+      expect(run.interact()).toContain(word);
+      expect(templeTileBlocked(state,x,y-2) || templeLayoutTerrain(EARTH_TEMPLE_LAYOUT,x,y-2)==='rock-wall').toBe(true);
     }
+    expect(state.elementalTemples).toEqual(progress);
+    expect(state.inventory['cloth-mask']).toBe(6);
+    expect(state.inventory.arrow).toBe(20);
+    state.templeInstance!.parts['lift-bridge'] = {kind:'bridge',lowered:true};
+    expect(run.interact()).toContain('Light runs');
+  });
+
+  it('keeps homes safe, and remembers the road sentinel after breaking its seal with Bolt',()=>{
+    const state=adventurer(), run=atEarthDoor(state);
+    run.interact();
+    run.at(73,97);
+    expect(run.interact()).toContain('Orra');
+    run.at(62,95).tick(2);
+    expect(templeGuidance(state)?.title).toBe('Road Sentinel');
+    run.at(57,82).tick(200);
+    expect(state.templeInstance!.keeper).toBeUndefined();
+    expect(state.player.hp).toBe(state.player.maxHp);
+    run.at(62,95).tick(1);
+    run.at(59,96).tick(136);
+    expect(state.templeInstance!.keeper?.phase).toBe('exposed');
+    selectMagic(state,'lightning');
+    run.cast(60,94);
+    expect(state.elementalTemples.temples.earth.solvedChambers).toContain('watch');
+    run.tick(220);
+    expect(state.templeInstance!.keeper).toBeUndefined();
+  });
+
+  it('locks the flame, saves an incoming strike and punishes standing still only once',()=>{
+    const state=adventurer(), run=atEarthDoor(state);
+    run.interact();
+    run.at(42,91).tick(15);
+    expect(nearbyTempleInteraction(state)).toBeNull();
+    const next=migrateToCurrent(portable(state)).save.state;
+    expect(next.templeInstance!.keeper).toEqual(state.templeInstance!.keeper);
+    const restored=new Run(next);
+    const hp=next.player.hp;
+    restored.tick(110);
+    expect(next.player.hp).toBeLessThan(hp);
+    expect(next.templeInstance!.keeper?.phase).toBe('landed');
+    expect(nearbyTempleInteraction(next)).toBeNull();
+    const after=next.player.hp;
+    restored.tick(45);
+    expect(next.player.hp).toBeGreaterThanOrEqual(after);
+    restored.at(55,91).tick(1);
+    expect(next.templeInstance!.keeper).toBeUndefined();
+    unlockMagic(next,'fireball');
+    restored.at(42,91).tick(150);
+    expect(next.templeInstance!.keeper).toBeUndefined();
+    expect(nearbyTempleInteraction(next)?.partId).toBe('flame');
+  });
+
+  it('permits one arrow per exposure and saves a defeated Foreman before Fireball is taken',()=>{
+    const state=adventurer(), run=atEarthDoor(state);
+    run.interact();
+    run.at(46,95).tick(1);
+    run.at(44,93).tick(120);
+    run.shoot(44,91);
+    run.shoot(44,91);
+    expect(state.templeInstance!.keeper?.broken).toBe(1);
+    expect(state.templeInstance!.keeper?.phase).toBe('recovering');
+    run.tick(state.templeInstance!.keeper!.until-state.tick);
+    run.at(46,93).tick(105);
+    run.interact();
+    run.tick(85);
+    run.at(43,90).tick(90);
+    run.interact();
+    const saved=migrateToCurrent(portable(state)).save.state;
+    expect(saved.elementalTemples.temples.earth.solvedChambers).toContain('foreman');
+    expect(saved.elementalTemples.temples.earth.bossDefeated).toBe(false);
+    expect(saved.elementalTemples.temples.earth.rewardClaimed).toBe(false);
+    expect(saved.unlockedMagic).not.toContain('fireball');
+    const back=new Run(saved);
+    back.at(80,100).interact();
+    atEarthDoor(saved).interact();
+    back.at(42,91).tick(180);
+    expect(saved.templeInstance!.keeper).toBeUndefined();
+    expect(back.interact()).toContain('Fireball');
+  });
+
+  it('restores the lift and completes the kingdom solo without tools or consumables', () => {
+    const state = adventurer();
+    state.inventory.arrow = state.inventory['cloth-mask'] = 0;
+    state.tools = [];
+    const run = atEarthDoor(state);
+    run.interact();
+    const spawn = EARTH_TEMPLE_LAYOUT.spawn;
+    const mpBefore = state.player.maxMana;
+    expect(run.reachable(spawn.x, spawn.y, 41, 91)).toBe(false);
+    expect(run.reachable(spawn.x, spawn.y, 80, 77)).toBe(false);
+    run.walk(72, 96).walk(55, 96).walk(55, 91).tick(3);
+    expect(run.part<{ lowered: boolean }>('fs-bridge').lowered).toBe(true);
+    run.walk(48, 91).tick(2);
+    expect(templeGuidance(state)?.title).toBe('The Last Foreman');
+    for (let seal=0;seal<3;seal++) {
+      const fight=state.templeInstance!.keeper!;
+      expect(fight.broken).toBe(seal);
+      expect(fight.phase).toBe('raising');
+      run.walk(46, seal===1 ? 93 : 89);
+      run.tick(fight.until-state.tick);
+      expect(fight.phase).toBe('exposed');
+      expect(run.interact()).toContain(seal===2?'kneels':'Seal broken');
+      if(seal<2) run.tick(85);
+    }
+    run.walk(43,91);
+    expect(run.interact()).toContain('Fireball');
+    expect(selectedMagic(state)).toBe('fireball');
+    expect(state.player.maxMana).toBe(mpBefore);
+    expect(state.elementalTemples.temples.earth.rewardClaimed).toBe(false);
+    expect(migrateToCurrent(portable(state)).save.state).toEqual(state);
+    run.walk(55, 91).walk(55, 96).walk(72, 96).walk(80, 96).walk(80, 86);
+    run.cast(80, 84);
+    run.tick(210);
+    expect(run.reachable(80, 88, 80, 77)).toBe(true);
+    run.walk(80, 79);
+    expect(run.interact()).toContain('descends');
+    expect(state.elementalTemples.temples.earth.lastShrine).toBe('shrine-warden');
+    expect(run.interact()).toContain('rises');
+    run.interact();
+    expect(run.reachable(80, 57, 80, 17)).toBe(false);
+    const boss = () => {
+      const w = state.templeInstance!.boss;
+      if (!isStoneWarden(w)) throw new Error('Expected Stone Warden');
+      return w;
+    };
+    const until = (phase:string) => {
+      for(let n=0;n<600 && boss().phase!==phase;n++) run.tick();
+      expect(boss().phase).toBe(phase);
+    };
+    const dodge = () => {
+      until('windup');
+      run.tick(boss().phaseUntilTick-state.tick-WARDEN.lockTicks);
+      run.walk(84,Math.floor(state.player.y/TILE_SIZE));
+      until('stunned');
+    };
+    selectMagic(state,'fireball');
+    run.walk(80,48);
+    expect(templeTileBlocked(state,80,42)).toBe(true);
+    dodge();
+    expect(templeTileBlocked(state,80,42)).toBe(false);
+    run.walk(84,44).walk(80,44);
+    expect(templeAimAssist(state,{x:0,y:-1},'fireball',48)).not.toBeNull();
+    run.cast(80,42);
+    expect(boss().seamsBroken).toBe(1);
+    expect(state.player.mana).toBe(state.player.maxMana);
+    expect(migrateToCurrent(portable(state)).save.state).toEqual(state);
+    run.walk(80,34);
+    dodge();
+    run.walk(80,33);
+    run.cast(80,31);
+    expect(boss().seamsBroken).toBe(2);
+    expect(templeTileBlocked(state,71,36)).toBe(false);
+    until('idle');
+    expect(templeGuidance(state)?.goal).toContain('Falling stone');
+    const hp=state.player.hp;
+    run.walk(84,33);
+    run.tick(WARDEN.rockWarning);
+    expect(state.player.hp).toBe(hp);
+    run.walk(80,35);
+    dodge();
+    const wx=Math.floor(boss().x/TILE_SIZE), wy=Math.floor(boss().y/TILE_SIZE);
+    run.at(wx,wy-2);
+    run.cast(wx,wy);
     expect(state.pendingRespawn).toBeNull();
     expect(boss().phase).toBe('defeated');
     expect(state.elementalTemples.temples.earth.bossDefeated).toBe(true);
     run.tick(2);
     expect(run.part<{ open: boolean }>('sanctum-door').open).toBe(true);
 
-    // ── Sanctum ── take Fireball.
     expect(run.reachable(80, 50, 80, 17)).toBe(true);
-    const mpBefore = state.player.maxMana;
-    run.at(80, 17); expect(run.interact()).toContain('Fireball');
-    expect(isMagicUnlocked(state, 'fireball')).toBe(true);
+    run.at(80, 17); expect(run.interact()).toContain('Elemental Heart');
     expect(state.player.maxMana).toBe(mpBefore + 10);
     expect(state.elementalTemples.temples.earth.rewardClaimed).toBe(true);
-    expect(state.elementalTemples.lyraStep).toBe(0);
-
-    // ── The way out ── burn the thick bramble with the new spell.
-    expect(run.reachable(80, 17, 49, 19)).toBe(true);
-    expect(templeTileBlocked(state, 49, 21)).toBe(true);
-    selectMagic(state, 'fireball');
-    run.at(49, 19); run.cast(49, 23);
-    run.tick(200);
-    expect(['r-thick-1', 'r-thick-2', 'r-thick-3', 'r-thick-4', 'r-thick-5', 'r-thick-6']
-      .every(id => run.part<{ phase: string }>(id).phase === 'gone')).toBe(true);
-    expect(templeTileBlocked(state, 49, 21)).toBe(false);
-    // Walk the shortcut home through the Roots wing (past the bramble fog again).
-    run.walk(71, 85);
-    // The shortcut door opens from the hub side only.
-    expect(templeTileBlocked(state, 87, 100)).toBe(true);
-    run.at(87, 102); expect(performTempleInteraction(state).message).toBe('It is barred from the other side.');
-    run.at(87, 98); run.interact();
-    expect(templeTileBlocked(state, 87, 100)).toBe(false);
-    expect(run.reachable(87, 120, 80, 145)).toBe(true);
-    expect(state.elementalTemples.temples.earth.solvedChambers).toEqual(expect.arrayContaining(
-      ['far-sight-chasm', 'far-sight-timed', 'far-sight-weight', 'held-breath', 'roots', 'shaft', 'warden', 'exit']));
-    run.walk(87, 141).walk(80, 145);
-    const masksUsed = MASKS - state.inventory['cloth-mask'], arrowsUsed = ARROWS - state.inventory.arrow;
-    console.log(`EARTH RUN: ${masksUsed} masks (${MASKS - masksAfterHall} in the Entry Hall, ${masksBeforeWarden - state.inventory['cloth-mask']} from the Warden on), ${arrowsUsed} arrows`);
-    expect(masksUsed).toBeLessThanOrEqual(10);
+    run.walk(84, 16);
     run.interact();
     expect(state.currentArea.key).toBe('3,3');
-    expect(state.templeInstance).toBeNull();
-
-    // Re-entering: solved chambers stay solved, the boss stays down.
     run.at(80, templeDefinition('earth').door.tileY-1); run.interact();
-    expect(run.part<{ open: boolean }>('shaft-door').open).toBe(true);
+    expect(run.part<{ lowered: boolean }>('lift-bridge').lowered).toBe(true);
     expect(state.templeInstance!.boss).toBeNull();
-    expect(run.reachable(spawn.x, spawn.y, 80, 17)).toBe(true);
+    expect(run.reachable(spawn.x, spawn.y, 80, 77)).toBe(true);
+    expect(state.player.maxMana).toBe(mpBefore + 10);
   });
 });

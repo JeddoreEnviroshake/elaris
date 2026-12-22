@@ -90,11 +90,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     interactionRadiusTiles: 2,
     idleBehavior: 'hammering',
     dialogueId: 'mara-forge',
-    barks: {
-      arrival: ['Mind the sparks. The forge has a temper today.'],
-      nearby: ['Set it on the anvil and I’ll tell you what’s wrong with it.'],
-      afterService: ['Test the balance before you trust it in the field.'],
-    },
+    barks: { arrival: ['Wooden and stone tools on the rack. Iron work is Dorran’s, in Cinderpost.'], nearby: ['Set it on the anvil and I’ll tell you what’s wrong with it.'], afterService: ['Bring it back when it breaks. I mend tools for coin.'] },
   },
   {
     id: 'orin-stockkeeper',
@@ -110,7 +106,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     interactionRadiusTiles: 2,
     idleBehavior: 'checking-ledger',
     dialogueId: 'orin-stockhouse',
-    barks: { arrival: ['Easy now. The animals notice every new footstep.'], nearby: ['Slow hands. The Tuftles spook easily.'], afterService: ['Give your new charge time to settle.'] },
+    barks: { arrival: ['Tamed a new species? I can order you a trained copy.'], nearby: ['Idle creatures can go out on expeditions. Ask me.'], afterService: ['Expeditions keep gathering while you’re away.'] },
   },
   {
     id: 'tavi-trader',
@@ -126,7 +122,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     interactionRadiusTiles: 2,
     idleBehavior: 'arranging-stock',
     dialogueId: 'tavi-market',
-    barks: { arrival: ['Fresh stock? I can usually make room.'], nearby: ['Neat bundles fetch neater prices.'], afterService: ['Pleasure doing business.'] },
+    barks: { arrival: ['Selling? I buy resources, salvage and fish.'], nearby: ['Cloth masks are on the left, for the Whiteout.'], afterService: ['Need it back? I sell wood, stone, fiber and ore at twice what I pay.'] },
   },
   {
     id: 'elowen-caretaker',
@@ -142,7 +138,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     interactionRadiusTiles: 2,
     idleBehavior: 'quiet-reflection',
     dialogueId: 'elowen-sanctuary',
-    barks: { arrival: ['Come in. It’s quiet in here.'], nearby: ['Sit down if you need to.'], afterService: ['Take care out there.'] },
+    barks: { arrival: ['Stamina potions and the Safeguard Charm, on the shelf.'], nearby: ['Sit down if you need to. The bench is free.'], afterService: ['Come back when you’re low on potions.'] },
   },
   {
     id: 'garrick-armourer',
@@ -158,7 +154,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     interactionRadiusTiles: 2,
     idleBehavior: 'armour-drill',
     dialogueId: 'garrick-armoury',
-    barks: { arrival: ['Watch the racks. Every edge is where I left it.'], nearby: ['Balance first. Speed follows.'], afterService: ['Keep your feet under you and your guard honest.'] },
+    barks: { arrival: ['Basic armour and health potions. Have a look.'], nearby: ['Finer armour and packs are up at Ironwatch, with Brannoc and Sefa.'], afterService: ['Keep a health potion on your hotbar.'] },
   },
   {
     id: 'lyra-apprentice', name: 'Lyra', title: 'The Arcane Apprentice',
@@ -169,7 +165,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open from your first visit.',
     appearance: { portraitInitials: 'L', primaryColor: '#536786', accentColor: '#b8a0ed', description: 'A young shopkeeper in blue robes, with ink-stained cuffs and a silver crystal brooch.' },
     interactionRadiusTiles: 2, idleBehavior: 'arcane-study', dialogueId: 'lyra-magic-shop',
-    barks: { arrival: ['A little glimpse of your future?'], nearby: ['Selene sends her notes from Sylvaren.',
+    barks: { arrival: ['Mana potions on the shelf. The staff’s in the case.'], nearby: ['Selene sends her notes from Sylvaren.',
       'Put Chain and Storm in one Bolt. Together they do more than either does alone.',
       'Selene wrote that a Flame Nova with Frost and Linger freezes harder than it should.'], afterService: ['Practise that one before you need it.'] },
   },
@@ -187,7 +183,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     interactionRadiusTiles: 2,
     idleBehavior: 'arcane-study',
     dialogueId: 'selene-arcanum',
-    barks: { arrival: ['Don’t touch the blue flame. It bites.'], nearby: ['Aim first, then cast.'], afterService: ['Let the pattern settle before you cast again.'] },
+    barks: { arrival: ['Step into the rune circle when you want a lesson.'], nearby: ['Aim first, then cast.'], afterService: ['That’s one skill point, yours now.'] },
   },
   {
     id: 'bram-innkeeper',
@@ -203,7 +199,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     interactionRadiusTiles: 2,
     idleBehavior: 'serving-patrons',
     dialogueId: 'bram-tavern',
-    barks: { arrival: ['Door is open and the kettle is on.'], nearby: ['Pull up a chair. Standing stories are always too short.'], afterService: ['Come back and tell me how it went.'] },
+    barks: { arrival: ['Commissions are on the board. First cup’s free.'], nearby: ['I buy fish, if you’ve been out with a rod.'], afterService: ['The board turns over each time the field sites refill.'] },
   },
   {
     id: 'kael-arena-master',
@@ -219,7 +215,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     interactionRadiusTiles: 2,
     idleBehavior: 'coaching',
     dialogueId: 'kael-arena',
-    barks: { arrival: ['If you crossed the line, you came to work.'], nearby: ['Again. Cleaner this time.',
+    barks: { arrival: ['The first trial you win each day pays an Elarium.'], nearby: ['Again. Cleaner this time.',
       'I saw a fighter drop a Meteor with Stun and Earth in it. Nobody got up for a while.',
       'Fork and Rapid in the same Bolt. Try it on a practice dummy before you try it on me.'], afterService: ['Same time tomorrow.'] },
   },
@@ -233,7 +229,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — fixed coin prices; nothing fails randomly.',
     appearance: { portraitInitials: 'D', primaryColor: '#5b3a2e', accentColor: '#f09a4a', description: 'A grey-bearded forgemaster in a scorched leather apron, sleeves rolled past the burns.' },
     interactionRadiusTiles: 2, idleBehavior: 'hammering', dialogueId: 'dorran-forgeworks',
-    barks: { arrival: ['Shut the door. The furnace hates a draught.'], nearby: ['Don’t touch anything that’s glowing.'], afterService: ['That edge will outlast the handle.'] },
+    barks: { arrival: ['Iron tools, repairs, and Power, Speed and Durability ranks.'], nearby: ['Don’t touch anything that’s glowing.'], afterService: ['Bring it back for the next rank when you have the coin.'] },
   },
   {
     id: 'hesta-drillmaster', name: 'Hesta', title: 'The Drillmaster',
@@ -244,7 +240,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — each lesson grants one skill point immediately.',
     appearance: { portraitInitials: 'H', primaryColor: '#7a4b3a', accentColor: '#e8c07a', description: 'A broad drillmaster with a braided queue and a pair of weighted dice on a cord.' },
     interactionRadiusTiles: 2, idleBehavior: 'armour-drill', dialogueId: 'hesta-proving-hall',
-    barks: { arrival: ['Feet apart. Breathe out on the strike.'], nearby: ['Roll again. The dice don’t care.'], afterService: ['Again tomorrow. Muscles remember.'] },
+    barks: { arrival: ['Feet apart. Breathe out on the strike.'], nearby: ['One lesson, one Melee Damage point. Flat fee.'], afterService: ['That point’s yours. Go hit a raider and feel the difference.'] },
   },
   // Ironwatch, the armoury district.
   {
@@ -256,7 +252,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — fixed coin prices.',
     appearance: { portraitInitials: 'B', primaryColor: '#46555a', accentColor: '#c9d6d4', description: 'A tall armourer in riveted plate, measuring tape looped over one pauldron.' },
     interactionRadiusTiles: 2, idleBehavior: 'armour-drill', dialogueId: 'brannoc-armour-hall',
-    barks: { arrival: ['Stand still. I am measuring your shoulders.'], nearby: ['A strap too loose is a wound waiting.'], afterService: ['Wear it in before you trust it.'] },
+    barks: { arrival: ['Worn armour? I reinforce it. Bring it in.'], nearby: ['Greater Health Potions are behind the counter.'], afterService: ['Bring it back for another reinforcement when you have the coin.'] },
   },
   {
     id: 'sefa-quartermaster', name: 'Sefa', title: 'The Quartermaster',
@@ -267,7 +263,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — fixed coin prices.',
     appearance: { portraitInitials: 'S', primaryColor: '#5d6b3f', accentColor: '#e2d39a', description: 'A brisk quartermaster in a field coat, a ledger and a stub of chalk always in hand.' },
     interactionRadiusTiles: 2, idleBehavior: 'checking-ledger', dialogueId: 'sefa-quartermaster',
-    barks: { arrival: ['Name and load, please.'], nearby: ['Pack it heavy, walk it light.'], afterService: ['Signed and counted. Off you go.'] },
+    barks: { arrival: ['Reinforced Packs fitted here. Health and Weight drills too.'], nearby: ['Each pack rank lets you carry more.'], afterService: ['Signed and counted. Off you go.'] },
   },
   // Districts SP6 (shared-elaris-plan.md, Phase 6). Names are placeholders.
   {
@@ -279,7 +275,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — fixed coin prices.',
     appearance: { portraitInitials: 'M', primaryColor: '#5f7a8c', accentColor: '#e9e2c4', description: 'A soft-spoken infirmarian in grey linen, a sprig of bitterleaf pinned at the collar.' },
     interactionRadiusTiles: 2, idleBehavior: 'quiet-reflection', dialogueId: 'maelis-infirmary',
-    barks: { arrival: ['Mind the cots. Someone is sleeping.'], nearby: ['Drink slowly. It works faster that way.'], afterService: ['Come back before you need to.'] },
+    barks: { arrival: ['Mind the cots. Someone is sleeping.'], nearby: ['A Beacon Blessing keeps your death cache waiting twice as long.'], afterService: ['Stock up on stamina potions before a long trip out.'] },
   },
   {
     id: 'ondine-contemplative', name: 'Ondine', title: 'The Contemplative',
@@ -290,7 +286,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — fixed coin price.',
     appearance: { portraitInitials: 'O', primaryColor: '#4f6b5a', accentColor: '#cfe3d2', description: 'A barefoot contemplative in a moss-green robe, counting breaths on a string of river stones.' },
     interactionRadiusTiles: 2, idleBehavior: 'quiet-reflection', dialogueId: 'ondine-cloister',
-    barks: { arrival: ['Leave your hurry at the door.'], nearby: ['Slower. The stones are not going anywhere.'], afterService: ['Keep the count tonight.'] },
+    barks: { arrival: ['One Rest fills your health, stamina and mana.'], nearby: ['Lie down when you’re ready. In for four, out for six.'], afterService: ['You’re full again. Go while it lasts.'] },
   },
   {
     id: 'ithren-alchemist', name: 'Ithren', title: 'The Alchemist',
@@ -301,7 +297,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — fixed coin prices.',
     appearance: { portraitInitials: 'I', primaryColor: '#3f4f86', accentColor: '#9fd3ff', description: 'A lean elven alchemist with stained fingertips and a monocle of polished moonstone.' },
     interactionRadiusTiles: 2, idleBehavior: 'arcane-study', dialogueId: 'ithren-apothecary',
-    barks: { arrival: ['Do not touch the blue one. Or the other blue one.'], nearby: ['Mana is patient. Distilling it is not.'], afterService: ['Shake before drinking. Gently.'] },
+    barks: { arrival: ['Greater Mana Potions are the blue ones. Not the other blue ones.'], nearby: ['I distil them from moonbark sap and well water.'], afterService: ['Shake before drinking. Gently.'] },
   },
   {
     id: 'vaela-lector', name: 'Vaela', title: 'The Lector',
@@ -312,9 +308,9 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — each lesson grants one skill point immediately.',
     appearance: { portraitInitials: 'V', primaryColor: '#5a3f7a', accentColor: '#e0c8ff', description: 'A tall lector in a violet mantle, reading two books at once on a floating lectern.' },
     interactionRadiusTiles: 2, idleBehavior: 'arcane-study', dialogueId: 'vaela-lyceum',
-    barks: { arrival: ['Sit. The lesson started before you arrived.'], nearby: ['Hold it longer this time.',
+    barks: { arrival: ['Mana lessons. One point each, flat fee.'], nearby: ['Hold it longer this time.',
       'Bury a Flame Nova with Mine and give it Linger. The lyceum lost a courtyard to that one.',
-      'A Fireball with Ricochet and Water bounces once more than the sums allow. We checked twice.'], afterService: ['Rest your mind before you test it.'] },
+      'A Fireball with Ricochet and Water bounces once more than the sums allow. We checked twice.'], afterService: ['Your mana pool’s bigger now. Try a costlier spell.'] },
   },
   {
     id: 'corvin-champion', name: 'Corvin', title: 'The Champion',
@@ -325,7 +321,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — each lesson grants one skill point immediately.',
     appearance: { portraitInitials: 'C', primaryColor: '#7a3e2e', accentColor: '#ffcc8a', description: 'A retired arena champion with a laurel scar on one cheek, timing laps on a sand glass.' },
     interactionRadiusTiles: 2, idleBehavior: 'coaching', dialogueId: 'corvin-training-yard',
-    barks: { arrival: ['Run it again. Faster.'], nearby: ['Breath first, legs second.'], afterService: ['Tomorrow you will thank me.'] },
+    barks: { arrival: ['Run it again. Faster.'], nearby: ['Stamina or Movement Speed. One point per lesson.'], afterService: ['You’ll feel that on your next sprint.'] },
   },
   {
     id: 'isolde-fencer', name: 'Isolde', title: 'The Fencing Master',
@@ -336,7 +332,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — fixed coin prices.',
     appearance: { portraitInitials: 'I', primaryColor: '#3e4f5a', accentColor: '#f2d7a0', description: 'A narrow fencing master in a quilted doublet, a capped foil tucked under one arm.' },
     interactionRadiusTiles: 2, idleBehavior: 'armour-drill', dialogueId: 'isolde-fencing-hall',
-    barks: { arrival: ['En garde. Lightly.'], nearby: ['Wrist, not shoulder.'], afterService: ['Practise the step in your sleep.'] },
+    barks: { arrival: ['Bring me your bow. Each Draw rank adds damage to every arrow.'], nearby: ['Wrist, not shoulder.'], afterService: ['Try the new draw on a target before a real fight.'] },
   },
   {
     id: 'wren-guildmistress', name: 'Wren', title: 'The Guildmistress',
@@ -347,7 +343,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — report here or at Bram’s.',
     appearance: { portraitInitials: 'W', primaryColor: '#6a5030', accentColor: '#f0d48a', description: 'A wiry guildmistress with ink to the wrist, a stack of sealed contracts under one arm.' },
     interactionRadiusTiles: 2, idleBehavior: 'checking-ledger', dialogueId: 'wren-guild-hall',
-    barks: { arrival: ['Sign or step aside.'], nearby: ['Three at a time. No more.'], afterService: ['Report back before the board turns.'] },
+    barks: { arrival: ['Guild board. Hold up to three commissions at once.'], nearby: ['Three at a time. No more.'], afterService: ['Report here or at Bram’s before the field sites refill.'] },
   },
   {
     id: 'pell-cartographer', name: 'Pell', title: 'The Cartographer',
@@ -358,7 +354,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — fixed coin prices.',
     appearance: { portraitInitials: 'P', primaryColor: '#4e5a3a', accentColor: '#e6d9a8', description: 'A stooped cartographer with three pencils behind one ear and a compass on a long chain.' },
     interactionRadiusTiles: 2, idleBehavior: 'checking-ledger', dialogueId: 'pell-map-room',
-    barks: { arrival: ['Mind the ink.'], nearby: ['North is up. Usually.'], afterService: ['Bring me back a correction.'] },
+    barks: { arrival: ['A few coins and I’ll mark the nearest unopened cache.'], nearby: ['My charts cost less than Bram’s rumours.'], afterService: ['It’s on your map now. Go before anyone else opens it.'] },
   },
   {
     id: 'juno-outfitter', name: 'Juno', title: 'The Outfitter',
@@ -369,7 +365,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — fixed coin prices.',
     appearance: { portraitInitials: 'J', primaryColor: '#7a4f6a', accentColor: '#ffd0e0', description: 'A cheerful outfitter in a many-pocketed coat, a coiled fishing line looped over one shoulder.' },
     interactionRadiusTiles: 2, idleBehavior: 'arranging-stock', dialogueId: 'juno-outfitters',
-    barks: { arrival: ['Everything is on the wall. Ask for the rest.'], nearby: ['You will want a spare. Trust me.'], afterService: ['Mind the hooks on the way out.'] },
+    barks: { arrival: ['Willow Rods and road supplies, all on the wall.'], nearby: ['Take a spare rod. You’ll want one.'], afterService: ['Mind the hooks on the way out.'] },
   },
   {
     id: 'marek-caravan-master', name: 'Marek', title: 'The Caravan Master',
@@ -380,7 +376,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — fixed coin prices.',
     appearance: { portraitInitials: 'M', primaryColor: '#6a5a3a', accentColor: '#e6c27a', description: 'A heavy-set caravan master with a weathered hat and a ledger chained to his belt.' },
     interactionRadiusTiles: 2, idleBehavior: 'checking-ledger', dialogueId: 'marek-caravanserai',
-    barks: { arrival: ['Wagons leave at dawn. Sell before then.'], nearby: ['Weight is money. Light is profit.'], afterService: ['Safe roads.'] },
+    barks: { arrival: ['I buy whatever the wagons can carry, at market prices.'], nearby: ['Selling here frees bag weight for the walk home.'], afterService: ['Paid in full. Bring more any time.'] },
   },
   {
     id: 'hollis-drover', name: 'Hollis', title: 'The Drover',
@@ -391,7 +387,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — fixed coin prices.',
     appearance: { portraitInitials: 'H', primaryColor: '#5a6a3a', accentColor: '#e6dc9a', description: 'A sun-browned drover in a long oilcloth coat, a coil of halter rope over one shoulder.' },
     interactionRadiusTiles: 2, idleBehavior: 'arranging-stock', dialogueId: 'hollis-stockyards',
-    barks: { arrival: ['Easy. They spook at fast hands.'], nearby: ['A full saddlebag is a happy beast.'], afterService: ['Walk them home slow.'] },
+    barks: { arrival: ['Saddlebags fitted here. Each rank brings expeditions home heavier.'], nearby: ['Orin sends the expeditions out. I make the bags.'], afterService: ['Your next expedition comes home with more.'] },
   },
   {
     id: 'tamsin-trapper', name: 'Tamsin', title: 'The Trapper',
@@ -402,7 +398,7 @@ export const NPC_DEFINITIONS: readonly NpcDefinition[] = [
     availability: 'Open now — fixed coin prices.',
     appearance: { portraitInitials: 'T', primaryColor: '#6a4a2e', accentColor: '#f0c890', description: 'A quiet trapper with burr-covered sleeves and a bundle of snares over each shoulder.' },
     interactionRadiusTiles: 2, idleBehavior: 'arranging-stock', dialogueId: 'tamsin-feed-barn',
-    barks: { arrival: ['Close the door. The cats get in.'], nearby: ['Throw low. They always jump.'], afterService: ['Good hunting.'] },
+    barks: { arrival: ['Close the door. The cats get in.'], nearby: ['Reinforced Snares raise your tame chance.'], afterService: ['Good hunting.'] },
   },
 ] as const;
 

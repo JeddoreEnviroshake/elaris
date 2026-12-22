@@ -9,10 +9,12 @@ import type { GameState } from './state';
  * before a real fight. Two kinds, both derived, never stored:
  *
  * - the training posts in an arena that stands (Elaris before the fall, the
- *   Hollowmarch Arena), so a town visit can always test a combination;
+ *   Hollowmarch Arena) and the armoury's dummy, so a town visit can always
+ *   test a combination;
  * - a Practice Dummy the player builds at home, like any other facility.
  *
- * A dummy takes every spell, arrow and status and shows the numbers, but it
+ * A dummy takes every spell, arrow, status and melee swing (fists or any tool:
+ * see dummyStrike.ts) and shows the numbers, but it
  * never falls, never moves, never fights back, and never counts toward a
  * spell's XP, a quest or a bounty — practice teaches, it does not pay.
  */
@@ -23,7 +25,7 @@ export const PRACTICE_DUMMY_RADIUS_PX = Math.round(TILE_SIZE * 0.3);
 export const PRACTICE_DUMMY_TOP_TILES = 1.9;
 
 export interface PracticeDummy {
-  /** `building:<id>` for a built one; `arena:<area>:<post>` for an arena post. */
+  /** `building:<id>` for a built one; `<town building>:<area>:<prop>` for an arena post or the armoury dummy. */
   readonly id: string;
   readonly x: number;
   readonly y: number;
@@ -39,11 +41,11 @@ export function practiceDummies(state: GameState): PracticeDummy[] {
   }
   const area = state.currentArea.key;
   for (const site of townBuildingsInArea(area)) {
-    if (site.id !== 'arena') continue;
-    // The same room the renderer draws: a ruined arena has no posts.
+    // The same room the renderer draws: a ruined arena has no posts. The
+    // arena's training posts and the armoury's dummy both take hits.
     for (const prop of npcTownInterior(state, site)?.props ?? []) {
-      if (prop.prefab !== 'training-post') continue;
-      dummies.push({ id: `arena:${area}:${prop.id}`,
+      if (prop.prefab !== 'training-post' && prop.prefab !== 'practice-dummy') continue;
+      dummies.push({ id: `${site.id}:${area}:${prop.id}`,
         x: Math.round((site.footprint.tileX + prop.x) * TILE_SIZE), y: Math.round((site.footprint.tileY + prop.y) * TILE_SIZE) });
     }
   }

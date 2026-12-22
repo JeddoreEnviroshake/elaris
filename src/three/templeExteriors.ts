@@ -4,6 +4,9 @@ import { Sculpt, type Point } from './characterSculpt';
 import { styledWaterMaterial } from './quaterniusArt';
 import { WATER_CAUSEWAY, WATER_ISLAND } from '../content/temples';
 import { softenTempleHaze } from './templeHaze';
+import { carveEarthGate, weatherEarthGate } from './earthTempleFacade';
+import { buildFireGate, finishFireGate } from './forgeArchitecture';
+import type { GameState } from '../simulation/state';
 import { EARTH_EXTERIOR, EARTH_EXTERIOR_CLIFFS } from '../content/earthTempleExterior';
 
 export type TempleElement = 'earth' | 'fire' | 'water' | 'air';
@@ -54,6 +57,7 @@ export class TempleExterior {
   private readonly inlays = new Sculpt('compact');
   private readonly fog: THREE.Mesh;
   private readonly seal = new THREE.Group();
+  private fireState = -1;
   constructor(readonly element: TempleElement) {
     this.root.name = `temple.exterior.${element}`;
     this.root.position.set(80,0,80);
@@ -65,13 +69,24 @@ export class TempleExterior {
     if (element === 'air') this.air(craft);
     this.portal(craft);
     const meshes = craft.finish(this.root, `temple.${element}`);
+    if (element === 'earth') weatherEarthGate(meshes[0]!);
+    if (element === 'fire') finishFireGate(this.root);
     const inlay=this.inlays.finish(this.root,'temple.elemental-inlays',.8,TEMPLE_COLORS[element]);
     inlay.castShadow=false;
+    if (element === 'earth' || element === 'fire') {
+      const crystal = inlay.material as THREE.MeshStandardMaterial;
+      crystal.emissive.setHex(0xffffff);
+      crystal.emissiveIntensity = element === 'earth' ? .83 : 1.6;
+      crystal.onBeforeCompile = shader => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
+          'totalEmissiveRadiance *= vColor.rgb;');
+      };
+    }
     // Large shells should not consume the sun's shadow atlas.
     for (const mesh of meshes) mesh.castShadow = false;
     this.fog = this.ambient.finish(this.root, 'temple.bounded-haze', 1);
     const material = this.fog.material as THREE.MeshStandardMaterial;
-    material.transparent = true; material.opacity = element === 'earth' ? .16 : .09;
+    material.transparent = true; material.opacity = element === 'earth' ? .055 : .09;
     material.depthWrite = false; material.side = THREE.DoubleSide;
     softenTempleHaze(material);
     this.fog.castShadow = false; this.fog.receiveShadow = false;
@@ -80,6 +95,14 @@ export class TempleExterior {
   /** Driven by saved completion supplied by the caller, never inferred here. */
   setState(sockets: TempleSockets, coldIronSealed = true): void {
     this.sockets.setState(sockets); this.seal.visible = this.element === 'fire' && coldIronSealed;
+  }
+  syncFireGate({earth,fire,water,air}:GameState['elementalTemples']['temples']):void {
+    const key = (earth.rewardClaimed ? 1 : 0) | (fire.rewardClaimed ? 2 : 0)
+      | (water.rewardClaimed ? 4 : 0) | (air.rewardClaimed ? 8 : 0) | (fire.gateOpen ? 16 : 0);
+    if (this.fireState === key) return;
+    this.fireState = key;
+    this.setState({earth:earth.rewardClaimed,fire:fire.rewardClaimed,water:water.rewardClaimed,
+      air:air.rewardClaimed},!fire.gateOpen);
   }
   update(seconds: number, reducedMotion: boolean): void {
     const t = reducedMotion ? 0 : seconds;
@@ -103,7 +126,9 @@ export class TempleExterior {
       c.tube([[side*4.6,5.7,z+2],[side*4.6,6.5,z+2],[side*4.6-.5,7.6,z+2]],.055,0x9ca37d);
       c.tube([[side*4.6,6.5,z+2],[side*4.6+.5,7.6,z+2]],.055,0x9ca37d);
     }
-    this.inlays.add(new THREE.OctahedronGeometry(.7),TEMPLE_COLORS[this.element],[0,12,z],[1,1,.25]);
+    if(this.element==='earth') carveEarthGate(c,this.inlays,z);
+    else if(this.element==='fire') buildFireGate(c,this.inlays,z);
+    else this.inlays.add(new THREE.OctahedronGeometry(.7),TEMPLE_COLORS[this.element],[0,12,z],[1,1,.25]);
     for(let i=0;i<(this.element==='water'?2:7);i++) c.box([0,.025,z+2+i*1.3],[6.2,.05,1.23],i%2?0x8b907a:0x777e6c);
     if(this.element==='fire') {
       this.seal.name='temple.cold-iron-seal'; this.seal.position.set(0,0,z+.5);
@@ -136,8 +161,8 @@ export class TempleExterior {
       for(let course=1;course<3;course++) c.box([0,y+course*1.6,-12+depth/2+.04],[width,.035,.05],0x58654e);
       for(let i=0;i<20-tier*2;i++) {
         const x=Math.sin(i*5.73+tier)*width*.46,z=-12+Math.cos(i*3.11+tier)*depth*.46;
-        c.sphere([x,y+4.95,z],[2+i%3,.3,1.3+i%2],i%3?0x4e704d:0x78905b);
-        c.sphere([x+1,y+5.25,z],[1.6,.35,1.1],0x617e50);
+        c.add(new THREE.IcosahedronGeometry(),i%3?0x4e704d:0x78905b,
+          [x,y+4.95,z],[2+i%3,.67,1.3+i%2],[0,i,.08]);
       }
     }
     // A ground-level vestibule, no staircase/collider assumptions.
@@ -145,10 +170,11 @@ export class TempleExterior {
       c.box([side*11,5.5,44],[12,11,17],0x6c795f);
       for(let i=0;i<9;i++) c.tube([[side*(10+i*4),24-i,0],[side*(13+i*3),16-i,15],
         [side*(12+i*3.5),8,31],[side*(17+i*3),.2,50]],.32+i%3*.12,0x4d5140);
-      for(let i=0;i<18;i++) {
-        const x=side*(9+i*2.7),y=3+i%5*1.3,z=42+Math.sin(i*2)*3;
-        c.sphere([x,y,z],[1.2,.5,.6],i%2?0x436545:0x648151);
-        c.tube([[x,y,z],[x+side*.7,y-1.5,z+.2],[x+side*.3,.3,z+1.5]],.09,0x49643f);
+      for(let i=0;i<14;i++) {
+        const x=side*(18+i*2.7),y=4.94,z=40.39;
+        c.add(new THREE.IcosahedronGeometry(),i%2?0x436545:0x648151,[x,y,z],[1.45,.48,.82]);
+        c.body.tube([[x,y,z],[x+side*.7,y-1.5,z+.2],[x+side*.3,.3+i%3,z+.1]],
+          [.16,.09,.015],0x49643f,8,4);
       }
     }
     for(const cliff of EARTH_EXTERIOR_CLIFFS)c.add(new THREE.DodecahedronGeometry(1,0),0x5d6b59,
@@ -160,8 +186,8 @@ export class TempleExterior {
     }
     c.box([0,40,-12],[25,1.4,23],0x8c9476);
     c.box([0,41,-12],[19,.6,18],0x647c53);
-    for(let i=0;i<14;i++) this.ambient.ellipsoid([Math.sin(i*2.7)*48,1.1+i%3,46+Math.cos(i*2.7)*4],
-      [7,1,3],0xa2b995);
+    for(const side of [-1,1]) for(let i=0;i<6;i++)
+      this.ambient.ellipsoid([side*(16+i*7),.73+i%3,46+Math.cos(i*2.7)*4],[7,1,3],0xa2b995);
   }
   private fire(c: CraftGeometry): void {
     for(let i=0;i<30;i++) {

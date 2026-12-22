@@ -337,10 +337,7 @@ test('3D presentation walks straight into the Weaponsmith forge and out again', 
   const conversation = page.getByRole('dialog', { name: 'Conversation with Mara' });
   await expect(conversation).toBeVisible();
   await page.keyboard.press('Enter');
-  await conversation.getByRole('button', { name: /What are you working on/ }).click();
-  await expect(conversation).toHaveAttribute('data-node-id', 'work');
-  await page.keyboard.press('Enter');
-  await conversation.getByRole('button', { name: /Can you work on mine/ }).click();
+  await conversation.getByRole('button', { name: /Let me see your tools/ }).click();
   const service = page.getByRole('dialog', { name: 'Weaponsmith service' });
   await expect(service).toBeVisible();
   await service.getByRole('button', { name: 'Repair Wooden Axe' }).click();

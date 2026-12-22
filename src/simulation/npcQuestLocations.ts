@@ -17,14 +17,22 @@ export function npcCanGiveMissions(state: GameState, id: NpcId): boolean {
 
 const GHOST_TARGETS = new Map<NpcId, RestorationTarget>();
 const HOME_TARGETS = new Map<NpcId, RestorationTarget>();
+/** Every town NPC's service counter, in whichever region their building stands. */
+const COUNTER_TARGETS = new Map<NpcId, RestorationTarget>();
 for (const building of TOWN_BUILDINGS) {
-  if (building.areaKey !== '0,0') continue;
   const interior = townInteriorDefinition(building);
   const hotspot = interior.hotspots.find(point => point.kind === 'service' && point.npcId === building.npcId);
   if (!hotspot) continue;
-  const at = { areaKey: '0,0', tileX: Math.floor(building.footprint.tileX + hotspot.x), tileY: Math.floor(building.footprint.tileY + hotspot.y) };
+  const at = { areaKey: building.areaKey, tileX: Math.floor(building.footprint.tileX + hotspot.x), tileY: Math.floor(building.footprint.tileY + hotspot.y) };
+  if (!COUNTER_TARGETS.has(building.npcId)) COUNTER_TARGETS.set(building.npcId, { ...at, label: `${npcDefinition(building.npcId).name} at the ${building.displayName}` });
+  if (building.areaKey !== '0,0') continue;
   GHOST_TARGETS.set(building.npcId, { ...at, label: `${npcDefinition(building.npcId).name}’s ghost in Elaris` });
   HOME_TARGETS.set(building.npcId, { ...at, label: `${npcDefinition(building.npcId).name} in Elaris` });
+}
+
+/** An NPC's counter in their own building (any region), for quests that send you to them. */
+export function npcCounterTarget(id: NpcId): RestorationTarget | null {
+  return COUNTER_TARGETS.get(id) ?? null;
 }
 
 /** Whether a living resident has come home because the town rebuilt their building. */
@@ -41,6 +49,16 @@ export function npcHomeInElaris(state: GameState, id: NpcId): boolean {
 export function npcMissionConversationTarget(state: GameState, id: NpcId, living: RestorationTarget): RestorationTarget {
   if (npcIsDead(state, id)) return GHOST_TARGETS.get(id) ?? living;
   return npcHomeInElaris(state, id) ? HOME_TARGETS.get(id) ?? living : living;
+}
+
+/**
+ * Where an NPC's shop counter is right now, for quests that send you to trade
+ * with them: their Elaris counter while the town stands or once they are home
+ * again; null while they are away or dead.
+ */
+export function npcServiceTarget(state: GameState, id: NpcId): RestorationTarget | null {
+  if (npcIsDead(state, id)) return null;
+  return !hasElarisFallen(state) || npcHomeInElaris(state, id) ? HOME_TARGETS.get(id) ?? null : null;
 }
 
 export function nearNpcMissionTarget(state: GameState, target: RestorationTarget): boolean {

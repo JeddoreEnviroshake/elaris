@@ -1,4 +1,5 @@
 import { TILE_SIZE, WORLD_TILES } from '../config/platform';
+import { EMPTY_BASIN, FROSTMERE, basinTerrain } from '../content/frostmere';
 import { authoredWorldAreaByKey } from '../content/world';
 import { townPrecinctForArea } from '../content/townBuildings';
 import { isRegionalLandmarkTileClear } from '../content/regions';
@@ -6,8 +7,10 @@ import { elarisAuthoredWaterAt, elarisUnderlyingWaterAt, isElarisWaterTempleRese
 import { isRoadTile } from '../content/roads';
 import { ELARIS_WEST_ENTRANCE, ELARIS_EAST_FENCE_X } from '../content/townDefences';
 import { coordinateHash } from './biomes';
+import { isBeyondGlobeRim } from '../content/snowGlobe';
 import { templeTerrainAt } from './templeTerrain';
 import { earthExteriorSolidTile } from '../content/earthTempleExterior';
+import { giantObjectSolidAt } from './giantObjects';
 import { isSilverfallReserved, silverfallTerrainAt } from '../content/silverfall';
 import { dungeonFloorAt, dungeonForInstance, isDungeonApproach } from '../content/dungeons';
 import { geographyInfluence, geographyRiver, geographyWaterDistance } from '../content/worldGeography';
@@ -25,6 +28,7 @@ export interface TerrainCapabilities {
 }
 
 export interface LandscapeContext {
+  readonly key?: string;
   readonly x: number;
   readonly y: number;
   readonly theme: AreaThemeId;
@@ -65,6 +69,77 @@ export function terrainAt(
   tileX: number,
   tileY: number,
 ): TerrainKind {
+  if (tileX < 0 || tileY < 0 || tileX >= WORLD_TILES || tileY >= WORLD_TILES
+    || !Number.isInteger(tileX) || !Number.isInteger(tileY)) return computeTerrainAt(worldSeed, area, tileX, tileY);
+  const grid = terrainGrid(worldSeed, area);
+  const index = tileY * WORLD_TILES + tileX;
+  const cached = grid[index]!;
+  if (cached !== UNKNOWN_TERRAIN) return TERRAIN_KINDS[cached]!;
+  const kind = computeTerrainAt(worldSeed, area, tileX, tileY);
+  grid[index] = TERRAIN_KINDS.indexOf(kind);
+  return kind;
+}
+
+/*
+ * terrainAt is a pure function of (seed, region, saved clearings), but each
+ * call walks river noise, road splines and the Elaris water outline. Raider
+ * pathfinding asks it thousands of times a tick during a raid, which is what
+ * made a big base's night run at single-digit fps on a phone. Answers are
+ * memoised per region in a lazily filled tile grid. A clearing list is replaced,
+ * never edited in place (clearingSet relies on the same), so its identity is
+ * part of the key.
+ */
+const TERRAIN_KINDS: readonly TerrainKind[] = ['ground', 'shallow-water', 'deep-water', 'bridge', 'rock-wall'];
+const UNKNOWN_TERRAIN = -1;
+const TERRAIN_GRID_LIMIT = 6;
+const terrainGrids = new Map<string, Int8Array>();
+const clearingIds = new WeakMap<readonly string[], number>();
+let nextClearingId = 1;
+
+let lastTerrainGrid: {
+  seed: number; area: LandscapeContext; x: number; y: number; key: string | undefined;
+  clearings: readonly string[] | undefined; clearingCount: number; grid: Int8Array;
+} | null = null;
+
+function terrainGrid(worldSeed: number, area: LandscapeContext): Int8Array {
+  const clearings = area.landClearingTiles;
+  // Same region object as last time (every check in one raid tick): skip the key.
+  const last = lastTerrainGrid;
+  if (last && last.area === area && last.seed === worldSeed && last.x === area.x && last.y === area.y
+    && last.key === area.key && last.clearings === clearings && last.clearingCount === (clearings?.length ?? 0)) return last.grid;
+  const grid = keyedTerrainGrid(worldSeed, area);
+  lastTerrainGrid = { seed: worldSeed, area, x: area.x, y: area.y, key: area.key, clearings, clearingCount: clearings?.length ?? 0, grid };
+  return grid;
+}
+
+function keyedTerrainGrid(worldSeed: number, area: LandscapeContext): Int8Array {
+  const clearings = area.landClearingTiles;
+  let clearingId = 0;
+  if (clearings) {
+    clearingId = clearingIds.get(clearings) ?? 0;
+    if (!clearingId) { clearingId = nextClearingId++; clearingIds.set(clearings, clearingId); }
+  }
+  const key = `${worldSeed}|${area.x},${area.y}|${area.key ?? ''}|${clearingId}:${clearings?.length ?? 0}`;
+  let grid = terrainGrids.get(key);
+  if (grid) {
+    // Most recently used last, so the oldest region is the one evicted.
+    terrainGrids.delete(key); terrainGrids.set(key, grid);
+    return grid;
+  }
+  grid = new Int8Array(WORLD_TILES * WORLD_TILES).fill(UNKNOWN_TERRAIN);
+  terrainGrids.set(key, grid);
+  if (terrainGrids.size > TERRAIN_GRID_LIMIT) terrainGrids.delete(terrainGrids.keys().next().value!);
+  return grid;
+}
+
+function computeTerrainAt(
+  worldSeed: number,
+  area: LandscapeContext,
+  tileX: number,
+  tileY: number,
+): TerrainKind {
+  if (import.meta.env?.DEV && area.key === FROSTMERE) return basinTerrain(tileX, tileY);
+  if (import.meta.env?.DEV && area.key === EMPTY_BASIN) return 'ground';
   const areaKey = `${area.x},${area.y}`;
   const dungeon = dungeonForInstance(areaKey);
   if (dungeon) return dungeonFloorAt(dungeon, tileX, tileY) ? 'ground' : 'rock-wall';
@@ -72,6 +147,8 @@ export function terrainAt(
   // road bridge or river crossing can cut across the Water temple's lake.
   const temple = templeTerrainAt(areaKey, tileX, tileY);
   if (temple) return temple;
+  // Past the globe's rounded corner: rim, even under a road that ran to the edge.
+  if (isGlobeRim(area, tileX, tileY)) return 'rock-wall';
   const base = terrainWithoutBridgesAt(worldSeed, area, tileX, tileY);
   const water = base === 'shallow-water' || base === 'deep-water';
   if (isStillwaterCausewayArea(areaKey, tileX, tileY)) {
@@ -85,6 +162,16 @@ export function terrainAt(
     if (river.distance <= river.halfWidth && isBridgeCrossing(worldSeed, gx, gy, river.band, river.centerX, river.halfWidth)) return 'bridge';
   }
   return base;
+}
+
+/**
+ * The snow globe's rim (snow-globe-plan.md Phase 2): tiles past the world's
+ * rounded corners are impassable. A saved land clearing keeps a tip as land,
+ * which is how a base built there before the rim existed survives (save v156).
+ */
+function isGlobeRim(area: LandscapeContext, tileX: number, tileY: number): boolean {
+  if (!isBeyondGlobeRim(area.x, area.y, tileX, tileY)) return false;
+  return !(area.landClearingTiles && clearingSet(area.landClearingTiles).has(`${tileX},${tileY}`));
 }
 
 /** Columns west of the Elaris gate that the entrance bridges may span. */
@@ -127,6 +214,7 @@ function naturalTerrainAt(worldSeed: number, area: LandscapeContext, tileX: numb
   if (dungeon) return dungeonFloorAt(dungeon, tileX, tileY) ? 'ground' : 'rock-wall';
   if (isDungeonApproach(areaKey, tileX, tileY)) return 'ground';
   if (area.landClearingTiles && clearingSet(area.landClearingTiles).has(`${tileX},${tileY}`)) return 'ground';
+  if (isBeyondGlobeRim(area.x, area.y, tileX, tileY)) return 'rock-wall';
   if (isStillwaterCausewayArea(areaKey, tileX, tileY)) {
     const bank = stillwaterBankDistance(tileX + .5, tileY + .5);
     return bank < -1.6 ? 'deep-water' : bank < 0 ? 'shallow-water' : 'ground';
@@ -177,6 +265,15 @@ function naturalTerrainAt(worldSeed: number, area: LandscapeContext, tileX: numb
 }
 
 /**
+ * The only buildings terrainAtWithBuildings reads. A caller asking about many
+ * tiles in one pass can filter once and hand this short list in instead.
+ */
+export function landscapeBuildings(buildings: readonly BuildingState[]): BuildingState[] {
+  return buildings.filter((building) => building.definitionId === 'water'
+    || building.definitionId === 'wood-bridge' || building.definitionId === 'stone-bridge');
+}
+
+/**
  * Resolve generated terrain plus player landscaping. Bridges deliberately win
  * over water so a crossing can sit on top of a player-shaped channel.
  */
@@ -188,6 +285,8 @@ export function terrainAtWithBuildings(
   tileY: number,
 ): TerrainKind {
   if(area.x===3&&area.y===3&&earthExteriorSolidTile(tileX,tileY))return 'rock-wall';
+  // Giant fallen objects block like the Earth temple's exterior: over terrain, never in it.
+  if (giantObjectSolidAt(worldSeed, area, tileX, tileY)) return 'rock-wall';
   if (buildings.some((building) => isLandscapeTile(building, tileX, tileY, 'bridge'))) return 'bridge';
   if (buildings.some((building) => isLandscapeTile(building, tileX, tileY, 'water'))) return 'shallow-water';
   return terrainAt(worldSeed, area, tileX, tileY);

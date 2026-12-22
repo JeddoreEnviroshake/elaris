@@ -1,5 +1,5 @@
 import { reloadApp } from './app';
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { releaseSaveWriter } from './save';
 
 /**
@@ -39,7 +39,7 @@ export async function adminCategory(page: Page, category: string): Promise<void>
 const MENU_GROUP_OF: Record<string, string> = {
   Items: 'Bag', Equipment: 'Bag', Stats: 'Bag',
   Craft: 'Make', Build: 'Make', Blueprints: 'Make',
-  Quests: 'Journal', 'Rebuild Elaris': 'Journal', Codex: 'Journal', Shelter: 'Journal', 'Supply Run': 'Journal', Garden: 'Journal',
+  Quests: 'Journal', 'Rebuild Elaris': 'Journal', Codex: 'Journal', Shelter: 'Journal', 'Supply Run': 'Journal', Garden: 'Journal', Goals: 'Journal',
   Spells: 'Magic', Grimoire: 'Magic',
   Creatures: 'Companions', Paddock: 'Companions',
 };
@@ -57,6 +57,27 @@ export async function openMenuTab(page: Page, tab: string): Promise<Locator> {
   if (group && !(await tabButton.isVisible())) await menu.getByRole('tab', { name: group, exact: true }).click();
   await tabButton.click();
   return tabButton;
+}
+
+/**
+ * Open a homestead tab's walkthrough and return its fold. It sits below the
+ * tab's quests, unfolded while its lesson runs; `lesson: 'over'` expects it
+ * folded away and opens it the way a player would.
+ */
+export async function openTabGuide(
+  page: Page, tab: 'Shelter' | 'Supply Run' | 'Garden', lesson: 'running' | 'over' = 'running',
+): Promise<Locator> {
+  // Build Mode hides the Menu button; its Choose Parts button opens the Menu.
+  const chooseParts = page.getByRole('button', { name: 'Choose Parts', exact: true });
+  if (await chooseParts.isVisible()) await chooseParts.click();
+  await openMenuTab(page, tab);
+  const guide = page.getByRole('tabpanel', { name: tab, exact: true }).locator('[data-tab-guide]');
+  if (lesson === 'over') {
+    await expect(guide).not.toHaveAttribute('open');
+    await guide.locator('> summary').click();
+  }
+  await expect(guide).toHaveAttribute('open');
+  return guide;
 }
 
 /** The structure palette in the Build tab. */

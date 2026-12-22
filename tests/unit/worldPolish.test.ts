@@ -37,6 +37,17 @@ it('shares immutable regional tree geometry while isolating each resource fade m
     const a=library.create(theme,.21),b=library.create(theme,.25);
     const first=a.getObjectByName('regional.tree-foliage') as THREE.Mesh;
     const second=b.getObjectByName('regional.tree-foliage') as THREE.Mesh;
+    const foliage = first.material as THREE.MeshStandardMaterial;
+    expect(foliage.alphaTest).toBeGreaterThan(0);
+    expect(foliage.map).toBeTruthy();
+    expect(foliage.map).toBe((second.material as THREE.MeshStandardMaterial).map);
+    expect(first.userData.sharedModelTextures).toBe(true);
+    expect((a.getObjectByName('regional.tree-bark') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>).material.map).toBeTruthy();
+    if (theme !== 'elaris') {
+      const far = a.getObjectByName('tree.distant-crown') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+      expect(far.material.map).toBe(foliage.map);
+      expect(far.geometry.getAttribute('position').count / 3).toBeLessThanOrEqual(theme === 'mountain' ? 42 : 60);
+    }
     expect(a.userData.treeStyle).toBe(REGIONAL_ART[theme].tree);
     expect(first.geometry).toBe(second.geometry);expect(first.material).not.toBe(second.material);
     (first.material as THREE.Material).opacity=.2;expect((second.material as THREE.Material).opacity).toBe(1);

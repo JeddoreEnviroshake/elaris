@@ -58,7 +58,7 @@ export function isNearWaystone(state: GameState): boolean {
 export function waystoneOriginView(state: GameState): WaystoneOriginView {
   if (state.pendingRespawn) return { active: false, name: null, reason: 'Choose where to awaken first.' };
   if (survivalSchedule(state).phase === 'danger') {
-    return { active: false, name: null, reason: 'Waystones sleep during the danger phase.' };
+    return { active: false, name: null, reason: 'Waystones don’t work during the danger phase. Wait for it to end.' };
   }
 
   if (state.currentArea.key === ELARIS_KEY) {

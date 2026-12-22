@@ -62,7 +62,13 @@ export class ContinuationScenery {
 
   /** Call after `root` is in the scene: model batches attach only to a live root. */
   build(state: GameState, options: ContinuationSceneryOptions): void {
+    for (const _ of this.buildSteps(state, options)) { /* run to the end */ }
+  }
+
+  /** `build`, yielding between neighbours and chunks: one pass ran 22–60 ms at phone speed. */
+  *buildSteps(state: GameState, options: ContinuationSceneryOptions): Generator<void, void> {
     for (const region of continuationRegions(state)) {
+      yield;
       const { area, dx, dy, minX, minY, maxX, maxY } = region;
       const originX = dx * 160, originZ = dy * 160;
       const group = new THREE.Group();
@@ -102,17 +108,19 @@ export class ContinuationScenery {
       // and shadow culling can skip chunks out of view. A single strip-wide
       // batch has a bounding sphere that is always "visible" and costs its
       // full triangle count every frame, even from the middle of the area.
-      for (const chunk of byChunk(near)) group.add(this.trees.batch(area.theme, chunk, false));
-      for (const chunk of byChunk(far)) group.add(this.trees.batch(area.theme, chunk, true));
-      for (const chunk of byChunk(stumps)) void this.art.batch(group, 'nature.stump', chunk, .62);
-      for (const chunk of byChunk(stones)) void this.art.batch(group, 'entrance.rock', chunk, 1.15, undefined, true);
-      for (const chunk of byChunk(ores)) void this.art.batch(group, 'entrance.rock', chunk, 1.2, undefined, true, 0xc17a49);
-      for (const chunk of byChunk(ferns)) void this.art.batch(group, 'entrance.fern', chunk, .88);
-      for (const chunk of byChunk(bushes)) void this.art.batch(group, 'entrance.bush', chunk, .88);
+      yield;
+      for (const chunk of byChunk(near)) { group.add(this.trees.batch(area.theme, chunk, false)); yield; }
+      for (const chunk of byChunk(far)) { group.add(this.trees.batch(area.theme, chunk, true)); yield; }
+      for (const chunk of byChunk(stumps)) void this.art.batch(group, 'nature.stump', chunk, .62, undefined, false, undefined, true);
+      for (const chunk of byChunk(stones)) void this.art.batch(group, 'entrance.rock', chunk, 1.15, undefined, true, undefined, true);
+      for (const chunk of byChunk(ores)) void this.art.batch(group, 'entrance.rock', chunk, 1.2, undefined, true, 0xc17a49, true);
+      for (const chunk of byChunk(ferns)) void this.art.batch(group, 'entrance.fern', chunk, .88, undefined, false, undefined, true);
+      for (const chunk of byChunk(bushes)) void this.art.batch(group, 'entrance.bush', chunk, .88, undefined, false, undefined, true);
       this.stats.trees += near.length + far.length;
       this.stats.detailedTrees += near.length;
       this.stats.rocks += stones.length + ores.length;
       this.stats.plants += ferns.length + bushes.length;
+      yield;
 
       // Settlement exteriors only: no rooms, doors, labels or occluders.
       for (const building of townBuildingsInArea(area.key)) {
@@ -126,6 +134,7 @@ export class ContinuationScenery {
         group.add(shell);
         void buildStyledSettlement(this.art, shell, building, !isTownBuildingStanding(state, building));
         this.stats.buildings++;
+        yield;
       }
       if (area.key === '0,0') {
         // Elaris's perimeter, so its houses are not seen standing in open field.
@@ -136,7 +145,7 @@ export class ContinuationScenery {
           if (Math.abs(Math.hypot(sx, sz) - 2) > 1e-6 || !inside(x, z)) continue;
           fences.push({ x, y: 0, z, rotation: Math.atan2(-sz, sx) });
         }
-        void this.art.batch(group, 'entrance.railing', fences, .92, undefined, true);
+        void this.art.batch(group, 'entrance.railing', fences, .92, undefined, true, undefined, true);
       }
     }
   }

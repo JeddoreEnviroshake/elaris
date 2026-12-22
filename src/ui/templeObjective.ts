@@ -43,7 +43,7 @@ export class TempleObjectivePanel {
     this.root.style.display = guidance ? 'block' : 'none';
     if (!guidance) return;
     // The phone minimap is taller; sit below it there.
-    this.root.style.top = window.matchMedia?.('(max-width: 600px)').matches ? '250px' : '206px';
+    this.root.style.top = window.matchMedia?.('(max-width: 600px)').matches ? '262px' : '206px';
     this.title.textContent = guidance.title;
     this.goal.textContent = guidance.goal;
     this.status.textContent = guidance.status;

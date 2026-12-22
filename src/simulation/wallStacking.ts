@@ -61,32 +61,89 @@ export function wallStackKey(building: { tileX: number; tileY: number; boundaryE
   return boundaryEdgeKey(building.tileX, building.tileY, effectiveBoundaryEdge(building));
 }
 
-/** Aiming at an occupied wall edge always previews the next block on top. */
+/** Player elevation (thousandths of a tile) of one wall block, matching verticalMovement. */
+const WALL_BLOCK_ELEVATION = 1100;
+/** Feet this close under a ceiling's top still count as standing on it. */
+const STANDING_TOLERANCE = 50;
+
+/** Ceiling levels on either tile that shares this edge: each is a floor a wall can stand on. */
+export function ceilingLevelsAtEdge(
+  buildings: readonly BuildingState[],
+  at: { tileX: number; tileY: number; boundaryEdge?: BoundaryEdge | undefined; rotated?: boolean | undefined },
+): Set<number> {
+  const edge = effectiveBoundaryEdge(at);
+  const otherX = at.tileX + (edge === 'west' ? -1 : edge === 'east' ? 1 : 0);
+  const otherY = at.tileY + (edge === 'north' ? -1 : edge === 'south' ? 1 : 0);
+  const levels = new Set<number>();
+  for (const building of buildings) {
+    if (buildableById(building.definitionId).layer !== 'ceiling') continue;
+    if ((building.tileX === at.tileX && building.tileY === at.tileY) || (building.tileX === otherX && building.tileY === otherY)) {
+      levels.add(building.ceilingLevel ?? 1);
+    }
+  }
+  return levels;
+}
+
+/**
+ * Aiming at an occupied wall edge always previews the next block on top.
+ * Standing on a ceiling, an edge of that ceiling takes a wall at the
+ * ceiling's level (an upper storey), even with no wall underneath it.
+ * From the ground the stack starts at 0 as before, so walls can still go
+ * under an overhang. `standingElevation` is the builder's feet height.
+ */
 export function wallPlacementLevel(
   buildings: readonly BuildingState[], definition: BuildableDefinition,
   tileX: number, tileY: number, options: { boundaryEdge?: BoundaryEdge | undefined; rotated?: boolean | undefined },
+  standingElevation = 0,
 ): number {
   if (definition.boundaryClass !== 'wall') return 0;
-  const key = wallStackKey({ tileX, tileY, ...options });
+  const at = { tileX, tileY, ...options };
+  const key = wallStackKey(at);
+  const stack = buildings.filter((building) => boundaryBlockCount(building) > 0 && wallStackKey(building) === key);
   let level = 0;
-  for (const building of buildings) {
-    const blocks = boundaryBlockCount(building);
-    if (blocks && wallStackKey(building) === key) {
-      level = Math.max(level, (building.wallLevel ?? 0) + blocks);
-    }
+  for (const ceilingLevel of ceilingLevelsAtEdge(buildings, at)) {
+    if (ceilingLevel * WALL_BLOCK_ELEVATION <= standingElevation + STANDING_TOLERANCE) level = Math.max(level, ceilingLevel);
   }
-  return level;
+  // Climb past every block occupying the chosen level to the first free slot.
+  for (;;) {
+    const blocker = stack.find((building) => (building.wallLevel ?? 0) <= level
+      && level < (building.wallLevel ?? 0) + boundaryBlockCount(building));
+    if (!blocker) return level;
+    level = (blocker.wallLevel ?? 0) + boundaryBlockCount(blocker);
+  }
 }
 
-/** Remaining blocks settle after demolition, Undo, or combat removes support. */
+/**
+ * Remaining blocks settle after demolition, Undo, or combat removes support.
+ * Only the run resting on the removed block drops; a block standing on a
+ * ceiling at that edge keeps its level, and so does everything above it.
+ */
 export function settleWallStack(buildings: readonly BuildingState[], removed: BuildingState): void {
   const blocks = boundaryBlockCount(removed);
   if (!blocks) return;
   const key = wallStackKey(removed);
-  for (const building of buildings) {
-    if (buildableById(building.definitionId).boundaryClass === 'wall'
-      && (building.wallLevel ?? 0) > (removed.wallLevel ?? 0) && wallStackKey(building) === key) {
-      building.wallLevel = (building.wallLevel ?? 0) - blocks;
-    }
+  const ceilings = ceilingLevelsAtEdge(buildings, removed);
+  const run: BuildingState[] = [];
+  let top = (removed.wallLevel ?? 0) + blocks;
+  for (;;) {
+    if (ceilings.has(top)) break;
+    const next = buildings.find((building) => buildableById(building.definitionId).boundaryClass === 'wall'
+      && (building.wallLevel ?? 0) === top && wallStackKey(building) === key);
+    if (!next) break;
+    run.push(next);
+    top += boundaryBlockCount(next);
   }
+  for (const building of run) building.wallLevel = (building.wallLevel ?? 0) - blocks;
+}
+
+/** Raised wall blocks with neither a block ending under them nor a ceiling at their level. */
+export function strandedWalls(buildings: readonly BuildingState[]): BuildingState[] {
+  return buildings.filter((building) => {
+    const level = building.wallLevel ?? 0;
+    if (level <= 0 || buildableById(building.definitionId).boundaryClass !== 'wall') return false;
+    if (ceilingLevelsAtEdge(buildings, building).has(level)) return false;
+    const key = wallStackKey(building);
+    return !buildings.some((other) => other !== building && boundaryBlockCount(other) > 0
+      && (other.wallLevel ?? 0) + boundaryBlockCount(other) === level && wallStackKey(other) === key);
+  });
 }

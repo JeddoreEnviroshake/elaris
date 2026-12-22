@@ -13,6 +13,8 @@ export type CrosshairTargetKind =
   | 'npc'
   | 'raider'
   | 'creature'
+  /** A practice dummy (practiceDummies.ts): takes any swing, arrow or spell and shows the number. */
+  | 'dummy'
   | 'resource'
   | 'drop'
   | 'facility'

@@ -2,6 +2,8 @@ import { dressDepths, flagstone, hollowSite } from './hollowDepths';
 import { weather } from './gateSurfaces';
 import { DUNGEONS } from '../content/dungeons';
 import * as THREE from 'three';
+import { dressClockwork } from './globeClockworkPlacement';
+import { globeModeWanted } from '../presentation/globeMode';
 import { BOSS_CROSS_HALF_WIDTH_PX, BOSS_CROSS_REACH_PX, BOSS_FROST_INNER_PX, BOSS_FROST_OUTER_PX, BOSS_SLAM_RADIUS_PX, SOUTHWATCH_VAULT, dungeonFloorAt, type DungeonBoss, type DungeonDefinition } from '../content/dungeons';
 import { undergroundVault } from './undergroundVault';
 import { CraftGeometry } from './craftGeometry';
@@ -152,6 +154,8 @@ export function buildDungeonInterior(dungeon: DungeonDefinition): THREE.Group {
     detail.finish(root, 'dungeon.evidence');
   }
   if(hollowSite(dungeon))dressDepths(root,dungeon,perimeter);
+  // The hollow base of the snow globe: gears in the walls and a music box (snow-globe-plan.md Phase 5).
+  if (globeModeWanted()) dressClockwork(root, dungeon, perimeter);
   if (dungeon === SOUTHWATCH_VAULT) {
     const warning = new THREE.Group();
     warning.name = 'dungeon.breaker-warning';

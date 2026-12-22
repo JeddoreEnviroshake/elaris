@@ -18,7 +18,7 @@ export class HandSculpt extends Sculpt {
   override finish(parent: THREE.Group, name: string, roughness=.76): THREE.Mesh {
     const mesh = super.finish(parent,name,roughness);
     const material = mesh.material as THREE.MeshStandardMaterial;
-    material.customProgramCacheKey = () => 'elaris-hand-surfaces-v1';
+    material.customProgramCacheKey = () => 'elaris-hand-surfaces-v2';
     material.onBeforeCompile = shader => {
       shader.vertexShader = 'attribute float handFinish; varying vec4 vHand; varying vec2 vDigit;\n' + shader.vertexShader
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHand = vec4(position,handFinish); vDigit = uv;');
@@ -52,14 +52,14 @@ float handNoise(vec2 p) {
 const pigment = `#include <color_fragment>
   float finishId = floor(vHand.w+.5);
   bool metalPlate = finishId==4. || finishId==5.;
-  bool skin = finishId==1. || finishId==2.;
+  bool skin = finishId>=1. && finishId<=3.;
   vec2 st = vHand.xy + vHand.z*vec2(.44,-.28);
   float grain = handNoise(st*760.)-.5;
   float wear = handNoise(st*89.)-.5;
   float fine = 1.-smoothstep(.65,2.,length(fwidth(st*650.)));
   float handRough = .72;
   if (skin) {
-    diffuseColor.rgb *= 1.+grain*.15*fine+wear*.085;
+    diffuseColor.rgb *= 1.+grain*.19*fine+wear*.14;
     handRough = .57+grain*.11;
     if (finishId==1.) {
       // Faint vascular colour below the skin, fading at the edges of the hand.
@@ -76,9 +76,16 @@ const pigment = `#include <color_fragment>
       float shade=(1.-smoothstep(.001,.012,fold))*(.6+.45*wear);
       diffuseColor.rgb *= mix(vec3(1.),vec3(.80,.63,.55),shade*fine);
     }
-  } else if (finishId==3.) {
-    handRough=.34;
-    diffuseColor.rgb *= 1.+.035*grain;
+    if (finishId==3.) {
+      vec2 nail=vec2((1.-vDigit.y)/.29, (vDigit.x-.862)/.083);
+      float border=max(0.,nail.x)+pow(abs(nail.y),4.);
+      float plate=1.-smoothstep(.84,1.06,border);
+      float tip=smoothstep(.77,.91,nail.y);
+      vec3 bed=diffuseColor.rgb*vec3(1.08,1.18,1.24)+vec3(.03,.018,.017);
+      diffuseColor.rgb*=1.-.24*(1.-smoothstep(.06,.38,abs(border-1.)));
+      diffuseColor.rgb=mix(diffuseColor.rgb,mix(bed,vec3(.83,.64,.49),tip*.75),plate);
+      handRough=mix(handRough,.36,plate);
+    }
   } else if (metalPlate) {
     float score = handNoise(st*vec2(91.,1280.)+st.x*230.);
     float scratches = smoothstep(.73,.96,score)*fine;

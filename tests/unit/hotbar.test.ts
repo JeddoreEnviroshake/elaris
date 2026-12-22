@@ -68,8 +68,8 @@ describe('hotbar hold-and-drag editing', () => {
   it('swipes between one visible bar at a time without using items or selecting spells', () => {
     const state = createInitialState(7);
     const actions = { onEquipTool: vi.fn(), onEquipBareHands: vi.fn(), onUseItem: vi.fn(), onSelectMagic: vi.fn() };
+    addTool(state, 'axe-1', 'stone-axe');
     const hotbar = new Hotbar(document.body, state, actions);
-    hotbar.assignItem('berry');
     const tools = document.querySelector<HTMLElement>('[aria-label="Hotbar"]')!;
     const magic = document.querySelector<HTMLElement>('[aria-label="Magic runes"]')!;
     expect(tools.style.display).toBe('flex');
@@ -79,7 +79,7 @@ describe('hotbar hold-and-drag editing', () => {
     release(slots()[0]!, 60, 120);
     expect(tools.style.display).toBe('none');
     expect(magic.style.display).toBe('flex');
-    expect(actions.onUseItem).not.toHaveBeenCalled();
+    expect(actions.onEquipTool).not.toHaveBeenCalled();
     const rune = magic.querySelector('button')!;
     pointer(rune, 'pointerdown', 60, 120);
     pointer(window, 'pointerup', 120, 120);
@@ -87,6 +87,10 @@ describe('hotbar hold-and-drag editing', () => {
     expect(tools.style.display).toBe('flex');
     expect(magic.style.display).toBe('none');
     expect(actions.onSelectMagic).not.toHaveBeenCalled();
+    // Swiping back past Tools wraps round to Items.
+    pointer(slots()[0]!, 'pointerdown', 60, 120);
+    pointer(window, 'pointerup', 120, 120);
+    expect(tools.dataset.hotbarPage).toBe('items');
     hotbar.destroy();
   });
 
@@ -101,14 +105,16 @@ describe('hotbar hold-and-drag editing', () => {
     pointer(window, 'pointerup', 100, 120);
     expect(magic.style.display).toBe('none');
     press(slots()[0]!);
-    pointer(window, 'pointerup', 100, 120);
+    pointer(window, 'pointerup', -60, 120);
     expect(magic.style.display).toBe('flex');
-    document.querySelector<HTMLButtonElement>('[aria-label="Show tools hotbar"]')!.click();
+    document.querySelector<HTMLButtonElement>('[aria-label="Show items hotbar"]')!.click();
     expect(magic.style.display).toBe('none');
+    document.querySelector<HTMLButtonElement>('[aria-label="Show tools hotbar"]')!.click();
+    expect(document.querySelector<HTMLElement>('[aria-label="Hotbar"]')!.dataset.hotbarPage).toBe('tools');
     hotbar.destroy();
   });
 
-  it('flips between tools and magic from the desktop Tab key, which the toggle wears as its badge', () => {
+  it('turns Tools, Magic, Items from the desktop Tab key, which the toggle wears as its badge', () => {
     const hotbar = new Hotbar(document.body, createInitialState(7), { onEquipTool: vi.fn(), onEquipBareHands: vi.fn() });
     const magic = document.querySelector<HTMLElement>('[aria-label="Magic runes"]')!;
     const toggle = document.querySelector<HTMLElement>('[data-hotbar-page-toggle]')!;
@@ -116,8 +122,12 @@ describe('hotbar hold-and-drag editing', () => {
     hotbar.togglePage();
     expect(magic.style.display).toBe('flex');
     expect(hotbar.showingMagic).toBe(true);
+    expect(toggle.textContent).toBe('Magic 2/3');
     hotbar.togglePage();
     expect(magic.style.display).toBe('none');
+    expect(toggle.textContent).toBe('Items 3/3');
+    hotbar.togglePage();
+    expect(toggle.textContent).toBe('Tools 1/3');
     hotbar.setSuppressed(true);
     hotbar.togglePage();
     expect(magic.style.display).toBe('none');
@@ -172,35 +182,31 @@ describe('hotbar hold-and-drag editing', () => {
     hotbar.destroy();
   });
 
-  it('reorders mixed items and tools in both directions and remembers the layout', () => {
+  it('reorders tools and items on their own pages and remembers both layouts', () => {
     const state = createInitialState(7);
     addTool(state, 'axe-1', 'stone-axe');
     addTool(state, 'pick-1', 'stone-pick');
-    state.equippedToolId = 'axe-1';
+    state.inventory.berry = 3; state.inventory['minor-health-potion'] = 1;
     const actions = { onEquipTool: vi.fn(), onEquipBareHands: vi.fn(), onUseItem: vi.fn() };
+    const drag = (from: number, to: number): void => {
+      pointer(slots()[from]!, 'pointerdown', from * 52 + 20, 120);
+      vi.advanceTimersByTime(600);
+      release(slots()[from]!, to * 52 + 20, 120);
+    };
     const hotbar = new Hotbar(document.body, state, actions);
-    hotbar.assignItem('berry');
-    press(slots()[0]!);
-    vi.advanceTimersByTime(600);
-    pointer(window, 'pointermove', 124, 120);
-    release(slots()[0]!, 124, 120);
-    expect(slots()[0]!.getAttribute('aria-label')).toContain('Stone Axe');
-    expect(slots()[1]!.getAttribute('aria-label')).toContain('Stone Pick');
-    expect(slots()[2]!.dataset.hotbarItem).toBe('berry');
-    // Move the pick back to the front.
-    pointer(slots()[1]!, 'pointerdown', 72, 120);
-    vi.advanceTimersByTime(600);
-    release(slots()[1]!, 20, 120);
+    drag(0, 1);
     expect(slots()[0]!.getAttribute('aria-label')).toContain('Stone Pick');
-    expect(state.equippedToolId).toBe('axe-1');
+    hotbar.togglePage(); hotbar.togglePage();
+    expect(slots().slice(0, 2).map((slot) => slot.dataset.hotbarItem)).toEqual(['minor-health-potion', 'berry']);
+    drag(1, 0);
+    expect(slots().slice(0, 2).map((slot) => slot.dataset.hotbarItem)).toEqual(['berry', 'minor-health-potion']);
     expect(actions.onEquipTool).not.toHaveBeenCalled();
-    expect(actions.onEquipBareHands).not.toHaveBeenCalled();
     expect(actions.onUseItem).not.toHaveBeenCalled();
     hotbar.destroy();
     const restored = new Hotbar(document.body, state, actions);
     expect(slots()[0]!.getAttribute('aria-label')).toContain('Stone Pick');
-    expect(slots()[1]!.getAttribute('aria-label')).toContain('Stone Axe');
-    expect(slots()[2]!.dataset.hotbarItem).toBe('berry');
+    restored.togglePage(); restored.togglePage();
+    expect(slots().slice(0, 2).map((slot) => slot.dataset.hotbarItem)).toEqual(['berry', 'minor-health-potion']);
     restored.destroy();
   });
 
@@ -218,6 +224,59 @@ describe('hotbar hold-and-drag editing', () => {
     expect(hotbar.isItemAssigned('berry')).toBe(false);
     expect(state.inventory.berry).toBe(7);
     expect(onUseItem).not.toHaveBeenCalled();
+    // Still carried, but it stays off until it is added again.
+    hotbar.refresh();
+    expect(hotbar.isItemAssigned('berry')).toBe(false);
+    hotbar.assignItem('berry');
+    expect(hotbar.isItemAssigned('berry')).toBe(true);
+    hotbar.destroy();
+  });
+
+  it('fills the Items page from the Bag, keeps items off Tools, and uses them by slot number', () => {
+    const state = createInitialState(7);
+    addTool(state, 'axe-1', 'stone-axe');
+    state.inventory.berry = 2; state.inventory.stone = 40; state.inventory['minor-mana-potion'] = 1;
+    const actions = { onEquipTool: vi.fn(), onEquipBareHands: vi.fn(), onUseItem: vi.fn(), onEmptyItemSlot: vi.fn() };
+    const hotbar = new Hotbar(document.body, state, actions);
+    expect(slots().map((slot) => slot.dataset.hotbarKind)).toEqual(['tool', 'empty', 'empty', 'empty', 'empty']);
+    hotbar.togglePage();
+    hotbar.select(0); // Magic has its own keys; 1-5 still reach the tools.
+    expect(actions.onEquipTool).toHaveBeenCalledWith('axe-1');
+    hotbar.togglePage();
+    // Stone feeds some creatures, but only goes on the bar when asked.
+    expect(slots().map((slot) => slot.dataset.hotbarItem)).toEqual(['berry', 'minor-mana-potion', undefined, undefined, undefined]);
+    hotbar.select(1);
+    expect(actions.onUseItem).toHaveBeenCalledWith('minor-mana-potion');
+    hotbar.select(4);
+    expect(actions.onEmptyItemSlot).toHaveBeenCalledOnce();
+    expect(actions.onEquipBareHands).not.toHaveBeenCalled();
+    hotbar.destroy();
+  });
+
+  it('holds a spent item in its slot, giving it up only when a new item needs the room', () => {
+    const state = createInitialState(7);
+    state.inventory['minor-health-potion'] = 1; state.inventory.berry = 2;
+    const hotbar = new Hotbar(document.body, state, { onEquipTool: vi.fn(), onEquipBareHands: vi.fn() });
+    hotbar.togglePage(); hotbar.togglePage();
+    state.inventory['minor-health-potion'] = 0;
+    hotbar.refresh();
+    expect(slots()[0]!.getAttribute('aria-label')).toContain('Minor Health Potion ×0');
+    expect(slots()[1]!.dataset.hotbarItem).toBe('berry');
+    for (const id of ['taming-snare', 'minor-mana-potion', 'minor-stamina-potion', 'recall-flare'] as const) state.inventory[id] = 1;
+    hotbar.refresh();
+    expect(slots().map((slot) => slot.dataset.hotbarItem))
+      .toEqual(['recall-flare', 'berry', 'taming-snare', 'minor-mana-potion', 'minor-stamina-potion']);
+    hotbar.destroy();
+  });
+
+  it('moves items saved on the old shared bar to the Items page', () => {
+    window.localStorage.setItem('elaris.hotbar-layout', JSON.stringify({ hidden: [], assigned: ['item:stone', 'pick-1'] }));
+    const state = createInitialState(7);
+    addTool(state, 'axe-1', 'stone-axe'); addTool(state, 'pick-1', 'stone-pick');
+    const hotbar = new Hotbar(document.body, state, { onEquipTool: vi.fn(), onEquipBareHands: vi.fn() });
+    expect(slots()[0]!.getAttribute('aria-label')).toContain('Stone Pick');
+    hotbar.togglePage(); hotbar.togglePage();
+    expect(slots()[0]!.dataset.hotbarItem).toBe('stone');
     hotbar.destroy();
   });
 

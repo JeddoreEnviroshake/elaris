@@ -1,20 +1,17 @@
 import { RESIDENT_CHAPTERS } from '../content/residentRestoration';
 import { civicBuildingForChapter, type CivicBuildingId } from '../content/civicBuild';
 import { isCivicRebuilt } from '../simulation/elarisFall';
-import { civicLayBlockedReason, civicLayCostAmounts, civicProgress, nearbyCivicWorksite } from '../simulation/civicBuild';
+import { civicLayBlockedReason, civicLayCostAmounts, civicProgress, nearbyCivicBuilding, nearbyCivicWorksite } from '../simulation/civicBuild';
 import {
   companionVictoryCount, nearbyMaraWorksite, protectionChapterStep, residentChapterStepAt, withinRestorationTarget, type RestorationAction,
 } from '../simulation/restoration';
 import { PROTECTION_CHAPTERS } from '../content/elarisProtections';
 import { nearbyRuinsArrivalStep } from '../simulation/ruinsArrival';
+import { nearbyKeeperStep } from '../simulation/keeperChapter';
 import type { GameState } from '../simulation/state';
 import { questChallenge, questChallengeSummary } from '../content/questChallenges';
 import { missingMeans, questChallengeWon } from '../simulation/questChallenges';
-import { canAffordCost, stockedCostText as rawCostText } from '../ui/costs';
-
-/** Cornerstone is the save id; players know it as Elarium. */
-const stockedCostText = (state: GameState, cost: Parameters<typeof rawCostText>[1]): string =>
-  rawCostText(state, cost).replace(/\bcornerstone\b/g, 'Elarium');
+import { canAffordCost, stockedCostText } from '../ui/costs';
 
 /**
  * What the action button offers at a Rebuild Elaris worksite you walk up to:
@@ -26,7 +23,7 @@ export interface RestorationWalkUp {
   readonly action: RestorationAction;
   /** The button label when ready, e.g. "Lay: Foundation". */
   readonly label: string;
-  /** Carried/required costs ("4/10 stone + 1/1 cornerstone"), or why it cannot happen yet. */
+  /** Carried/required costs ("4/10 stone + 1/1 Elarium"), or why it cannot happen yet. */
   readonly detail: string;
   readonly ready: boolean;
   /** Set when the step is a timed challenge: the button opens its intro instead of acting. */
@@ -44,10 +41,19 @@ function civicLay(state: GameState, id: CivicBuildingId, label: string, action: 
   return { action, label, detail, ready: blocked === null && canAffordCost(state, cost) };
 }
 
-function unfinished(state: GameState, id: CivicBuildingId, keeper: string, action: RestorationAction, label: string): RestorationWalkUp {
+/**
+ * A step that waits on a whole civic building (a homecoming, barring the
+ * gate). Standing at that building, the button lays its next stage, because
+ * that is the only thing that moves the quest on; anywhere else it says which
+ * stage is next instead of a bare count.
+ */
+function unfinished(state: GameState, id: CivicBuildingId, action: RestorationAction, label: string): RestorationWalkUp {
   const progress = civicProgress(state, id);
+  const here = nearbyCivicBuilding(state)?.id === id;
+  if (here && progress.nextStage) return civicLay(state, id, `Lay: ${progress.nextStage.label}`, { civic: id });
+  const count = `${progress.building.name} ${progress.stagesDone}/${progress.building.stages.length}`;
   return { action, label, ready: false,
-    detail: `${progress.building.name} ${progress.stagesDone}/${progress.building.stages.length} rebuilt · ${keeper} needs every stage` };
+    detail: progress.nextStage ? `${count} · next: ${progress.nextStage.label} at its worksite` : count };
 }
 
 /** The walk-up offer at the worksite beside the player, or null when there is none (charter stones need a choice). */
@@ -67,7 +73,7 @@ export function restorationWalkUp(state: GameState): RestorationWalkUp | null {
     if (stage === 'hearth') {
       return forgeStands
         ? { action: 'light-forge', label: 'Install fittings', detail: 'No materials needed', ready: true }
-        : unfinished(state, 'weaponsmith', 'Mara', 'light-forge', 'Install fittings');
+        : unfinished(state, 'weaponsmith', 'light-forge', 'Install fittings');
     }
   }
   for (const chapter of RESIDENT_CHAPTERS) {
@@ -90,7 +96,7 @@ export function restorationWalkUp(state: GameState): RestorationWalkUp | null {
       }
     }
     const civic = civicBuildingForChapter(chapter.id);
-    if (civic && step.id === 'return' && !isCivicRebuilt(state, civic.id)) return unfinished(state, civic.id, chapter.name, action, label);
+    if (civic && step.id === 'return' && !isCivicRebuilt(state, civic.id)) return unfinished(state, civic.id, action, label);
     const cost = step.cost ?? {};
     const costText = Object.keys(cost).length ? stockedCostText(state, cost) : '';
     if (civic && step.id === 'rebuild' && !isCivicRebuilt(state, civic.id)) {
@@ -105,15 +111,19 @@ export function restorationWalkUp(state: GameState): RestorationWalkUp | null {
     const step = protectionChapterStep(state, chapter.id);
     if (!step || step.conversation || !withinRestorationTarget(state, step.target)) continue;
     const action: RestorationAction = { protection: chapter.id, step: state.restoration.protections[chapter.id].step };
-    if (step.id === 'return' && !isCivicRebuilt(state, chapter.civicId)) {
-      const progress = civicProgress(state, chapter.civicId);
-      return { action, label: step.action, ready: false,
-        detail: `${progress.building.name} ${progress.stagesDone}/${progress.building.stages.length} rebuilt · needs every stage` };
-    }
+    if (step.id === 'return' && !isCivicRebuilt(state, chapter.civicId)) return unfinished(state, chapter.civicId, action, step.action);
     if (step.id === 'rebuild' && !isCivicRebuilt(state, chapter.civicId)) return civicLay(state, chapter.civicId, step.action, action);
     const cost = step.cost ?? {};
     const costText = Object.keys(cost).length ? stockedCostText(state, cost) : '';
     return { action, label: step.action, detail: costText || 'No materials needed', ready: canAffordCost(state, cost) };
+  }
+  // Selene's "Letters on the Pane": frost readings, then the Globe Key.
+  const keeper = nearbyKeeperStep(state);
+  if (keeper) {
+    const action: RestorationAction = { keeper: state.keeper.step };
+    if (keeper.id === 'return' && !isCivicRebuilt(state, 'globe-key')) return unfinished(state, 'globe-key', action, keeper.action);
+    if (keeper.id === 'rebuild' && !isCivicRebuilt(state, 'globe-key')) return civicLay(state, 'globe-key', keeper.action, action);
+    return { action, label: keeper.action, detail: keeper.target.label, ready: true };
   }
   const civic = nearbyCivicWorksite(state);
   if (civic) {

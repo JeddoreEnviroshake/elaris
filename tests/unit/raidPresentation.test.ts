@@ -236,3 +236,17 @@ describe('3D raider rigs', () => {
     expect(breaker.joints.rightArm!.rotation.x).toBeCloseTo(-2.2);
   });
 });
+
+it('draws a shot fed directly from designated storage once', () => {
+  const {state,turret} = raidingState();
+  turret.turret!.ammo = 0;
+  const box: BuildingState = {id:'reserve',definitionId:'field-cache',tileX:10,tileY:12,
+    defenseSupply:true,storage:{wood:0,stone:0,fiber:0,arrow:3}};
+  state.buildings.push(box);
+  const tracker = new ArrowShotTracker();
+  tracker.sample(state);
+  advanceRaid(state);
+  expect(box.storage!.arrow).toBe(2);
+  expect(tracker.sample(state)).toMatchObject([{source:'turret',shooterId:turret.id}]);
+  expect(tracker.sample(state)).toEqual([]);
+});

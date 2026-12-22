@@ -1,3 +1,4 @@
+import { ELARIS_SQUARE } from './elarisLots';
 import { ELARIS_WAYSTONE_TILE, isElarisWaystonePlaza } from './townDefences';
 import { WORLD_TILES, TILE_SIZE } from '../config/platform';
 import { AUTHORED_WORLD_AREAS, isWithinWorldBounds } from './world';
@@ -9,7 +10,7 @@ import { STILLWATER_CAUSEWAY } from './stillwaterCauseway';
 export interface RoadPoint { x: number; y: number }
 export interface RoadSegment { start: RoadPoint; end: RoadPoint; width: number }
 interface RoadLayout { segments: readonly RoadSegment[]; square: { x: number; y: number; radius: number } | null }
-export const ELARIS_SQUARE = { x: 82, y: 85, radius: 6.4 } as const;
+export { ELARIS_SQUARE } from './elarisLots';
 const layouts = new Map<string, RoadLayout>();
 
 /** Shared by terrain, spawning, and rendering; coordinates are in world tiles. */

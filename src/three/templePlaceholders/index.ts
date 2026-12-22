@@ -1,3 +1,6 @@
+import { KingdomLighting } from '../kingdomLighting';
+import { finishFoundry } from '../forgeArchitecture';
+import { EarthInhabitants } from '../earthKeepers';
 import * as THREE from 'three';
 import { AIR_STORM_FIELD, isCinderColossus, isStoneWarden, isStormSovereign, isTideSerpent, templeForInstanceKey, templeForOverworldArea } from '../../content/temples';
 import { templeVentBlowing } from '../../simulation/temples';
@@ -31,6 +34,8 @@ import { windVentPlaceholder } from './windVent';
 import { windWallPlaceholder } from './windWall';
 import { createTempleShell, updateTempleShell } from './shell';
 import { PuzzleLinks } from './puzzleLinks';
+import { FireCues } from './fireCues';
+import { TempleSigns } from '../templeSigns';
 import { createTempleElevation, updateTempleElevation } from './elevation';
 import { createStoneWardenPlaceholder, updateStoneWardenPlaceholder } from './stoneWarden';
 import { createCinderColossusPlaceholder, updateCinderColossusPlaceholder } from './cinderColossus';
@@ -74,23 +79,48 @@ const PLACEHOLDERS: { [K in TemplePartKind]: PartPlaceholder<K> } = {
 export class TemplePlaceholderScene {
   readonly root = new THREE.Group();
   private readonly parts = new Map<string, { def: TemplePartDefinition; group: THREE.Group }>();
+  private inhabitants: EarthInhabitants | undefined;
+  private lighting: KingdomLighting | undefined;
+  private lavaDrift: THREE.Vector2 | undefined;
+  private cityLights: THREE.Object3D[] = [];
+  private dust: THREE.Object3D | undefined;
+  private spillway: THREE.Texture | null = null;
   private boss: THREE.Group | null = null;
   private airRings: THREE.Group | null = null;
   /** Water surfaces, floats and dry floors for the Water temple's valves (waterFloor.ts). */
   private water: THREE.Group | null = null;
   /** Cause-and-effect lines, lamps and countdowns (puzzleLinks.ts). */
   private links: PuzzleLinks | null = null;
+  /** Readable signs with their unread glow (temple-signs-plan.md). */
+  private signs: TempleSigns | null = null;
+  /** Heat gauges, mural pips and the rest of Fire's wordless cues (fireCues.ts). */
+  private fireCues: FireCues | null = null;
 
   constructor() { this.root.name = 'temple.placeholders'; }
 
   /** Returns true inside a temple instance: the caller then skips meadow, vegetation and settlement art. */
   rebuild(state: GameState, parent: THREE.Object3D): boolean {
-    this.parts.clear(); this.boss = null; this.airRings = null; this.links = null; this.water = null;
+    this.parts.clear(); this.boss = null; this.airRings = null; this.links = null; this.water = null; this.signs = null; this.fireCues = null;
     this.root.clear();
+    this.inhabitants = undefined;
+    this.lighting = undefined;
+    this.lavaDrift = undefined;
+    this.cityLights = [];
+    this.dust = undefined;
+    this.spillway = null;
     parent.add(this.root);
     const temple = templeForInstanceKey(state.currentArea.key);
     if (temple?.layout) {
       this.root.add(createTempleShell(temple.layout));
+      if (temple.id === 'earth') {
+        this.inhabitants = new EarthInhabitants();
+        this.root.add(this.inhabitants.root);
+        this.root.traverse(object => {
+          if (object.name === 'kingdom.rekindled.carved' || object.name === 'kingdom.lit-windows.carved') this.cityLights.push(object);
+          if (object.name === 'kingdom.spillways.carved' && object instanceof THREE.Mesh) this.spillway = object.material.map;
+          if (object.name === 'kingdom.dust') this.dust = object;
+        });
+      }
       this.root.add(createTempleElevation(temple.layout));
       for (const def of temple.layout.parts) {
         const group = (PLACEHOLDERS[def.kind] as PartPlaceholder<typeof def.kind>).create(def as never);
@@ -105,7 +135,11 @@ export class TemplePlaceholderScene {
           : kind === 'storm-sovereign' ? createStormSovereignPlaceholder(temple.layout) : createStoneWardenPlaceholder(temple.layout);
         this.root.add(this.boss);
       }
-      this.links = new PuzzleLinks(temple.layout); this.root.add(this.links.root);
+      this.links = new PuzzleLinks(temple.layout, temple.layout.wordless); this.root.add(this.links.root);
+      if (temple.layout.chambers.some(chamber => chamber.signs?.length)) { this.signs = new TempleSigns(temple.id, temple.layout); this.root.add(this.signs.root); }
+      if (temple.id === 'fire') { this.fireCues = new FireCues(temple.layout); this.root.add(this.fireCues.root); }
+      if (temple.id === 'earth') this.lighting = new KingdomLighting(this.root);
+      if (temple.id === 'fire') this.lavaDrift = finishFoundry(this.root);
       this.update(state);
       return true;
     }
@@ -120,6 +154,12 @@ export class TemplePlaceholderScene {
     updateTempleElevation(this.root, state, firstPerson);
     const instance = state.templeInstance;
     if (instance && this.parts.size) {
+      // One shared UV offset for all lava channels. The hot rim stays fixed.
+      if (this.lavaDrift) {
+        const t = reducedMotion ? 0 : state.tick;
+        this.lavaDrift.set((t%7200)/7200,(t%3600)/3600);
+      }
+      this.inhabitants?.update(state,reducedMotion);
       for (const { def, group } of this.parts.values()) {
         const part = instance.parts[def.id];
         if (part) (PLACEHOLDERS[def.kind] as PartPlaceholder<typeof def.kind>).update(group, def as never, part as never, state.tick,reducedMotion);
@@ -128,13 +168,29 @@ export class TemplePlaceholderScene {
       }
       if (this.boss) {
         const boss = instance.boss;
-        if (this.boss.name === 'temple.boss.cinder-colossus') updateCinderColossusPlaceholder(this.boss, isCinderColossus(boss) ? boss : null, state.tick, reducedMotion);
+        if (this.boss.name === 'temple.boss.cinder-colossus') updateCinderColossusPlaceholder(this.boss, isCinderColossus(boss) ? boss : null, state.tick, reducedMotion, state.player);
         else if (this.boss.name === 'temple.boss.tide-serpent') updateTideSerpentPlaceholder(this.boss, isTideSerpent(boss) ? boss : null, state.tick, reducedMotion);
         else if (this.boss.name === 'temple.boss.storm-sovereign') updateStormSovereignPlaceholder(this.boss, isStormSovereign(boss) ? boss : null, state.tick, reducedMotion);
         else updateStoneWardenPlaceholder(this.boss, isStoneWarden(boss) ? boss : null, state.tick, reducedMotion);
       }
+      if (this.lighting) {
+        const lift = instance.parts['lift-bridge'];
+        const power = this.lighting.update(state.tick, lift?.kind === 'bridge' && lift.lowered,
+          state.elementalTemples.temples.earth.bossDefeated, reducedMotion);
+        for (const light of this.cityLights) {
+          light.visible = power > 0;
+          if (light instanceof THREE.Mesh) light.material.color.setScalar(power * 2.3);
+        }
+        if (this.spillway && !reducedMotion) this.spillway.offset.y = (state.tick % 240) / 240;
+        if (this.dust) {
+          this.dust.visible = !reducedMotion;
+          if (!reducedMotion) this.dust.position.set(.48*Math.sin(state.tick/170), .33*Math.cos(state.tick/137), .27*Math.sin(state.tick/204));
+        }
+      }
       if (this.water) updateWaterFloorPlaceholder(this.water, instance, state.tick, reducedMotion);
       this.links?.update(instance, state.tick, state.elementalTemples.temples[instance.templeId].bossDefeated);
+      this.fireCues?.update(state, instance, this.boss);
+      this.signs?.update(state.tick, reducedMotion);
     }
     if (this.airRings) {
       const rings = state.elementalTemples.airStormRings;
@@ -147,4 +203,3 @@ export class TemplePlaceholderScene {
     }
   }
 }
-

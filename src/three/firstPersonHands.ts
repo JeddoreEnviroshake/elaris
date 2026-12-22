@@ -10,12 +10,24 @@ import type { ThreePresentationState } from './presentationState';
 import { releaseArt } from './quaterniusArt';
 import type { ToolCondition } from './firstPersonFinishes';
 
+// Turn the hand around the handle, keeping each weapon on its original
+// trajectory. The sword already presents more of the thumb at rest.
+const gripTurn: Record<Exclude<FirstPersonTool, 'hands'>, number> = {
+  axe: .85, pick: .78, sickle: .83, sword: .68, staff: .7, rod: .7, bow: .85,
+};
+
+// Rest each handle just inside the lower edge. The long pick and bow
+// start higher in their active poses, so they have farther to settle.
+const restDrop: Record<Exclude<FirstPersonTool, 'hands'>, number> = {
+  axe: .133, pick: .25, sickle: .125, sword: .115, staff: .12, rod: .13, bow: .17,
+};
+
 // Wrist anchors at the grip centre. Wide screens move the main hand out
 // towards the right third, leaving the interaction target clear.
 const wristPoses: Record<FirstPersonTool, readonly [number, number, number, number, number, number]> = {
   hands: [.30, -.27, -.68, .08, -.16, -.12],
   axe: [.295, -.22, -.71, -.16, -.30, -.15],
-  pick: [.30, -.146, -.79, -.22, .55, -.09],
+  pick: [.30, -.146, -.79, -.22, -.12, -.09],
   sickle: [.29, -.23, -.70, -.17, -.26, -.04],
   sword: [.31, -.235, -.71, -.38, .14, .17],
   staff: [.298, -.235, -.72, -.23, .08, .06],
@@ -106,6 +118,7 @@ export class FirstPersonHands {
   private shown: FirstPersonHandsFrame | null = null;
   private fishingStage: FishingSession['stage'] | undefined;
   private fishingSeconds = 0;
+  private fishingRaise = 0;
   private linePull = 0;
   private reel = 0;
   private lastSwing: FirstPersonHandsFrame | null = null;
@@ -244,7 +257,7 @@ export class FirstPersonHands {
       };
       for (const [side, arm] of [[-1, this.left], [1, this.right]] as const) {
         const replacement = createFirstPersonArm(side, palette);
-        for (const name of ['first-person.sleeve-and-bracer', 'first-person.open-palm', 'first-person.tool-grip']) {
+        for (const name of ['first-person.sleeve-and-bracer', 'first-person.open-palm', 'first-person.tool-grip', 'first-person.fist']) {
           const old = arm.root.getObjectByName(name) as THREE.Mesh, fresh = replacement.root.getObjectByName(name) as THREE.Mesh;
           old.geometry.dispose();
           for (const material of Array.isArray(old.material) ? old.material : [old.material]) material.dispose();
@@ -282,9 +295,11 @@ export class FirstPersonHands {
     left.visible = casting || (punching && this.punchLeft);
     right.visible = tool !== 'hands' || (punching && !this.punchLeft);
     this.left.open.visible = casting;
-    this.left.grip.visible = !casting;
+    this.left.grip.visible = false;
+    this.left.fist.visible = punching && this.punchLeft;
     this.right.open.visible = false;
-    this.right.grip.visible = true;
+    this.right.grip.visible = !punching;
+    this.right.fist.visible = punching && !this.punchLeft;
 
     if (tool === 'bow') this.updateBow(frame, p, wide);
     if (punching) {
@@ -293,13 +308,26 @@ export class FirstPersonHands {
       const raised = reducedMotion ? 1 : envelope(p, 0, .24, 1);
       fist.position.set(side * (x + wide * .125 - (.22 + wide * .10) * hit),
         y + wind * .05 + hit * .19 - .30 * (1 - raised), z - hit * .25);
-      fist.rotation.set(pitch - hit * .48, side * yaw, side * roll);
+      fist.rotation.set(pitch - .33 - hit * .24, side * yaw, side * (roll + .54));
+      fist.rotateY(side * (1.08 + .22 * hit));
     } else if ((gather || motion === 'melee') && !casting && !reducedMotion) {
       this.swing(tool, p, wide);
     }
     if (tool === 'rod' && !reducedMotion && (motion === 'idle' || casting)) {
       this.updateFishing(frame.fishing, travel?.deltaSeconds ?? 0);
     } else this.resetFishing();
+    if (tool !== 'hands') {
+      // Only the right arm carries the item. A left-hand spell leaves it at rest.
+      const usingTool = motion !== 'idle' && motion !== 'magic';
+      const raise = usingTool && !reducedMotion
+        ? ease(p / (tool === 'bow' ? .16 : .21)) * ease((1 - p) / .32) : 0;
+      // Portrait fitting scales down the arm. Compensate at rest so the
+      // smaller model still settles near the bottom of the screen.
+      const drop = restDrop[tool] + .68 * Math.max(0, .8 - this.root.scale.y);
+      right.position.y -= drop * (1 - Math.max(raise, ease(this.fishingRaise)));
+      const depth = this.selected!.root.position.z;
+      right.translateZ(depth).rotateY(gripTurn[tool]).translateZ(-depth);
+    }
     if (casting) {
       left.position.x += wind * .11 + hit * .14;
       left.position.y += wind * .10 + hit * .16;
@@ -400,6 +428,7 @@ export class FirstPersonHands {
 
   private resetFishing(): void {
     this.fishingStage = undefined;
+    this.fishingRaise = 0;
     this.fishingSeconds = this.linePull = this.reel = 0;
   }
 
@@ -409,6 +438,7 @@ export class FirstPersonHands {
       this.fishingSeconds = 0;
     }
     this.fishingSeconds += dt;
+    this.fishingRaise = THREE.MathUtils.clamp(this.fishingRaise + (session ? 1 : -1) * dt / .16, 0, 1);
     const t = this.fishingSeconds;
     const lift = session?.stage === 'waiting' ? envelope(t, 0, .14, .32) : 0;
     const cast = session?.stage === 'waiting' ? envelope(t, .14, .33, .69) : 0;
@@ -433,6 +463,8 @@ export class FirstPersonHands {
     let model = this.models.get(key);
     if (!model) {
       model = createFirstPersonTool(tool, tier);
+      // Apply the inverse once per cached tool, including the arrow and string.
+      model.root.rotateY(-gripTurn[tool]);
       this.right.root.add(model.root);
       this.models.set(key, model);
     }

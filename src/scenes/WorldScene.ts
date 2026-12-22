@@ -1,3 +1,5 @@
+import { itemWord } from '../content/townSupplies';
+import { takeHammerHit, takeSealBreak } from '../simulation/earthKeepers';
 import { castSelectedMagic } from '../simulation/magicAbilities';
 import { commissionTitle, isCommissionReady } from '../simulation/commissions';
 import { boltBalance, isLevitating, magicAbility, castingMagic, drawnWand, selectMagic } from '../simulation/magicStatus';
@@ -10,19 +12,21 @@ import { takeMasterworkDiscoveries } from '../simulation/grimoire';
 import { cycleWand, takeWandEvents } from '../simulation/wands';
 import { comboModifiers, type PacketSpell } from '../simulation/spellPacket';
 import { spellCustomName, spellTint, takeSpellLevelUps } from '../simulation/spellMastery';
-import { CAST_COLORS } from '../content/spells';
+import { CAST_COLORS, isAreaSpell } from '../content/spells';
 import { spellLevelUpText } from '../presentation/spellLevelText';
 import { isPacketSpell } from '../simulation/spellPacket';
 import { LabStepSmoother } from '../three/movementLabMotion';
 import { MILLIBLOCKS } from '../simulation/verticalMovement';
-import { MAGIC_FADE_NOTICE, nearbyTempleInteraction, performTempleInteraction, takeTempleEvents, templeAimAssist, templeGuidance } from '../simulation/temples';
+import { MAGIC_FADE_NOTICE, activeTemple, nearbyTempleInteraction, performTempleInteraction, takeTempleEvents, takeWardenImpact, templeAimAssist, templeGuidance, templeRouteTarget, templeIsWordless, TEMPLE_SIGN_REACH_PX, type TempleSignRead } from '../simulation/temples';
+import { readTempleSign, syncTempleSignVisit, templeSignReadLevel, templeTextPanelWanted } from '../presentation/templeSigns';
+import { TempleSignCard } from '../ui/templeSignCard';
 import { nearbyDungeonInteraction, performDungeonInteraction } from '../simulation/dungeons';
 import { dungeonBossFor } from '../content/dungeons';
 import { TempleObjectivePanel } from '../ui/templeObjective';
 import { entityAtWorld } from '../presentation/worldHitTests';
 import Phaser from 'phaser';
 
-import { leveledCreatureDefinition, leveledRaiderDefinition, gameToolDefinition, INTERACTION_RANGE_PX, SNARE_THROW_RANGE_PX, TAMING_RANGE_PX } from '../config/balance';
+import { leveledCreatureDefinition, leveledRaiderDefinition, gameToolDefinition, INTERACTION_RANGE_PX, SNARE_THROW_RANGE_PX, STRUCTURE_STRIKE_REACH_TILES, TAMING_RANGE_PX } from '../config/balance';
 import { RAIDER_BODY, raiderDefinition } from '../content/raiders';
 import { DEFAULT_WORLD_SEED, FIXED_STEP_MS } from '../config/platform';
 
@@ -35,16 +39,18 @@ import {
   stepMovement,
 } from '../simulation/commands';
 import { FixedStepLoop } from '../simulation/fixedStep';
-import { buildableById, FACILITY_INTERACTION_RANGE_PX, attackFacedWall, collectNearestGroundDrop, depositEquipmentInFieldCache, withdrawEquipmentFromFieldCache, depositResourceStackInFieldCache, depositToolInFieldCache, dropResourceStack, selectCompanionAbility, setBattleCompanion, setCreatureRole, craftTool, craftRowboat, equipBareHands, equippedBow, equipTool, gatherNearest, isStructureDamaged, structureHp, structureMaxHp, nearestFacedWall, repairStructure, nearestLiveNode, nearestUsableFacility, nearestWildCreature, repairTool, dropTool, splitResourceStack, withdrawFromFieldCache, withdrawResourceStackFromFieldCache, withdrawToolFromFieldCache, removeBuilding, rowboatActionLabel, toggleRowboat, type CommandResult } from '../simulation/gameplayCommands';
+import { buildableById, FACILITY_INTERACTION_RANGE_PX, attackStructure, collectNearestGroundDrop, depositEquipmentInFieldCache, withdrawEquipmentFromFieldCache, depositResourceStackInFieldCache, depositToolInFieldCache, dropResourceStack, selectCompanionAbility, setBattleCompanion, setCreatureRole, craftTool, craftRowboat, equipBareHands, equippedBow, equipTool, gatherNearest, isStructureDamaged, structureHp, structureMaxHp, nearestFacedWall, repairStructure, nearestLiveNode, nearestUsableFacility, nearestWildCreature, repairTool, dropTool, splitResourceStack, withdrawFromFieldCache, withdrawResourceStackFromFieldCache, withdrawToolFromFieldCache, removeBuilding, rowboatActionLabel, toggleRowboat, type CommandResult } from '../simulation/gameplayCommands';
 import { craftArrows, craftClothMask, craftEquipment, craftReinforcedSnare, craftTamingSnare } from '../simulation/supplyCrafting';
 import { isEating, tameChance } from '../simulation/tameChance';
 import { useHotbarItem } from '../simulation/hotbarItems';
+import { teleportBlockedReason, teleportTo, type TeleportSpot } from '../simulation/teleporter';
+import { completeRecall, craftRecallFlare, recallIsDue, recallProgress, type RecallAdvance } from '../simulation/recallFlare';
 import { autoTargetArrowAim, fireDirectionalArrow, autoTargetLightningAim, takePlayerArrowHits } from '../simulation/playerArrows';
 import { describeGardenBed, harvestGardenBed, nearestGardenBed } from '../simulation/gardenBeds';
 import { describeWoodlotPlanter, harvestWoodlotPlanter, nearestWoodlotPlanter } from '../simulation/woodlotPlanters';
 import type { BuildingState, GameState, GroundDropState, RaiderState, ResourceNodeState, WildCreatureState } from '../simulation/state';
 import type { ResourceId } from '../simulation/state';
-import { nearestUnopenedContainer, openNearestContainer } from '../simulation/worldContainers';
+import { containerPrompt, nearestUnopenedContainer, openNearestContainer } from '../simulation/worldContainers';
 
 import { HurtVignette } from '../ui/hurtVignette';
 import { NO_SHOT_TARGET_MESSAGE, firePlayerShot, loadTurretAmmo, nearestRaiderInRange, playerShotRangePx, strikeRaiderMelee, unloadTurretAmmo, type AbsentBaseRaidReport } from '../simulation/raids';
@@ -53,6 +59,8 @@ import {
   type CreatureStrikeResult,
 } from '../simulation/creatureStrike';
 import { strikeReachPx } from '../simulation/strike';
+import { PRACTICE_DUMMY_TOP_TILES, practiceDummies, practiceDummy } from '../simulation/practiceDummies';
+import { strikePracticeDummy } from '../simulation/dummyStrike';
 import { gatherResource } from '../simulation/gameplayCommands';
 import { createInitialState } from '../simulation/state';
 import { activeQuest, claimQuestReward, questViews, reconcileQuestProgress } from '../simulation/progression';
@@ -69,6 +77,7 @@ import { BuildMenu } from '../ui/buildMenu';
 import { GameplayHud } from '../ui/gameplayHud';
 import { Hotbar, HOTBAR_SLOTS } from '../ui/hotbar';
 import { isTypingTarget } from '../ui/typingGuard';
+import { installHudFocusGuard } from '../ui/hudFocus';
 import { equipEquipment, unequipEquipment, dropEquipment, nearestEquipmentDrop, recoverEquipmentDrop } from '../simulation/equipment';
 import { equipmentDefinition } from '../content/equipment';
 import { InventoryPanel, type MenuTabId } from '../ui/inventoryPanel';
@@ -88,6 +97,9 @@ import { OpeningPartnershipPanel } from '../ui/openingPartnershipPanel';
 import { ShelterGuide } from '../ui/shelterGuide';
 import { PaddockGuide } from '../ui/paddockGuide';
 import { SupplyRunGuide } from '../ui/supplyRunGuide';
+import { SupplyRunBoard } from '../ui/supplyRunBoard';
+import { abandonSupplyRun, acceptSupplyRun } from '../simulation/supplyRuns';
+import { SUPPLY_RUN_QUEST_ID } from '../content/supplyRuns';
 import { GardenGuide } from '../ui/gardenGuide';
 import { RestorationGuide } from '../ui/restorationGuide';
 import { restorationWaypoint, nearbyMaraWorksite, nearbyRestorationWorksite, performRestorationAction, type RestorationAction } from '../simulation/restoration';
@@ -95,6 +107,8 @@ import { restorationWalkUp } from '../presentation/restorationWalkUp';
 import { nearbyCharterStones, nearbyCivicWorksite } from '../simulation/civicBuild';
 import { CIVIC_REACH_TILES } from '../content/civicBuild';
 import { nearbySilverfallInteraction, performSilverfallInteraction, silverfallGuidance } from '../simulation/silverfall';
+import { FROSTMERE } from '../content/frostmere';
+import { frostmereGuidance, nearbyBell } from '../simulation/frostmerePlaytest';
 import { acknowledgeOpeningJourney, harvestOpeningGarden, moveOpeningGardenPlan, openingGardenAvailable, registerOpeningDiscovery } from '../simulation/openingGarden';
 import { claimOpeningDiscovery, openOpeningSideCache, recoverOpeningSupplies } from '../simulation/openingSupplyRun';
 import { claimPaddockSupplies, collectOpeningOutput, followOpeningCompanion, movePaddockPlan, startOpeningWork } from '../simulation/openingPaddock';
@@ -111,6 +125,7 @@ import { BuildingItemMenu } from '../ui/buildingItemMenu';
 import { townBuildingsInArea, townBuildingById, type TownBuildingId, type TownBuildingDefinition } from '../content/townBuildings';
 import { areaDisplayName, isMaraForgeLit } from '../simulation/elarisFall';
 
+import { ELARIS_PUBLIC_STORAGE_ID, elarisPublicStorage, elarisPublicStorageCenterPx, elarisPublicStorageContains, isElarisPublicStorageId } from '../simulation/elarisStorage';
 import { ELARIS_PUBLIC_WORKBENCH_ID, elarisPublicWorkbenchCenterPx, elarisPublicWorkbenchContains, elarisPublicWorkbenchFacility, isElarisPublicWorkbenchId } from '../simulation/elarisWorkbench';
 
 import { recoverPlayerFromTownWalls, townBuildingAroundPlayer } from '../simulation/town';
@@ -160,12 +175,12 @@ import { roomUpgradeIds, upgradeBuildingBatch, upgradeBuildingMaterial } from '.
 import { scrapTool, temperTool } from '../simulation/economy';
 import { compassMarks, compassPips } from '../presentation/compass';
 import { compassTargets } from '../presentation/siteViews';
-import { trackedQuestCompassTarget, trackedQuestSpot, withTrackedQuest, type TrackedQuestSpot } from '../presentation/questCompass';
+import { trackedCounter, trackedProgressNote, trackedQuestBeamTile, trackedQuestCompassTarget, trackedQuestSpot, withTrackedQuest, type TrackedCounter, type TrackedQuestSpot } from '../presentation/questCompass';
 import { pinQuest, pinnedQuest } from '../ui/questPin';
-import { BOARD_CLOSE, BOARD_PIN_PREFIX, NELL_FINISH, nellView, survivorBoardView } from '../presentation/ruinsArrival';
+import { BOARD_CLOSE, BOARD_PIN_PREFIX, NELL_FINISH, NELL_SPEAKER, STORY_NEXT, STORY_TOAST_MAX_CHARS, nellView, storyPages, storySpeaker, storyView, survivorBoardView, type StorySpeaker } from '../presentation/ruinsArrival';
 import { ruinsArrivalStep } from '../simulation/ruinsArrival';
 import {
-  beginSiteSearch, containerLabelFor, currentSiteProgress, liveAreaSites, nearestSearchableContainer,
+  beginSiteSearch, containerActionLabel, currentSiteProgress, liveAreaSites, nearestSearchableContainer,
   siteSearchProgress, type SiteSearchResult,
 } from '../simulation/sites';
 import { pickBuildingAlongRay } from '../presentation/buildRayPick';
@@ -189,6 +204,10 @@ import { npcAngerLine, npcIsDead, npcIsHostile, npcServiceBlockedReason } from '
 import { strikeNpc, npcMeleeReach, npcHp, NPC_VITALS } from '../simulation/npcCombat';
 import { InteriorAudioRouter } from '../audio/interiorAudio';
 import { GameSoundEffects } from '../audio/gameSounds';
+import { TutorialWatcher, tutorialFrameFrom } from '../presentation/tutorialWatcher';
+import { activeTutorialBeat, recordTutorialEvent, replayTutorial, skipTutorial } from '../simulation/tutorial';
+import { TutorialPrompt } from '../ui/tutorialPrompt';
+import type { TutorialEvent } from '../content/tutorial';
 
 export interface WorldSceneData {
   state?: GameState;
@@ -249,6 +268,8 @@ interface QueuedStepPose {
  * wall stops asking almost immediately.
  */
 const QUEUED_STEP_TIMEOUT_MS = 600;
+/** How long a refused held swing or cast waits before trying again. */
+const HELD_REPEAT_RETRY_MS = 400;
 
 interface NearbyTargets {
   node: ResourceNodeState | null;
@@ -284,6 +305,8 @@ const FACILITY_PANEL_DEFINITIONS: ReadonlySet<string> = new Set([
 const HUD_REFRESH_INTERVAL_MS = 500;
 
 const AREA_TRANSITION_SPLASH_MS = 1_000;
+/** How long a struck structure's "14/20" health readout stays up. */
+const STRUCTURE_HEALTH_FLASH_MS = 1_100;
 /** Never hold the travel cover longer than this waiting for the 3D renderer. */
 const AREA_PRESENTATION_TIMEOUT_MS = 4_000;
 
@@ -313,6 +336,8 @@ export class WorldScene extends Phaser.Scene {
   private loop!: FixedStepLoop;
   /** Elemental temples: the chamber goal banner. */
   private templeObjective: TempleObjectivePanel | null = null;
+  /** Temple signs: the card a sign is read on (temple-signs-plan.md). */
+  private templeSignCard: TempleSignCard | null = null;
   private adventureObjective: TempleObjectivePanel | null = null;
 
   private previousPlayerX = 0;
@@ -330,6 +355,8 @@ export class WorldScene extends Phaser.Scene {
 
   private hudDirty = true;
   private lastHudRefreshAt = Number.NEGATIVE_INFINITY;
+  /** The menu pages still owe the refresh the HUD just had; they take it next frame. */
+  private menuRefreshPending = false;
   private joystick!: TouchJoystick;
   private keys: MovementKeys | null = null;
   private altKeys: MovementKeys | null = null;
@@ -344,6 +371,7 @@ export class WorldScene extends Phaser.Scene {
   private questChallengePanel: QuestChallengePanel | null = null;
   /** The tracked quest's destination, re-resolved at most every TRACKED_QUEST_REFRESH_MS. */
   private trackedQuest: TrackedQuestSpot | null = null;
+  private trackedQuestCounter: TrackedCounter | null = null;
   private trackedQuestResolvedAt = Number.NEGATIVE_INFINITY;
   /** Commissions already announced as ready; null until the first look after load. */
   private readyCommissionKeys: Set<string> | null = null;
@@ -367,10 +395,14 @@ export class WorldScene extends Phaser.Scene {
   private queuedStep: { x: number; y: number; expiresAt: number } | null = null;
   private actionKey: Phaser.Input.Keyboard.Key | null = null;
   private jumpKey: Phaser.Input.Keyboard.Key | null = null;
+  private removeHudFocusGuard: (() => void) | null = null;
   /** Captured mouse buttons held down (desktop): left acts like E, right like the spell button. */
   private mouseActionHeld = false;
   private heldBarrierId: string | null = null;
   private mouseMagicHeld = false;
+  /** A held cast or swing that was refused waits until then before retrying. */
+  private heldMagicRetryAt = 0;
+  private heldMeleeRetryAt = 0;
   /** Space jumps; while a placement ghost is up it still confirms the placement. */
   private readonly onJumpShortcut = (): void => {
     if (this.buildMode?.placing) { this.onActionShortcut(); return; }
@@ -395,7 +427,7 @@ export class WorldScene extends Phaser.Scene {
   private buildKey: Phaser.Input.Keyboard.Key | null = null;
   private inventoryKey: Phaser.Input.Keyboard.Key | null = null;
   private cameraViewKey: Phaser.Input.Keyboard.Key | null = null;
-  /** Tab: tools ⇄ magic hotbar page. */
+  /** Tab: next hotbar page, Tools → Magic → Items. */
   private hotbarPageKey: Phaser.Input.Keyboard.Key | null = null;
   private runeKeys: Phaser.Input.Keyboard.Key[] = [];
   private readonly runeShortcutHandlers = Array.from({ length: 4 }, (_, index) =>
@@ -429,18 +461,24 @@ export class WorldScene extends Phaser.Scene {
   private shelterGuide!: ShelterGuide;
   private paddockGuide!: PaddockGuide;
   private supplyRunGuide!: SupplyRunGuide;
+  private supplyRunBoard!: SupplyRunBoard;
   private gardenGuide!: GardenGuide;
   private restorationGuide!: RestorationGuide;
 
   private npcServiceOverlay!: NpcServiceOverlay;
 
   private interiorAudio!: InteriorAudioRouter;
+  private siegeCue = -1;
   private soundEffects!: GameSoundEffects;
+  private tutorialWatcher!: TutorialWatcher;
+  private tutorialPrompt: TutorialPrompt | null = null;
   /** Red screen-edge pulse on a real hit; stands in for screen shake. */
   private readonly hurtVignette = new HurtVignette();
   private npcDialogue!: NpcDialogue;
   /** Nell and the survivor board on the first return to the ruins (presentation/ruinsArrival.ts). */
   private ruinsDialogue!: NpcDialogue;
+  /** The story being read in ruinsDialogue, page by page (fall, clues, results). */
+  private story: { speaker: StorySpeaker; pages: string[]; page: number } | null = null;
   private npcBark!: NpcBark;
   private adminPanel!: AdminPanel;
 
@@ -503,7 +541,7 @@ export class WorldScene extends Phaser.Scene {
    * action button) and what arrows and spells curve toward; with no tap lock
    * the crosshair auto-picks as before. A tap on nothing lets go.
    */
-  private tapLock: CombatTarget | { kind: 'npc'; id: NpcId } | null = null;
+  private tapLock: CombatTarget | { kind: 'npc'; id: NpcId } | { kind: 'dummy'; id: string } | null = null;
 
   constructor() {
     super('world');
@@ -521,6 +559,8 @@ export class WorldScene extends Phaser.Scene {
       batchPlacements: this.buildMode?.getBatchPresentationStates() ?? [],
       shelterGuide: this.paddockGuide?.visibleSite ?? this.shelterGuide?.visibleSite ?? null,
       journeyWaypoint: restorationWaypoint(this.state) ?? (openingGardenAvailable(this.state) ? this.gardenGuide?.visibleWaypoint ?? null : this.supplyRunGuide?.visibleWaypoint ?? null),
+      // In a temple the beam marks the route instead (temple-signs-plan.md); quests never point inside one.
+      questBeam: firstPersonView.active ? (this.state.templeInstance ? templeRouteTarget(this.state) : trackedQuestBeamTile(this.resolveTrackedQuest(), this.state.currentArea.key)) : null,
       target: this.presentationTarget,
       gathering: this.time.now < this.gatheringUntil,
       gatherKind: this.time.now < this.gatheringUntil ? this.gatheringKind : null,
@@ -635,6 +675,10 @@ export class WorldScene extends Phaser.Scene {
       onAction: () => this.performInteractAction(),
       onMagicAttack: () => this.performMagicAttack(),
       onJump: () => this.requestJump(),
+      // A held action or spell thumb aims like the look pad, same sensitivity.
+      onHeldLook: (dx, dy) => {
+        if (firstPersonView.active) firstPersonView.look.turn(dx, dy, firstPersonView.sensitivity);
+      },
       onCraftTool: (definitionId) => this.performCraft(definitionId),
       onCraftRowboat: () => this.performToolCommand(() => craftRowboat(this.state), true),
       onDraftBlueprint: () => this.performToolCommand(
@@ -650,6 +694,7 @@ export class WorldScene extends Phaser.Scene {
       onCraftArrows: () => this.performToolCommand(() => craftArrows(this.state), true),
       onCraftReinforcedSnare: () => this.performToolCommand(() => craftReinforcedSnare(this.state), true),
       onCraftClothMask: () => this.performToolCommand(() => craftClothMask(this.state), true),
+      onCraftRecallFlare: () => this.performToolCommand(() => craftRecallFlare(this.state), true),
       onEnqueueIronSmelt: (furnaceId) => this.performToolCommand(() => enqueueIronSmelt(this.state, furnaceId), true),
       onCollectFurnace: (furnaceId) => this.performToolCommand(() => collectFurnaceOutput(this.state, furnaceId), true),
       onOrderTrainedCreature: (speciesId) => this.performToolCommand(() => orderTrainedCreature(this.state, speciesId), true),
@@ -699,6 +744,10 @@ export class WorldScene extends Phaser.Scene {
       },
       onLoadTurretAmmo: (turretId, amount) => this.performTurretAmmo(loadTurretAmmo(this.state, turretId, amount)),
       onUpgradeFacility: (buildingId) => this.performBaseUpgrade(upgradeFacility(this.state, buildingId)),
+      onDefenseUpgrade: (result) => {
+        if (result.ok && result.message.endsWith('installed')) this.soundEffects.play('gather-stone');
+        this.performBaseUpgrade(result);
+      },
       onCommissionChanged: (result) => this.performBaseUpgrade(result),
       onTemperTool: (toolId, axis) => this.performBaseUpgrade(temperTool(this.state, toolId, axis)),
       onScrapTool: (toolId) => this.performBaseUpgrade(scrapTool(this.state, toolId)),
@@ -779,6 +828,7 @@ export class WorldScene extends Phaser.Scene {
       onEquipTool: (toolId) => this.performToolCommand(() => equipTool(this.state, toolId), false),
       onEquipBareHands: () => this.performToolCommand(() => equipBareHands(this.state), false),
       onUseItem: (resource) => this.performHotbarItem(resource),
+      onEmptyItemSlot: () => this.hud.showFeedback('Empty · potions, berries and snares you carry go here', false),
       onLoadoutChanged: (message, ok) => {
         this.hud.showFeedback(message, ok);
         if (ok) this.onCriticalChanged();
@@ -810,6 +860,7 @@ export class WorldScene extends Phaser.Scene {
         this.buildMenu.close();
       },
       onQuitToMenu: () => this.systemControls.quitToMenu?.(),
+      onReplayTutorial: () => this.replayTutorialNow(),
       ...(this.systemControls.saveNow ? { onSaveNow: () => this.systemControls.saveNow!() } : {}),
     });
     this.adminPanel = new AdminPanel(parent, this.state, (previousAreaKey) => {
@@ -867,6 +918,18 @@ export class WorldScene extends Phaser.Scene {
       onSideCache: () => this.performToolCommand(() => openOpeningSideCache(this.state), true),
     });
     this.supplyRunGuide.attachToMenu(this.inventoryPanel);
+    this.supplyRunBoard = new SupplyRunBoard(this.state, {
+      onAccept: (band) => {
+        this.performToolCommand(() => {
+          const result = acceptSupplyRun(this.state, band);
+          // Taking a run is choosing where to go, so the compass follows it.
+          if (result.ok) pinQuest(SUPPLY_RUN_QUEST_ID);
+          return result;
+        }, true);
+      },
+      onAbandon: () => this.performToolCommand(() => abandonSupplyRun(this.state), true),
+    });
+    this.supplyRunBoard.attachToMenu(this.inventoryPanel);
     this.gardenGuide = new GardenGuide(this.state, {
       onRegister: () => this.performToolCommand(() => registerOpeningDiscovery(this.state), true),
       onPreview: (requests) => {
@@ -888,8 +951,10 @@ export class WorldScene extends Phaser.Scene {
       parent,
       this.state,
       (destinationAreaKey) => this.performWaystoneTravel(destinationAreaKey),
+      (spot) => this.performTeleport(spot),
     );
     this.navigator.attachPromptsTo(this.hud.navigationHost);
+    this.navigator.onQuestGo = (guide) => this.inventoryPanel.openTabSearching(guide.page, guide.query ?? '');
     this.respawnPanel = new RespawnPanel(parent, this.state, (destinationId) => this.performRespawn(destinationId));
     this.fishingPanel = new FishingPanel(parent, {
       onHook: () => this.performFishingAction(),
@@ -898,13 +963,14 @@ export class WorldScene extends Phaser.Scene {
     });
     this.interiorAudio = new InteriorAudioRouter();
     this.soundEffects = new GameSoundEffects();
+    this.tutorialWatcher = new TutorialWatcher();
     this.npcDialogue = new NpcDialogue(parent, {
       onChoice: (choiceId) => this.performDialogueChoice(choiceId),
       onClose: () => this.closeNpcDialogue(),
     });
     this.ruinsDialogue = new NpcDialogue(parent, {
       onChoice: (choiceId) => this.performRuinsChoice(choiceId),
-      onClose: () => this.ruinsDialogue.close(),
+      onClose: () => { this.story = null; this.ruinsDialogue.close(); },
     });
     this.npcBark = new NpcBark(parent);
     this.npcServiceOverlay = new NpcServiceOverlay(parent, this.state, (_result) => {
@@ -922,6 +988,11 @@ export class WorldScene extends Phaser.Scene {
     const ruinsLine = this.ruinsArrivalLine();
     if (ruinsLine) this.hud.showFeedback(ruinsLine, true, 6000);
     this.templeObjective = new TempleObjectivePanel(parent);
+    this.tutorialPrompt = new TutorialPrompt(parent, () => this.skipTutorialNow());
+    // ?tutorial=1 starts the tutorial on any character, for testing while
+    // TUTORIAL_ENABLED keeps it off for new ones.
+    if (new URLSearchParams(window.location.search).get('tutorial') === '1' && replayTutorial(this.state)) this.onCriticalChanged();
+    this.templeSignCard = new TempleSignCard(parent, read => this.showTempleSign(read, true));
     this.adventureObjective = new TempleObjectivePanel(parent, 'adventure');
     // Elemental temples: the one-time notice for saves whose extra spells were reset.
     if (this.state.elementalTemples.fadeNoticePending) {
@@ -950,6 +1021,7 @@ export class WorldScene extends Phaser.Scene {
         undefined,
         (result) => this.onSiteSearch(result),
         (event) => this.onFishingEvent(event),
+        (event) => this.onRecallEvent(event),
       )) {
         // Wildlife can change every tick. Batch visual work after all catch-up
         // steps and use ordinary autosaves for these ongoing simulation changes.
@@ -963,6 +1035,8 @@ export class WorldScene extends Phaser.Scene {
         this.intent = { ...NO_MOVE, sprint: this.intent.sprint === true };
       }
       this.announceReadyCommissions();
+      if (recallIsDue(this.state)) this.performRecall();
+      this.announceLieutenant();
       if (this.state.regionalProgress.discoveredLandmarkIds.length > discoveriesBefore) {
         const landmarkId = this.state.regionalProgress.discoveredLandmarkIds.at(-1);
         const definition = landmarkId ? regionalIdentityForLandmark(landmarkId) : null;
@@ -1009,20 +1083,66 @@ export class WorldScene extends Phaser.Scene {
     return result;
   }
 
-  private performWaystoneTravel(destinationAreaKey: string): WaystoneTravelResult {
-    if (!this.interiorSession.allowsWorldInteraction) return { ok: false, message: 'Finish your conversation before using a waystone.' };
-    const previousAreaKey = this.state.currentArea.key;
-    const result = travelViaWaystone(this.state, destinationAreaKey);
-    this.hud.showFeedback(result.message, result.ok);
-    if (!result.ok) return result;
+  /** The id of the Hollow Lieutenant already announced, so it is said once. */
+  private announcedLieutenantId: string | null = null;
 
+  /** Hollow Heat at its top tier sends a Lieutenant: say so the moment it arrives. */
+  private announceLieutenant(): void {
+    const lieutenant = this.state.raiders.find((raider) => raider.lieutenant);
+    if (!lieutenant || lieutenant.id === this.announcedLieutenantId) return;
+    this.announcedLieutenantId = lieutenant.id;
+    this.hud.showFeedback('A Hollow Lieutenant is hunting you · kill it for a Vault Key, or leave the area', false, 6000);
+  }
+
+  /** The Recall Flare went out this tick; a completed one is carried out by performRecall. */
+  private onRecallEvent(event: RecallAdvance): void {
+    if (event.kind !== 'cancelled') return;
+    this.hud.showFeedback(event.message, false);
+    this.onCriticalChanged();
+    this.refreshHudNow();
+  }
+
+  /** A burned-through Recall Flare: the same fade cut and area change as a waystone. */
+  private performRecall(): void {
+    const previousAreaKey = this.state.currentArea.key;
+    const result = completeRecall(this.state);
+    this.hud.showFeedback(result.message, result.ok);
     resetGridMovement(this.gridMovement);
     this.intent = NO_MOVE;
     this.snapRenderPoseToState();
     this.onCriticalChanged();
     this.refreshHudNow();
     if (this.state.currentArea.key !== previousAreaKey) this.beginAreaTransition();
+  }
+
+  private performWaystoneTravel(destinationAreaKey: string): WaystoneTravelResult {
+    if (!this.interiorSession.allowsWorldInteraction) return { ok: false, message: 'Finish your conversation before using a waystone.' };
+    const previousAreaKey = this.state.currentArea.key;
+    const result = travelViaWaystone(this.state, destinationAreaKey);
+    this.hud.showFeedback(result.message, result.ok);
+    if (result.ok) this.arriveFromTravel(previousAreaKey);
     return result;
+  }
+
+  /** The Teleporter's confirmed trip. A refusal stays on the map, where the question was asked. */
+  private performTeleport(spot: TeleportSpot): WaystoneTravelResult {
+    if (!this.interiorSession.allowsWorldInteraction) return { ok: false, message: 'Finish your conversation before teleporting.' };
+    const previousAreaKey = this.state.currentArea.key;
+    const result = teleportTo(this.state, spot);
+    if (!result.ok) return result;
+    this.hud.showFeedback(result.message, true);
+    this.arriveFromTravel(previousAreaKey);
+    return result;
+  }
+
+  /** Settle the view after an instant trip, with the area transition when the region changed. */
+  private arriveFromTravel(previousAreaKey: string): void {
+    resetGridMovement(this.gridMovement);
+    this.intent = NO_MOVE;
+    this.snapRenderPoseToState();
+    this.onCriticalChanged();
+    this.refreshHudNow();
+    if (this.state.currentArea.key !== previousAreaKey) this.beginAreaTransition();
   }
 
   /**
@@ -1031,11 +1151,16 @@ export class WorldScene extends Phaser.Scene {
    */
   private onAbsentBaseRaids(reports: readonly AbsentBaseRaidReport[]): void {
     const losses = reports.filter((report) => report.destroyed.length > 0);
-    if (losses.length === 0) return;
-    const detail = losses
-      .map((report) => `${report.areaName} lost ${report.destroyed.join(', ')}`)
-      .join(' · ');
-    this.hud.showFeedback(`The Hollow hit your other bases. ${detail}`, false);
+    this.onCriticalChanged();
+    if (losses.length === 0) {
+      this.hud.showFeedback('Remote defenses held · Check rewards in Stats → Homestead defense', true);
+      return;
+    }
+    // One short line, never the full list of what broke: a long roll call at
+    // dawn read as a wall of text. The count still makes the loss visible.
+    const lost = losses.reduce((sum, report) => sum + report.destroyed.length, 0);
+    const where = losses.length === 1 ? losses[0]!.areaName : `${losses.length} bases`;
+    this.hud.showFeedback(`The Hollow hit ${where} · ${lost} structure${lost === 1 ? '' : 's'} lost`, false);
   }
 
   override update(_time: number, deltaMs: number): void {
@@ -1076,7 +1201,9 @@ export class WorldScene extends Phaser.Scene {
         this.onCriticalChanged(); this.refreshHudNow(); continue;
       }
       this.spawnFloatingText(hit.x, hit.y, `${hit.countered ? 'Counter! ' : ''}−${hit.damage}${hit.killed ? ' · Down!' : ''}`);
-      this.hud.showFeedback(hit.killed ? hit.kind === 'resource' ? 'Resource depleted' : hit.kind === 'structure' ? 'Structure destroyed' : 'Target down' : hit.projectileKind === 'fireball' ? 'Fireball hit' : hit.projectileKind === 'lightning' ? 'Bolt hit' : 'Arrow hit', true);
+      const structureHealth = hit.kind === 'structure' && !hit.killed ? this.structureHealthLine(hit.id) : null;
+      if (structureHealth) this.hud.showFeedback(structureHealth, true, STRUCTURE_HEALTH_FLASH_MS);
+      else this.hud.showFeedback(hit.killed ? hit.kind === 'resource' ? 'Resource depleted' : hit.kind === 'structure' ? 'Structure destroyed' : 'Target down' : hit.projectileKind === 'fireball' ? 'Fireball hit' : hit.projectileKind === 'lightning' ? 'Bolt hit' : 'Arrow hit', true);
       this.syncGroundDrops();
       if (hit.kind === 'npc') this.hud.showFeedback(hit.killed ? `${npcDefinition(hit.id as NpcId).name} is dead. The other residents will remember.` : `${npcDefinition(hit.id as NpcId).name} · ${npcHp(this.state, hit.id as NpcId)}/${NPC_VITALS[hit.id as NpcId].hp} HP`, true);
       if (hit.kind === 'resource' || hit.kind === 'structure' || hit.kind === 'npc') { this.simulationVisualsDirty = true; this.onCriticalChanged(); }
@@ -1126,11 +1253,31 @@ export class WorldScene extends Phaser.Scene {
       this.onCriticalChanged();
     }
     // Elemental temples: say what changed (a door opens, a sigil fades) after any hit message, so the outcome wins and keep the chamber goal on screen.
+    const round = this.state.homesteadDefense?.active;
+    if (round && !round.left) {
+      const tunnel = this.state.raidEmergences?.find(e => e.id === round.bossId && e.warningAtTick <= this.state.tick);
+      const cue = this.state.raiders.reduce((last,r) => Math.max(last, r.siegeStrike?.tick ?? -1), tunnel?.emergesAtTick ?? -1);
+      if (cue > this.siegeCue) { this.soundEffects.play('stone-break'); this.siegeCue = cue; }
+    }
+    if (takeHammerHit(this.state)) this.soundEffects.play('gather-stone');
+    if (takeSealBreak(this.state) || takeWardenImpact(this.state)) this.soundEffects.play('stone-break');
     const templeEvents = takeTempleEvents(this.state);
     if (templeEvents.length) { this.soundEffects.play('temple-shift'); this.hud.showFeedback(templeEvents.join(' · '), true); this.onCriticalChanged(); }
-    this.templeObjective?.update(templeGuidance(this.state));
-    this.adventureObjective?.update(silverfallGuidance(this.state));
+    syncTempleSignVisit(this.state);
+    const openSign = this.templeSignCard?.openSign;
+    if (openSign && (!this.state.templeInstance || this.state.pendingRespawn
+      || Math.hypot(this.state.player.x - (openSign.sign.x + .5) * TILE_SIZE, this.state.player.y - (openSign.sign.y + .5) * TILE_SIZE) > TEMPLE_SIGN_REACH_PX * 1.8)) this.templeSignCard?.close();
+    // Wordless temples show what to do in the room itself; ?templeText=1 brings the old panel back.
+    const signLayout = activeTemple(this.state)?.layout;
+    this.templeObjective?.update(signLayout && templeIsWordless(signLayout) && !templeTextPanelWanted() ? null : templeGuidance(this.state));
+    this.adventureObjective?.update(import.meta.env.DEV && this.state.currentArea.key === FROSTMERE
+      ? frostmereGuidance(this.state) : silverfallGuidance(this.state));
     this.hurtVignette.observe(this.state.player.hp, this.state.player.maxHp, this.state.pendingRespawn !== null);
+    const tutorialEvent = this.tutorialWatcher.observe(tutorialFrameFrom(this.state, firstPersonView.look.yawDegrees));
+    if (tutorialEvent) this.reportTutorialEvent(tutorialEvent);
+    // The card steps aside for a conversation, so Lyra's pages read cleanly.
+    this.tutorialPrompt?.update(this.state, this.state.pendingRespawn !== null || this.npcDialogue.isOpen,
+      this.inventoryPanel.open || this.hud.getOpenFacilityId() !== null);
     this.soundEffects.observe(this.state, {
       indoors: this.interiorAudio.getSnapshot().activeSoundscape !== null,
       // A whiff swings silently: the strike sounds are impacts, and nothing was hit.
@@ -1154,7 +1301,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.interiorSession.allowsWorldInteraction
       && (this.state.player.x !== poseBefore.x || this.state.player.y !== poseBefore.y)) this.onMoved();
     if (!inputBlocked) {
-      if (castingMagic(this.state) === 'lightning' && (this.hud.magicPressed || this.mouseMagicHeld) && this.state.player.mana >= boltBalance(this.state).manaCost) this.performMagicAttack();
+      if (this.hud.magicPressed || this.mouseMagicHeld) this.repeatHeldMagic();
       this.updateSustainedFire();
     }
 
@@ -1170,7 +1317,7 @@ export class WorldScene extends Phaser.Scene {
         const point = firstPersonBuildPoint(player, yawDegrees, pitchDegrees, 5,
           placement?.definitionId.endsWith('-wall') || ceiling ? this.state.buildings : [],
           ceiling ? this.state.buildings : [], this.renderElevation);
-        this.buildMode.moveGhostToWorld(point.x * TILE_SIZE, point.y * TILE_SIZE, true);
+        this.buildMode.moveGhostToWorld(point.x * TILE_SIZE, point.y * TILE_SIZE, true, point.ceilingLevel);
       }
       if (this.buildMode.deleteMode) {
         // Upgrade and Delete light the part the crosshair touches first.
@@ -1253,6 +1400,9 @@ export class WorldScene extends Phaser.Scene {
     // The HUD banner follows this through hudTargets(); writing it here as well
     // made two writers disagree every HUD refresh, and the banner flashed.
     this.crosshairTarget = target;
+    // Desktop locks by aiming: the crosshair on a tree is the lock lesson.
+    if (target?.kind === 'resource' && usingMouseAndKeyboard() && activeTutorialBeat(this.state)?.id === 'lock-tree'
+      && this.state.resourceNodes.some((node) => node.id === target.id && node.kind === 'tree')) this.reportTutorialEvent('lock-tree');
     if (target && target.kind !== 'raider' && target.kind !== 'building') {
       this.presentationTarget = { kind: target.kind, id: target.id, x: target.x, y: target.y, label: target.label };
     } else if (target) {
@@ -1299,11 +1449,12 @@ export class WorldScene extends Phaser.Scene {
     const range = this.tapLockRangePx();
     let best: { candidate: CrosshairCandidate; score: number } | null = null;
     for (const candidate of this.crosshairCandidates(true)) {
-      if (candidate.kind !== 'raider' && candidate.kind !== 'creature' && candidate.kind !== 'resource' && candidate.kind !== 'npc') continue;
+      if (candidate.kind !== 'raider' && candidate.kind !== 'creature' && candidate.kind !== 'resource' && candidate.kind !== 'npc' && candidate.kind !== 'dummy') continue;
       if (Math.hypot(candidate.x - this.state.player.x, candidate.y - this.state.player.y) > range) continue;
       const node = candidate.kind === 'resource' ? this.resourceNodesById.get(candidate.id) : null;
       const raider = candidate.kind === 'raider' ? this.state.raiders.find(enemy => enemy.id === candidate.id) : undefined;
-      const top = raider ? RAIDER_BODY[raider.kindId].top : node ? (node.kind === 'tree' ? 2.4 : node.kind === 'berry-bush' ? .9 : 1) : 1.3;
+      const top = raider ? RAIDER_BODY[raider.kindId].top : node ? (node.kind === 'tree' ? 2.4 : node.kind === 'berry-bush' ? .9 : 1)
+        : candidate.kind === 'dummy' ? PRACTICE_DUMMY_TOP_TILES : 1.3;
       const feet = project(candidate.x, candidate.y, 0);
       const head = project(candidate.x, candidate.y, top);
       const center = feet && head ? null : project(candidate.x, candidate.y, top * .55);
@@ -1323,8 +1474,9 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const { kind, id, label } = best.candidate;
-    this.tapLock = kind === 'npc' ? { kind, id: id as NpcId } : { kind: kind as CombatTarget['kind'], id };
+    this.tapLock = kind === 'npc' ? { kind, id: id as NpcId } : kind === 'dummy' ? { kind, id } : { kind: kind as CombatTarget['kind'], id };
     this.hud.showFeedback(`Locked on ${label}`, true);
+    if (kind === 'resource' && this.state.resourceNodes.some((node) => node.id === id && node.kind === 'tree')) this.reportTutorialEvent('lock-tree');
     this.updateCrosshairTarget();
   }
 
@@ -1368,6 +1520,10 @@ export class WorldScene extends Phaser.Scene {
         label: leveledCreatureDefinition(this.state, creature).displayName, reachPx: combatReach,
       };
     }
+    // Practice dummies take any swing, arrow or spell, so they are aimed at like an enemy.
+    for (const dummy of practiceDummies(this.state)) {
+      yield { kind: 'dummy', id: dummy.id, x: dummy.x, y: dummy.y, label: 'Practice dummy', reachPx: combatReach };
+    }
     for (const npc of livingNpcsInRoom(this.state)) {
       if (includeNeutralNpcs || npcIsHostile(this.state, npc.id)) yield {
         kind: 'npc', id: npc.id, x: npc.x, y: npc.y, label: npcDefinition(npc.id).name, reachPx: combatReach,
@@ -1382,7 +1538,7 @@ export class WorldScene extends Phaser.Scene {
       };
     }
     for (const drop of this.state.groundDrops) {
-      yield { kind: 'drop', id: drop.id, x: drop.x, y: drop.y, label: `Pick up ${drop.amount} ${drop.resource}`, reachPx: INTERACTION_RANGE_PX };
+      yield { kind: 'drop', id: drop.id, x: drop.x, y: drop.y, label: `Pick up ${drop.amount} ${itemWord(drop.resource)}`, reachPx: INTERACTION_RANGE_PX };
     }
     for (const site of liveAreaSites(this.state)) {
       const searched = currentSiteProgress(this.state, site.id).searched;
@@ -1390,7 +1546,7 @@ export class WorldScene extends Phaser.Scene {
         if (searched.includes(container.index)) continue;
         yield {
           kind: 'site-container', id: `${site.id}#${container.index}`, x: container.x, y: container.y,
-          label: `Search ${containerLabelFor(container)}`, reachPx: INTERACTION_RANGE_PX,
+          label: containerActionLabel(this.state, container), reachPx: INTERACTION_RANGE_PX,
         };
       }
     }
@@ -1410,6 +1566,10 @@ export class WorldScene extends Phaser.Scene {
         kind: 'facility', id: townBench.id,
         ...elarisPublicWorkbenchCenterPx(), label: 'Craft', reachPx: FACILITY_INTERACTION_RANGE_PX,
       };
+    }
+    // The public Storage Box in front of the Market: town content, each player's own contents.
+    if (elarisPublicStorage(this.state)) {
+      yield { kind: 'facility', id: ELARIS_PUBLIC_STORAGE_ID, ...elarisPublicStorageCenterPx(), label: 'Storage', reachPx: FACILITY_INTERACTION_RANGE_PX };
     }
     // Keepers and things to examine, in the building the player stands in.
     const building = townBuildingAroundPlayer(this.state);
@@ -1439,7 +1599,7 @@ export class WorldScene extends Phaser.Scene {
     }
     const nearest = nearestSearchableContainer(this.state);
     if (!nearest) return null;
-    const label = `Search ${containerLabelFor(nearest.container)}`;
+    const label = containerActionLabel(this.state, nearest.container);
     return { label, hint: `${label} · E` };
   }
 
@@ -1565,7 +1725,12 @@ export class WorldScene extends Phaser.Scene {
     const now = performance.now();
     if (now - this.trackedQuestResolvedAt >= WorldScene.TRACKED_QUEST_REFRESH_MS) {
       this.trackedQuestResolvedAt = now;
-      this.trackedQuest = trackedQuestSpot(pinnedQuest(this.state) ?? activeQuest(this.state));
+      const quest = pinnedQuest(this.state) ?? activeQuest(this.state);
+      this.trackedQuest = trackedQuestSpot(quest, this.state);
+      // A short note when the tracked quest's counter moves (quest-clarity-plan.md Phase 2).
+      const note = trackedProgressNote(this.trackedQuestCounter, quest);
+      if (note) this.hud.showFeedback(note, true);
+      this.trackedQuestCounter = trackedCounter(quest);
     }
     return this.trackedQuest;
   }
@@ -1586,7 +1751,8 @@ export class WorldScene extends Phaser.Scene {
         this.compassStrip.update(false, [], []);
       }
     }
-    this.searchRing?.update(siteSearchProgress(this.state), firstPerson);
+    // The same ring shows a burning Recall Flare when nothing is being searched.
+    this.searchRing?.update(siteSearchProgress(this.state) ?? recallProgress(this.state), firstPerson);
     this.questChallengePanel?.update(questChallengeView(this.state));
   }
 
@@ -1598,6 +1764,9 @@ export class WorldScene extends Phaser.Scene {
         return;
       case 'npc':
         this.performNpcAttack(target.id as NpcId);
+        return;
+      case 'dummy':
+        this.performDummyAttack(target.id);
         return;
       case 'raider':
         this.stickyTarget = { kind: 'raider', id: target.id };
@@ -1613,7 +1782,8 @@ export class WorldScene extends Phaser.Scene {
         this.performContextAction(target.id);
         return;
       case 'facility': {
-        const building = this.buildingsById.get(target.id) ?? elarisPublicWorkbenchFacility(this.state);
+        const building = this.buildingsById.get(target.id)
+          ?? (isElarisPublicStorageId(target.id) ? elarisPublicStorage(this.state) : elarisPublicWorkbenchFacility(this.state));
         if (building) this.openFacilityInteraction(building);
         return;
       }
@@ -1818,12 +1988,65 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
+    // Melee: a held button keeps swinging at a fight that is within reach, so
+    // the player can circle an enemy and keep hitting it. Only targets already
+    // in reach repeat — a held button never chases something across the field
+    // — and a swing the simulation refuses backs off for a beat rather than
+    // retrying (and toasting) every frame.
+    if (this.time.now >= this.heldMeleeRetryAt) {
+      const fight = this.heldMeleeTarget();
+      if (fight) {
+        const cooldownBefore = this.state.actionCooldownUntilTick;
+        if (fight.kind === 'raider') { this.stickyTarget = { kind: 'raider', id: fight.id }; this.performPlayerShot(fight.id); }
+        else if (fight.kind === 'creature') { this.stickyTarget = { kind: 'creature', id: fight.id }; this.performCreatureAttack(fight.id); }
+        else if (fight.kind === 'dummy') this.performDummyAttack(fight.id);
+        else this.performNpcAttack(fight.id as NpcId);
+        if (this.state.actionCooldownUntilTick === cooldownBefore) this.heldMeleeRetryAt = this.time.now + HELD_REPEAT_RETRY_MS;
+        return;
+      }
+    }
+
     // The held swing runs the whole context action rather than gathering
     // directly, so a repeat animates, reports, and locks on exactly like the
     // first press. `sustainedGatherNode` is what keeps that safe: it only says
     // yes when the press would land on a resource node, so holding the button
     // never re-opens a door or a container behind it.
     if (!firstPersonView.active && this.sustainedGatherNode()) this.performContextAction();
+  }
+
+  /**
+   * The fight a held action keeps swinging at: the crosshair's or the locked
+   * raider, creature or hostile NPC when it is within a swing, else a hostile
+   * NPC or raider already in reach. Never the opening Tuftle, which a press
+   * befriends rather than strikes.
+   */
+  private heldMeleeTarget(): { kind: 'raider' | 'creature' | 'npc' | 'dummy'; id: string } | null {
+    const { x, y } = this.state.player;
+    // A little past the swing so a target on the edge of reach still repeats.
+    const reach = strikeReachPx(this.state) + TILE_SIZE * 0.5;
+    const near = (target: { x: number; y: number }): boolean => Math.hypot(target.x - x, target.y - y) <= reach;
+    const picks = [firstPersonView.active ? this.crosshairTarget : null, this.stickyTarget];
+    for (const pick of picks) {
+      if (!pick) continue;
+      if (pick.kind === 'raider') {
+        const raider = this.state.raiders.find((candidate) => candidate.id === pick.id);
+        if (raider && near(raider)) return { kind: 'raider', id: raider.id };
+      } else if (pick.kind === 'creature') {
+        if (isOpeningTuftle(this.state, pick.id)) continue;
+        const creature = this.state.wildCreatures.find((candidate) => candidate.id === pick.id);
+        if (creature && near(creature)) return { kind: 'creature', id: creature.id };
+      } else if (pick.kind === 'npc') {
+        const npc = livingNpcsInRoom(this.state).find((candidate) => candidate.id === pick.id);
+        if (npc && near(npc)) return { kind: 'npc', id: npc.id };
+      } else if (pick.kind === 'dummy') {
+        const dummy = practiceDummy(this.state, pick.id);
+        if (dummy && near(dummy)) return { kind: 'dummy', id: dummy.id };
+      }
+    }
+    const npc = this.npcActionTarget();
+    if (npc && near(npc)) return { kind: 'npc', id: npc.id };
+    const raider = nearestRaiderInRange(this.state, strikeReachPx(this.state));
+    return raider ? { kind: 'raider', id: raider.id } : null;
   }
 
   /**
@@ -2005,6 +2228,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private setupInput(): void {
+    this.removeHudFocusGuard = installHudFocusGuard();
     const kb = this.input.keyboard;
     if (kb) {
       const K = Phaser.Input.Keyboard.KeyCodes;
@@ -2180,7 +2404,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.buildMenu.isBuildMode) return;
     // Elemental temples: walk-up temple actions come before the bow and the crosshair.
     if (this.nearbyUndergroundAction()) { this.performUndergroundAction(); return; }
-    if (nearbySilverfallInteraction(this.state)) { this.performSilverfallAction(); return; }
+    if (this.nearbyAdventure()) { this.performAdventureAction(); return; }
     const npc = this.npcActionTarget();
     if (npc) { this.performNpcAttack(npc.id); return; }
     const forgeAction = this.nearbyForgeAction();
@@ -2253,6 +2477,11 @@ export class WorldScene extends Phaser.Scene {
         return;
       }
     }
+    const publicBox = elarisPublicStorageContains(worldX, worldY) ? elarisPublicStorage(this.state) : null;
+    if (publicBox) {
+      this.openFacilityInteraction(publicBox);
+      return;
+    }
     const building = this.buildMode.buildingAtWorld(worldX, worldY);
     if (building && FACILITY_PANEL_DEFINITIONS.has(building.definitionId)) {
       this.openFacilityInteraction(building);
@@ -2294,6 +2523,7 @@ export class WorldScene extends Phaser.Scene {
     if (!openId) return;
     const building = isElarisPublicWorkbenchId(openId)
       ? elarisPublicWorkbenchFacility(this.state)
+      : isElarisPublicStorageId(openId) ? elarisPublicStorage(this.state)
       : this.buildingsById.get(openId);
     const stillUsable = building
       ? nearestUsableFacility(this.state, FACILITY_INTERACTION_RANGE_PX, [building])
@@ -2311,7 +2541,7 @@ export class WorldScene extends Phaser.Scene {
       const npc = nearestHostileNpc(this.state, npcMeleeReach(this.state));
       if (npc) { this.performNpcAttack(npc.id); return; }
     }
-    if (!targetResourceId && this.interiorSession.allowsWorldInteraction && nearbySilverfallInteraction(this.state)) { this.performSilverfallAction(); return; }
+    if (!targetResourceId && this.interiorSession.allowsWorldInteraction && this.nearbyAdventure()) { this.performAdventureAction(); return; }
     if (this.openingPanel.isOpen) return;
     if (!targetResourceId && this.interiorSession.allowsWorldInteraction && this.nearbyUndergroundAction()) { this.performUndergroundAction(); return; }
     if (equippedBow(this.state) && this.interiorSession.allowsWorldInteraction) { this.performBowShot(); return; }
@@ -2438,9 +2668,11 @@ export class WorldScene extends Phaser.Scene {
         // A wall is only ever hit deliberately: the player must be facing it
         // within melee reach, and nothing above it in this chain was actionable.
         // It still outranks the bed/planter fallbacks, which are status text.
-        const wall = nearestFacedWall(this.state);
+        // Any part the player built breaks: the one under the crosshair (a floor
+        // when looking down, a ceiling when looking up), else the faced wall.
+        const wall = this.structureUnderCrosshair() ?? nearestFacedWall(this.state);
         if (wall) {
-          result = attackFacedWall(this.state, wall.id);
+          result = attackStructure(this.state, wall.id);
           wallStruck = result.ok && result.depleted !== true;
           if (result.ok) this.onWallDamaged(wall, result.depleted === true);
           else whiffed = result.message !== 'Not ready yet';
@@ -2467,6 +2699,8 @@ export class WorldScene extends Phaser.Scene {
     // (and every frame of a held button) would only be noise.
     if (whiffed) this.whiffSwing();
     if (!collected && !emptyAir && (blockedGather || (!wallStruck && !(node && !bedReady && !planterReady)))) this.hud.showFeedback(result.message, result.ok);
+    // A struck wall briefly reads "Stone Wall 14/20" so the player can count the hits left.
+    if (wallStruck) this.hud.showFeedback(result.message, true, STRUCTURE_HEALTH_FLASH_MS);
     if (result.ok) {
       if (result.critical) this.onCriticalChanged();
       else this.onMoved();
@@ -2522,8 +2756,10 @@ export class WorldScene extends Phaser.Scene {
     }
     if (!offer?.ready) { this.inventoryPanel.openTab('restoration'); return; }
     const result = this.completeRestorationAction(offer.action);
-    // A clue in the ruins is something to read, not a blink.
-    this.hud.showFeedback(result.message, result.ok, arrival && result.ok ? 7000 : undefined);
+    // A clue in the ruins, or any longer story beat, is read page by page, not a blink.
+    if (result.ok && (arrival || result.message.length > STORY_TOAST_MAX_CHARS)) {
+      this.showStory(storySpeaker(arrival?.title ?? offer.label, arrival?.target.label ?? 'Rebuild Elaris'), result.message);
+    } else this.hud.showFeedback(result.message, result.ok);
     this.refreshHudNow();
   }
 
@@ -2727,13 +2963,35 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private performRuinsChoice(choiceId: string): void {
+    if (choiceId === STORY_NEXT && this.story) {
+      this.story.page += 1;
+      this.ruinsDialogue.update(storyView(this.story.speaker, this.story.pages, this.story.page));
+      return;
+    }
     if (choiceId.startsWith('nell-page-')) { this.ruinsDialogue.update(nellView(Number(choiceId.slice('nell-page-'.length)))); return; }
+    this.story = null;
     this.ruinsDialogue.close();
     if (choiceId !== NELL_FINISH && choiceId !== BOARD_CLOSE && !choiceId.startsWith(BOARD_PIN_PREFIX)) return;
     const result = this.completeRestorationAction({ ruins: this.state.ruinsArrival.step });
     if (result.ok && choiceId.startsWith(BOARD_PIN_PREFIX)) pinQuest(choiceId.slice(BOARD_PIN_PREFIX.length));
-    this.hud.showFeedback(result.message, result.ok, result.ok ? 7000 : undefined);
+    if (result.ok) this.showStory(choiceId === NELL_FINISH ? NELL_SPEAKER : storySpeaker('Survivor board', 'Elaris square'), result.message);
+    else this.hud.showFeedback(result.message, false);
     this.refreshHudNow();
+  }
+
+  /**
+   * Story text the player steps through with Next, like a conversation, so it
+   * stays until they have read it. Falls back to a long toast when another
+   * conversation already holds the screen.
+   */
+  private showStory(speaker: StorySpeaker, text: string, ok = true): void {
+    if (this.npcDialogue.isOpen || (this.ruinsDialogue.isOpen && !this.story)) {
+      this.hud.showFeedback(text, ok, 9000);
+      return;
+    }
+    this.story = { speaker, pages: storyPages(text), page: 0 };
+    const view = storyView(speaker, this.story.pages, 0);
+    if (this.ruinsDialogue.isOpen) this.ruinsDialogue.update(view); else this.ruinsDialogue.open(view);
   }
 
   private closeNpcDialogue(): void {
@@ -2757,6 +3015,30 @@ export class WorldScene extends Phaser.Scene {
     // An explicit lock on something else keeps the action on that target.
     if (firstPersonView.active && this.tapLock) return null;
     return nearestHostileNpc(this.state, equippedBow(this.state) ? playerShotRangePx(this.state) : npcMeleeReach(this.state));
+  }
+
+  /**
+   * Hit a practice dummy with whatever is in hand: a bow shoots it, anything
+   * else (fists included) swings. The swing's number joins the same practice
+   * readout spells and arrows feed, so every weapon's baseline can be read.
+   */
+  private performDummyAttack(dummyId: string): void {
+    if (!this.interiorSession.allowsWorldInteraction || this.openingPanel.isOpen) return;
+    if (equippedBow(this.state)) { this.performBowShot({ kind: 'dummy', id: dummyId }); return; }
+    const result = strikePracticeDummy(this.state, dummyId);
+    if (!result.ok) {
+      this.whiffSwing();
+      if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, false);
+      this.refreshHudNow();
+      return;
+    }
+    this.playerActionVisual = { kind: this.heldStrikeVisualStyle(), startedAt: this.time.now, x: result.x!, y: result.y!, arrowTracked: false };
+    this.spawnFloatingText(result.x!, result.y!, `−${result.damage}`);
+    const practice = this.practiceReadout.record(this.time.now, [{ id: result.id!, damage: result.damage! }],
+      id => spellStatusesOn(this.state, 'dummy', id));
+    this.hud.showFeedback(practice ?? result.message, true, 3_500);
+    this.onCriticalChanged();
+    this.refreshHudNow();
   }
 
   private performNpcAttack(npcId: NpcId): void {
@@ -2818,6 +3100,12 @@ export class WorldScene extends Phaser.Scene {
    */
   private performHotbarItem(resource: ResourceId): void {
     if (this.openingPanel.isOpen || this.state.pendingRespawn || !this.interiorSession.allowsWorldInteraction) return;
+    if (resource === 'teleporter') {
+      const blocked = teleportBlockedReason(this.state);
+      if (blocked) this.hud.showFeedback(blocked, false);
+      else this.navigator.openTeleportMap();
+      return;
+    }
     const crosshairCreatureId = firstPersonView.active && this.crosshairTarget?.kind === 'creature' ? this.crosshairTarget.id : null;
     const lockedCreatureId = crosshairCreatureId ?? (this.stickyTarget?.kind === 'creature' ? this.stickyTarget.id : null);
     const forward = this.aimForward();
@@ -2893,7 +3181,23 @@ export class WorldScene extends Phaser.Scene {
     this.reportCreatureAttack(result, before, style);
   }
 
-  private performMagicAttack(): void {
+  /**
+   * A held spell button keeps casting attack spells at their own cadence, so
+   * the player can strafe and aim (the held thumb steers the look) while the
+   * fight goes on. Toggles and buffs — Levitation, Shield, Gale — stay one
+   * cast per press: repeating them would flip them on and off or waste MP.
+   * A held cast that fails for any reason but cooldown goes quiet for a beat
+   * instead of toasting every frame; the first press already said why.
+   */
+  private repeatHeldMagic(): void {
+    if (this.time.now < this.heldMagicRetryAt) return;
+    const spell = castingMagic(this.state);
+    if (spell !== 'lightning' && spell !== 'fireball' && !isAreaSpell(spell)) return;
+    if (spell === 'lightning' && !drawnWand(this.state) && this.state.player.mana < boltBalance(this.state).manaCost) return;
+    this.performMagicAttack(true);
+  }
+
+  private performMagicAttack(heldRepeat = false): void {
     if (this.openingPanel.isOpen || this.adminPanel.open || this.navigator.largeMapOpen
       || this.buildMenu.isBuildMode || this.interiorSession.ownsOverlayInput
       || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
@@ -2905,7 +3209,9 @@ export class WorldScene extends Phaser.Scene {
       (forward, pitch, selected) => autoTargetLightningAim(this.state, forward, pitch, selected));
     const result = castSelectedMagic(this.state, aim.direction, aim.pitchDegrees, aim.lock);
     if (!result.ok) {
-      if (result.message !== 'Not ready yet') this.hud.showFeedback(result.message, false);
+      if (result.message === 'Not ready yet') return;
+      if (heldRepeat) this.heldMagicRetryAt = this.time.now + HELD_REPEAT_RETRY_MS;
+      else this.hud.showFeedback(result.message, false);
       return;
     }
     this.playerActionVisual = { kind: 'magic', startedAt: this.time.now,
@@ -2930,7 +3236,7 @@ export class WorldScene extends Phaser.Scene {
     projectile: 'arrow' | 'lightning' | 'fireball',
     autoAim: (forward: { x: number; y: number }, pitchDegrees: number, selected: { kind: string; id: string } | null) =>
       { direction: { x: number; y: number }; pitchDegrees: number; target?: { kind: string; id: string } },
-    explicit?: CombatTarget | { kind: 'npc'; id: NpcId },
+    explicit?: CombatTarget | { kind: 'npc'; id: NpcId } | { kind: 'dummy'; id: string },
   ): { direction: { x: number; y: number }; pitchDegrees: number; lock: { kind: string; id: string } | null } {
     if (firstPersonView.active && !firstPersonView.thirdPerson && !explicit) {
       const forward = groundForward(firstPersonView.look.yawDegrees);
@@ -2977,6 +3283,7 @@ export class WorldScene extends Phaser.Scene {
     if (target.kind === 'raider') point = this.state.raiders.find((raider) => raider.id === target.id && raider.hp > 0) ?? null;
     else if (target.kind === 'creature') point = this.creaturesById.get(target.id) ?? null;
     else if (target.kind === 'npc') point = livingNpcsInRoom(this.state).find(npc => npc.id === target.id) ?? null;
+    else if (target.kind === 'dummy') point = practiceDummy(this.state, target.id) ?? null;
     else if (target.kind === 'resource') point = this.resourceNodesById.get(target.id) ?? null;
     else if (['building', 'facility', 'garden', 'woodlot'].includes(target.kind)) {
       const building = this.buildingsById.get(target.id);
@@ -2992,7 +3299,7 @@ export class WorldScene extends Phaser.Scene {
     return { direction: { x: x / length, y: y / length }, pitchDegrees };
   }
 
-  private performBowShot(target?: CombatTarget | { kind: 'npc'; id: NpcId }): void {
+  private performBowShot(target?: CombatTarget | { kind: 'npc'; id: NpcId } | { kind: 'dummy'; id: string }): void {
     if (this.openingPanel.isOpen || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
     const aim = this.projectileAim(playerShotRangePx(this.state), 'arrow', (forward, pitch, selected) => autoTargetArrowAim(this.state, forward, pitch,
       selected?.kind === 'raider' || selected?.kind === 'creature' || selected?.kind === 'npc' ? { kind: selected.kind, id: selected.id } : null), target);
@@ -3098,6 +3405,27 @@ export class WorldScene extends Phaser.Scene {
       this.refreshHudNow();
     }
     return result.ok;
+  }
+
+  /** The breakable part the first-person crosshair touches within a swing's reach, or null. */
+  private structureUnderCrosshair(): BuildingState | null {
+    if (!firstPersonView.active) return null;
+    const { yawDegrees, pitchDegrees } = firstPersonView.look;
+    const shoulder = firstPersonView.thirdPerson
+      ? thirdPersonShoulderOffset(yawDegrees, firstPersonView.thirdPersonZoom) : { x: 0, y: 0 };
+    const player = { x: this.state.player.x / TILE_SIZE + shoulder.x, y: this.state.player.y / TILE_SIZE + shoulder.y };
+    const ray = firstPersonEyeRay(player, yawDegrees, pitchDegrees, this.renderElevation);
+    const picked = pickBuildingAlongRay(this.state.buildings, ray.origin, ray.direction, STRUCTURE_STRIKE_REACH_TILES);
+    return picked && structureMaxHp(picked, this.state.gameBalance) !== null ? picked : null;
+  }
+
+  /** "Stone Wall 14/20" for a built structure, or null once it is gone or has no health pool. */
+  private structureHealthLine(buildingId: string): string | null {
+    const building = this.state.buildings.find((candidate) => candidate.id === buildingId);
+    if (!building) return null;
+    const max = structureMaxHp(building, this.state.gameBalance);
+    if (max === null) return null;
+    return `${buildableById(building.definitionId).displayName} ${structureHp(building, this.state.gameBalance)}/${max}`;
   }
 
   private spawnFloatingText(_x: number, _y: number, text: string): void { this.hud.showFeedback(text,true); }
@@ -3220,6 +3548,28 @@ export class WorldScene extends Phaser.Scene {
    * Pay out a quest the player tapped. The reward is only credited here, so
    * the coins land while the celebration is on screen.
    */
+  /** Settings → Replay tutorial: back to the first beat, coins already paid are not paid again. */
+  private replayTutorialNow(): void {
+    if (!replayTutorial(this.state)) { this.hud.showFeedback('The tutorial is already running.', false); return; }
+    this.onCriticalChanged();
+    this.refreshHudNow();
+  }
+
+  /** The prompt card's Skip: Bolt is taught, the controls come back, nothing is paid. */
+  private skipTutorialNow(): void {
+    if (!skipTutorial(this.state)) return;
+    this.hud.showFeedback('Tutorial skipped. Replay it from Settings any time.', true);
+    this.onCriticalChanged();
+    this.refreshHudNow();
+  }
+
+  /** A tutorial action happened (tutorial-plan.md): advance the beat and save it. */
+  private reportTutorialEvent(event: TutorialEvent): void {
+    if (!recordTutorialEvent(this.state, event)) return;
+    this.onCriticalChanged();
+    this.refreshHudNow();
+  }
+
   private claimQuestReward(questId: string): boolean {
     if (!claimQuestReward(this.state, questId)) return false;
     this.onCriticalChanged();
@@ -3227,16 +3577,21 @@ export class WorldScene extends Phaser.Scene {
     return true;
   }
 
-  /** Push current inventory/tool/target data into the DOM HUD after a command. */
-  private refreshHudNow(): void {
+  /**
+   * Push current inventory/tool/target data into the DOM HUD after a command.
+   * `deferMenus` (the timed refresh while playing) leaves the menu pages to
+   * the next frame, so no single frame pays for both halves.
+   */
+  private refreshHudNow(deferMenus = false): void {
     const openingStatus = this.state.onboarding.status;
     const wildCount = this.state.wildCreatures.length;
     const elarisHadFallen = this.state.restoration.fallenAtTick !== null;
     if (reconcileQuestProgress(this.state)) {
       if (!elarisHadFallen && this.state.restoration.fallenAtTick !== null) {
-        this.hud.showFeedback(this.state.currentArea.key === '0,0'
+        const inElaris = this.state.currentArea.key === '0,0';
+        this.showStory(storySpeaker(inElaris ? 'Elaris has fallen' : 'Smoke over Elaris', 'Elaris'), inElaris
           ? 'Elaris has fallen. The Ward flared and the Hollow broke in. Nell is waiting inside the west gate, X 64, Y 84.'
-          : 'Smoke is rising over Elaris. Go back and see what happened: Nell is waiting inside the west gate.', false, 7000);
+          : 'Smoke is rising over Elaris. Go back and see what happened: Nell is waiting inside the west gate.', false);
       }
       if (openingStatus !== this.state.onboarding.status || wildCount !== this.state.wildCreatures.length) this.syncWildCreatures();
       for (const node of this.state.resourceNodes) {
@@ -3249,15 +3604,7 @@ export class WorldScene extends Phaser.Scene {
     }
     const targets = this.hudTargets(this.findNearbyTargets());
     this.hud.refresh(targets.node, targets.drop, targets.creature, targets.locked, targets.tame);
-    this.buildMenu.refreshAffordability();
     this.hotbar.refresh();
-    this.inventoryPanel.refresh();
-    this.blueprintsPanel.refresh();
-    if (this.state.onboarding.status === 'active' || this.inventoryPanel.open) this.shelterGuide?.refresh();
-    if (this.state.onboarding.status === 'active' || this.inventoryPanel.open) this.paddockGuide?.refresh();
-    if (this.state.onboarding.supplyRun?.site || this.inventoryPanel.open) this.supplyRunGuide?.refresh();
-    if (openingGardenAvailable(this.state) || this.inventoryPanel.open) this.gardenGuide?.refresh();
-    if (this.inventoryPanel.open) this.restorationGuide?.refresh();
     this.respawnPanel.refresh();
     const battling = this.openingPanel.isOpen;
     this.hud.setBattleMode(battling);
@@ -3265,11 +3612,28 @@ export class WorldScene extends Phaser.Scene {
     this.hudDirty = false;
     this.lastHudRefreshAt = this.time.now;
     this.lastTargetKey = null; // force indicator re-sync next frame
+    this.menuRefreshPending = true;
+    if (!deferMenus) this.refreshMenusNow();
+  }
+
+  /** The menu pages' half of a HUD refresh: build palette, bag, blueprints and guides. */
+  private refreshMenusNow(): void {
+    this.menuRefreshPending = false;
+    this.buildMenu.refreshAffordability();
+    this.inventoryPanel.refresh();
+    this.blueprintsPanel.refresh();
+    if (this.state.onboarding.status === 'active' || this.inventoryPanel.open) this.shelterGuide?.refresh();
+    if (this.state.onboarding.status === 'active' || this.inventoryPanel.open) this.paddockGuide?.refresh();
+    if (this.state.onboarding.supplyRun?.site || this.inventoryPanel.open) this.supplyRunGuide?.refresh();
+    if (this.inventoryPanel.open) this.supplyRunBoard?.refresh();
+    if (openingGardenAvailable(this.state) || this.inventoryPanel.open) this.gardenGuide?.refresh();
+    if (this.inventoryPanel.open) this.restorationGuide?.refresh();
   }
 
   private refreshHudIfDue(): void {
+    if (this.menuRefreshPending) { this.refreshMenusNow(); return; }
     if (!this.hudDirty || this.time.now - this.lastHudRefreshAt < HUD_REFRESH_INTERVAL_MS) return;
-    this.refreshHudNow();
+    this.refreshHudNow(true);
   }
 
   private nearbyEquipmentPickup() {
@@ -3331,6 +3695,7 @@ export class WorldScene extends Phaser.Scene {
             || building.definitionId === 'stone-yard'
             || building.definitionId === 'cart-dock'),
           ...(townBench ? [townBench] : []),
+          ...(elarisPublicStorage(this.state) ? [this.state.publicStorage] : []),
         ],
       ),
       bed: nearestGardenBed(this.state, INTERACTION_RANGE_PX, buildings),
@@ -3408,6 +3773,12 @@ export class WorldScene extends Phaser.Scene {
         value: npcHp(this.state, angryNpc.id), maxValue: NPC_VITALS[angryNpc.id].hp };
       return;
     }
+    const dummyAim = firstPersonView.active && this.crosshairTarget?.kind === 'dummy' ? this.crosshairTarget : null;
+    if (dummyAim && !this.buildMenu.isBuildMode && !this.buildMode.placing && !this.buildMode.deleteMode) {
+      this.hud.setContextActionOverride(`${equippedBow(this.state) ? 'Shoot' : 'Hit'} dummy`, 'Shows the damage · never counts');
+      this.presentationTarget = { kind: 'dummy', id: dummyAim.id, x: dummyAim.x, y: dummyAim.y, label: dummyAim.label };
+      return;
+    }
     const hoveredRaider = !firstPersonView.active && !this.buildMenu.isBuildMode && this.hoverWorldPoint
       ? this.raiderAtWorld(this.hoverWorldPoint.x, this.hoverWorldPoint.y) : null;
     if (hoveredRaider && hoveredRaider.hp > 0) {
@@ -3417,7 +3788,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     // Elemental temples: a door, shrine, cache, barrier, plate or altar in reach owns the button.
-    const adventureAction = !this.buildMode.placing && !this.buildMode.deleteMode ? nearbySilverfallInteraction(this.state) : null;
+    const adventureAction = !this.buildMode.placing && !this.buildMode.deleteMode ? this.nearbyAdventure() : null;
     if (adventureAction) {
       this.hud.setContextActionOverride(adventureAction.label, adventureAction.hint);
       this.presentationTarget = { kind: 'restoration', id: adventureAction.id, x: adventureAction.x, y: adventureAction.y, label: adventureAction.label };
@@ -3481,7 +3852,7 @@ export class WorldScene extends Phaser.Scene {
     if (opening && !this.buildMode.placing && !this.buildMode.deleteMode) {
       const done = this.state.onboarding.completedMilestoneIds;
       this.hud.setContextActionOverride('Help Tuftle', done.includes('meet-tuftle')
-        ? 'Hotbar: Berry first, then Snare'
+        ? 'Hotbar Items: Berry first, then Snare'
         : done.includes('craft-snare')
           ? 'A nervous Tuftle waits by the road · E'
           : 'Too nervous for now · bring berries and a snare');
@@ -3504,12 +3875,18 @@ export class WorldScene extends Phaser.Scene {
     const planter = nearby.planter;
     const townHotspot = nearby.hotspot;
     const siteAction = townHotspot ? null : this.siteContextAction();
+    // Named only when the press would open it: a fight or a locked target comes first.
+    const container = townHotspot || siteAction || aimingAtResource || this.stickyTarget
+      || this.buildMenu.isBuildMode || this.buildMode.placing || this.buildMode.deleteMode
+      ? null : nearestUnopenedContainer(this.state);
+    const openAction = container && !nearestRaiderInRange(this.state)
+      && !nearestHuntableCreature(this.state, this.playerEngageRangePx()) ? containerPrompt(container, this.state.seed) : null;
     if (aimingAtResource) {
       this.hud.setContextActionOverride(null);
     } else {
       this.hud.setContextActionOverride(
-        townHotspot ? townHotspotLabel(townHotspot.hotspot) : siteAction?.label ?? null,
-        townHotspot ? `${townHotspot.building.displayName} · E` : siteAction?.hint ?? '',
+        townHotspot ? townHotspotLabel(townHotspot.hotspot) : siteAction?.label ?? openAction?.label ?? null,
+        townHotspot ? `${townHotspot.building.displayName} · E` : siteAction?.hint ?? openAction?.hint ?? '',
       );
     }
     this.presentationTarget = townHotspot
@@ -3525,7 +3902,7 @@ export class WorldScene extends Phaser.Scene {
           value: target.hp, maxValue: target.maxHp,
         }
       : drop
-        ? { kind: 'drop', id: drop.id, x: drop.x, y: drop.y, label: `Pick up ${drop.amount} ${drop.resource}` }
+        ? { kind: 'drop', id: drop.id, x: drop.x, y: drop.y, label: `Pick up ${drop.amount} ${itemWord(drop.resource)}` }
         : creature
           ? this.creatureTargetPresentation(creature)
           : facility
@@ -3558,7 +3935,7 @@ export class WorldScene extends Phaser.Scene {
     const tameKey = tame
       ? `${tame.id}:${tameChance(this.state, tame).chanceBps}:${isEating(this.state, tame)}:${Math.round(tame.x / 8)}:${Math.round(tame.y / 8)}`
       : '';
-    const key = `${townHotspot?.hotspot.id ?? ''}|${hud.node?.id ?? ''}|${hud.node?.hp ?? ''}|${hud.drop?.id ?? ''}|${hud.creature?.id ?? ''}|${facility?.id ?? ''}`
+    const key = `${townHotspot?.hotspot.id ?? ''}|${openAction && container ? container.id : ''}|${hud.node?.id ?? ''}|${hud.node?.hp ?? ''}|${hud.drop?.id ?? ''}|${hud.creature?.id ?? ''}|${facility?.id ?? ''}`
       + `|${locked?.id ?? ''}|${locked?.inRange ?? ''}|${tameKey}|${this.state.inventory['taming-snare']}|${this.state.inventory['reinforced-snare']}|${this.state.inventory.berry}`;
     if (key === this.lastTargetKey) return;
     this.lastTargetKey = key;
@@ -3694,6 +4071,12 @@ export class WorldScene extends Phaser.Scene {
     const action = nearbyDungeonInteraction(this.state);
     const inventoryBefore = action?.kind === 'treasure' ? { ...this.state.inventory } : null;
     const templeResult = action ? null : performTempleInteraction(this.state, this.barrierAim());
+    if (templeResult?.sign) {
+      this.heldBarrierId = null;
+      // A second press on the open sign reads closer; otherwise reopen where the player left off.
+      this.showTempleSign(templeResult.sign, this.templeSignCard?.openSign?.sign.id === templeResult.sign.sign.id);
+      return;
+    }
     const result = templeResult ?? performDungeonInteraction(this.state);
     const hit = templeResult?.barrierHit;
     if (hit) {
@@ -3702,7 +4085,10 @@ export class WorldScene extends Phaser.Scene {
     } else if (result.message !== 'Not ready yet') {
       this.heldBarrierId = null;
     }
-    this.hud.showFeedback(result.message, result.ok, action?.kind === 'evidence' && result.ok ? 10_000 : undefined);
+    // A temple's treasure is found once, so its message waits for the player to dismiss it.
+    const treasure = result.ok ? templeResult?.treasure : undefined;
+    if (treasure) this.showStory(storySpeaker(treasure.name, treasure.place), result.message);
+    else this.hud.showFeedback(result.message, result.ok, action?.kind === 'evidence' && result.ok ? 10_000 : undefined);
     if (result.ok) {
       if (inventoryBefore) {
         this.syncGroundDrops();
@@ -3715,7 +4101,26 @@ export class WorldScene extends Phaser.Scene {
     if (this.state.currentArea.key !== areaBefore) this.beginAreaTransition();
   }
 
-  private performSilverfallAction(): void {
+  private showTempleSign(read: TempleSignRead, closer: boolean): void {
+    const id = read.sign.id, count = read.sign.lines.length;
+    const level = closer || templeSignReadLevel(id) === 0 ? readTempleSign(id, count) : templeSignReadLevel(id);
+    this.templeSignCard?.show(read, level);
+    this.simulationVisualsDirty = true;
+  }
+
+  private nearbyAdventure() {
+    return import.meta.env.DEV && this.state.currentArea.key === FROSTMERE
+      ? nearbyBell(this.state) : nearbySilverfallInteraction(this.state);
+  }
+
+  private performAdventureAction(): void {
+    if (import.meta.env.DEV && this.state.currentArea.key === FROSTMERE && nearbyBell(this.state)) {
+      this.state.currentArea.previewBridge = true;
+      this.soundEffects.play('temple-shift');
+      this.hud.showFeedback('Bridge lowered · Walk south to shore', true);
+      this.refreshHudNow();
+      return;
+    }
     const result = performSilverfallInteraction(this.state);
     if (result.moved) {
       resetGridMovement(this.gridMovement);
@@ -3889,9 +4294,10 @@ export class WorldScene extends Phaser.Scene {
     if (!this.state.pendingRespawn && this.interiorSession.allowsWorldInteraction) this.inventoryPanel.toggleTab(tab);
   }
   private readonly onJournalShortcut = (): void => this.openMenuShortcut('quests');
-  /** G collects the reward on the quest banner, so a captured mouse never needs to click it. */
+  /** G closes an open temple sign first; otherwise it collects the reward on the quest banner, so a captured mouse never needs to click it. */
   private readonly onClaimRewardShortcut = (): void => {
-    if (!this.state.pendingRespawn) this.hud.claimShownQuestReward();
+    if (this.state.pendingRespawn || this.templeSignCard?.close()) return;
+    this.hud.claimShownQuestReward();
   };
   /** X draws the next wand, then puts it away. */
   private readonly onWandShortcut = (): void => {
@@ -3915,7 +4321,7 @@ export class WorldScene extends Phaser.Scene {
   /** V swaps first and third person; it is presentation only, so it works anywhere. */
   private onCameraViewShortcut = (): void => { firstPersonView.toggleThirdPerson(); };
   /**
-   * Tab swaps the hotbar between tools and magic. Bound without capture so Tab
+   * Tab turns the hotbar page: Tools, Magic, Items. Bound without capture so Tab
    * still walks focus through menus, dialogs and text fields; it acts (and
    * only then eats the browser's focus move) when focus is outside those.
    */
@@ -3962,6 +4368,9 @@ export class WorldScene extends Phaser.Scene {
 
   private teardown(): void {
     this.templeObjective?.destroy();
+    this.tutorialPrompt?.destroy();
+    this.templeSignCard?.destroy();
+    this.templeSignCard = null;
     this.adventureObjective?.destroy();
     this.adventureObjective = null;
     this.templeObjective = null;
@@ -3978,6 +4387,7 @@ export class WorldScene extends Phaser.Scene {
     this.shelterGuide.destroy();
     this.paddockGuide.destroy();
     this.supplyRunGuide.destroy();
+    this.supplyRunBoard.destroy();
     this.gardenGuide.destroy();
     this.restorationGuide.destroy();
     this.interiorAudio.dispose();
@@ -4000,6 +4410,7 @@ export class WorldScene extends Phaser.Scene {
     for (const [key, handler] of this.panelKeys) key.off('down', handler);
     this.panelKeys = [];
     this.input.manager?.events.off(Phaser.Input.Events.MANAGER_PROCESS, this.clearProcessedKeys);
+    this.removeHudFocusGuard?.(); this.removeHudFocusGuard = null;
     this.jumpKey?.off('down', this.onJumpShortcut);
     this.craftKey?.off('down', this.onCraftShortcut);
     this.buildKey?.off('down', this.onBuildShortcut);

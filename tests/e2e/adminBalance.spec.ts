@@ -112,6 +112,21 @@ async function openCharacter(page: Page): Promise<void> {
   await expect(dialog(page).getByText('Quick presets', { exact: true })).toBeVisible();
 }
 
+/** The Hollow have their own page, and speed goes below 1 px/tick. */
+test('The Hollow page takes a speed below 1 px/tick', async ({ page }) => {
+  await openApp(page);
+  await openAdmin(page, 'Balance');
+  const admin = dialog(page);
+  await adminCategory(page, 'The Hollow');
+  const scavenger = admin.locator('[data-admin-card="Scavenger"]');
+  await scavenger.locator('summary').click();
+  await scavenger.getByLabel('Speed (px/tick)', { exact: true }).fill('0.3');
+  await expect(scavenger.locator('[data-admin-field="Speed (px/tick)"] .elaris-admin-change')).toContainText('1 → 0.3');
+  await expect(scavenger).toContainText('Walks 1.1 tiles/s');
+  await admin.getByRole('button', { name: /^Review & Publish/ }).click();
+  await expect(admin.locator('.elaris-admin-review-row')).toContainText('Speed (px/tick)');
+});
+
 test('opening Balance stays quick', async ({ page }) => {
   await openApp(page);
   await openAdmin(page, 'Character');

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openApp, reloadApp } from './app';
+import { openMenuTab } from './menu';
 import { readSavedState, releaseSaveWriter } from './save';
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { createOpeningChapter } from '../../src/content/onboarding';
@@ -33,16 +34,17 @@ test('a rising market takes its next stage from the Rebuild Elaris town view', a
   state.civic.lays.market = 2; state.civic.yourLays.market = 2;
   Object.assign(state.inventory, { wood: 60, stone: 60, fiber: 60, cornerstone: 2 });
   // Just north of the market's outline, facing it.
-  state.player.x = 80.5 * 16; state.player.y = 84.4 * 16; state.player.facing = 'down';
+  state.player.x = 82.5 * 16; state.player.y = 90.4 * 16; state.player.facing = 'down';
   state.wildCreatures = []; state.raiders = []; await loadState(page, state);
 
   const action = page.locator('[data-action-button]');
-  await expect(action).toHaveText('Rebuild Elaris');
+  // The bag covers the stage, so one tap would lay it; the town view is opened from the Menu instead.
+  await expect(action).toHaveText('Lay: Frame the stalls');
   await page.screenshot({ path: testInfo.outputPath('market-rising.png') });
-  await action.click();
+  await openMenuTab(page, 'Rebuild Elaris');
   const market = page.locator('[data-civic-building="market"]');
   await expect(market).toContainText('2/4');
-  await expect(market).toContainText('60/30 wood + 2/1 cornerstone');
+  await expect(market).toContainText('60/30 wood + 2/1 Elarium');
   await market.getByRole('button', { name: 'Lay: Frame the stalls' }).click();
   await expect.poll(async () => (await readSavedState(page) as unknown as GameState).civic.lays.market).toBe(3);
   const saved = await readSavedState(page) as unknown as GameState;

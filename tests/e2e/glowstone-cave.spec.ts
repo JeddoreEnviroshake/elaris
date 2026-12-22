@@ -29,6 +29,7 @@ test('Glowstone Cave replaces both surface maps and survives a reload', async ({
 
   await miniMap.click();
   await expect(surfaceTitle).toBeVisible();
+  await page.getByRole('button', { name: 'Key', exact: true }).click();
   await expect(page.getByText('∩ Cave entrance', { exact: true })).toBeVisible();
   await closeMap.click();
   await expect(enter).toBeVisible();
@@ -51,6 +52,7 @@ test('Glowstone Cave replaces both surface maps and survives a reload', async ({
   await expect(caveMiniMap).toBeHidden();
   await miniMap.click();
   await expect(surfaceTitle).toBeVisible();
+  await page.getByRole('button', { name: 'Key', exact: true }).click();
   await expect(page.getByText('∩ Cave entrance', { exact: true })).toBeVisible();
 });
 

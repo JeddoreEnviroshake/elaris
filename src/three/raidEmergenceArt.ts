@@ -1,3 +1,4 @@
+import { SiegeArt } from './siegeArt';
 import * as THREE from 'three';
 import { TILE_SIZE } from '../config/platform';
 import { RAID_EMERGENCE_WARNING_TICKS, raidEmergenceWarnings } from '../simulation/raids';
@@ -6,9 +7,11 @@ import type { GameState } from '../simulation/state';
 /** Cracked soil and rising dust, visible in overhead and first person. */
 export class RaidEmergenceArt {
   readonly root = new THREE.Group();
+  private readonly siege = new SiegeArt(this.root);
   private readonly markers = new Map<string, THREE.Group>();
 
   clear(): void {
+    this.siege.clear();
     for (const marker of this.markers.values()) this.remove(marker);
     this.markers.clear();
   }
@@ -24,6 +27,7 @@ export class RaidEmergenceArt {
   }
 
   sync(state: GameState, reducedMotion: boolean): void {
+    this.siege.sync(state);
     const warnings = raidEmergenceWarnings(state);
     for (const [id, marker] of this.markers) {
       if (warnings.some((entry) => entry.id === id)) continue;
@@ -36,7 +40,7 @@ export class RaidEmergenceArt {
         marker.name = `ground-warning-${entry.id}`;
         marker.position.set(entry.x / TILE_SIZE, 0.04, entry.y / TILE_SIZE);
         const soil = new THREE.Mesh(new THREE.CircleGeometry(0.85, 12),
-          new THREE.MeshBasicMaterial({ color: 0x281b18, transparent: true, opacity: 0.85, depthWrite: false }));
+          new THREE.MeshBasicMaterial({ color: entry.id === state.homesteadDefense?.active?.bossId ? 0xdc3a20 : 0x281b18, transparent: true, opacity: 0.85, depthWrite: false }));
         soil.rotation.x = -Math.PI / 2;
         marker.add(soil);
         for (let i = 0; i < 7; i++) {

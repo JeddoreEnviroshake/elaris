@@ -20,8 +20,8 @@
  */
 
 import type { BuildingState } from '../simulation/state';
-import { wallBuildRayHit } from '../simulation/wallStacking';
-import { ceilingBuildRayHit } from '../simulation/ceilingSupport';
+import { WALL_BLOCK_HEIGHT, wallBuildRayHit } from '../simulation/wallStacking';
+import { ceilingBuildRayHit, ceilingPlacementLevel, ceilingPlacementLevelBelow } from '../simulation/ceilingSupport';
 
 export type ViewMode = 'overhead' | 'first-person';
 
@@ -173,16 +173,18 @@ export function firstPersonEyeRay(
  *
  * Wall placement aims at a hit panel's edge so the next block stacks on it;
  * ceiling placement aims at the cell just in front of whatever was hit.
+ * For ceilings, `ceilingLevel` is the wall level to snap to: the plane the ray
+ * hit, or else the highest connected level below the eye at the aimed cell.
  */
 export function firstPersonBuildPoint(
   player: { x: number; y: number }, yawDegrees: number, pitchDegrees: number, maxDistance = 5,
   walls: readonly BuildingState[] = [],
   ceilingBuildings: readonly BuildingState[] = [],
   elevation = 0,
-): { x: number; y: number } {
+): { x: number; y: number; ceilingLevel?: number } {
   const { origin, direction } = firstPersonEyeRay(player, yawDegrees, pitchDegrees, elevation);
   const along = (distance: number) => ({ x: origin.x + direction.x * distance, y: origin.z + direction.z * distance });
-  const candidates: Array<{ distance: number; point: { x: number; y: number } }> = [];
+  const candidates: Array<{ distance: number; point: { x: number; y: number; ceilingLevel?: number } }> = [];
   if (direction.y < -1e-9) {
     const ground = (origin.y - elevation) / -direction.y;
     if (ground <= maxDistance) candidates.push({ distance: ground, point: along(ground) });
@@ -190,12 +192,24 @@ export function firstPersonBuildPoint(
   const ceilingPlacement = ceilingBuildings.length > 0;
   const wall = wallBuildRayHit(walls, origin, direction, maxDistance);
   // Stepping back a hair keeps floor() on the near side of the panel that was hit.
-  if (wall) candidates.push({ distance: wall.distance,
-    point: ceilingPlacement ? along(Math.max(0, wall.distance - 0.05)) : { x: wall.x, y: wall.y } });
+  if (wall) {
+    const near = along(Math.max(0, wall.distance - 0.05));
+    // A ceiling aimed at a wall panel snaps to the top of the block that was hit.
+    const blockTop = Math.max(1, Math.ceil((origin.y + direction.y * wall.distance) / WALL_BLOCK_HEIGHT));
+    const level = ceilingPlacement
+      ? ceilingPlacementLevel(ceilingBuildings, Math.floor(near.x), Math.floor(near.y), blockTop) : null;
+    candidates.push({ distance: wall.distance, point: !ceilingPlacement ? { x: wall.x, y: wall.y }
+      : level !== null ? { ...near, ceilingLevel: level } : near });
+  }
   const ceiling = ceilingPlacement ? ceilingBuildRayHit(ceilingBuildings, origin, direction, maxDistance, elevation) : null;
-  if (ceiling) candidates.push({ distance: ceiling.distance, point: { x: ceiling.x, y: ceiling.y } });
+  if (ceiling) candidates.push({ distance: ceiling.distance, point: { x: ceiling.x, y: ceiling.y, ceilingLevel: ceiling.level } });
   candidates.sort((a, b) => a.distance - b.distance);
-  if (candidates[0]) return candidates[0].point;
+  const point = candidates[0]?.point;
+  if (point && ceilingPlacement && point.ceilingLevel === undefined) {
+    const below = ceilingPlacementLevelBelow(ceilingBuildings, Math.floor(point.x), Math.floor(point.y), origin.y);
+    if (below !== null) return { ...point, ceilingLevel: below };
+  }
+  if (point) return point;
   // Nothing in reach: cap on the ground straight ahead.
   const forward = groundForward(yawDegrees);
   return { x: player.x + forward.x * maxDistance, y: player.y + forward.y * maxDistance };

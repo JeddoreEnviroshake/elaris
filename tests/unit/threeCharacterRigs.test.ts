@@ -35,7 +35,16 @@ describe('articulated 3D character rigs', () => {
         expect(b[index]!.geometry, species).toBe(mesh.geometry);
         expect(b[index]!.material, species).not.toBe(mesh.material);
         expect(b[index]!.userData.sharedModelGeometry, species).toBe(true);
+        const material=mesh.material as THREE.MeshStandardMaterial;
+        if(material.map){
+          expect(material.map.name).toMatch(/^wildlife\./);
+          expect((b[index]!.material as THREE.MeshStandardMaterial).map).toBe(material.map);
+          expect(mesh.userData.sharedModelTextures).toBe(true);
+        }
       });
+      if(typeof document!=='undefined'){
+        expect(a.some(mesh=>(mesh.material as THREE.MeshStandardMaterial).map),species).toBe(true);
+      }
       for (const [name, joint] of Object.entries(second.joints)) {
         let ancestor: THREE.Object3D | null = joint;
         while (ancestor && ancestor !== second.root) ancestor = ancestor.parent;

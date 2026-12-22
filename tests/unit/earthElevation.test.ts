@@ -44,7 +44,7 @@ describe('Earth Temple courtyard movement', () => {
     const { state, tick, walkX } = fixture();
     walkX(63.4, -1);
     const hp = state.player.hp, inventory = { ...state.inventory };
-    state.elementalTemples.temples.earth.solvedChambers.push('held-breath');
+    state.elementalTemples.temples.earth.solvedChambers.push('street');
     let returned = false;
     for (let i = 0; i < 100; i++) {
       const before = state.player.x; tick(-1);
@@ -52,7 +52,7 @@ describe('Earth Temple courtyard movement', () => {
     }
     expect(returned).toBe(true); expect(state.player.elevation).toBe(2200);
     expect(state.player.hp).toBe(hp); expect(state.inventory).toEqual(inventory);
-    expect(state.elementalTemples.temples.earth.solvedChambers).toContain('held-breath');
+    expect(state.elementalTemples.temples.earth.solvedChambers).toContain('street');
   });
 
   it('supports the overlook above an underpass and bumps the head beneath the same slab', () => {
@@ -68,8 +68,8 @@ describe('Earth Temple courtyard movement', () => {
     expect(movement.grounded).toBe(true);
   });
 
-  it('keeps the four-tile sigil chasm gated even while jumping', () => {
-    const { state, movement, tick } = fixture(55.5, 91.5);
+  it('keeps the four-tile ravine outside the treadle gated even while jumping', () => {
+    const { state, movement, tick } = fixture(55.5, 89.5);
     requestJump(movement); tick(-1, 0, 100);
     expect(state.player.x / 16).toBeGreaterThanOrEqual(54);
     expect(state.templeInstance!.parts['fs-bridge']).toMatchObject({ lowered: false });
@@ -103,7 +103,7 @@ describe('Earth Temple courtyard movement', () => {
 
   it('upgrades a v109 temple save without losing its height, progress, supplies or elevated projectile', () => {
     const { state } = fixture(64.5, 91.5, 2200);
-    state.elementalTemples.temples.earth.solvedChambers = ['held-breath'];
+    state.elementalTemples.temples.earth.solvedChambers = ['street'];
     state.unlockedMagic = ['lightning'];
     expect(fireLightningBolt(state, { x: 1, y: 0 }).ok).toBe(true);
     const raw = { meta: { saveVersion: 109, contentVersion: 81, worldGenVersion: WORLD_GEN_VERSION, appVersion: APP_VERSION, savedAt: 0 }, state };

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { riverLook } from './riverLandscape';
 import { areaFrame } from './areaFrame';
+import { GLOBE_CORNER_RADIUS_TILES, worldHalfSpanTiles } from '../content/snowGlobe';
+import { WORLD_TILES } from '../config/platform';
 import { worldLight } from './pointLightPool';
 import { isRoadPosition } from '../content/roads';
 import type { TownBuildingDefinition } from '../content/townBuildings';
@@ -16,11 +18,11 @@ import { QuaterniusArt, buildStyledSettlement, settlementModules, settlementWall
 import { batchArchitecture } from './architectureBatch';
 import { finishRoof } from './visualDirection';
 import { buildForgeCraft, buildMaraForgeEntrance, buildWoodlandGate } from './woodlandLandmarks';
-import { gateStudy, dressGateway, dressForge, buildOakDeck } from './gateStudy';
+import { gateStudy, dressGatewaySteps, dressForge, buildOakDeck } from './gateStudy';
 import { elarisPublicWorkbenchCenterPx } from '../simulation/elarisWorkbench';
 import { isMaraForgeLit } from '../simulation/elarisFall';
 import { TILE_SIZE } from '../config/platform';
-import { buildUnderstory } from './woodlandUnderstory';
+import { buildUnderstorySteps } from './woodlandUnderstory';
 import { REGIONAL_ART } from './regionalPalette';
 import { paintMeadow } from './meadowTexture';
 import { finishRouteSurface } from './routeSurfaces';
@@ -73,7 +75,8 @@ export function entrancePlanting(seed: number, footprints: readonly EnvironmentF
 
 /** Smooth color variation across the ground, without tile or polygon outlines. */
 export function meadowMaterial(color: number, surface?: THREE.Texture,theme:AreaThemeId='elaris', origin = new THREE.Vector2(),
-  slotOrigin: THREE.Vector2 = areaFrame.origin, cell: { x: number; y: number } = { x: 0, y: 0 }): THREE.MeshStandardMaterial {
+  slotOrigin: THREE.Vector2 = areaFrame.origin, cell: { x: number; y: number } = { x: 0, y: 0 },
+  trimCorner = false): THREE.MeshStandardMaterial {
   const profile=REGIONAL_ART[theme];
   const pigment=(hex:number):string=>`vec3(${new THREE.Color(hex).toArray().map(n=>n.toFixed(6)).join(',')})`;
   const regional=theme!=='elaris';
@@ -87,6 +90,15 @@ export function meadowMaterial(color: number, surface?: THREE.Texture,theme:Area
     shader.vertexShader = `uniform vec2 uGroundOrigin; uniform vec2 uSlotOrigin; uniform vec2 uAreaCell; varying vec2 vMeadow; varying vec2 vMeadowGlobal;\n${shader.vertexShader}`.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\nvMeadow = (modelMatrix * vec4(position, 1.0)).xz - uSlotOrigin - uGroundOrigin;\nvMeadowGlobal = vMeadow + uAreaCell * 160.;',
     );
+    // Only the four outer ground grids need a skirt below the snowbank.
+    // The original grid stays intact for picking and terrain height queries.
+    if (trimCorner) {
+      const inner = worldHalfSpanTiles() - GLOBE_CORNER_RADIUS_TILES;
+      shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
+        vec2 tip = max(abs(vMeadowGlobal - ${(WORLD_TILES/2).toFixed(1)}) - ${inner.toFixed(1)}, vec2(0.));
+        transformed.y -= 12. * step(${((GLOBE_CORNER_RADIUS_TILES+.9)**2).toFixed(3)}, dot(tip,tip));
+        #include <project_vertex>`);
+    }
     shader.fragmentShader = `${surface ? 'uniform sampler2D uWoodlandSurface;' : ''} varying vec2 vMeadow; varying vec2 vMeadowGlobal;
       float meadowHash(vec2 p) { return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float meadowNoise(vec2 p) {
@@ -136,7 +148,7 @@ export function meadowMaterial(color: number, surface?: THREE.Texture,theme:Area
       THREE.ShaderChunk.map_fragment.replaceAll('vMapUv','vMeadowGlobal * .115').replace('diffuseColor *= sampledDiffuseColor;',
         'float turfLight=dot(sampledDiffuseColor.rgb,vec3(.2126,.7152,.0722)); sampledDiffuseColor.rgb=mix(vec3(turfLight),sampledDiffuseColor.rgb,.49); sampledDiffuseColor.rgb=mix(vec3(.16,.225,.145),sampledDiffuseColor.rgb,.46); diffuseColor *= sampledDiffuseColor;'));
   };
-  material.customProgramCacheKey = () => `woodland-ground-v7:${theme}:${!!surface}`;
+  material.customProgramCacheKey = () => `woodland-ground-v7:${theme}:${!!surface}:${trimCorner}`;
   if (surface) material.userData.ownedTextures = [surface];
   return finishRouteSurface(material, { kind: 'ground', cell, origin, bounded: true });
 }
@@ -178,7 +190,7 @@ export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture,
       shader.uniforms.uWoodlandSurface = { value: surface };
       material.transparent = true;
       shader.fragmentShader = `uniform sampler2D uWoodlandSurface;\n${shader.fragmentShader}`.replace('#include <alphatest_fragment>',
-        `vec2 roadSurface=texture2D(uWoodlandSurface,vRoadWorld/160.).rg;
+        `vec3 roadSurface=texture2D(uWoodlandSurface,vRoadWorld/160.).rgb;
          // The mesh extends beyond the verge so the mask controls the entire outline.
          diffuseColor.a *= smoothstep(.44,.68,roadSurface.r+clamp((diffuseColor.r-.15)*.36,-.035,.045));
          if(diffuseColor.a<.01) discard;
@@ -228,6 +240,11 @@ export class TownEntrance {
   }
 
   build(footprints: readonly EnvironmentFootprint[]): void {
+    for (const _ of this.buildSteps(footprints)) { /* run to the end */ }
+  }
+
+  /** `build`, yielding between its pieces: the gate alone is ~115 ms of sculpting at phone speed. */
+  *buildSteps(footprints: readonly EnvironmentFootprint[]): Generator<void, void> {
     this.footprints = footprints;
     const planting = entrancePlanting(this.state.seed, footprints);
     const byKey = new Map<ModelAssetKey, ModelPlacement[]>();
@@ -235,24 +252,33 @@ export class TownEntrance {
       const group = byKey.get(plant.key) ?? []; group.push(plant); byKey.set(plant.key, group);
     }
     for (const [key, placements] of byKey) void this.batch(key, placements);
-    this.syncUnderstory();
-    this.buildRiverbank();
-    this.buildGate();
+    yield;
+    yield* this.syncUnderstorySteps();
+    yield;
+    yield* this.buildRiverbankSteps();
+    yield;
+    buildWoodlandGate(this.root);
+    if (gateStudy()) yield* dressGatewaySteps(this.root);
   }
 
   syncUnderstory(): void {
+    for (const _ of this.syncUnderstorySteps()) { /* run to the end */ }
+  }
+
+  private *syncUnderstorySteps(): Generator<void, void> {
     const signature = `cover:${this.state.buildings.map(b => `${b.id}:${b.tileX}:${b.tileY}:${b.rotated}`).join('|')}`;
     if (signature === this.understorySignature) return;
     this.understorySignature = signature;
     const old = this.root.getObjectByName('grove.wind-swept-understory') as THREE.InstancedMesh | undefined;
     if (old) { old.removeFromParent(); old.geometry.dispose(); (old.material as THREE.Material).dispose(); old.dispose(); }
-    buildUnderstory(this.root, this.state, this.footprints);
+    yield* buildUnderstorySteps(this.root, this.state, this.footprints);
   }
 
   private async batch(key: ModelAssetKey, placements: readonly ModelPlacement[], height?: number): Promise<void> {
     if (!placements.length) return;
     try {
-      const batch = await this.models.instantiateBatch(key, placements, height);
+      // Entrance scenery is never recoloured or faded, so its batches share materials.
+      const batch = await this.models.instantiateBatch(key, placements, height, undefined, undefined, true);
       if (this.disposed) { this.disposeMaterials(batch); return; }
       this.root.add(batch);
     } catch (error) { console.warn(`[3d] Unable to load entrance scenery ${key}`, error); }
@@ -272,7 +298,7 @@ export class TownEntrance {
     return model;
   }
 
-  private buildRiverbank(): void {
+  private *buildRiverbankSteps(): Generator<void, void> {
     const pebbles: ModelPlacement[] = [];
     const reeds: ModelPlacement[] = [];
     const deck: ModelPlacement[] = [];
@@ -281,6 +307,7 @@ export class TownEntrance {
     const isWater = (x: number, z: number) => ['shallow-water', 'deep-water'].includes(terrainAt(this.state.seed, this.state.currentArea, x, z));
     const isBridge = (x: number, z: number) => terrainAt(this.state.seed, this.state.currentArea, x, z) === 'bridge';
     for (let z = 72; z <= 100; z++) for (let x = 51; x <= 65; x++) {
+      if (x === 51 && z % 5 === 4) yield;
       const kind = terrainAt(this.state.seed, this.state.currentArea, x, z);
       const h = coordinateHash(this.state.seed ^ 0x42414e4b, x, z);
       if (kind === 'ground' && z === 84 && x >= 53 && x <= 56 && isRoadPosition('0,0',x+.5,z+.5)) {
@@ -303,16 +330,12 @@ export class TownEntrance {
     void this.batch('entrance.pebble', pebbles);
     void this.batch('entrance.fern', reeds);
     // Source floor is 2m wide and .02m high: normalize to an exact 1m tile.
+    yield;
     if (gateStudy()) buildOakDeck(this.root, deck);
     else void this.batch('entrance.deck', deck, .0101);
     void this.batch('entrance.railing', rails, .4);
     void this.batch('entrance.path-stone',approachStones,.06);
     this.ripples.count = this.rippleBases.length;
-  }
-
-  private buildGate(): void {
-    buildWoodlandGate(this.root);
-    if (gateStudy()) dressGateway(this.root);
   }
 
   /**

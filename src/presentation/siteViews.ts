@@ -1,4 +1,6 @@
 import { TILE_SIZE } from '../config/platform';
+import { activeTutorialBeat } from '../simulation/tutorial';
+import { elarisPublicStorageCenterPx } from '../simulation/elarisStorage';
 import { siteKind } from '../content/sites';
 import {
   siteById,
@@ -84,6 +86,11 @@ export function discoveredSitesByArea(state: GameState): Map<string, SiteView[]>
  * What the compass points at: discovered sites in this area, the death cache
  * while it lies here, and the nearest bed the player owns here.
  */
+/** Tutorial beats that show the sell and store markers. */
+const TUTORIAL_BAG_BEATS = new Set(['gather-wood', 'craft-axe']);
+/** The Elaris Market door (townBuildings.ts), where the markers point for Tavi. */
+const MARKET_DOOR_TILE = { x: 81, y: 92 } as const;
+
 export function compassTargets(state: GameState): CompassTarget[] {
   const targets: CompassTarget[] = siteViewsForArea(state)
     .filter((view) => view.discovered)
@@ -98,6 +105,12 @@ export function compassTargets(state: GameState): CompassTarget[] {
   }
   for (const target of commissionSiteTargets(state)) {
     if (target.areaKey === state.currentArea.key) targets.push({ id: `commission-${target.key}`, kind: 'quest', label: target.label, x: target.x, y: target.y });
+  }
+  // The tutorial's bag lesson: where to sell and where to store (tutorial-plan.md Phase 4).
+  if (state.currentArea.key === '0,0' && TUTORIAL_BAG_BEATS.has(activeTutorialBeat(state)?.id ?? '')) {
+    const box = elarisPublicStorageCenterPx();
+    targets.push({ id: 'tutorial-storage', kind: 'site', label: 'Storage Box', x: box.x, y: box.y });
+    targets.push({ id: 'tutorial-tavi', kind: 'site', label: 'Tavi · sells and buys', x: (MARKET_DOOR_TILE.x + 1) * TILE_SIZE, y: MARKET_DOOR_TILE.y * TILE_SIZE });
   }
   const cache = state.deathCache;
   if (cache && cache.areaKey === state.currentArea.key) {

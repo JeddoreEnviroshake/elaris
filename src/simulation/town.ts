@@ -1,3 +1,4 @@
+import { ELARIS_SQUARE, GREAT_PURIFIER } from '../content/elarisLots';
 import { districtBlocks } from './elarisLots';
 import { TILE_SIZE } from '../config/platform';
 import {
@@ -90,7 +91,13 @@ export function isPlayerInsideTownBuilding(state: GameState): boolean {
 export function isTownPositionBlocked(state: GameState, x: number, y: number): boolean {
   const buildings = townBuildingsInArea(state.currentArea.key);
   if (buildings.length === 0) return false;
-  if (state.currentArea.key === '0,0' && districtBlocks(state, x / TILE_SIZE, y / TILE_SIZE)) return true;
+  if (state.currentArea.key === '0,0') {
+    const tx = x / TILE_SIZE, ty = y / TILE_SIZE;
+    // The Ward and purifier footings stay in place through the fall and rebuilding.
+    if ((tx - ELARIS_SQUARE.x) ** 2 + (ty - ELARIS_SQUARE.y) ** 2 < 1) return true;
+    if ((tx - GREAT_PURIFIER.x) ** 2 + (ty - GREAT_PURIFIER.z) ** 2 < 1) return true;
+    if (districtBlocks(state, tx, ty)) return true;
+  }
   for (const building of buildings) {
     if (!footprintContains(building, x, y)) continue;
     // A district building is an outline until the ledger completes it: nothing to bump into.

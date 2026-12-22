@@ -14,8 +14,8 @@ for everyone, inside the perimeter:
 | Quest | Led by | Rebuilds | Restores |
 | --- | --- | --- | --- |
 | Hold the Line | Garrick | Elaris Walls (fence breaches and gates) | Raiders can't enter, target or hunt inside; fence collision is back |
-| Air Fit to Breathe | Elowen | Great Purifier (lane between the forge and the magic shop) | Poison fog shelter inside the walls |
-| A Sky That Holds | Lyra | Ward of Elaris (south lane between market and tavern) | Arcane Storm strikes are suppressed inside the walls |
+| Air Fit to Breathe | Elowen | Great Purifier (courtyard between the forge and the armoury) | Poison fog shelter inside the walls |
+| A Sky That Holds | Lyra | Ward of Elaris (centre of the compass in the town square) | Arcane Storm strikes are suppressed inside the walls |
 
 This **reverses** the shared plan's earlier decision "Does a rebuilt wall
 restore sanctuary: No". The user chose total protection inside the walls as the

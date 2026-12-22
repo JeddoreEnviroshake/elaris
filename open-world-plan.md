@@ -6,7 +6,9 @@ on desktop; see "Phase 1 results". Phase 2 step 1 (no shader recompiles on
 crossing) and step 2 (walking crossings swap a world built ahead, no travel
 cover) built 2026-11-21. Phase 2 step 3 started 2026-11-21: entity visuals and
 room interiors stream by distance; terrain chunking deferred (see "step 3
-results"). Phases 3–6 are not started. Written
+results"). Phases 3–6 are not started. 2026-12-20: terrain chunking is the
+agreed next step ("Streaming in small chunks"), and Phase 3's border is now a
+rounded-corner snow-globe rim. Written
 2026-11-16. The decisions are listed first so they can be overturned in one place.
 
 ## Goal
@@ -571,10 +573,57 @@ are invisible bookkeeping: names, themes, save buckets, raid seeds, the
 atlas. Removing them would mean global coordinates in every save and every
 system that reads `x`/`y`, for no visible gain over A + B.
 
+### Who builds what (agreed 2026-12-20)
+
+Claude builds everything in this plan: chunk streaming, the home switch, warm
+neighbours and the multiplayer interest update. It is engineering work and must
+keep today's look exactly. The one exception is the look of the rounded rim
+in Phase 3, which ChatGPT paints; Claude builds the terrain rule and a grey
+stand-in first. See "Who builds what" in `snow-globe-plan.md` for the handoff
+rules.
+
+### Streaming in small chunks (agreed 2026-12-20)
+
+The user asked whether the 7×7 grid limits the game and how the early Grand
+Theft Auto games streamed a big world without stutter. Answers of record:
+
+- **Keep the grid as regions.** Names, Heat, field sites, saves, the simulated
+  area and multiplayer interest all stay per area, as this plan already
+  decided. Only loading moves away from areas.
+- **Never load the whole world.** An open world means you never see a load,
+  not that everything is loaded. Keep loading only what is within view.
+- **What GTA did, and where this game stands:**
+
+  | GTA technique | Here |
+  |---|---|
+  | Small sectors streamed in a ring around the player | Entities and rooms stream by distance (step 3); the ground still comes a whole area at a time |
+  | Loading on a background thread under a fixed memory budget | Build-ahead runs on the main thread in budgeted steps; no Web Workers yet |
+  | Short draw distance hidden by fog | Done (48 tiles in first person) |
+  | Cheap far-away stand-ins | Partly (continuation trees) |
+  | People and cars from fixed pools, created out of view | Done for entities |
+  | Only the area around the player is simulated | Done (one live area; warm set in Phase 5) |
+  | Everything pre-built on disc, so loading is copying | Missing: terrain, relief, trees and buildings are generated while you play |
+
+- **Next here: finish the deferred terrain chunking from step 3.** Ground,
+  terrain mask and relief are built in 32-tile chunks, matching the entity
+  chunk index (`entityChunks.ts`). They stream in a ring around the player
+  under the shared frame budget (Phase 3 step 2 of `stutter-reduction-plan.md`),
+  whatever area each chunk belongs to. Crossing a border then stops being a
+  loading event at all, and the build-ahead of a whole neighbour area retires.
+  Measure memory at a four-area corner on the phone first, as Risks says.
+- **Later, if the phone still hitches:** generate chunks in a Web Worker
+  (Phase 6 of `stutter-reduction-plan.md`). Chunk streaming makes that easier,
+  because each chunk is a small, self-contained job.
+
 ### Phase 3: Edges and labels
 
 - Visible rock or deep-water band along the outer world border in `terrainAt`
   for tiles outside `WORLD_BOUNDS`, rendered like any other terrain.
+  **Revised 2026-12-20:** the border follows a square with rounded corners
+  (about a 160-tile corner radius), and the band is drawn as the snow globe's
+  rim: a lip falling away to a drift floor below the glass. The shape, the
+  footprint guard test and the old-save rule are in "Rounded corners" under
+  Phase 2 of `snow-globe-plan.md`. Build them here once.
 - Replace the area reveal on walking crossings with a short name label.
 - The minimap draws across borders. `worldNavigator` and `worldMapPanel` (21
   `WORLD_PX` uses each) convert through the (area, local) → world helper.

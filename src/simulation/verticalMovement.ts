@@ -1,6 +1,6 @@
 import { TILE_SIZE } from '../config/platform';
-import { buildableById } from '../content/buildingParts';
-import { boundarySegmentAnchors, boundarySpan, effectiveBoundaryEdge } from './buildingGeometry';
+import { buildableById, isPillar, PILLAR_BLOCKS } from '../content/buildingParts';
+import { boundarySegmentAnchors, buildingBoundarySpan, effectiveBoundaryEdge } from './buildingGeometry';
 import { pointInsideWallArt, wallSpriteBounds, type Bounds } from './buildingCollision';
 import { boundaryEdgeKey } from './environmentProgress';
 import type { BuildingState, GameState, StairFacing } from './state';
@@ -64,18 +64,25 @@ export function stairFacingFromPlayer(playerX: number, playerY: number, tileX: n
   return playerY <= (tileY + STAIR_LENGTH_TILES / 2) * TILE_SIZE ? 'south' : 'north';
 }
 
-/** Roof stairs whose roof is no longer whole at their height (a ceiling was removed or fell). */
+/** The tile under the lowest step: the end you walk onto to start climbing. */
+export function stairFootTile(tileX: number, tileY: number, rotated: boolean, facing: StairFacing): { x: number; y: number } {
+  const last = STAIR_LENGTH_TILES - 1;
+  if (rotated) return { x: facing === 'west' ? tileX + last : tileX, y: tileY };
+  return { x: tileX, y: facing === 'north' ? tileY + last : tileY };
+}
+
+function hasCeilingAt(buildings: readonly BuildingState[], x: number, y: number, level: number): boolean {
+  return buildings.some((building) => building.tileX === x && building.tileY === y
+    && buildableById(building.definitionId).layer === 'ceiling' && (building.ceilingLevel ?? 1) === level);
+}
+
+/** Roof stairs whose foot no longer stands on their roof (that ceiling was removed or fell). */
 export function strandedStairs(buildings: readonly BuildingState[]): BuildingState[] {
   return buildings.filter((stairs) => {
     const level = stairs.stairLevel ?? 0;
     if (!isStairs(stairs.definitionId) || level <= 0) return false;
-    const rotated = stairs.rotated === true;
-    const wide = rotated ? STAIR_LENGTH_TILES : 1, high = rotated ? 1 : STAIR_LENGTH_TILES;
-    for (let y = stairs.tileY; y < stairs.tileY + high; y++) for (let x = stairs.tileX; x < stairs.tileX + wide; x++) {
-      if (!buildings.some((building) => building.tileX === x && building.tileY === y
-        && buildableById(building.definitionId).layer === 'ceiling' && (building.ceilingLevel ?? 1) === level)) return true;
-    }
-    return false;
+    const foot = stairFootTile(stairs.tileX, stairs.tileY, stairs.rotated === true, stairFacing(stairs));
+    return !hasCeilingAt(buildings, foot.x, foot.y, level);
   });
 }
 
@@ -86,8 +93,13 @@ export function stairBase(building: Pick<BuildingState, 'stairLevel'>): number {
 
 /**
  * The level (in wall blocks) a staircase here would stand on: 0 on open ground,
- * or the roof height when every one of its tiles has a ceiling at that height.
- * Null when the tiles are part roof, part ground, or on roofs of different heights.
+ * or a roof height. Null when the footing is uneven.
+ *
+ * A roof staircase needs a ceiling under its foot (the lowest step); the rest
+ * may run over the same roof or out past its edge into open air, so even a
+ * small room can carry stairs up to the next storey. With `facing`, that
+ * overhang is allowed for a roof the builder stands on. Where several roofs
+ * stack, the one under the builder's feet wins over a higher one.
  *
  * Floors: with `standingElevation` (the builder's feet, in milliblocks), when
  * every tile has a floor under it, roofs above the builder are ignored, so
@@ -96,6 +108,7 @@ export function stairBase(building: Pick<BuildingState, 'stairLevel'>): number {
  */
 export function stairPlacementLevel(
   buildings: readonly BuildingState[], tileX: number, tileY: number, rotated: boolean, standingElevation?: number,
+  facing?: StairFacing,
 ): number | null {
   const wide = rotated ? STAIR_LENGTH_TILES : 1, high = rotated ? 1 : STAIR_LENGTH_TILES;
   const tiles: Array<{ x: number; y: number }> = [];
@@ -106,8 +119,20 @@ export function stairPlacementLevel(
   const perTile = tiles.map(({ x, y }) => buildings.filter((building) => building.tileX === x && building.tileY === y
     && buildableById(building.definitionId).layer === 'ceiling').map((building) => building.ceilingLevel ?? 1).filter(reachable));
   if (perTile.every((levels) => levels.length === 0)) return 0;
+  const underFeet = (level: number) => standingElevation !== undefined && level * WALL_BLOCK <= standingElevation + STEP_UP;
+  const highest = (levels: readonly number[]) => {
+    const below = levels.filter(underFeet);
+    return Math.max(...(below.length > 0 ? below : levels));
+  };
   const common = perTile[0]!.filter((level) => perTile.every((levels) => levels.includes(level)));
-  return common.length > 0 ? Math.max(...common) : null;
+  if (common.length > 0) return highest(common);
+  // The foot on the roof you stand on, the upper steps out past its edge.
+  if (!facing || standingElevation === undefined) return null;
+  const foot = stairFootTile(tileX, tileY, rotated, facing);
+  const footLevels = perTile[tiles.findIndex(({ x, y }) => x === foot.x && y === foot.y)] ?? [];
+  const standing = footLevels.filter((level) => Math.abs(level * WALL_BLOCK - standingElevation) <= STEP_UP
+    && perTile.every((levels) => levels.length === 0 || levels.includes(level)));
+  return standing.length > 0 ? Math.max(...standing) : null;
 }
 
 /** Top of the stair tread under a point, or null when the point is off these stairs. */
@@ -157,6 +182,16 @@ export interface VerticalIndex {
   doors: BuildingState[];
   ceilings: BuildingState[];
   stairs: BuildingState[];
+  pillars: BuildingState[];
+}
+
+/** Half the width of a pillar's solid column, in pixels around its tile centre. */
+const PILLAR_HALF_PX = TILE_SIZE * 0.25;
+
+/** The top of a pillar's column if the point is inside it, else null. */
+function pillarTopAt(pillar: BuildingState, x: number, y: number): number | null {
+  const cx = (pillar.tileX + 0.5) * TILE_SIZE, cy = (pillar.tileY + 0.5) * TILE_SIZE;
+  return Math.abs(x - cx) < PILLAR_HALF_PX && Math.abs(y - cy) < PILLAR_HALF_PX ? PILLAR_BLOCKS * WALL_BLOCK : null;
 }
 
 const authoredCellCache = new WeakMap<readonly TemplePlatform[], ReadonlyMap<string, readonly TemplePlatform[]>>();
@@ -177,13 +212,13 @@ export function authoredPlatformsAt(index: VerticalIndex, x: number, y: number):
 }
 
 export function buildVerticalIndex(buildings: readonly BuildingState[], authored: readonly TemplePlatform[] = []): VerticalIndex {
-  const index: VerticalIndex = { authored, edges: new Map(), walls: [], doors: [], ceilings: [], stairs: [] };
+  const index: VerticalIndex = { authored, edges: new Map(), walls: [], doors: [], ceilings: [], stairs: [], pillars: [] };
   const cells = authoredCells(authored); if (cells) index.authoredCells = cells;
   for (const building of buildings) {
     const definition = buildableById(building.definitionId);
     if (definition.layer === 'boundary') {
       const edge = effectiveBoundaryEdge(building);
-      for (const segment of boundarySegmentAnchors(building.tileX, building.tileY, edge, boundarySpan(definition))) {
+      for (const segment of boundarySegmentAnchors(building.tileX, building.tileY, edge, buildingBoundarySpan(building))) {
         const key = boundaryEdgeKey(segment.tileX, segment.tileY, segment.edge);
         const list = index.edges.get(key);
         if (list) list.push(building); else index.edges.set(key, [building]);
@@ -192,6 +227,7 @@ export function buildVerticalIndex(buildings: readonly BuildingState[], authored
       if (definition.boundaryClass === 'door') index.doors.push(building);
     } else if (definition.layer === 'ceiling') index.ceilings.push(building);
     else if (isStairs(building.definitionId)) index.stairs.push(building);
+    else if (isPillar(building.definitionId)) index.pillars.push(building);
   }
   return index;
 }
@@ -251,6 +287,12 @@ export function stairStepBlockedAt(index: VerticalIndex, fromX: number, fromY: n
     if (from !== null && from > feet + allowance && to <= from) continue;
     return true;
   }
+  // Pillars are solid columns from the ground to their top; never trap a body already inside one.
+  for (const pillar of index.pillars) {
+    const to = pillarTopAt(pillar, toX, toY);
+    if (to === null || to <= feet + allowance || pillarTopAt(pillar, fromX, fromY) !== null) continue;
+    return true;
+  }
   return false;
 }
 
@@ -283,6 +325,10 @@ export function surfacesAt(index: VerticalIndex, x: number, y: number): Array<Su
   for (const stairs of index.stairs) {
     const top = stairTopAt(stairs, x, y);
     if (top !== null) hits.push({ top, bottom: stairBase(stairs), building: stairs });
+  }
+  for (const pillar of index.pillars) {
+    const top = pillarTopAt(pillar, x, y);
+    if (top !== null) hits.push({ top, bottom: 0, building: pillar });
   }
   return hits;
 }

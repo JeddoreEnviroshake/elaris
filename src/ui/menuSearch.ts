@@ -17,6 +17,7 @@
  */
 import { matchesTerms, searchTerms } from './adminSearch';
 import { div } from './controls';
+import { setAttr } from './domWrites';
 
 export interface MenuFilter {
   readonly id: string;
@@ -177,6 +178,6 @@ export class MenuSearchBar {
 
   private paintControls(): void {
     this.clear.hidden = this.input.value === '';
-    for (const [id, chip] of this.chips) chip.setAttribute('aria-pressed', String(id === this.filter.id));
+    for (const [id, chip] of this.chips) setAttr(chip, 'aria-pressed', String(id === this.filter.id));
   }
 }

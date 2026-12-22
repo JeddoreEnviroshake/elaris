@@ -72,7 +72,7 @@ const HOMING_AIM_HEIGHT_TILES = .8;
 /** A lock a given projectile can follow, or nothing. */
 export function homingFor(target: { kind: string; id: string } | null | undefined, projectile: 'arrow' | 'lightning' | 'fireball'): HomingTarget | undefined {
   if (!target) return undefined;
-  if (target.kind === 'raider' || target.kind === 'creature' || target.kind === 'npc') return { kind: target.kind, id: target.id };
+  if (target.kind === 'raider' || target.kind === 'creature' || target.kind === 'npc' || target.kind === 'dummy') return { kind: target.kind, id: target.id };
   if (target.kind === 'resource' && projectile !== 'arrow') return { kind: 'resource', id: target.id };
   return undefined;
 }
@@ -404,6 +404,9 @@ export function advancePlayerArrows(state: GameState): boolean {
       }
       for (const building of state.buildings) {
         if ((structureHp(building, state.gameBalance) ?? 0) <= 0 || spellDamage('structure') === 0) continue;
+        // A flat 2D test would make every floor, ceiling and bridge eat each cast; only standing parts block a spell.
+        const layer = buildableById(building.definitionId).layer;
+        if (layer === 'surface' || layer === 'ceiling' || buildableById(building.definitionId).footprintKind === 'landscape') continue;
         const center = buildingCenterPx(building), size = effectiveBuildingDimensions(building);
         let width = size.tilesWide * TILE_SIZE, depth = size.tilesHigh * TILE_SIZE;
         if (buildableById(building.definitionId).layer === 'boundary') {

@@ -24,6 +24,10 @@ const VIEW = process.env.VIEW ?? 'first-person';
 const TRACE = process.env.TRACE === '1';
 /** STREAM_DEBUG=1 times each entity-stream step and the 3D frame around it. */
 const STREAM_DEBUG = process.env.STREAM_DEBUG === '1';
+/** SPRINT=1 toggles sprint on before walking (fast movement streams the world hardest). */
+const SPRINT = process.env.SPRINT === '1';
+/** TURN=1 holds a turn key during alternate legs, sweeping new scenery into view. */
+const TURN = process.env.TURN === '1';
 
 async function instrument(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -185,10 +189,15 @@ test('ordinary autosaves while walking', async ({ page, browser }, testInfo) => 
   const until = Date.now() + WALK_MS;
   // Along the road and back, with detours off it.
   const keys = ['KeyA', 'KeyW', 'KeyD', 'KeyD', 'KeyS', 'KeyA']; // WASD: arrows turn in first person
+  if (SPRINT) await page.keyboard.press('Shift'); // Shift toggles keyboard sprint
   for (let i = 0; Date.now() < until; i++) {
     const key = keys[i % keys.length]!;
+    // TURN=1 sweeps the view while moving, the way a player looks around.
+    const turn = TURN ? (i % 2 ? 'ArrowLeft' : 'ArrowRight') : null;
     await page.keyboard.down(key);
+    if (turn) await page.keyboard.down(turn);
     await page.waitForTimeout(2_500);
+    if (turn) await page.keyboard.up(turn);
     await page.keyboard.up(key);
   }
   await page.waitForTimeout(500);

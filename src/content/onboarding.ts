@@ -1,5 +1,6 @@
 import type { GameState } from '../simulation/state';
 import type { ShelterSite } from '../simulation/openingShelter';
+import type { TutorialState } from './tutorial';
 
 export const OPENING_CHAPTER_VERSION = 7;
 export const OPENING_NEXT_GOALS = ['expand-home', 'explore', 'befriend'] as const;
@@ -64,14 +65,17 @@ export function createOpeningThreat(mode: OpeningThreatState['mode'] = 'guided')
 }
 export const STARTER_TUFTLE_POSITION = { x: 82 * 16, y: 82 * 16 } as const;
 export const OPENING_MILESTONES = [
-  { id: 'pick-berries', requires: [], title: 'Forage', objective: 'Walk up to a berry bush and Gather to pick its berries. Berries are food for you and for wild creatures.' },
-  { id: 'craft-axe', requires: ['pick-berries'], title: 'A first tool', objective: 'Gather wood from trees by hand, then craft a Wooden Axe (5 wood) from the Craft menu.' },
-  { id: 'craft-snare', requires: ['craft-axe'], title: 'Set a snare', objective: 'Your axe taught you the Taming Snare. Gather fiber from the tall leafy plants, then craft a Taming Snare (1 wood, 2 fiber).' },
-  { id: 'meet-tuftle', requires: ['craft-snare'], title: 'A nervous little neighbour', objective: 'Approach the Tuftle by the road southeast of where you started and choose Help Tuftle.' },
-  { id: 'befriend-tuftle', requires: ['meet-tuftle'], title: 'Tame the Tuftle', objective: 'Add a Berry and your Taming Snare to your hotbar (Bag → tap the item → Add to Hotbar). Use the Berry beside the Tuftle, then throw the Snare at it.' },
+  // The opening tutorial (tutorial-plan.md) ends with the axe already made, so
+  // the axe leads and the chain picks up at the snare. Berries come after it,
+  // right before the Tuftle that eats one.
+  { id: 'craft-axe', requires: [], title: 'A first tool', objective: 'Gather wood from trees by hand, then make a Wooden Axe (5 wood) in Menu → Make.' },
+  { id: 'craft-snare', requires: ['craft-axe'], title: 'Set a snare', objective: 'Your axe taught you the Taming Snare. Gather fiber from the tall leafy plants, then make a Taming Snare (1 wood, 2 fiber) in Menu → Make.' },
+  { id: 'pick-berries', requires: ['craft-snare'], title: 'Forage', objective: 'Walk up to a berry bush and Gather to pick its berries. Berries are food for you, and the Tuftle you meet next will want one.' },
+  { id: 'meet-tuftle', requires: ['pick-berries'], title: 'A nervous little neighbour', objective: 'Approach the Tuftle by the road southeast of where you started and choose Help Tuftle.' },
+  { id: 'befriend-tuftle', requires: ['meet-tuftle'], title: 'Tame the Tuftle', objective: 'Switch your hotbar to Items (Tab, or swipe the bar). Use the Berry beside the Tuftle, then throw the Snare at it.' },
   { id: 'gather-together', requires: ['befriend-tuftle'], title: 'Better together', objective: 'Take your following Tuftle through the west gate to the resource grove. Harvest fiber plants together to earn shelter recipes.' },
   { id: 'build-shelter', requires: ['gather-together'], title: 'A home together', objective: 'Build an enclosed eight-tile room with a usable door, Air Purifier, and Storage Box. Open the Shelter guide for a suggested layout.' },
-  { id: 'weather-fog', requires: ['build-shelter'], title: 'Weather the first fog', objective: 'Stay in purified air during the fog. Organize storage or build safely, then watch the air clear. Elaris sanctuary is always a fallback.' },
+  { id: 'weather-fog', requires: ['build-shelter'], title: 'Weather the first Whiteout', objective: 'Stay in purified air during the Whiteout. Organize storage or build safely, then watch the air clear. Elaris sanctuary is always a fallback.' },
   { id: 'build-paddock', requires: ['weather-fog'], title: 'A place to work', objective: 'Build an enclosed eight-tile work yard with a Small Pen. Open the Paddock guide for a suggested layout and your Tuftle’s assignment.' },
   { id: 'collect-production', requires: ['build-paddock'], title: 'Our first delivery', objective: 'Assign your Tuftle to Work in its housing, then collect its first two fiber from the Pen.' },
   { id: 'return-to-follow', requires: ['collect-production'], title: 'Together again', objective: 'Choose Follow for the same Tuftle before your next adventure. Its housing stays reserved.' },
@@ -99,6 +103,8 @@ export interface OpeningChapterState {
   production: OpeningProductionState | null;
   supplyRun: OpeningSupplyRunState | null;
   garden: OpeningGardenState | null;
+  /** The opening tutorial (tutorial-plan.md); null for saves that never ran it. */
+  tutorial: TutorialState | null;
 }
 
 export function starterTuftleId(seed: number): string { return `opening-tuftle-${seed}`; }
@@ -109,6 +115,8 @@ export function createOpeningChapter(seed: number, legacy = false): OpeningChapt
     completedMilestoneIds: [], issuedRewardIds: [],
     starterWildCreatureId: legacy ? null : starterTuftleId(seed), companionId: null,
     shelterPlan: null, shelterHome: null, firstThreat: legacy ? null : createOpeningThreat(), production: legacy ? null : createOpeningProduction(), supplyRun: legacy ? null : createOpeningSupplyRun(), garden: legacy ? null : createOpeningGarden(),
+    // New Game starts it (beginNewCharacter); a bare initial state has none.
+    tutorial: null,
   };
 }
 

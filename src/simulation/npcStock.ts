@@ -8,12 +8,14 @@ import {
   RESTOCK_MARKUP,
   RUMOUR_COST,
   SAFEGUARD_CHARM_COST,
+  TELEPORTER_COST,
   arcaneStudyCost,
   packRankCost,
 } from '../content/npcStock';
 import { learnBlueprint, unknownBlueprintIds } from './blueprintKnowledge';
 import { removeCarriedBlueprint } from './carriedBlueprints';
 import { creditCoins, spendCoins } from './coins';
+import { reconcileResourceStacks } from './inventoryStacks';
 import { tryAddResource, type CommandResult } from './gameplayCommands';
 import { containerLabel } from './worldContainers';
 import { currentSiteProgress, liveAreaSites } from './sites';
@@ -69,6 +71,23 @@ export function buySafeguardCharm(state: GameState): CommandResult {
     state.inventory['safeguard-charm'] -= 1;
     return transaction;
   }
+  return transaction;
+}
+
+export function teleporterBlockedReason(state: GameState): string | null {
+  const closed = serviceUnavailable(state, 'magic-shop'); if (closed) return closed;
+  if (state.inventory.teleporter > 0) return 'You already carry one. It is never used up.';
+  if (state.coins < TELEPORTER_COST) return `Need ${TELEPORTER_COST - state.coins} more coins`;
+  return null;
+}
+
+/** The Teleporter, from either magic shop. */
+export function buyTeleporter(state: GameState): CommandResult {
+  const blocked = teleporterBlockedReason(state);
+  if (blocked) return { ok: false, message: blocked };
+  if (!tryAddResource(state, 'teleporter', 1)) return { ok: false, message: 'Bag is full' };
+  const transaction = spendCoins(state, TELEPORTER_COST, `Bought a Teleporter for ${TELEPORTER_COST} coins · use it from the hotbar`);
+  if (!transaction.ok) { state.inventory.teleporter -= 1; reconcileResourceStacks(state, 'teleporter'); }
   return transaction;
 }
 

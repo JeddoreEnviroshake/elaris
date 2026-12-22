@@ -183,7 +183,7 @@ describe('first fog lesson', () => {
     state.tick = state.onboarding.firstThreat!.fogEndsAtTick!;
     advanceOpeningFog(state);
     expect(state.onboarding.completedMilestoneIds).not.toContain('weather-fog');
-    expect(openingFogGuidance(state)?.title).toBe('Weather the next fog');
+    expect(openingFogGuidance(state)?.title).toBe('Weather the next Whiteout');
     enterWorldArea(state, 1, 0);
     advanceOpeningFog(state);
     expect(state.onboarding.firstThreat!.releasedAtTick).toBeNull();

@@ -4,7 +4,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 export type Point = readonly [number, number, number];
 export type Pigment = number | ((point: THREE.Vector3, uv: THREE.Vector2) => number);
 export type Ring = readonly [number, number, number, number?];
-export type SculptDetail = 'full'|'compact';
+/** `distant` is the far level of detail: coarse sections, and slivers too thin
+ * to read at range (fibres, teeth, trim) are left out entirely. */
+export type SculptDetail = 'full'|'compact'|'distant';
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Original, vertex-painted character surfaces, merged once per moving joint. */
@@ -21,13 +23,24 @@ export class Sculpt {
     const uv = source.getAttribute('uv');
     const colors = new Float32Array(vertices.count * 3);
     const p = new THREE.Vector3(), texel = new THREE.Vector2(), color = new THREE.Color();
+    // A plain colour is converted once, not per vertex; the loop reads flat
+    // arrays where it can. Town art builds ahead in frame slices, so this matters.
+    const constant = typeof pigment === 'number';
+    if (constant) color.setHex(pigment);
+    const flat = (attribute: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined) =>
+      attribute && !(attribute as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute && !attribute.normalized && attribute.itemSize === 3
+        ? attribute.array as ArrayLike<number> : null;
+    const positionArray = flat(vertices), normalArray = flat(normals);
     for (let i=0; i<vertices.count; i++) {
-      p.fromBufferAttribute(vertices,i);
-      texel.set(uv?.getX(i) ?? 0,uv?.getY(i) ?? 0);
-      color.setHex(typeof pigment === 'number' ? pigment : pigment(p,texel));
+      if (positionArray) p.set(positionArray[i*3]!, positionArray[i*3+1]!, positionArray[i*3+2]!);
+      else p.fromBufferAttribute(vertices,i);
+      if (!constant) {
+        texel.set(uv?.getX(i) ?? 0,uv?.getY(i) ?? 0);
+        color.setHex(pigment(p,texel));
+      }
       // Cool reflected light below, warm highlights on upward-facing planes.
       const grain=Math.sin(p.x*63+p.y*41+p.z*29)*Math.sin(p.y*91-p.z*47)*.018;
-      const up = normals.getY(i), value = .94 + grain;
+      const up = normalArray ? normalArray[i*3+1]! : normals.getY(i), value = .94 + grain;
       colors[i*3] = color.r * (value + up * .26);
       colors[i*3+1] = color.g * (value + up * .19);
       colors[i*3+2] = color.b * (value + up * .09);
@@ -42,6 +55,10 @@ export class Sculpt {
 
   ellipsoid(position: Point, radii: Point, pigment: Pigment, rotation: Point = [0,0,0]): this {
     const radius=Math.max(...radii),compact=this.detail==='compact';
+    if(this.detail==='distant'){
+      if(radius<.03)return this;
+      return this.add(new THREE.SphereGeometry(1,radius<.15?5:6,radius<.15?3:4),pigment,position,radii,rotation);
+    }
     const width=compact?(radius<.15?6:8):radius<.07?8:radius<.15?10:14;
     const height=compact?(radius<.15?4:6):radius<.07?6:radius<.15?8:10;
     return this.add(new THREE.SphereGeometry(1,width,height),pigment,position,radii,rotation);
@@ -50,6 +67,7 @@ export class Sculpt {
   /** Variable cross sections make continuous bellies, shoulders, snouts and boots. */
   loft(rings: readonly Ring[], pigment: Pigment, position: Point = [0,0,0], axis: 'y'|'z' = 'y', sides=14): this {
     if(this.detail==='compact')sides=Math.min(sides,8);
+    if(this.detail==='distant')sides=Math.min(sides,5);
     const vertices:number[]=[], uv:number[]=[], indices:number[]=[];
     for(let r=0;r<rings.length;r++) {
       const [distance,width,depth,offset=0]=rings[r]!;
@@ -71,6 +89,10 @@ export class Sculpt {
 
   tube(points: readonly Point[], radii: readonly number[], pigment: Pigment, segments=14, sides=7): this {
     if(this.detail==='compact'){segments=Math.max(3,Math.ceil(segments*.5));sides=Math.min(sides,5);}
+    if(this.detail==='distant'){
+      if(Math.max(...radii)<.02)return this;
+      segments=Math.max(2,Math.ceil(segments*.25));sides=Math.min(sides,4);
+    }
     const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
     const frames=curve.computeFrenetFrames(segments,false);
     const vertices:number[]=[], uv:number[]=[], indices:number[]=[];
@@ -93,7 +115,7 @@ export class Sculpt {
   leaf(start: Point, end: Point, width: number, pigment: Pigment, curl=.06): this {
     const direction=new THREE.Vector3(...end).sub(new THREE.Vector3(...start)),length=direction.length();
     const vertices:number[]=[],uv:number[]=[],indices:number[]=[];
-    const rows=this.detail==='compact'?6:10,columns=this.detail==='compact'?3:4;
+    const rows=this.detail!=='full'?6:10,columns=this.detail!=='full'?3:4;
     for(let r=0;r<=rows;r++)for(let c=0;c<=columns;c++) {
       const t=r/rows,u=c/columns*2-1;
       const w=Math.pow(Math.sin(Math.PI*t),.82)*width*(1+.06*Math.sin(t*35));
@@ -180,13 +202,24 @@ export function sculptEyes(parent: THREE.Group, direction: number, spread: numbe
 export function paw(parent: THREE.Group,name: string,position: Point,length: number,width: number,
   coat: number,footColor=coat,hoof=false): THREE.Group {
   const root=joint(parent,name,position),sculpt=new Sculpt();
-  sculpt.loft([[-length+.09,0,0],[-length+.11,width*.65,width*.7],[-length*.55,width*.55,width*.65,.025],
-    [-length*.30,width*.82,width*.85,.015],[-.05,width,width], [.035,0,0]],coat);
-  sculpt.ellipsoid([0,-length+.075,-width*.48],[width*.95,.075,width*1.52],footColor);
-  if(hoof) {
-    sculpt.tube([[0,-length+.02,-width*1.8],[0,-length+.1,-width*1.4]], [.008,.007],0x292e29,3,4);
-  } else for(const x of [-.45,0,.45]) {
-    sculpt.tube([[x*width,-length+.07,-width*1.65],[x*width,-length+.09,-width*1.2]], [.006,.004],0x394335,3,4);
+  const rear=name.startsWith('rear'),w=width,h=length;
+  // The haunch tapers into a forward stifle and a backward hock. Keep both
+  // bends in the same mesh for the animator's two soft hinges.
+  const bend=rear?Math.min(h*.14,.092):0;
+  const ankle=Math.min(.093,h*.27);
+  sculpt.loft([[-h+ankle*.55,w*.54,w*.62,-w*.25],[-h+ankle,w*.65,w*.78],
+    [-h*.63,w*.53,w*.62,bend],[-h*.54,w*.69,w*.78,bend],
+    [-h*.33,w*.77,w*.97,-bend*.4],[-h*.18,w*1.07,w*1.33,-bend*.65],
+    [0,w*1.31,w*1.56],[h*.13,w*1.27,w*1.37],[h*.28,0,0]],
+    (p)=>p.y<-h*.59?footColor:coat,[0,0,0],'y',9);
+  if(hoof){
+    for(const side of [-1,1])sculpt.loft([[-h,0,0,-w*.62],[-h+.004,w*.44,w*1.16,-w*.62],
+      [-h+.031,w*.47,w*1.09,-w*.58],[-h+.089,w*.34,w*.76,-w*.27],[-h+.11,0,0]],
+      footColor,[side*w*.39,0,0],'y',7);
+  }else{
+    sculpt.add(new THREE.SphereGeometry(1,8,5),footColor,[0,-h+.054,-w*.31],[w,.054,w*1.1]);
+    for(const toe of [-1,0,1])sculpt.add(new THREE.SphereGeometry(1,6,4),footColor,
+      [toe*w*.61,-h+.037,w*(toe?-1.08:-1.27)],[w*.43,.037,w*.68]);
   }
   sculpt.finish(root,`${name}.sculpt`);return root;
 }

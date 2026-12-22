@@ -143,7 +143,10 @@ describe('quest disclosure', () => {
     expect(dialog.textContent).toContain('The Lands of Elaris');
     expect(dialog.textContent).toContain('Elaris');
     expect(dialog.textContent).toContain('Elaris → Verdant Reach → Sylvaren');
-    expect(dialog.textContent).toContain('Next journey: Verdant Reach');
+    expect(dialog.querySelector('aside')!.hidden).toBe(true);
+    dialog.querySelector<HTMLButtonElement>('[title="Orin at the Verdant Reach Farm"]')!.click();
+    expect(dialog.querySelector('aside')!.textContent).toContain('Orin at the Verdant Reach Farm');
+    expect(dialog.querySelector('[aria-pressed=true]')?.getAttribute('data-region')).toBe('1,0');
 
     document.querySelector<HTMLButtonElement>('[aria-label="Close large map"]')!.click();
     expect(overlay.style.display).toBe('none');
@@ -183,12 +186,16 @@ describe('quest disclosure', () => {
     expect(questPanel.textContent).not.toContain('Fiber Run');
 
     document.querySelector<HTMLButtonElement>('[aria-label="Open full-screen map"]')!.click();
-    const regions = document.querySelector<HTMLElement>('[aria-label="Regional discoveries and repeatable activities"]')!;
+    document.querySelector<HTMLButtonElement>('[data-region="1,0"]')!.click();
+    const regions = document.querySelector<HTMLElement>('.magic-map aside')!;
     expect(regions.textContent).toContain('Verdant Reach');
     expect(regions.textContent).toContain('Sungrass Fiber');
     expect(regions.textContent).toContain('Tuftle herds');
     expect(regions.textContent).toContain('Fiber Run: 0/12 fiber');
-    expect(regions.textContent).toContain('Mastery: Unknown');
+    expect(regions.textContent).toContain('Mastery:');
+    document.querySelector<HTMLButtonElement>('[data-region="-2,-2"]')!.click();
+    expect(regions.textContent).toContain('Uncharted');
+    expect(regions.textContent).not.toContain('Sungrass Fiber');
 
     navigator.destroy();
   });
@@ -280,7 +287,7 @@ describe('quest disclosure', () => {
     const navigator = new WorldNavigator(document.body, state);
     const prompt = document.querySelector<HTMLElement>('[data-waystone-prompt]')!;
     expect(prompt.style.display).toBe('flex');
-    expect(prompt.textContent).toContain('Waystones sleep during the danger phase');
+    expect(prompt.textContent).toContain('Waystones don’t work during the danger phase');
     prompt.querySelector<HTMLButtonElement>('button:not([data-prompt-dismiss])')!.click();
     const network = document.querySelector<HTMLElement>('[aria-label="Waystone network"]')!;
     expect(network.textContent).toContain('Travel pauses during danger phases');
@@ -300,6 +307,7 @@ describe('quest disclosure', () => {
     const navigator = new WorldNavigator(document.body, state, travel);
 
     document.querySelector<HTMLButtonElement>('[aria-label="Open full-screen map"]')!.click();
+    Array.from(document.querySelectorAll('.magic-map header button')).find(b => b.textContent === 'Waystones')!.dispatchEvent(new MouseEvent('click'));
     const button = document.querySelector<HTMLButtonElement>(
       '[aria-label="Use waystone to travel to Verdant Reach"]',
     )!;

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { ToolSculpt, type HeldFinish, type ToolFinish } from './firstPersonFinishes';
-import { blendKnuckles, finger, handBody } from './handAnatomy';
+import { handBody } from './handAnatomy';
 import { HandSculpt } from './handSurfaces';
-import { surface, type Point } from './characterSculpt';
+import { surface } from './characterSculpt';
 import type { EquipmentDefinition } from '../content/equipment';
 import type { ToolKind, ToolDefinition } from '../config/balance';
 
@@ -14,6 +14,7 @@ export interface FirstPersonArm {
   readonly sleeve: THREE.Mesh;
   readonly open: THREE.Mesh;
   readonly grip: THREE.Mesh;
+  readonly fist: THREE.Mesh;
 }
 
 interface ArmPalette {
@@ -30,7 +31,7 @@ interface ArmPalette {
 function gloveBack(sculpt: HandSculpt, style: EquipmentDefinition['style'], side: number, color: number, open: boolean): void {
   const tint = (value: number) => new THREE.Color(color).multiplyScalar(value).getHex();
   const shade = tint(.42), highlight = tint(1.32);
-  const depth = (x: number, y: number) => .040 - .23 * y - 5.7 * x * x;
+  const depth = (x: number, y: number) => .040 - .17 * y - (open ? 5.7 : 10) * x * x;
   function band(y: number, width: number, height: number, slope: number, peak: number,
     lift: number, trim: number, face: number): void {
     const vertices: number[] = [], uv: number[] = [], indices: number[] = [];
@@ -131,8 +132,8 @@ export function createFirstPersonArm(side: -1 | 1, palette: ArmPalette = {}): Fi
   sleeve.finishId = glove==='bare' ? 'leather' : glove;
   sleeve.loft([[-.205, .071, .066, .052], [-.19, .071, .065, .047],
     [-.12, .060, .055, .024], [-.095, .057, .050, .020],
-    [-.071, .053, .046, .017],[-.068,.052,.045,.017],[-.069,.041,.031,.015]],
-    (_point, uv) => uv.y < .1 || uv.y > .79 ? edge : leather, [0, 0, 0], 'y', 20);
+    [-.071, .053, .046, .017],[-.068,.052,.045,.017],[-.069,.041,.031,.015],[-.075,0,0,.015]],
+    (_point, uv) => uv.y > .96 ? 0x281b14 : uv.y < .1 || uv.y > .69 ? edge : leather, [0, 0, 0], 'y', 20);
   for (const [y, width, z] of [[-.185, .067, .047], [-.087, .054, .018]] as const) {
     sleeve.tube([[-width, y, z], [-width * .72, y, z + width * .7],
       [0, y, z + width * .93], [width * .72, y, z + width * .7], [width, y, z]],
@@ -150,73 +151,26 @@ export function createFirstPersonArm(side: -1 | 1, palette: ArmPalette = {}): Fi
   }
   const forearm = sleeve.finish(root, 'first-person.sleeve-and-bracer');
 
-  const hand = (open: boolean): THREE.Mesh => {
+  const hand = (pose: 'open' | 'grip' | 'fist'): THREE.Mesh => {
+    const open = pose === 'open';
     const sculpt = new HandSculpt();
-    if (glove==='bare') {
-      handBody(sculpt,side,open,skin);
-      oval(sculpt, [-side*.033,-.025,-.006], [.025,.043,.028],skin);
-    } else {
-      sculpt.finishId = glove==='steel' ? 'leather' : glove;
-      // Continuous tapered wrist, heel and broad knuckle line, with no dark palm disc.
-      const backing=glove==='steel' ? 0x523928 : leather;
-      sculpt.loft([[-.095, .050, .043, .016], [-.06, .052, .037, .013],
-        [-.025, .060, .033, .009], [.012, .060, .030, .005],
-        [.037, .050, .025, .001], [.046, .037, .018, -.002],
-        // Close the knuckle line seen from above on portrait screens.
-        [.050, 0, 0, -.004]], backing, [0, 0, 0], 'y', 20);
-      oval(sculpt, [-side * .037, -.021, -.006], [.027, .043, .029], backing);
+    handBody(sculpt,side,pose,skin,glove,leather);
+    if (glove!=='bare') {
       sculpt.finishId = glove;
       if (palette.style) gloveBack(sculpt, palette.style, side, leather,open);
       sculpt.finishId=glove==='steel' ? 'brass' : glove;
       // Edge piping follows the back of the glove without obscuring its volume.
       for (const sign of [-1, 1]) {
-        if (!open && sign===side && glove==='steel') continue;
+        if (!open) continue;
         sculpt.tube([[sign * .035, -.060, .042], [sign * .046, -.021, .037],
           [sign * .039, .022, .030]], [.002, .002, .0015], edge, 8, 5);
       }
     }
-    for (let i = 0; i < 4; i++) {
-      if (open) {
-        // A gentle fan, unequal finger lengths and a relaxed bend at each joint.
-        const rank = side>0 ? i : 3-i;
-        const x = (i-1.5)*.0264;
-        const length = [.081,.092,.085,.066][rank]!;
-        const fan = [1.13,1.05,1.16,1.19][rank]!;
-        const bend = [.024,.033,.046,.053][rank]!;
-        const y = .033+(1-rank)*.003;
-        finger(sculpt, [[x,.014,.006],[x,y,.005],[x*1.06,y+length*.36,.002-bend*.12],
-          [x*fan,y+length*.72,-bend*.52],[x*fan,y+length*.91,-bend*.81],
-          [x*fan,y+length*.98,-bend*.95],[x*fan,y+length,-bend]],
-          [.016,.015,.013,.0119,.0104,.0065,0],glove,skin,side,false,[1,1,.95,.83][rank]!);
-        if (glove!=='bare') {
-          sculpt.finishId=glove;
-          sculpt.tube([[x,.016,.009],[x,.032,.01],[x*1.03,.046,.004]],
-            [.017,.018,.014],leather,5,9);
-        }
-      } else {
-        const y=.032-i*.026;
-        const reach=[1,1.06,1,.91][i]!;
-        finger(sculpt, [[side*.018,y,.006],[side*.046*reach,y,.015],
-          [side*.064*reach,y,-.019],[side*.053*reach,y,-.059],
-          [side*.024,y,-.074],[side*.004,y,-.074],[-side*.004,y,-.072]],
-          [.017,.016,.015,.013,.012,.009,0],glove,skin,side,true,i===3 ? .93 : 1);
-      }
-    }
-    if (open) {
-      finger(sculpt,[[-side*.028,-.041,.001],[-side*.049,-.018,.005],
-        [-side*.072,.006,-.007],[-side*.084,.027,-.016],[-side*.086,.038,-.019],
-        [-side*.086,.043,-.021]], [.024,.023,.017,.014,.010,0],glove,skin,side);
-    } else {
-      finger(sculpt,[[-side*.023,-.044,.003],[-side*.040,-.023,.009],
-        [-side*.048,.006,.001],[-side*.039,.028,-.011],[-side*.024,.041,-.031],
-        [-side*.017,.04,-.042]], [.022,.021,.018,.016,.012,0],glove,skin,side);
-    }
-    const mesh=sculpt.finish(root, open ? 'first-person.open-palm' : 'first-person.tool-grip', .76);
-    if (glove==='bare') blendKnuckles(mesh.geometry,side,open);
+    const mesh=sculpt.finish(root, open ? 'first-person.open-palm' : pose==='fist' ? 'first-person.fist' : 'first-person.tool-grip', .76);
     if (!open) turnGrip(mesh.geometry,side);
     return mesh;
   };
-  return { root, sleeve: forearm, open: hand(true), grip: hand(false) };
+  return { root, sleeve: forearm, open: hand('open'), grip: hand('grip'), fist: hand('fist') };
 }
 
 // Pronate around the real handle axis. The turn fades out under the cuff so
@@ -225,7 +179,7 @@ function turnGrip(geometry: THREE.BufferGeometry,side:number) {
   const p=geometry.getAttribute('position'), n=geometry.getAttribute('normal');
   const point=new THREE.Vector3(), normal=new THREE.Vector3();
   for(let i=0;i<p.count;i++) {
-    const angle=-side*.32*THREE.MathUtils.smoothstep(p.getY(i),-.083,-.023);
+    const angle=-side*.32*THREE.MathUtils.smoothstep(p.getY(i),-.073,-.026);
     const c=Math.cos(angle), s=Math.sin(angle);
     point.fromBufferAttribute(p,i);
     normal.fromBufferAttribute(n,i);
@@ -247,15 +201,15 @@ export function createFirstPersonTool(kind: Exclude<FirstPersonTool, 'hands'>, t
   const root = new THREE.Group();
   root.name = `first-person.tool-${kind}`;
   root.position.z = -.042;
-  const wood = 0x995932, leather = 0x513329, brass = 0xe1ad58;
+  const wood = 0x855333, leather = 0x513329, brass = 0xb78042;
   const sculpt = new ToolSculpt(kind);
   const iron = tier === 'iron', stone = tier === 'stone';
   const headFinish: ToolFinish = iron ? 'iron' : stone ? 'stone' : 'wood';
   const trimFinish: ToolFinish = iron ? 'brass' : 'matte';
   const trim = iron ? brass : stone ? 0x996047 : 0xe3b977;
-  const core = iron ? 0x49617b : stone ? 0x494558 : 0x844127;
-  const face = iron ? 0x91adc2 : stone ? 0x79768a : 0xbc7540;
-  const edge = iron ? 0xeffaff : stone ? 0xb2acb5 : 0xf1bd72;
+  const core = iron ? 0x50575b : stone ? 0x49453e : 0x844127;
+  const face = iron ? 0x858b8b : stone ? 0x807b71 : 0xbc7540;
+  const edge = iron ? 0xd2d6d4 : stone ? 0xb6aea1 : 0xf1bd72;
   const band = (y: number, radius: number, height: number, color: number) => {
     sculpt.coat(color === brass ? 'brass' : color === core ? headFinish : 'matte').loft([[y - height, radius * .77, radius * .77], [y - height * .65, radius, radius],
       [y + height * .65, radius, radius], [y + height, radius * .77, radius * .77]],
@@ -265,39 +219,48 @@ export function createFirstPersonTool(kind: Exclude<FirstPersonTool, 'hands'>, t
     sculpt.coat('wood').loft([[bottom, 0, 0], [bottom + .015, .025, .025], [.06, .021, .021],
       [top, .025, .024], [top + .008, 0, 0]], (_, uv) => uv.x * 12 % 3 < 1 ? 0x704128 : wood,
     [0, 0, 0], 'y', 12);
-    for (const x of [-.011, .005, .013]) {
-      sculpt.tube([[x, .065, .017], [x - .003, top * .62, .021], [x, top, .020]],
-        [.001, .002, .0005], 0xc78b4c, 8, 4);
+    // A rolled edge follows one continuous strip of hide around the haft.
+    const wrap:number[]=[],uv:number[]=[],faces:number[]=[];
+    const profile=[.023,.025,.026,.025,.023];
+    for (let i=0;i<=138;i++) {
+      const angle=i*Math.PI/9;
+      for (const [j,r] of profile.entries()) {
+        const y=-.094+.019*i/18+.00475*j;
+        wrap.push(r*Math.cos(angle),y,r*Math.sin(angle));
+        uv.push(i/18,j/4);
+        const k=i*5+j;
+        if(i && j) faces.push(k-6,k-5,k,k-6,k,k-1);
+      }
     }
-    for (let i = 0; i < 8; i++) band(-.076 + i * .019, .025, .010, i % 2 ? leather : 0x754636);
+    sculpt.coat('hide').add(surface(wrap,uv,faces),(_,v)=>v.y===0 || v.y===1 ? 0x321e17 : v.y===.5 ? 0x784932 : leather);
     for (const y of [-.096, .076]) band(y, .027, .008, trim);
   };
   // Each section spans the two edges in the XY plane. Split the bevels
   // into flat facets, with a contrasting ridge running along the centre.
   type Section = readonly [number, number, number, number, number];
   function facets(rows: Section[]): void {
-    const vertices: number[] = [], uv: number[] = [];
-    for (const side of [1, -1]) {
-      const sections = rows.map(([ax, ay, bx, by, depth], row) => {
-        const bevel = iron ? .14 : stone ? .23 + .07 * (row % 2) : .18;
-        return [0, bevel, .5, 1 - bevel, 1].map((u, i): Point =>
-          [ax + u * (bx - ax), ay + u * (by - ay), side * depth * [0, .72, 1, .72, 0][i]!]);
-      });
-      for (let r = 1; r < sections.length; r++) {
-        const a = sections[r - 1]!, b = sections[r]!;
-        for (let j = 0; j < 4; j++) {
-          const quad = [a[j]!, a[j + 1]!, b[j + 1]!, b[j]!];
-          for (const k of side > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) {
-            vertices.push(...quad[k]!);
-            uv.push(j, k);
+    const vertices:number[]=[],uv:number[]=[],faces:number[]=[];
+    // Separate strips keep a crisp honed edge while normals follow the
+    // length of the blade. Vertex colour rolls from edge to fuller.
+    for (const side of [1,-1]) {
+      for(let j=0;j<6;j++) {
+        for(const [row,[ax,ay,bx,by,depth]] of rows.entries()) {
+          const bevel=iron ? .13 : stone ? .22+.07*(row%2) : .18;
+          for(const index of [j,j+1]) {
+            const u=[0,bevel*.31,bevel,.5,1-bevel,1-bevel*.31,1][index]!;
+            const height=[0,.33,.73,1,.73,.33,0][index]!;
+            vertices.push(ax+u*(bx-ax),ay+u*(by-ay),side*depth*height);
+            uv.push(Math.min(index,6-index),row);
+          }
+          if(row) {
+            const k=vertices.length/3-4;
+            if(side>0) faces.push(k,k+1,k+3,k,k+3,k+2);
+            else faces.push(k,k+3,k+1,k,k+2,k+3);
           }
         }
       }
     }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    sculpt.coat(headFinish).add(geometry, (_, t) => t.x === 0 || t.x === 3 ? edge : t.x === 1 ? face : core);
+    sculpt.coat(headFinish).add(surface(vertices,uv,faces),(_,t)=>t.x<2 ? edge : t.x===2 ? face : core);
   }
   function socket(y: number): void {
     band(y, .038, .061, core);
@@ -322,10 +285,13 @@ export function createFirstPersonTool(kind: Exclude<FirstPersonTool, 'hands'>, t
     ]);
     socket(.323);
     if (iron) {
-      sculpt.coat('brass').tube([[-.18,.371,.024],[-.128,.342,.034],[-.055,.333,.037]], [.002,.005,.002], brass, 8, 5);
-      sculpt.coat('brass').add(new THREE.OctahedronGeometry(.018), brass, [-.126,.343,.035], [1,.7,.38]);
+      for (const y of [.302,.347]) {
+        sculpt.coat('brass').ellipsoid([.052,y,.023],[.009,.009,.008],brass);
+      }
     }
   } else if (kind === 'pick') {
+    // Turn the head about the handle so the far point stays in portrait view.
+    root.rotation.y = .67;
     haft(-.26, .397);
     const span = iron ? .283 : stone ? .235 : .25;
     const drop = iron ? .202 : stone ? .246 : .278;
@@ -358,7 +324,7 @@ export function createFirstPersonTool(kind: Exclude<FirstPersonTool, 'hands'>, t
     sculpt.coat(iron ? 'crystal' : headFinish).add(new THREE.OctahedronGeometry(.024), iron ? 0x38e1ce : core, [0,.127,.029], [.8,1.3,.65]);
   } else if (kind === 'rod') {
     // Cork grip, a small reel, then a long pole tapering up and away.
-    sculpt.tube([[0, -.16, 0], [0, .06, 0]], [.026, .024], 0xa77a4c, 6, 7);
+    sculpt.coat('hide').tube([[0, -.16, 0], [0, .06, 0]], [.026, .024], 0xa77a4c, 6, 7);
     band(.069,.03,.009,brass);
     sculpt.tube([[0,.092,0],[-.062,.104,0]], [.01,.012], leather, 3, 6);
     sculpt.add(new THREE.CylinderGeometry(.043,.043,.024,16), leather, [-.075,.104,0], [1,1,1], [Math.PI/2,0,0]);
@@ -387,7 +353,7 @@ export function createFirstPersonTool(kind: Exclude<FirstPersonTool, 'hands'>, t
     }
     sculpt.coat('wood').tube([[0, -.37, -.10], [-.035, -.24, -.08], [0, 0, 0], [-.035, .24, -.08], [0, .37, -.10]],
       [.009, .018, .025, .018, .009], wood, 26, 8);
-    for (const y of [-.055, -.025, .005, .035, .065]) sculpt.tube([[-.023, y, 0], [0, y, .025], [.023, y, 0]],
+    for (const y of [-.055, -.025, .005, .035, .065]) sculpt.coat('hide').tube([[-.023, y, 0], [0, y, .025], [.023, y, 0]],
       [.004, .004, .004], leather, 5, 5);
     sculpt.finish(root, 'first-person.bow-limbs');
     const string = new THREE.Line(new THREE.BufferGeometry().setFromPoints([

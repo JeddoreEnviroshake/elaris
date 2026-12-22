@@ -39,15 +39,10 @@ describe('NPC dialogue model', () => {
     const first = controller.start(state, 'mara-smith');
     expect(first.nodeId).toBe('first-meeting');
     expect(first.choices.map((choice) => choice.label)).toEqual([
-      'Let me see your tools', 'Train me', 'What are you working on?', 'Goodbye',
+      'Let me see your tools', 'Goodbye',
     ]);
     expect(state.npcMemory).toEqual({ visits: { 'mara-smith': 1 }, seenMomentIds: ['mara:introduction'] });
-
-    const work = controller.choose('work');
-    expect(work.kind).toBe('view');
-    if (work.kind === 'view') expect(work.view.nodeId).toBe('work');
-    expect(state.npcMemory.seenMomentIds).toContain('mara:current-work');
-    expect(controller.choose('work-tools')).toEqual({ kind: 'open-service', npcId: 'mara-smith', service: 'weaponsmith' });
+    expect(controller.choose('tools')).toEqual({ kind: 'open-service', npcId: 'mara-smith', service: 'weaponsmith' });
   });
 
   it('selects recent-purchase, progression, equipment, and repeat greetings in priority order', () => {

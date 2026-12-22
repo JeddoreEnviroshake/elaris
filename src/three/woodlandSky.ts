@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { DANGER_PRESENTATION } from '../scenes/dangerPresentation';
 import type { DangerThreat } from '../simulation/survivalCycle';
 import { artNoise } from './visualNoise';
+import { GLOBE_CENTRE_HEIGHT_TILES, globeCentreInAreaTiles, globeGlassRadiusTiles } from '../content/snowGlobe';
+import { GLOBE_SKY_GLSL, globeSkyUniforms, loadFarRoom, type GlobeRoomCue } from './globeSky';
+import { GLOBE_CRACK_GLSL, globeCrackUniforms, setGlobeCrackStage } from './globeCrack';
+import { PANE_WRITING_GLSL, PaneWritingTexture, paneWritingUniforms, setPaneWriting } from './paneWriting';
+import type { PaneWriting } from '../presentation/paneWriting';
+import type { GlobeCrackStage } from '../presentation/globeCrack';
 
 const CLEAR_ZENITH = new THREE.Color(0x21649f);
 const SUNLIT_CLOUD = new THREE.Color(0xfff2d7);
@@ -36,17 +42,36 @@ function paintedDome() {
   return geometry;
 }
 
+export interface WoodlandSkyOptions {
+  /** Draw the snow globe's glass and the Far Room instead of open sky (`?globe=1`). */
+  readonly globe?: boolean;
+}
+
 /**
  * One unlit draw: the painted sky dome. Fair weather is a gradient with drifting
  * soft clouds; a danger phase paints its own sky over it — rolling poison murk,
  * a starlit raid night with a moon, or a slow violet storm vortex — so the sky
- * names the threat even from inside a sealed room.
+ * names the threat even from inside a sealed room. With `globe` on, the fair
+ * weather is the snow globe's glass and the Far Room beyond it instead.
  *
  * Event motion is slow drift only (the camera itself never moves the sky), and
  * frozen when the player prefers reduced motion.
  */
 export class WoodlandSky {
-  private readonly material = new THREE.ShaderMaterial({
+  /** Whether this sky draws the snow globe (fixed at construction: it is a shader define). */
+  readonly globe: boolean;
+  private readonly material: THREE.ShaderMaterial;
+  readonly mesh: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  private readonly eventZenith = new THREE.Color();
+  private readonly globeCentre = new THREE.Vector3();
+  /** The frost word on the Pane (Phase 6); only with the globe on. */
+  private readonly paneWord: PaneWritingTexture | null;
+
+  constructor(options: WoodlandSkyOptions = {}) {
+    this.globe = options.globe === true;
+    this.paneWord = this.globe ? new PaneWritingTexture() : null;
+    this.material = new THREE.ShaderMaterial({
+    defines: this.globe ? { GLOBE_SKY: '' } : {},
     side: THREE.BackSide,
     depthWrite: false,
     depthTest: false,
@@ -63,6 +88,9 @@ export class WoodlandSky {
       fogAccent: { value: new THREE.Color(DANGER_PRESENTATION.fog.skyAccent) },
       raidAccent: { value: new THREE.Color(DANGER_PRESENTATION.raid.skyAccent) },
       stormAccent: { value: new THREE.Color(DANGER_PRESENTATION.storm.skyAccent) },
+      ...globeSkyUniforms(),
+      ...globeCrackUniforms(),
+      ...paneWritingUniforms(this.paneWord?.texture ?? null),
     },
     vertexShader: `varying vec3 vDirection; attribute vec3 ridgeHeight; varying vec3 vRidge;
       void main() {
@@ -85,6 +113,34 @@ export class WoodlandSky {
       float fbm(vec2 p) {
         return noise(p)*.5+noise(p*2.03+1.7)*.27+noise(p*4.07+3.1)*.15+noise(p*8.11+5.3)*.08;
       }
+      #ifdef GLOBE_SKY
+      ${GLOBE_SKY_GLSL}
+      ${GLOBE_CRACK_GLSL}
+      ${PANE_WRITING_GLSL}
+      // At the corners the mist resolves into a band of translucent enamel.
+      // Across each corner x and z run in opposite directions along the Pane.
+      vec3 mountainPaint(vec3 hit, vec3 room, float amount) {
+        float y=hit.y+${GLOBE_CENTRE_HEIGHT_TILES.toFixed(1)};
+        if (amount<=0. || y < -3. || y > 20.) return room;
+        float x=(abs(hit.x)-abs(hit.z))*.7071;
+        float tooth=noise(vec2(x*.86,y*1.6));
+        // Broken strokes following the slopes, with bare glass between bristles.
+        float stroke=noise(vec2(x*.26,(y-.37*x)*4.2+tooth));
+        float h=y+.48*(tooth-.5)+.24*(stroke-.5);
+        float peaks=abs(fract(x*.027+.13+.12*noise(vec2(x*.07,5.)))-.5);
+        float crest=15.-peaks*14.+6.*(noise(vec2(x*.17,3.))-.5);
+        float mid=6.+5.*noise(vec2(x*.085,7.));
+        float low=3.+4.*noise(vec2(x*.11,11.));
+        vec3 ink=mix(vec3(.34,.44,.51),vec3(.72,.77,.76),
+                     smoothstep(crest-2.4,crest-.1,h+stroke));
+        ink=mix(ink,vec3(.19,.29,.34),smoothstep(-.12,.12,mid-h));
+        ink=mix(ink,vec3(.09,.17,.19),smoothstep(-.12,.12,low-h));
+        ink*=.72+.48*stroke+.20*tooth;
+        float cover=smoothstep(-.16,.16,crest-h)*smoothstep(-3.,1.,h);
+        cover*=smoothstep(.16,.41,.54*stroke+.46*tooth);
+        return mix(room,ink*roomBrightness,amount*cover*(.58+.29*stroke));
+      }
+      #endif
       void main() {
         vec3 d=normalize(vDirection);
         float up=max(d.y,0.);
@@ -112,6 +168,24 @@ export class WoodlandSky {
         float disc=smoothstep(.9989,.99935,sunFace);
         vec3 glow=vec3(.64,.39,.17)*pow(sunFace,24.)+vec3(5.,3.6,1.65)*disc;
         color+=glow*daylight*calm*(1.-clouds*.78);
+        // 1 where the sky is far away; 0 where the globe's glass is close, so
+        // the near glass stays crisp to the horizon and hides the far ridges.
+        float glassFar=1.;
+        #ifdef GLOBE_SKY
+          float glassDistance;
+          color=globeView(d,glassDistance);
+          vec3 hit=globeFromCentre+d*glassDistance;
+          vec3 glassNormal=hit/globeRadius;
+          glassFar=smoothstep(42.,125.,glassDistance);
+          // Daylight scatters across the distant Pane. Keep the room legible
+          // overhead and let the weather, crack and frost word read through.
+          float veil=smoothstep(60.,235.,glassDistance)*(1.-smoothstep(.44,.95,up));
+          vec3 air=mix(horizon,zenith,smoothstep(.06,.76,up));
+          color=mix(color,air,.91*veil*calm*daylight);
+          color=mountainPaint(hit,color,(1.-glassFar)*daylight*calm);
+          color=globeCrackOver(glassNormal,color);
+          color=paneWritingOver(glassNormal,color);
+        #else
 
         // Poison: heavy murk banks that roll low over the horizon, lit sickly
         // from beneath, with a thinner green haze reaching up overhead.
@@ -162,34 +236,51 @@ export class WoodlandSky {
           float flicker=pow(max(sin(time*.53)*sin(time*1.31+1.3),0.),8.);
           color+=stormAccent*flicker*.18*skyward*eventMix.z;
         }
+        #endif
         gl_FragColor=vec4(color,1.);
         #include <tonemapping_fragment>
         // Direct-to-canvas fog is mixed after tone mapping. Match its horizon
         // before sRGB encoding, leaving the event skies and HDR pass alone.
-        #ifdef TONE_MAPPING
-          gl_FragColor.rgb=mix(gl_FragColor.rgb,horizon,calm*(1.-smoothstep(.0,.19,up)));
+        #ifdef GLOBE_SKY
+          // Carry terrain haze above the ridges without obscuring nearby glass.
+          float haze = 1.-smoothstep(.035,.38,up);
+          gl_FragColor.rgb=mix(gl_FragColor.rgb,horizon,haze*glassFar*(.48+.52*calm));
+        #elif defined(TONE_MAPPING)
+          gl_FragColor.rgb=mix(gl_FragColor.rgb,horizon,calm*glassFar*(1.-smoothstep(.0,.19,up)));
         #endif
         // Opaque crests hide bright cloud fragments. Each range fades into its
         // own mist band before the foothills meet the terrain's fog colour.
         vec3 ridge = smoothstep(vec3(-.002),vec3(.002),vRidge-d.y);
         // Leave the distant tree line in solid fog, including its canopy.
         vec3 density = ridge*smoothstep(vec3(.065,.055,.045),vec3(.19,.145,.115),vec3(up));
+        #ifdef GLOBE_SKY
+        vec3 farRock = horizon * vec3(.81,.80,.79);
+        vec3 ranges = mix(horizon,farRock+vec3(.14,.055,.02)*bankLight,density.x);
+        ranges = mix(ranges,horizon*vec3(.64,.66,.65),density.y);
+        ranges = mix(ranges,horizon*vec3(.48,.54,.51),density.z);
+        #else
         vec3 farRock=mix(horizon*vec3(.70,.81,.92),zenith*.58+horizon*.23,twilight);
         vec3 ranges = mix(horizon, farRock+vec3(.23,.066,.021)*bankLight,density.x);
         ranges = mix(ranges, horizon*vec3(.52,.69,.81),density.y);
         ranges = mix(ranges, horizon*vec3(.42,.60,.65),density.z);
-        gl_FragColor.rgb = mix(gl_FragColor.rgb,ranges,daylight*calm*max(ridge.x,max(ridge.y,ridge.z)));
+        #endif
+        gl_FragColor.rgb = mix(gl_FragColor.rgb,ranges,daylight*calm*glassFar*max(ridge.x,max(ridge.y,ridge.z)));
         #include <colorspace_fragment>
       }`,
-  });
-  readonly mesh = new THREE.Mesh(paintedDome(), this.material);
-  private readonly eventZenith = new THREE.Color();
-
-  constructor() {
+    });
+    this.mesh = new THREE.Mesh(paintedDome(), this.material);
     this.mesh.name = 'first-person.woodland-sky';
     this.mesh.renderOrder = -1000;
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
+    if (this.globe) {
+      this.material.uniforms.globeRadius!.value = globeGlassRadiusTiles();
+      void loadFarRoom().then(room => {
+        if (!room) return;
+        this.material.uniforms.farRoomDay!.value = room.day;
+        this.material.uniforms.farRoomNight!.value = room.night;
+      });
+    }
   }
 
   /**
@@ -229,5 +320,31 @@ export class WoodlandSky {
     if (threat) mix.setComponent(THREAT_SLOT[threat], strength);
   }
 
-  dispose(): void { this.mesh.geometry.dispose(); this.material.dispose(); }
+  /**
+   * Places the glass for the area being shown and lights the Far Room. Call
+   * after `update`, which moves the dome to the camera. Does nothing unless
+   * the globe is on.
+   */
+  updateGlobe(areaX: number, areaY: number, room: GlobeRoomCue): void {
+    if (!this.globe) return;
+    const uniforms = this.material.uniforms;
+    const centre = globeCentreInAreaTiles(areaX, areaY);
+    this.globeCentre.set(centre.x, GLOBE_CENTRE_HEIGHT_TILES, centre.y);
+    (uniforms.globeFromCentre!.value as THREE.Vector3).copy(this.mesh.position).sub(this.globeCentre);
+    uniforms.roomDayMix!.value = room.dayMix;
+    uniforms.roomBrightness!.value = room.brightness;
+    uniforms.keeperEye!.value = room.keeperEye;
+  }
+
+  /** How cracked the Pane is (`globeCrackStage`). Does nothing unless the globe is on. */
+  setGlobeCrack(stage: GlobeCrackStage): void {
+    if (this.globe) setGlobeCrackStage(this.material, stage);
+  }
+
+  /** The word in the frost on the Pane (`paneWritingNow`), or null. Does nothing unless the globe is on. */
+  setPaneWriting(writing: PaneWriting | null): void {
+    if (this.paneWord) setPaneWriting(this.material, this.paneWord, writing);
+  }
+
+  dispose(): void { this.mesh.geometry.dispose(); this.material.dispose(); this.paneWord?.dispose(); }
 }

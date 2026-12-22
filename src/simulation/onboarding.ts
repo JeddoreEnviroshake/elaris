@@ -72,7 +72,7 @@ export function beginOpeningTrust(state: GameState): CommandResult {
   completeOpeningMilestone(state, 'meet-tuftle');
   return {
     ok: true,
-    message: 'Put a Berry and your Taming Snare on your hotbar (Bag → tap the item → Add to Hotbar). Use the Berry beside the Tuftle, then the Snare.',
+    message: 'Switch your hotbar to Items (Tab, or swipe the bar). Use the Berry beside the Tuftle, then the Snare.',
   };
 }
 

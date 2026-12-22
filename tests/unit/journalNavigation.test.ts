@@ -57,14 +57,14 @@ describe('field journal navigation',()=>{
     panel.setTabBadge('quests',2);panel.setTabBadge('codex',1);
     expect(document.querySelector('[data-group-badge=journal]')!.textContent).toBe('3');
   });
-  it('closes item actions before the journal and restores focus to Menu when dismissed',()=>{
+  it('closes item actions before the journal and returns focus to the world when dismissed',()=>{
     const panel=journal();panel.openTab('bag');
     document.querySelector<HTMLButtonElement>('.elaris-inventory-slot[data-item-kind=resource]')!.click();
     const action=document.querySelector<HTMLElement>('.elaris-item-backdrop')!;
     action.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
     expect(document.querySelector('.elaris-item-backdrop')).toBeNull();expect(panel.open).toBe(true);
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
-    expect(panel.open).toBe(false);expect(document.activeElement?.getAttribute('aria-label')).toBe('Menu');
+    expect(panel.open).toBe(false);expect(document.activeElement).toBe(document.body);
     expect(document.documentElement.classList.contains('elaris-journal-open')).toBe(false);
   });
   it('removes its resize listener and open-state styling when destroyed',()=>{

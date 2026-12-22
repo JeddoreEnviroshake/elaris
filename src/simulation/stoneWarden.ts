@@ -1,38 +1,11 @@
 import { TILE_SIZE } from '../config/platform';
+import { WARDEN_PILLARS } from '../content/earthTemple';
 import type { StoneWardenState, TempleLayout } from '../content/temples';
 
-/**
- * The Stone Warden, Earth's boss. A huge golem that cannot be hurt head-on.
- *
- *   idle (1 s) → windup (1.2 s, turning to face the player)
- *     → charge (straight line, fast) → slams into a wall → stunned (4 s)
- *     → recover (1 s) → idle …
- *
- * While stunned the three glowing seams on its back are exposed: one arrow
- * cracks one seam (one per stun). Three seams and it falls. A charge that
- * reaches the player hurts badly and ends in recover instead of a stun.
- *
- * Every 20 seconds it slams the floor: a 2 s telegraph, then the arena's fog
- * vents erupt for 6 s. Only a Cloth Mask or the clean-air rings keep you safe,
- * and two Pebble-mites crawl out (at most four alive).
- */
 export const WARDEN = {
-  radiusPx: 19,
-  idleTicks: 60,
-  windupTicks: 72,
-  /** The last part of the windup no longer turns: the tell the player dodges. */
-  lockTicks: 18,
-  chargePxPerTick: 4,
-  maxChargeTicks: 180,
-  stunTicks: 240,
-  recoverTicks: 60,
-  chargeDamage: 34,
-  seams: 3,
-  slamPeriodTicks: 1200,
-  slamWarningTicks: 120,
-  slamFogTicks: 360,
-  addsPerSlam: 2,
-  maxAdds: 4,
+  radiusPx:19, idleTicks:75, windupTicks:108, lockTicks:48,
+  chargePxPerTick:4, maxChargeTicks:240, stunTicks:330, recoverTicks:70,
+  chargeDamage:26, plates:2, rockWarning:120, rockRadius:2.25*TILE_SIZE, rockDamage:16,
 } as const;
 
 export function createStoneWarden(layout: TempleLayout): StoneWardenState {
@@ -41,118 +14,143 @@ export function createStoneWarden(layout: TempleLayout): StoneWardenState {
   return {
     x: (start.x + .5) * TILE_SIZE, y: (start.y + .5) * TILE_SIZE, phase: 'idle', phaseUntilTick: 0,
     dirX: 0, dirY: 1000, seamsBroken: 0, seamHitThisStun: false,
-    nextSlamTick: 0, slamAtTick: null, fogUntilTick: null, awake: false,
+    nextSlamTick: 0, slamAtTick: null, fogUntilTick: null, awake: false, fallen:0, kindled:0,
   };
 }
 
-export interface WardenTickInput {
-  tick: number;
-  playerX: number;
-  playerY: number;
-  /** The player stands inside the arena rectangle. */
-  playerInArena: boolean;
-  /** Is this pixel position blocked for the warden's body (walls, closed doors)? */
-  solidAt: (x: number, y: number) => boolean;
-  /** Pebble-mites currently alive. */
-  addsAlive: number;
-}
-export interface WardenTickResult {
-  changed: boolean;
-  /** Damage to the player from a charge this tick (before Shield). */
-  playerDamage: number;
-  addsToSpawn: number;
+export function pillarState(w: StoneWardenState, index: number) {
+  if (w.seamsBroken >= WARDEN.plates || w.phase === 'defeated') return 'ruin';
+  const bit=1<<index;
+  if ((w.kindled??0)&bit) return 'spent';
+  return (w.fallen??0)&bit ? 'vein' : 'standing';
 }
 
-function aim(warden: StoneWardenState, x: number, y: number): void {
-  const dx = x - warden.x, dy = y - warden.y;
-  const length = Math.sqrt(dx * dx + dy * dy);
-  if (length < 1) return;
-  warden.dirX = Math.round(dx / length * 1000); warden.dirY = Math.round(dy / length * 1000);
+export function igniteVein(w: StoneWardenState, index: number, tick: number) {
+  if (!w.awake || pillarState(w,index)!=='vein') return false;
+  w.kindled=(w.kindled??0)|(1<<index);
+  w.seamsBroken++;
+  // A plate tearing away interrupts the charge. Even the last plate
+  // requires a fresh wall impact before the core can be struck.
+  w.phase='recover';
+  w.phaseUntilTick=tick+WARDEN.recoverTicks;
+  return true;
 }
 
-export function advanceStoneWarden(warden: StoneWardenState, input: WardenTickInput): WardenTickResult {
-  const result: WardenTickResult = { changed: false, playerDamage: 0, addsToSpawn: 0 };
-  if (warden.phase === 'defeated') return result;
-  const { tick } = input;
-  if (!warden.awake) {
-    if (!input.playerInArena) return result;
-    warden.awake = true; warden.phase = 'idle'; warden.phaseUntilTick = tick + WARDEN.idleTicks;
-    warden.nextSlamTick = tick + WARDEN.slamPeriodTicks; result.changed = true;
-  }
-  // The slam: telegraph, then fog. Never interrupts a charge in progress.
-  if (warden.slamAtTick === null && tick >= warden.nextSlamTick && warden.phase !== 'charge') {
-    warden.slamAtTick = tick + WARDEN.slamWarningTicks; result.changed = true;
-  }
-  if (warden.slamAtTick !== null && tick >= warden.slamAtTick) {
-    warden.slamAtTick = null; warden.fogUntilTick = tick + WARDEN.slamFogTicks;
-    warden.nextSlamTick = tick + WARDEN.slamPeriodTicks;
-    result.addsToSpawn = Math.max(0, Math.min(WARDEN.addsPerSlam, WARDEN.maxAdds - input.addsAlive));
-    result.changed = true;
-  }
-  if (warden.fogUntilTick !== null && tick >= warden.fogUntilTick) { warden.fogUntilTick = null; result.changed = true; }
+interface WardenTickInput {
+  tick:number;
+  playerX:number;
+  playerY:number;
+  playerInArena:boolean;
+  solidAt:(x:number,y:number)=>boolean;
+}
 
-  switch (warden.phase) {
+function aim(w:StoneWardenState, x:number, y:number) {
+  const dx=x-w.x, dy=y-w.y;
+  const length=Math.hypot(dx,dy);
+  if (length<1) return;
+  w.dirX=Math.round(dx/length*1000);
+  w.dirY=Math.round(dy/length*1000);
+}
+
+// Quantize once for both the predicted path and actual motion.
+export function chargeStep(w:StoneWardenState) {
+  const speed=WARDEN.chargePxPerTick+(w.seamsBroken>=WARDEN.plates?1:0);
+  return {x:Math.round(w.dirX*speed/1000),y:Math.round(w.dirY*speed/1000)};
+}
+
+export function advanceStoneWarden(w:StoneWardenState,input:WardenTickInput) {
+  const result={changed:false,playerDamage:0,shattered:false,impact:false};
+  const {tick,playerX,playerY}=input;
+  if (w.phase==='defeated') return result;
+  if (!input.playerInArena) {
+    if (w.awake) {
+      w.awake=false;
+      w.phase='idle';
+      delete w.rockfall;
+      result.changed=true;
+    }
+    return result;
+  }
+  if (!w.awake) {
+    w.awake=true;
+    w.phase='idle';
+    w.phaseUntilTick=tick+WARDEN.idleTicks;
+    result.changed=true;
+  }
+  // A saved fight can predate the pillars. Don't build one on an occupant.
+  if (w.fallen===undefined) {
+    w.fallen=0;
+    WARDEN_PILLARS.forEach(({x,y},i)=>{
+      const px=(x+.5)*TILE_SIZE,py=(y+.5)*TILE_SIZE;
+      if (Math.hypot(px-playerX,py-playerY)<TILE_SIZE || Math.hypot(px-w.x,py-w.y)<WARDEN.radiusPx+9)
+        w.fallen! |= 1<<i;
+    });
+    result.changed=true;
+  }
+  if (w.rockfall && tick>=w.rockfall.at) {
+    if (Math.hypot(playerX-w.rockfall.x,playerY-w.rockfall.y)<=WARDEN.rockRadius)
+      result.playerDamage=WARDEN.rockDamage;
+    delete w.rockfall;
+    result.impact=result.changed=true;
+  }
+  if (w.phase==='windup' && tick<w.phaseUntilTick-WARDEN.lockTicks) aim(w,playerX,playerY);
+  if (w.phase!=='charge' && tick<w.phaseUntilTick) return result;
+  result.changed=true;
+  switch(w.phase) {
     case 'idle':
-      if (tick >= warden.phaseUntilTick) {
-        warden.phase = 'windup'; warden.phaseUntilTick = tick + WARDEN.windupTicks;
-        aim(warden, input.playerX, input.playerY); result.changed = true;
-      }
+      w.phase='windup';
+      w.phaseUntilTick=tick+WARDEN.windupTicks;
+      aim(w,playerX,playerY);
       break;
     case 'windup':
-      if (tick < warden.phaseUntilTick - WARDEN.lockTicks) aim(warden, input.playerX, input.playerY);
-      if (tick >= warden.phaseUntilTick) {
-        warden.phase = 'charge'; warden.phaseUntilTick = tick + WARDEN.maxChargeTicks; result.changed = true;
-      }
+      w.phase='charge';
+      w.phaseUntilTick=tick+WARDEN.maxChargeTicks;
       break;
     case 'charge': {
-      const nextX = warden.x + Math.round(warden.dirX * WARDEN.chargePxPerTick / 1000);
-      const nextY = warden.y + Math.round(warden.dirY * WARDEN.chargePxPerTick / 1000);
-      const frontX = nextX + Math.round(warden.dirX * WARDEN.radiusPx / 1000);
-      const frontY = nextY + Math.round(warden.dirY * WARDEN.radiusPx / 1000);
-      result.changed = true;
-      if (input.solidAt(frontX, frontY) || tick >= warden.phaseUntilTick) {
-        // Stuck in the wall: the seams are exposed.
-        warden.phase = 'stunned'; warden.phaseUntilTick = tick + WARDEN.stunTicks; warden.seamHitThisStun = false;
+      const delta=chargeStep(w);
+      const x=w.x+delta.x, y=w.y+delta.y;
+      for(const [i,p] of WARDEN_PILLARS.entries()) {
+        if (pillarState(w,i)==='standing' && Math.hypot(x-(p.x+.5)*TILE_SIZE,y-(p.y+.5)*TILE_SIZE)<=WARDEN.radiusPx+8) {
+          w.fallen=(w.fallen??0)|(1<<i);
+          result.shattered=true;
+        }
+      }
+      if (input.solidAt(x+Math.round(w.dirX*WARDEN.radiusPx/1000),y+Math.round(w.dirY*WARDEN.radiusPx/1000)) || tick>=w.phaseUntilTick) {
+        w.phase='stunned';
+        w.phaseUntilTick=tick+WARDEN.stunTicks;
+        result.impact=true;
         break;
       }
-      warden.x = nextX; warden.y = nextY;
-      const dx = input.playerX - warden.x, dy = input.playerY - warden.y;
-      const reach = WARDEN.radiusPx + 5;
-      if (dx * dx + dy * dy <= reach * reach) {
-        result.playerDamage = WARDEN.chargeDamage;
-        warden.phase = 'recover'; warden.phaseUntilTick = tick + WARDEN.recoverTicks;
+      w.x=x; w.y=y;
+      if (Math.hypot(playerX-x,playerY-y)<=WARDEN.radiusPx+5) {
+        result.playerDamage=WARDEN.chargeDamage;
+        w.phase='recover';
+        w.phaseUntilTick=tick+WARDEN.recoverTicks;
       }
       break;
     }
     case 'stunned':
-      if (tick >= warden.phaseUntilTick) {
-        warden.phase = 'recover'; warden.phaseUntilTick = tick + WARDEN.recoverTicks; result.changed = true;
-      }
+      w.phase='recover';
+      w.phaseUntilTick=tick+WARDEN.recoverTicks;
       break;
     case 'recover':
-      if (tick >= warden.phaseUntilTick) {
-        warden.phase = 'idle'; warden.phaseUntilTick = tick + WARDEN.idleTicks; result.changed = true;
-      }
+      w.phase='idle';
+      if (w.seamsBroken>=WARDEN.plates) {
+        w.rockfall={x:Math.round(playerX),y:Math.round(playerY),at:tick+WARDEN.rockWarning};
+        w.phaseUntilTick=w.rockfall.at+30;
+      } else w.phaseUntilTick=tick+WARDEN.idleTicks;
       break;
   }
   return result;
 }
 
-export type WardenHit = 'seam' | 'defeated' | 'armored' | 'seam-already-cracked' | 'arrows-only';
-/** A projectile reached the warden's body. */
-export function hitStoneWarden(warden: StoneWardenState, projectile: 'arrow' | 'lightning' | 'fireball', tick: number): WardenHit {
-  if (warden.phase !== 'stunned') return 'armored';
-  if (projectile !== 'arrow') return 'arrows-only';
-  if (warden.seamHitThisStun) return 'seam-already-cracked';
-  warden.seamsBroken += 1; warden.seamHitThisStun = true;
-  if (warden.seamsBroken >= WARDEN.seams) {
-    warden.phase = 'defeated'; warden.phaseUntilTick = tick; warden.slamAtTick = null; warden.fogUntilTick = null;
-    return 'defeated';
-  }
-  return 'seam';
-}
-
-/** Arena fog is erupting this tick. */
-export function wardenFogActive(warden: StoneWardenState | null, tick: number): boolean {
-  return !!warden && warden.fogUntilTick !== null && tick < warden.fogUntilTick;
+export function hitStoneWarden(w:StoneWardenState, projectile:'arrow'|'lightning'|'fireball', tick:number) {
+  if (w.seamsBroken<WARDEN.plates) return 'armoured';
+  if (w.phase!=='stunned') return 'closed';
+  if (projectile==='lightning') return 'wrong-spell';
+  w.seamsBroken=3;
+  w.phase='defeated';
+  w.phaseUntilTick=tick;
+  delete w.rockfall;
+  return 'defeated';
 }

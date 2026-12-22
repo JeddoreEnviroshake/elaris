@@ -1,4 +1,5 @@
-import { isElarisWaystonePlaza } from '../content/townDefences';
+import { inCivicCourtyard } from '../content/elarisLots';
+import { inWaystoneClearing } from '../content/townDefences';
 import { isRoadPosition } from '../content/roads';
 import { terrainAt } from '../simulation/landscape';
 
@@ -60,7 +61,7 @@ export function composeHeroEnvironment(
       x: 48 + hash(seed ^ 0x4c45_4146, index, 5) * 68,
       z: 58 + hash(seed ^ 0x4d4f_5353, index, 6) * 58,
     };
-    if (isInsideBufferedFootprint(point, footprints, 1.6) || isElarisWaystonePlaza(point.x, point.z)) continue;
+    if (isInsideBufferedFootprint(point, footprints, 1.6) || inWaystoneClearing(point.x, point.z) || inCivicCourtyard(point.x, point.z)) continue;
     if (isRoadPosition('0,0', point.x, point.z, .5)) continue;
     if (terrainAt(seed, { x: 0, y: 0, theme: 'elaris' }, Math.floor(point.x), Math.floor(point.z)) !== 'ground') continue;
     groundDetails.push({

@@ -9,7 +9,7 @@ import type { AreaThemeId, ResourceId } from '../simulation/state';
  * this refill is saved. These tables are the content half: what each kind
  * looks like, where it may appear, and what it holds.
  */
-export type SiteKindId = 'ruined-homestead' | 'collapsed-workshop' | 'drowned-shrine';
+export type SiteKindId = 'ruined-homestead' | 'collapsed-workshop' | 'drowned-shrine' | 'warden-vault';
 
 export interface SiteLootEntry {
   readonly resource: ResourceId;
@@ -84,7 +84,37 @@ export const SITE_KINDS: Readonly<Record<SiteKindId, SiteKindDefinition>> = {
     strongbox: [{ resource: 'draft-parchment', min: 1, max: 1, weight: 1 }],
     strongboxCoins: { min: 25, max: 55 },
   },
+  // Never drawn by theme: at most one per far area, placed by `areaVault`
+  // (heat-and-vaults-plan.md). Its strongbox is the vault door.
+  'warden-vault': {
+    id: 'warden-vault',
+    label: 'Warden Vault',
+    themes: [],
+    containerCount: 3,
+    color: '#c9a2ff',
+    common: [
+      { resource: 'scrap-iron', min: 3, max: 5, weight: 4 },
+      { resource: 'clockwork', min: 1, max: 2, weight: 3 },
+      { resource: 'arcane-dust', min: 2, max: 3, weight: 3 },
+    ],
+    uncommon: [
+      { resource: 'lens', min: 1, max: 2, weight: 2 },
+      { resource: 'construct-core', min: 1, max: 1, weight: 1 },
+    ],
+    strongbox: [
+      { resource: 'ancient-alloy', min: 1, max: 2, weight: 1 },
+      { resource: 'construct-core', min: 1, max: 2, weight: 1 },
+    ],
+    strongboxCoins: { min: 80, max: 150 },
+  },
 };
+
+/** Vaults stand only this far out from Elaris (ring = Chebyshev area distance). */
+export const VAULT_MIN_RING = 2;
+/** Basis-point share of eligible areas that hold a vault, by a hash of the seed and area. */
+export const VAULT_AREA_SHARE_BPS = 5000;
+/** Levels a vault guard stands above the ground, before any Heat bonus. */
+export const VAULT_GUARD_LEVEL_BONUS = 2;
 
 export function siteKind(id: SiteKindId): SiteKindDefinition {
   return SITE_KINDS[id];

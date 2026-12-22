@@ -3,31 +3,8 @@ import { CraftGeometry } from './craftGeometry';
 
 type Site = { x: number; z: number };
 type Style = 'earth' | 'fire' | 'water' | 'cave' | 'vault' | 'crypt' | 'bastion';
-const rock = { earth: 0x364338, fire: 0x483332, water: 0x263e48, cave: 0x293b40,
+const rock = { earth: 0x3e5162, fire: 0x483332, water: 0x263e48, cave: 0x293b40,
   vault: 0x433a36, crypt: 0x393448, bastion: 0x334856 };
-
-/** Linear albedo worn at the edges, with mineral bands and chipped pits. */
-export function weatherStone(mesh: THREE.Mesh): void {
-  const size = 96;
-  const data = new Uint8Array(size * size * 4);
-  let seed = 311;
-  const rand = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
-  for (let y=0; y<size; y++) for (let x=0; x<size; x++) {
-    const edge = Math.min(x, y, size-1-x, size-1-y);
-    const vein = Math.sin(.32*y + .12*x + Math.sin(.15*x) + rand()*.6);
-    const shade = 193 + 14*vein + 18*Math.sin(.14*x-.18*y) + rand()*37
-      - (edge < 1 + rand()*3 ? 49 : 0) - (rand() < .025 ? 71 : 0);
-    const i = (y*size+x)*4;
-    data[i] = data[i+1] = data[i+2] = Math.min(255,shade);
-    data[i+3] = 255;
-  }
-  const map = new THREE.DataTexture(data,size,size);
-  map.generateMipmaps = true;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.magFilter = THREE.LinearFilter;
-  map.needsUpdate = true;
-  (mesh.material as THREE.MeshStandardMaterial).map = map;
-}
 
 /** A single inward-facing canopy and two instanced wall courses. No shadow maps. */
 export function undergroundVault(style: Style, walls: Site[]): THREE.Group {
@@ -43,6 +20,10 @@ export function undergroundVault(style: Style, walls: Site[]): THREE.Group {
   const ceiling = new THREE.Mesh(roof, new THREE.MeshStandardMaterial({
     color: stone.clone().multiplyScalar(.6), flatShading: true, roughness: 1,
   }));
+  if (style === 'earth') {
+    ceiling.name = 'kingdom.ceiling';
+    ceiling.material.emissive.setHex(0x0d1923);
+  }
   ceiling.position.set(80, 0, 80);
   group.add(ceiling);
   const matrix = new THREE.Matrix4();
@@ -69,23 +50,22 @@ export function undergroundVault(style: Style, walls: Site[]): THREE.Group {
 
 // Lamp pools and dark edges baked into the existing tile colours.
 export function tintDeepStone(color: THREE.Color, x: number, z: number, wall: boolean): void {
-  const moss = x < 74 && z < 65;
-  const aisle = x === 80 && z >= 84;
-  const pool = Math.pow(.5 + .5 * Math.cos((z - 4) * Math.PI / 4), 3);
-  const patina = Math.sin(x * .83 + z * .37) * .08 + Math.cos(z * .61 - x * .28) * .07;
-  color.multiplyScalar((wall ? .48 : aisle ? .95 : .72) + patina);
-  color.r *= moss ? .66 : 1.04;
-  color.b *= moss ? 1.08 : .94;
-  if (z >= 100 && z < 140 && x >= 78 && x <= 82)
-    { color.r += .62 * pool; color.g += .32 * pool; color.b += .09 * pool; }
+  const mineral = .86 + Math.sin(x*.83+z*.37)*.09 + Math.cos(z*.61-x*.28)*.06;
+  const road = (z>=95 && z<=97 && x>=54 && x<=80) || (x>=79 && x<=81 && z>=84);
+  color.setHex(wall ? 0x8d9ebd : road ? 0xe4c7a2 : 0x99afd2);
+  // Amber lamplight below the cliff houses and cool reflected well light.
+  for (const [a,b] of [[57,86],[65,86],[57,77],[65,77],[97,86],[41,91]]) {
+    const light = Math.max(0,1-Math.hypot(x-a!,z-b!)/4);
+    color.r += light*1.4; color.g += light*.48;
+  }
+  color.multiplyScalar(mineral);
 }
 
 /** Thresholds sit in the wall returns. The gallery and central aisle stay clear. */
 export function dressChokingDeep(vault: THREE.Group): void {
   const stone = new CraftGeometry(), glow = new CraftGeometry();
   const jade = 0x79ffca, gold = 0xcda259, bark = 0x57422e;
-  const gates: [number, number][] = [[80.5,140],[80.5,132],[80.5,124],[80.5,116],[80.5,108],[80.5,100],
-    [80.5,84],[71.5,84],[51.5,52],[35.5,84],[80.5,54],[80.5,26],[88.5,84]];
+  const gates: [number, number][] = [[80.5,101.8],[80.5,84],[80.5,53],[80.5,26],[88.5,84]];
   for (const [x,z] of gates) {
     const grand = z <= 100 || z === 140;
     const h = grand ? 4.8 : 3.65;
@@ -101,15 +81,35 @@ export function dressChokingDeep(vault: THREE.Group): void {
       glow.add(new THREE.OctahedronGeometry(1),z > 100 ? 0xffbc54 : jade,
         [a-sign*.67,2.13,z],[.15,.39,.17]);
       if (grand) {
-        stone.tube([[a+sign*.9,8.5,z],[a,6,z+.6],[a-sign*.83,5.6,z+.55],[a-sign*.4,4.2,z+.64]],.14,bark);
-        for(let i=0;i<4;i++) {
-          const b = a - sign * i * .24;
-          stone.tube([[b,5.78,z+.55],[b+.08,5,z+.64],[b,4.7-.47*Math.sin(i+z),z+.6]],.038,0x476440);
+        // Taper the exposed roots across the lintel and fork into fine tips.
+        stone.body.tube([[a+sign*1.3,9,z],[a+sign*.52,6.9,z+.89],[a,5.55,z+.72],
+          [a-sign*.73,5.18,z+.79],[a-sign*.56,4.51,z+.7],[a-sign*.92,4.04,z+.6]],
+          [.37,.26,.19,.12,.063,.005],bark,30);
+        for(let i=0;i<6;i++) {
+          const b = a - sign * i * .13;
+          const y = 4.21+.54*Math.sin(i*4.1+z+sign);
+          stone.body.tube([[a,5.55,z+.72],[b,5.24,z+.73],[b+.07,4.84,z+.69],
+            [b-.04,y+.18,z+.72],[b+.03,y,z+.65]],[.073,.055,.038,.02,.002],
+            i%2 ? 0x526043 : 0x765339,16,4);
         }
       }
     }
     stone.box([x,h,z],[5.2,.58,1.06],0x69745c);
     stone.box([x,h+.36,z],[5.55,.19,1.28],0xaca382);
+    if (z===84 || z===26) {
+      // A recessed fan above the split-sun seal. Each wedge has a deep
+      // shadow line and a narrow hammered brass cap on the outer arc.
+      stone.add(new THREE.CylinderGeometry(2.38,2.38,.48,34,1,false,-Math.PI/2,Math.PI),
+        0x23393b,[x,h+.29,z+.02],[1,1,1],[-Math.PI/2,0,0]);
+      for(let i=-8;i<=8;i++) {
+        const angle=i*Math.PI/17;
+        const at = (r:number,depth:number): [number,number,number] =>
+          [x+Math.sin(angle)*r,h+.29+Math.cos(angle)*r,z+depth];
+        stone.box(at(2.21,.31),[.376,i===0?.82:.56,.59],i%2?0x66736b:0x859081,[0,0,-angle]);
+        stone.box(at(2.43,.62),[.394,.07,.07],gold,[0,0,-angle]);
+        stone.box(at(1.82,.28),[.048,1.11,.08],0xb58342,[0,0,-angle]);
+      }
+    }
     stone.box([x,h,z],[.96,.96,1.23],0x354738,[0,0,Math.PI/4]);
     for (const s of [-1,1]) {
       stone.ring([x,h,z+s*.63],.39,.044,gold,[0,0,0]);
@@ -128,13 +128,18 @@ export function dressChokingDeep(vault: THREE.Group): void {
       stone.box([x+side*1.36,3.4,z+.25],[.33,3.5,.61],gold);
     }
     stone.box([x,4.14,z+.66],[.39,1.42,.72],0x939578);
-    for(let i=-2;i<=2;i++) stone.box([x+i*.38,2.92,z+.56],[.31,1.68-Math.abs(i)*.32,.38],0x566454);
+    for(let i=-2;i<=2;i++) {
+      const length=1.68-Math.abs(i)*.32;
+      stone.box([x+i*.38,2.92,z+.56],[.31,length,.38],0x566454);
+      stone.box([x+i*.38,3.06-length/2,z+.56],[.325,.09,.41],gold);
+      stone.box([x+i*.38,2.96,z+.755],[.055,length*.58,.025],0x303e35);
+    }
     stone.box([x,6.25,z+.24],[3.54,.44,1.4],gold);
     glow.add(new THREE.OctahedronGeometry(.52),jade,[x,6.28,z+1]);
   }
   // The root room is being pulled apart by a buried tree.
   for(let i=0;i<13;i++) {
-    const x=47+i*1.95, z=53+(i*7)%10;
+    const x=40+i*.8, z=83+(i*7)%5;
     stone.tube([[x+3,9.3,z+1],[x+1,6.8,z],[x-1,6,z+1],[x-2,4.8,z]],.24,bark);
     for(let j=0;j<3;j++) {
       const y=3.2+Math.sin(i+j)*.86;
@@ -148,9 +153,9 @@ export function dressChokingDeep(vault: THREE.Group): void {
     stone.box([80.5+Math.sin(a)*3.63,.034,91.5+Math.cos(a)*3.63],[.38,.025,.38],gold,[0,a+Math.PI/4,0]);
   }
   // Scree and moss hug the foot of the masonry outside the walking line.
-  for (const [left,right,start,end] of [[79,82,100,140],[70,91,84,100],[46,73,52,64],[50,53,30,52]] as const) {
+  for (const [left,right,start,end] of [[70,91,84,102],[38,50,83,99],[62,99,26,53]] as const) {
     for (const x of [left,right]) for (let z=start;z<end;z++) {
-      if ((x===82 && z>=118 && z<122) || (z>=86 && z<97) || Math.cos(z*13+x)<-.24) continue;
+      if ((z>=86 && z<97) || Math.cos(z*13+x)<-.24) continue;
       for(let j=0;j<4;j++) {
         const radius=.07+.055*(1+Math.sin(z*32+j*x));
         stone.add(new THREE.IcosahedronGeometry(1), j===1 ? 0x526338 : 0x62614d,
@@ -159,7 +164,6 @@ export function dressChokingDeep(vault: THREE.Group): void {
     }
   }
   const surfaces=stone.finish(vault,'deep.carvings');
-  weatherStone(surfaces[0]!);
   for(const mesh of glow.finish(vault,'deep.lanterns')) {
     const mat=mesh.material as THREE.MeshStandardMaterial;
     mat.emissive.setHex(0xffefce); mat.emissiveIntensity=.32;

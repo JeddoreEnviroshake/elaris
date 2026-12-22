@@ -1,4 +1,4 @@
-import { elarisLotAt } from './elarisLots';
+import { ELARIS_SQUARE, GREAT_PURIFIER, elarisLotAt } from './elarisLots';
 import { TILE_SIZE } from '../config/platform';
 import type { NpcId, NpcService } from './npcs';
 import type { InteriorId } from './interiors';
@@ -429,7 +429,10 @@ export function townBuildingDoorTiles(building: TownBuildingDefinition): TilePoi
 
 export function isTownFootprintTile(tileX: number, tileY: number, areaKey = '0,0'): boolean {
   return townBuildingAtTile(tileX, tileY, areaKey) !== null
-    || (areaKey === '0,0' && !!elarisLotAt(tileX + .5, tileY + .5));
+    || (areaKey === '0,0' && (
+      (Math.abs(tileX + .5 - ELARIS_SQUARE.x) < 1 && Math.abs(tileY + .5 - ELARIS_SQUARE.y) < 1)
+      || (Math.abs(tileX + .5 - GREAT_PURIFIER.x) < 1 && Math.abs(tileY + .5 - GREAT_PURIFIER.z) < 1)
+      || !!elarisLotAt(tileX + .5, tileY + .5)));
 }
 
 export function isTownFootprintWorldPosition(x: number, y: number, areaKey = '0,0'): boolean {

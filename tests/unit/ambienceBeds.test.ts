@@ -1,3 +1,6 @@
+import { ambienceInputFrom } from '../../src/audio/gameSounds';
+import { createInitialState } from '../../src/simulation/state';
+import { TILE_SIZE } from '../../src/config/platform';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   AMBIENCE_FILES,
@@ -6,6 +9,7 @@ import {
   ambienceMixFor,
   synthBirds,
   synthCrickets,
+  synthMusicBox,
   type AmbienceBackend,
   type AmbienceInput,
   type AmbienceLayer,
@@ -30,11 +34,39 @@ describe('ambience mix', () => {
   it('gives day birds and no wind, then hands birds over to crickets at dusk', () => {
     const noon = ambienceMixFor(day);
     expect(AMBIENCE_LAYERS).not.toContain('wind');
-    expect(noon.birds).toBeGreaterThan(0.7);
+    expect(noon.birds).toBeCloseTo(0.35);
     expect(noon.crickets).toBe(0);
     const dusk = ambienceMixFor({ ...day, safeProgress: 1 });
     expect(dusk.birds).toBe(0);
     expect(dusk.crickets).toBeGreaterThan(0.6);
+  });
+
+  it('fades local sounds with distance and leaves danger cues clear', () => {
+    const state = createInitialState(42);
+    const tileX = Math.floor(state.player.x / TILE_SIZE);
+    const tileY = Math.floor(state.player.y / TILE_SIZE);
+    const tree = { id: 'oak', kind: 'tree' as const, x: state.player.x, y: state.player.y, hp: 1, maxHp: 1, respawnAtTick: null };
+    state.resourceNodes = [tree];
+    const furnace = { queue: [{ recipe: 'iron-ingot' as const, remainingWorkMs: 1000, reservedInputs: {}, completedOutput: 0, blocked: false }] };
+    state.buildings = [
+      { id: 'channel', definitionId: 'water', tileX, tileY },
+      { id: 'kiln', definitionId: 'furnace', tileX: tileX + 1, tileY, furnace },
+    ];
+    const input = ambienceInputFrom(state, false);
+    const near = ambienceMixFor(input);
+    expect(near.brook).toBeCloseTo(0.18);
+    expect(near.embers).toBeCloseTo(0.165);
+    expect(near.leaves).toBeCloseTo(0.32);
+    expect(ambienceMixFor({ ...input, indoors: true }).brook).toBeCloseTo(near.brook * 0.2);
+    const raid = ambienceMixFor({ ...input, phase: 'danger', threat: 'raid' });
+    expect(raid.leaves + raid.brook + raid.embers).toBe(0);
+    tree.x += TILE_SIZE * 3;
+    furnace.queue.length = 0;
+    const farther = ambienceMixFor(ambienceInputFrom(state, false));
+    expect(farther.leaves).toBeCloseTo(near.leaves / 2);
+    expect(farther.embers).toBe(0);
+    tree.hp = 0;
+    expect(ambienceMixFor(ambienceInputFrom(state, false)).leaves).toBe(0);
   });
 
   it('gives each danger night its own bed', () => {
@@ -43,10 +75,10 @@ describe('ambience mix', () => {
     expect(fog.birds + fog.crickets).toBe(0);
     const storm = ambienceMixFor({ ...day, phase: 'danger', threat: 'storm' });
     expect(storm.gale).toBeGreaterThan(0.5);
-    expect(storm.rain).toBeGreaterThan(0.5);
+    expect(storm.arcane).toBeGreaterThan(0.5);
     const raid = ambienceMixFor({ ...day, phase: 'danger', threat: 'raid' });
     expect(raid.crickets).toBeGreaterThan(0);
-    expect(raid.fog + raid.rain + raid.birds).toBe(0);
+    expect(raid.fog + raid.arcane + raid.gale + raid.birds).toBe(0);
   });
 
   it('softens the fog hiss in clean air, ducks indoors and goes silent in temples', () => {
@@ -78,7 +110,7 @@ describe('ambience router', () => {
     const sent = new Map(backend.calls.map((call) => [call.layer, call.gain]));
     expect(sent.get('birds')).toBe(0);
     expect(sent.get('gale')).toBeGreaterThan(0);
-    expect(sent.get('rain')).toBeGreaterThan(0);
+    expect(sent.get('arcane')).toBeGreaterThan(0);
     beds.dispose();
   });
 
@@ -111,5 +143,41 @@ describe('ambience sources', () => {
       expect(peak).toBeLessThan(1);
       expect(energy).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('the globe music box', () => {
+  it('plays faintly underground, a little clearer in a mended Elaris, and never in temples', () => {
+    expect(ambienceMixFor(day).musicBox).toBe(0);
+    const below = ambienceMixFor({ ...day, musicBox: 'underground' }).musicBox;
+    const home = ambienceMixFor({ ...day, musicBox: 'sanctuary' }).musicBox;
+    expect(below).toBeGreaterThan(0);
+    expect(home).toBeGreaterThan(below);
+    expect(home).toBeLessThan(0.3);
+    expect(ambienceMixFor({ ...day, musicBox: 'sanctuary', inTemple: true }).musicBox).toBe(0);
+    expect(ambienceMixFor({ ...day, musicBox: 'sanctuary', indoors: true }).musicBox).toBeCloseTo(home * 0.2);
+  });
+
+  it('is heard in Elaris only once the fall is mended', async () => {
+    const { protectionCivicBuilding } = await import('../../src/content/civicBuild');
+    const { PROTECTION_IDS } = await import('../../src/content/elarisProtections');
+    const { completeCivic } = await import('./civicHelpers');
+    const state = createInitialState(415);
+    expect(ambienceInputFrom(state, false).musicBox).toBeUndefined();
+    state.player.level = 8;
+    expect(ambienceInputFrom(state, false).musicBox).toBeUndefined();
+    for (const id of PROTECTION_IDS) completeCivic(state, protectionCivicBuilding(id).id);
+    expect(ambienceInputFrom(state, false).musicBox).toBe('sanctuary');
+  });
+
+  it('synthesises a seamless, unclipped waltz', () => {
+    const samples = synthMusicBox();
+    let peak = 0;
+    for (const value of samples) peak = Math.max(peak, Math.abs(value));
+    expect(peak).toBeGreaterThan(0.05);
+    expect(peak).toBeLessThan(1);
+    expect(samples.length / 22_050).toBeGreaterThan(30);
+    // The last sample flows into the first: tails wrap, so the seam has no jump.
+    expect(Math.abs(samples[samples.length - 1]! - samples[0]!)).toBeLessThan(0.2);
   });
 });

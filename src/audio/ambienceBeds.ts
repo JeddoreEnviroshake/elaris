@@ -4,19 +4,22 @@ import { soundSettings } from './soundSettings';
 /**
  * Outdoor ambience: a few looping beds whose levels follow the survival clock.
  * Day has birds, dusk hands over to crickets, and each danger night
- * has its own bed (poison hiss, a tense raid quiet, a storm of gale and rain).
+ * has its own bed (poison hiss, a tense raid quiet, an Arcane Storm of gale
+ * over a low humming drone: no rain, whose watery loop distracted the user).
  * Interior room tones stay in interiorAudio.ts; stepping indoors only ducks
  * these beds so the outside is still faintly there.
  */
-export type AmbienceLayer = 'gale' | 'rain' | 'fog' | 'birds' | 'crickets';
-export const AMBIENCE_LAYERS: readonly AmbienceLayer[] = ['gale', 'rain', 'fog', 'birds', 'crickets'];
+export type AmbienceLayer = 'gale' | 'arcane' | 'fog' | 'birds' | 'crickets' | 'brook' | 'leaves' | 'embers' | 'musicBox';
+export const AMBIENCE_LAYERS: readonly AmbienceLayer[] = ['gale', 'arcane', 'fog', 'birds', 'crickets', 'brook', 'leaves', 'embers', 'musicBox'];
 
 export type AmbienceMix = Readonly<Record<AmbienceLayer, number>>;
 
 /** Recorded loops (Elemental Forces, trimmed by scripts in the notes); the rest are synthesised. */
 export const AMBIENCE_FILES: Readonly<Partial<Record<AmbienceLayer, string>>> = {
+  brook: '/audio/ambience/brook.wav',
+  leaves: '/audio/ambience/leaves.wav',
+  embers: '/audio/ambience/embers.wav',
   gale: '/audio/ambience/gale.wav',
-  rain: '/audio/ambience/rain.wav',
   fog: '/audio/ambience/fog.wav',
 };
 
@@ -31,10 +34,20 @@ export interface AmbienceInput {
   readonly inTemple: boolean;
   /** Breathing clean air (purifier, sanctuary, town safe zone). */
   readonly sheltered: boolean;
+  /** Proximity, 0–1. Absent away from the overworld. */
+  readonly nearby?: Readonly<Record<'brook' | 'leaves' | 'embers', number>>;
+  /**
+   * Where the globe's music box can be heard (snow-globe-plan.md Phase 5):
+   * faintly in the hollow base under the world, and in Elaris once the fall is
+   * mended (every protection back). Absent means silent.
+   */
+  readonly musicBox?: 'underground' | 'sanctuary' | 'world';
 }
 
-// The daytime wind bed was removed at the user's request (its whoosh grated); birds carry the day.
-const SILENT: AmbienceMix = { gale: 0, rain: 0, fog: 0, birds: 0, crickets: 0 };
+// The daytime wind bed was removed at the user's request (its whoosh grated).
+const SILENT: AmbienceMix = { gale: 0, arcane: 0, fog: 0, birds: 0, crickets: 0, brook: 0, leaves: 0, embers: 0, musicBox: 0 };
+/** The music box sits under everything else: faint below ground, a little clearer in a mended Elaris. */
+const MUSIC_BOX_LEVEL = { underground: 0.16, sanctuary: 0.22, world: 0.07 } as const;
 const INDOOR_DUCK = 0.2;
 const SHELTERED_FOG = 0.35;
 
@@ -50,14 +63,20 @@ export function ambienceMixFor(input: AmbienceInput): AmbienceMix {
   if (input.phase === 'safe') {
     // Dusk matches the sky's (wowPresentation atmosphereCue): birds settle, crickets start.
     const dusk = smoothstep(0.62, 0.96, input.safeProgress);
-    mix = { ...SILENT, birds: 0.8 * (1 - dusk), crickets: 0.7 * dusk };
+    mix = { ...SILENT, birds: 0.35 * (1 - dusk), crickets: 0.7 * dusk };
   } else if (input.threat === 'fog') {
     mix = { ...SILENT, fog: input.sheltered ? SHELTERED_FOG : 0.75 };
   } else if (input.threat === 'storm') {
-    mix = { ...SILENT, gale: 0.85, rain: 0.8 };
+    mix = { ...SILENT, gale: 0.7, arcane: 0.75 };
   } else {
     mix = { ...SILENT, crickets: 0.45 };
   }
+  if (input.nearby && input.phase === 'safe') {
+    mix.brook = 0.18 * input.nearby.brook;
+    mix.leaves = 0.32 * input.nearby.leaves;
+    mix.embers = 0.22 * input.nearby.embers;
+  }
+  if (input.musicBox) mix.musicBox = MUSIC_BOX_LEVEL[input.musicBox];
   if (input.indoors) for (const layer of AMBIENCE_LAYERS) mix[layer] *= INDOOR_DUCK;
   return mix;
 }
@@ -77,7 +96,7 @@ const AMBIENCE_VOLUME = 0.32;
 const RAMP_MS = 2_400;
 const QUICK_RAMP_MS = 200;
 /** Levels move in these steps, so a slow dusk sends a handful of ramps, not one per frame. */
-const STEP = 0.05;
+const STEP = 0.01;
 
 /**
  * Routes target mixes to the backend: only changed layers are sent, nothing is
@@ -129,7 +148,9 @@ export class AmbienceBeds {
       const previous = this.sent.get(layer) ?? 0;
       if (Math.abs(gain - previous) < 1e-6) continue;
       this.sent.set(layer, gain);
-      this.backend.setLayer(layer, gain, rampMs);
+      // Follow a walk past a sound source faster than the slow sky transitions.
+      const local = layer === 'leaves' || layer === 'brook' || layer === 'embers';
+      this.backend.setLayer(layer, gain, local ? Math.min(850, rampMs) : rampMs);
     }
   }
 
@@ -140,7 +161,7 @@ export class AmbienceBeds {
 
 const SYNTH_RATE = 22_050;
 
-/** Small seeded generator: the synthesised beds are the same on every device and reload. */
+/** Small seeded generator: reproducible for tests, with a fresh bird sequence each session. */
 function seeded(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -191,9 +212,9 @@ export function synthCrickets(seconds = 6): Float32Array<ArrayBuffer> {
 }
 
 /** Songbirds: sparse whistled sweeps and short trills, far enough apart to stay in the background. */
-export function synthBirds(seconds = 14): Float32Array<ArrayBuffer> {
+export function synthBirds(seconds = 47, seed = 9_173): Float32Array<ArrayBuffer> {
   const samples = new Float32Array(SYNTH_RATE * seconds);
-  const random = seeded(9_173);
+  const random = seeded(seed);
   let at = 0.4;
   while (at < seconds) {
     const base = 2_300 + random() * 1_600;
@@ -215,14 +236,82 @@ export function synthBirds(seconds = 14): Float32Array<ArrayBuffer> {
         (p) => base * (1 + rise * 0.35 * p) + Math.sin(p * length * vibrato * 2 * Math.PI) * 90, loudness);
       at += length;
     }
-    at += 0.35 + random() * 1.6;
+    at += 3.5 + random() * 6;
   }
   return samples;
 }
 
+/**
+ * Arcane Storm drone: a soft low pad (root, fifth, a slightly sharp octave that
+ * beats slowly) with a faint high shimmer, swelling in and out. Every frequency
+ * and swell is a whole number of cycles per loop, so the loop has no seam.
+ */
+export function synthArcane(seconds = 20): Float32Array<ArrayBuffer> {
+  const samples = new Float32Array(SYNTH_RATE * seconds);
+  const partials: ReadonlyArray<readonly [frequency: number, amplitude: number, swellHz: number, swellPhase: number]> = [
+    [110, 0.34, 0.1, 0],
+    [164.8, 0.22, 0.15, 1.3],
+    [220.35, 0.18, 0.05, 2.1],
+    [329.6, 0.07, 0.2, 0.7],
+    [880.1, 0.025, 0.25, 2.9],
+    [1320.2, 0.015, 0.35, 4.2],
+  ];
+  for (let index = 0; index < samples.length; index += 1) {
+    const time = index / SYNTH_RATE;
+    let value = 0;
+    for (const [frequency, amplitude, swellHz, swellPhase] of partials) {
+      const swell = 0.55 + 0.45 * Math.sin(2 * Math.PI * swellHz * time + swellPhase);
+      value += Math.sin(2 * Math.PI * frequency * time) * amplitude * swell;
+    }
+    samples[index] = value * 0.3;
+  }
+  return samples;
+}
+
+/** One plucked steel tine: a bright attack that falls away to a pure ring. Wraps past the end of the loop. */
+function addTine(samples: Float32Array, start: number, frequency: number, amplitude: number): void {
+  const decay = 1.3 - 0.45 * Math.min(1, Math.max(0, (frequency - 260) / 1_300));
+  const length = Math.floor(decay * 5 * SYNTH_RATE);
+  for (let index = 0; index < length; index += 1) {
+    const time = index / SYNTH_RATE;
+    const attack = Math.min(1, time / 0.002);
+    const ring = Math.exp(-time / decay);
+    const body = Math.sin(2 * Math.PI * frequency * time)
+      + 0.22 * Math.sin(4 * Math.PI * frequency * time) * Math.exp(-time / (decay * 0.3))
+      + 0.08 * Math.sin(2 * Math.PI * frequency * 5.4 * time) * Math.exp(-time / 0.04);
+    samples[(start + index) % samples.length]! += body * attack * ring * amplitude;
+  }
+}
+
+/** Sixteen bars of an original waltz, one note a beat (0 holds); the bass plays on each bar's first beat. */
+const MUSIC_BOX_TUNE: readonly number[] = [
+  76, 79, 84, 83, 79, 76, 74, 79, 83, 81, 79, 0, 76, 79, 84, 86, 84, 81, 79, 76, 77, 74, 0, 0,
+  84, 88, 86, 84, 83, 81, 83, 86, 84, 81, 79, 0, 76, 79, 81, 84, 86, 88, 86, 83, 79, 84, 0, 0,
+];
+const MUSIC_BOX_BASS: readonly number[] = [60, 64, 55, 55, 60, 53, 60, 55, 57, 57, 55, 53, 60, 57, 55, 60];
+const MUSIC_BOX_BEAT_SECONDS = 0.9;
+
+/**
+ * The globe's music box, heard from the works under the world: a slow waltz on
+ * plucked tines. Synthesised here, not recorded. Each tine's ring wraps past
+ * the end, so the loop has no seam.
+ */
+export function synthMusicBox(): Float32Array<ArrayBuffer> {
+  const beat = Math.round(MUSIC_BOX_BEAT_SECONDS * SYNTH_RATE);
+  const samples = new Float32Array(beat * MUSIC_BOX_TUNE.length);
+  const hz = (note: number) => 440 * 2 ** ((note - 69) / 12);
+  MUSIC_BOX_TUNE.forEach((note, index) => {
+    if (note > 0) addTine(samples, index * beat, hz(note), 0.11);
+  });
+  MUSIC_BOX_BASS.forEach((note, bar) => addTine(samples, bar * 3 * beat, hz(note), 0.07));
+  return samples;
+}
+
 const SYNTHS: Readonly<Partial<Record<AmbienceLayer, () => Float32Array<ArrayBuffer>>>> = {
-  birds: () => synthBirds(),
+  birds: () => synthBirds(47, Math.floor(Math.random() * 2 ** 32)),
   crickets: () => synthCrickets(),
+  arcane: () => synthArcane(),
+  musicBox: () => synthMusicBox(),
 };
 
 interface PlayingLayer {

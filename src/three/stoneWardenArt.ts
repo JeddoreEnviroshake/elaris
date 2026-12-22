@@ -4,7 +4,7 @@ import { Sculpt } from './characterSculpt';
 import type { StoneWardenState, TempleLayout } from '../content/temples';
 import { WARDEN } from '../simulation/stoneWarden';
 import { TILE_SIZE } from '../config/platform';
-import { createTempleFogVolume, updateTempleFogVolume } from './templeFogArt';
+import { WardenArena } from './wardenArena';
 
 /** Joint poses read the saved phase and deadlines; this rig never advances the boss. */
 export class StoneWardenArt {
@@ -16,8 +16,9 @@ export class StoneWardenArt {
   private readonly legs=[new THREE.Group(),new THREE.Group()];
   private readonly seams:THREE.Mesh[]=[];
   private readonly eyes:THREE.Mesh;
-  private readonly fog:THREE.Mesh;
-  private readonly shock:THREE.Mesh<THREE.RingGeometry,THREE.MeshBasicMaterial>;
+  private readonly arena:WardenArena;
+  private readonly plates:THREE.Mesh[]=[];
+  private readonly core=new THREE.Group();
   constructor(layout:TempleLayout) {
     this.root.name='temple.boss.stone-warden';this.golem.name='golem';this.root.add(this.golem);
     this.torso.position.y=1.35;this.golem.add(this.torso);
@@ -64,25 +65,47 @@ export class StoneWardenArt {
         [.055,.065,.045,.025],0xeac27c,10,4);
       const mesh=seam.finish(this.torso,`seam-${i}`,.8,0xe5a959);mesh.castShadow=false;this.seams.push(mesh);
     }
-    const boss=layout.boss as import('../content/temples').StoneWardenBoss;this.fog=createTempleFogVolume(boss.arena,boss.cleanRings);
-    this.fog.name='arena-fog';this.fog.visible=false;this.root.add(this.fog);
-    const safe=new CraftGeometry();
-    for(const ring of boss.cleanRings) {
-      safe.ring([ring.x+.5,.035,ring.y+.5],ring.r,.035,0xb7c49b);
-      for(let i=0;i<8;i++) {
-        const a=i*Math.PI/4;
-        safe.box([ring.x+.5+Math.sin(a)*(ring.r-.16),.03,ring.y+.5+Math.cos(a)*(ring.r-.16)],
-          [.075,.02,.2],0x8d9f7b,[0,a,0]);
+    if(layout.boss?.kind!=='stone-warden') throw new Error('Expected a Stone Warden arena');
+    this.arena=new WardenArena(layout.boss);
+    this.root.add(this.arena.root);
+    for(const side of [-1,1]) {
+      const plate=new CraftGeometry();
+      plate.add(new THREE.DodecahedronGeometry(.76),0x334553,[side*.91,1.28,0],[.91,.89,1.19]);
+      plate.box([side*.49,.85,.94],[.92,1.29,.28],0x283c47,[0,0,-side*.19]);
+      for(const face of [-1,1]) {
+        plate.box([side*.52,.91,face*1.05],[.79,.79,.14],0xe0ac51,[0,0,.785]);
+        plate.box([side*.52,.91,face*1.13],[.58,.58,.08],0x304758,[0,0,.785]);
+        plate.box([side*.52,.91,face*1.2],[.22,.22,.1],0xffcc71,[0,0,.785]);
       }
+      plate.add(new THREE.OctahedronGeometry(.39),0xe0ac51,[side*1.04,1.97,0],[.62,1.42,.68],[0,0,-side*.37]);
+      this.plates.push(plate.finish(this.torso,'warden.plate')[0]!);
     }
-    safe.finish(this.root,'warden.clean-air-carvings').forEach(mesh=>mesh.castShadow=false);
-    this.shock=new THREE.Mesh(new THREE.RingGeometry(1.7,1.79,48),new THREE.MeshBasicMaterial({
-      color:0xcac59c,transparent:true,opacity:.45,depthWrite:false,side:THREE.DoubleSide}));
-    this.shock.rotation.x=-Math.PI/2;this.shock.visible=false;this.shock.name='warden.slam-dust';this.root.add(this.shock);
+    const heart=new CraftGeometry();
+    for(const side of [-1,1]) {
+      heart.add(new THREE.OctahedronGeometry(.56),0xffbf5d,[0,.76,side*.97],[.84,1.1,.66]);
+      // Broken channels lead into the exposed crystal on either face.
+      for(let j=0;j<8;j++){
+        const a=j*Math.PI/4+.13, x=Math.sin(a), y=Math.cos(a);
+        heart.tube([[x*.39,.76+y*.39,side*1.02],
+          [x*.59-.07*y,.76+y*.59+.07*x,side*.99],
+          [x*.67+.04*y,.76+y*.67-.04*x,side*.79],
+          [x*.88,.76+y*.88,side*.54]],.019,0xff8c28);
+      }
+      heart.ring([0,.76,side*.99],.59,.065,0xf4c075,[0,0,0]);
+    }
+    for(const mesh of heart.finish(this.core,'warden.core')) {
+      const material=mesh.material as THREE.MeshStandardMaterial;
+      material.emissive.setHex(0xff6712);
+      material.emissiveIntensity=mesh.name.endsWith('.fittings')?.28:1.35;
+    }
+    this.torso.add(this.core);
   }
   update(state:StoneWardenState|null,tick:number,reducedMotion=false):void {
-    this.golem.visible=!!state&&state.phase!=='defeated';this.fog.visible=false;this.shock.visible=false;
+    this.arena.update(state,tick,reducedMotion);
+    this.golem.visible=!!state && state.phase!=='defeated';
     if(!state)return;
+    this.plates.forEach((mesh,i)=>{ mesh.visible=i>=state.seamsBroken; });
+    this.core.visible=state.seamsBroken===WARDEN.plates && state.phase==='stunned';
     this.golem.position.set(state.x/TILE_SIZE,0,state.y/TILE_SIZE);
     this.golem.rotation.y=Math.atan2(state.dirX,state.dirY);
     const phase=state.phase,remaining=Math.max(0,state.phaseUntilTick-tick);
@@ -98,22 +121,10 @@ export class StoneWardenArt {
       this.legs[i]!.rotation.x=charge?side*stride*.45:windup*.13;
     }
     let slamProgress=0;
-    if(state.slamAtTick!==null) {
-      slamProgress=reducedMotion?.85:THREE.MathUtils.clamp(1-(state.slamAtTick-tick)/WARDEN.slamWarningTicks,0,1);
+    if(state.rockfall) {
+      slamProgress=reducedMotion?.85:THREE.MathUtils.clamp(1-(state.rockfall.at-tick)/WARDEN.rockWarning,0,1);
       for(const arm of this.arms)arm.rotation.x=-slamProgress*2.35;
       this.torso.rotation.x=-slamProgress*.15;
-    }
-    const erupting=state.fogUntilTick!==null&&tick<state.fogUntilTick;
-    if(erupting) {
-      this.fog.visible=true;updateTempleFogVolume(this.fog,tick,reducedMotion);
-      const elapsed=WARDEN.slamFogTicks-(state.fogUntilTick!-tick);
-      if(elapsed<45) {
-        const amount=THREE.MathUtils.clamp(elapsed/45,0,1);
-        if(elapsed<18)for(const arm of this.arms)arm.rotation.x=reducedMotion?.3:.6*(1-elapsed/18);
-        this.shock.visible=true;this.shock.position.set(state.x/TILE_SIZE,.04,state.y/TILE_SIZE);
-        this.shock.scale.setScalar(reducedMotion?1.6:1+amount*2.6);
-        this.shock.material.opacity=reducedMotion?.16:(1-amount)*.45;
-      }
     }
     this.seams.forEach((mesh,index)=>{
       const material=mesh.material as THREE.MeshStandardMaterial,broken=index<state.seamsBroken;

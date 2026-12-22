@@ -39,11 +39,12 @@ describe('3D placement controller without a 2D scene', () => {
     const callbacks = {onValidity:vi.fn(),onPlaced:vi.fn(),onUndo:vi.fn(),onUndoAvailable:vi.fn(),onBuildingLongPress:vi.fn(),onDeleteTarget:vi.fn()};
     const controller = new BuildModeController(state, callbacks);
     controller.startPlacing('wood-ceiling');
-    controller.moveGhostToWorld(40.5 * 16, 40.5 * 16);
+    // The far corner (41,40) is three steps from the wall: the most a ceiling may span.
+    controller.moveGhostToWorld(41.5 * 16, 40.5 * 16);
     controller.confirm(false);
     controller.moveGhostToWorld(42.5 * 16, 41.5 * 16);
     const preview = controller.getBatchPresentationStates();
-    expect(preview).toHaveLength(6);
+    expect(preview).toHaveLength(4);
     expect(preview.every(part => part.valid && part.ceilingLevel === 1)).toBe(true);
     expect(controller.confirm(false)).toBe(true);
     expect(state.buildings.slice(1).map(part => [part.tileX,part.tileY,part.ceilingLevel]))

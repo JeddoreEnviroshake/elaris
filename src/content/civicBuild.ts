@@ -1,6 +1,7 @@
 import type { ResidentId } from './residentRestoration';
 import type { NpcId } from './npcs';
 import { PURIFIER_SITE, SHIELD_SITE, WALLS_SITE, type ProtectionId, type ProtectionSite } from './elarisProtections';
+import { GLOBE_KEY_SITE } from './keeperChapter';
 
 /**
  * The civic rebuild of Elaris (shared-elaris-plan.md). After the fall, the
@@ -83,8 +84,8 @@ export function isCharterDistrictId(value: unknown): value is CharterDistrictId 
  * Single player: a small target, since the player is the whole town.
  */
 export const CHARTER_PLEDGE_TARGET = 3;
-/** The ring of charter stones, centred in the core square (tile coordinates). */
-export const CHARTER_STONES_SITE = { x: 81.5, y: 83.2, radius: 1.8 } as const;
+/** The ring of charter stones, north of the Ward in the core square (tile coordinates). */
+export const CHARTER_STONES_SITE = { x: 81.5, y: 81.2, radius: 1.8 } as const;
 /** How close (in tiles) to the ring's centre a voter must stand. */
 export const CHARTER_REACH_TILES = 3.2;
 
@@ -104,7 +105,9 @@ export type DistrictCivicBuildingId =
   | 'verdant-waystone' | 'verdant-stockyards' | 'verdant-feed-barn';
 /** The reunion projects (elaris-protections-plan.md): each restores one town protection. */
 export type ProtectionCivicBuildingId = 'elaris-walls' | 'elaris-purifier' | 'elaris-shield';
-export type CivicBuildingId = CoreCivicBuildingId | DistrictCivicBuildingId | ProtectionCivicBuildingId;
+/** Town projects that are neither shops nor protections (snow-globe-plan.md Phase 6). */
+export type ProjectCivicBuildingId = 'globe-key';
+export type CivicBuildingId = CoreCivicBuildingId | DistrictCivicBuildingId | ProtectionCivicBuildingId | ProjectCivicBuildingId;
 
 export interface CivicBuildingDefinition {
   /** The ledger key. Core ids are the Elaris placements' blueprint ids. */
@@ -122,6 +125,8 @@ export interface CivicBuildingDefinition {
   /** A reunion project: which protection it restores, and its outline in Elaris. Not a core shop. */
   readonly protection?: ProtectionId;
   readonly site?: ProtectionSite;
+  /** A story project opened by a questline, not a shop or a protection: the Globe Key. */
+  readonly project?: 'globe-key';
   readonly stages: readonly CivicStageDefinition[];
 }
 
@@ -171,6 +176,9 @@ export const CIVIC_BUILDINGS: readonly CivicBuildingDefinition[] = [
     stages: stages('Clear the choked vents', 'Reset the plinth', 'Rebuild the filter column', 'stone', 'Fit the bellows', 'iron-ingot') },
   { id: 'elaris-shield', areaKey: '0,0', name: 'Ward of Elaris', npcId: null, chapter: null, district: null, protection: 'shield', site: SHIELD_SITE,
     stages: stages('Sweep the shattered ward', 'Set the ward footing', 'Raise the ward pylon', 'iron-ingot', 'Crown the pylon', 'stone') },
+  // The Globe Key (snow-globe-plan.md Phase 6): opened by Selene's "Letters on the Pane".
+  { id: 'globe-key', areaKey: '0,0', name: 'Globe Key', npcId: null, chapter: null, district: null, project: 'globe-key', site: GLOBE_KEY_SITE,
+    stages: stages('Clear the frozen shaft', 'Reset the stone collar', 'Forge the key stem', 'iron-ingot', 'Fit the bow and wind the key', 'iron-ingot') },
   { id: 'cinderpost-waystone', areaKey: '-3,0', name: 'Cinderpost Waystone', npcId: null, chapter: null, district: 'cinderpost',
     waystone: DISTRICT_WAYSTONE_SITE, stages: waystoneStages },
   { id: 'cinderpost-forgeworks', areaKey: '-3,0', name: 'Cinderpost Forgeworks', npcId: 'dorran-forgemaster', chapter: null, district: 'cinderpost',
@@ -230,11 +238,11 @@ export const CIVIC_BUILDINGS: readonly CivicBuildingDefinition[] = [
 
 /** A district's buildings, or with null the core Elaris shops (never the reunion projects). */
 export function civicBuildingsInDistrict(district: DistrictId | null): readonly CivicBuildingDefinition[] {
-  return CIVIC_BUILDINGS.filter(building => building.district === district && !building.protection);
+  return CIVIC_BUILDINGS.filter(building => building.district === district && !building.protection && !building.project);
 }
 
 /** The seven core shops whose rebuilding brings every resident home. */
-export const CORE_CIVIC_BUILDINGS: readonly CivicBuildingDefinition[] = CIVIC_BUILDINGS.filter(building => building.district === null && !building.protection);
+export const CORE_CIVIC_BUILDINGS: readonly CivicBuildingDefinition[] = CIVIC_BUILDINGS.filter(building => building.district === null && !building.protection && !building.project);
 
 export function protectionCivicBuilding(id: ProtectionId): CivicBuildingDefinition {
   return CIVIC_BUILDINGS.find(building => building.protection === id)!;

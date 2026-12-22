@@ -1,4 +1,5 @@
-import { isElarisWaystonePlaza } from '../content/townDefences';
+import { inCivicCourtyard } from '../content/elarisLots';
+import { inWaystoneClearing } from '../content/townDefences';
 import { areaFrame } from './areaFrame';
 import { surfaceMotion } from './surfaceMotion';
 import { riverLook, riverShader, waterOptics } from './riverLandscape';
@@ -67,11 +68,12 @@ export class QuaterniusArt {
     } catch (error) { console.warn(`[3d] Unable to load styled asset ${asset.key}`, error); return null; }
   }
 
+  /** `shareMaterials`: see ModelLibrary.instantiateBatch; only for scenery nothing changes afterwards. */
   async batch(parent: THREE.Group, key: ModelAssetKey, placements: readonly ModelPlacement[], height?: number,
-    fit?: {width: number; depth?: number}, shadows = false, tint?: number): Promise<THREE.Group | null> {
+    fit?: {width: number; depth?: number}, shadows = false, tint?: number, shareMaterials = false): Promise<THREE.Group | null> {
     if (!placements.length) return null;
     try {
-      const batch = await this.models.instantiateBatch(key, placements, height, fit, tint);
+      const batch = await this.models.instantiateBatch(key, placements, height, fit, tint, shareMaterials);
       if (!this.owns(parent)) { releaseArt(batch); return null; }
       batch.traverse((child) => { if (child instanceof THREE.Mesh) child.castShadow = shadows; });
       parent.add(batch);
@@ -371,7 +373,7 @@ export function regionalPlanting(state: GameState, cellX: number, cellZ: number,
     if(x>=160||z>=160||x<0||z<0)continue;
     // The entrance keeps its denser authored planting; other cells use this system.
     if(state.currentArea.key==='0,0'&&x>=43&&x<=84&&z>=65&&z<=104)continue;
-    if((state.currentArea.key==='0,0' && isElarisWaystonePlaza(x,z))||isRoadPosition(state.currentArea.key,x,z,.65)||isInsideBufferedFootprint({x,z},occupied,.85))continue;
+    if((state.currentArea.key==='0,0' && (inWaystoneClearing(x,z) || inCivicCourtyard(x,z)))||isRoadPosition(state.currentArea.key,x,z,.65)||isInsideBufferedFootprint({x,z},occupied,.85))continue;
     if(terrainAt(state.seed,state.currentArea,Math.floor(x),Math.floor(z))!=='ground')continue;
     const h=artNoise(state.currentArea.seed^0x5354594c,i+cellX*73,cellZ);
     if(artNoise(state.currentArea.seed,Math.floor(x/3),Math.floor(z/3))<.35)continue;
@@ -434,7 +436,7 @@ export class VegetationStream {
         if(placement.key==='entrance.grass')continue;
         const batch = batches.get(placement.key) ?? []; batch.push(placement); batches.set(placement.key, batch);
       }
-      for (const [model, instances] of batches) void art.batch(root, model, instances);
+      for (const [model, instances] of batches) void art.batch(root, model, instances, undefined, undefined, false, undefined, true);
     }
     // Keep a bounded ring of detached cells for backtracking at stream edges.
     // Only the live window remains in the scene; cached cells submit no draws.

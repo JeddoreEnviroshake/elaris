@@ -20,6 +20,20 @@ import { createInitialState, type GameState, type RaiderState } from '../../src/
 import { isPlayerEnclosed, isPlayerSheltered, isPlayerStormCovered } from '../../src/simulation/survivalCycle';
 import { isTownPositionBlocked, resolveTownMovement } from '../../src/simulation/town';
 import { completeCivic } from './civicHelpers';
+import { ELARIS_SQUARE } from '../../src/content/roads';
+import { RUINS_ARRIVAL_STEPS } from '../../src/content/ruinsArrival';
+
+it('centres the Ward on the compass and keeps its southern approach open after the fall', () => {
+  const site = protectionCivicBuilding('shield').site!;
+  expect(site.tileX + site.tilesWide / 2).toBe(ELARIS_SQUARE.x);
+  expect(site.tileY + site.tilesHigh / 2).toBe(ELARIS_SQUARE.y);
+  const socket = RUINS_ARRIVAL_STEPS.find(step => step.id === 'ward')!.target;
+  for (const state of [createInitialState(415), fallen(), reunited()]) {
+    expect(isTownPositionBlocked(state, 82 * 16, 85 * 16)).toBe(true);
+    expect(isTownPositionBlocked(state, 86 * 16, 89 * 16)).toBe(false);
+    expect(isTownPositionBlocked(state, (socket.tileX + .5) * 16, (socket.tileY + .5) * 16)).toBe(false);
+  }
+});
 
 function travel(state: GameState, target: RestorationTarget) {
   const [x, y] = target.areaKey.split(',').map(Number); expect(enterWorldArea(state, x!, y!)).toBe(true);

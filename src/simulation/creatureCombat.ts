@@ -10,7 +10,7 @@ import { isWithinTownSafeZoneWorldPosition } from '../content/townDefences';
 import type { CreatureDefinition } from '../content/creatures';
 import { coordinateHash } from './biomes';
 import { defensePower } from './characterProgression';
-import { blockingBoundary, playerIsHuntable } from './raids';
+import { PROVOKED_CHASE_TICKS, blockingBoundary, playerIsHuntable } from './raids';
 import { solidBoundaryBetween } from './buildingCollision';
 import { beginPlayerDefeat, type PlayerDefeatResult } from './survivalCycle';
 import type { GameState, WildCreatureState } from './state';
@@ -93,6 +93,7 @@ export function provokeCreature(state: GameState, creature: WildCreatureState): 
   const definition = leveledCreatureDefinition(state, creature);
   creature.aggroUntilTick = state.tick + CREATURE_AGGRO_MEMORY_TICKS;
   if (definition.temperament === 'skittish') creature.fleeUntilTick = state.tick + CREATURE_FLEE_TICKS;
+  else creature.provokedUntilTick = state.tick + PROVOKED_CHASE_TICKS;
 }
 
 /**
@@ -196,7 +197,9 @@ function advanceCreature(
   const player = state.player;
   const playerDistanceSq = squaredDistance(creature.x, creature.y, player.x, player.y);
   const homeDistanceSq = squaredDistance(creature.x, creature.y, creature.homeX, creature.homeY);
-  const leashed = playerDistanceSq > profile.leashPx * profile.leashPx;
+  // A creature the player just hit chases them however far away they stood.
+  const provoked = (creature.provokedUntilTick ?? 0) > state.tick;
+  const leashed = !provoked && playerDistanceSq > profile.leashPx * profile.leashPx;
 
   if (huntable && creature.fleeUntilTick > state.tick) {
     return flee(state, creature, definition);
@@ -222,6 +225,7 @@ function advanceCreature(
   if (creature.aggroUntilTick !== 0) {
     creature.aggroUntilTick = 0;
     creature.fleeUntilTick = 0;
+    delete creature.provokedUntilTick;
     return { changed: true };
   }
 

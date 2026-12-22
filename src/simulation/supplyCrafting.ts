@@ -3,6 +3,7 @@
  * encounters.ts beside the battle arena they were first made for; the arena is
  * gone (taming-chance-plan.md) and the recipes are plain crafting.
  */
+import { bagItemLabel } from '../config/balance';
 import {
   ARROWS_CRAFT_COST,
   ARROWS_PER_CRAFT,
@@ -30,7 +31,7 @@ function craftShortfall(state: GameState, cost: CraftCost): string | null {
     .find(([resource, amount]) => state.inventory[resource as ResourceId] < amount);
   if (!missing) return null;
   const [resource, amount] = missing;
-  return `Need ${amount - state.inventory[resource as ResourceId]} more ${resource}`;
+  return `Need ${amount - state.inventory[resource as ResourceId]} more ${bagItemLabel(resource)}`;
 }
 
 function spendCraftCost(state: GameState, cost: CraftCost): void {

@@ -1,3 +1,4 @@
+import { itemWord } from '../content/townSupplies';
 import type { ToolUseCost } from '../config/balance';
 import type { ResourceAmounts } from '../content/buildingParts';
 import type { GameState, ResourceId } from '../simulation/state';
@@ -14,7 +15,7 @@ import type { GameState, ResourceId } from '../simulation/state';
  */
 export function stockedCostText(state: GameState, cost: ResourceAmounts): string {
   return Object.entries(cost)
-    .map(([resource, amount]) => `${state.inventory[resource as ResourceId]}/${amount} ${resource}`)
+    .map(([resource, amount]) => `${state.inventory[resource as ResourceId]}/${amount} ${itemWord(resource)}`)
     .join(' + ');
 }
 
@@ -40,6 +41,6 @@ export function useCostLabel(cost: ToolUseCost): string {
 /** The bare price, for places with no player to compare against. */
 export function costText(cost: ResourceAmounts): string {
   return Object.entries(cost)
-    .map(([resource, amount]) => `${amount} ${resource}`)
+    .map(([resource, amount]) => `${amount} ${itemWord(resource)}`)
     .join(' + ');
 }

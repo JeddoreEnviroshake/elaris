@@ -30,7 +30,7 @@ export class ShelterGuide {
   }) {
     this.panel.setAttribute('aria-label', 'Shelter checklist and layout');
   }
-  attachToMenu(menu: InventoryPanel): void { menu.registerTab('shelter', 'Shelter', this.panel, () => { this.refresh(); this.panel.scrollTop = 0; }); }
+  attachToMenu(menu: InventoryPanel): void { menu.mountGuide('shelter', 'Shelter', this.panel, () => this.refresh()); }
   refresh(): void {
     const check = shelterChecklist(this.state);
     const chapter = this.state.onboarding;
@@ -42,7 +42,7 @@ export class ShelterGuide {
     this.panel.replaceChildren();
     if (fog) {
       const lesson = div({ padding: '10px', background: '#283f35', border: '1px solid #8ca776', borderRadius: '6px' });
-      lesson.setAttribute('aria-label', 'First fog lesson');
+      lesson.setAttribute('aria-label', 'First Whiteout lesson');
       const title = document.createElement('h3'); title.textContent = fog.title; title.style.margin = '0 0 6px';
       const detail = document.createElement('p'); detail.textContent = fog.detail; detail.style.margin = '0';
       lesson.append(title, detail);

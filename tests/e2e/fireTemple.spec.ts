@@ -57,7 +57,7 @@ function insideFire(tileX: number, tileY: number, change: (state: GameState) => 
 test('the Fire Temple loads with its lava, crusts and the Ash Gate guidance', async ({ page }) => {
   test.setTimeout(150_000);
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-  await page.emulateMedia({ reducedMotion: 'reduce' }); await openApp(page, '', 45_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await openApp(page, 'templeText=1', 45_000);
 
   await writeSnapshot(page, insideFire(80, 143));
   await expect(page.locator('body')).toContainText('The Ash Gate');
@@ -86,7 +86,7 @@ test('the Fire Temple loads with its lava, crusts and the Ash Gate guidance', as
 test('the Cinder Colossus stands in its arena and glows when overheated', async ({ page }) => {
   test.setTimeout(150_000);
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-  await page.emulateMedia({ reducedMotion: 'reduce' }); await openApp(page, '', 45_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await openApp(page, 'templeText=1', 45_000);
   await writeSnapshot(page, insideFire(89, 36, state => {
     state.player.facing = 'up';
     const boss = state.templeInstance!.boss as CinderColossusState;

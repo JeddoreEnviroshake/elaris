@@ -9,6 +9,12 @@ import type { BuildingDefinitionId, ResourceId } from '../simulation/state';
  * the logical rules, kinds, and scoring are unchanged by the representation).
  */
 
+/** A pillar stands on the ground and is as tall as a door: two wall blocks. */
+export const PILLAR_BLOCKS = 2;
+export function isPillar(definitionId: string): boolean {
+  return definitionId === 'wood-pillar' || definitionId === 'stone-pillar';
+}
+
 export type BuildingMaterialId = 'thatch' | 'wood' | 'stone' | 'metal';
 
 /** Canonical Homestead Rating values for every construction material. */
@@ -151,6 +157,13 @@ export const BUILDABLES: readonly BuildableDefinition[] = [
     tilesHigh: 4,
     efficiencyAxes: ['travel'],
   },
+  ...(['wood', 'stone'] as const).map((material): BuildableDefinition => ({
+    // One storey (two wall blocks) tall; holds up the ceiling plane at its top.
+    id: `${material}-pillar`, displayName: material === 'wood' ? 'Wood Pillar' : 'Stone Pillar',
+    layer: 'footprint', footprintKind: 'structure', material,
+    cost: material === 'wood' ? { wood: 2 } : { stone: 4 },
+    tilesWide: 1, tilesHigh: 1, efficiencyAxes: ['safety', 'uptime'],
+  })),
   {
     id: 'environment-marker',
     displayName: 'Environment Marker',

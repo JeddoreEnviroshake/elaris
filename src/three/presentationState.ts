@@ -20,7 +20,7 @@ export interface BuildPlacementPresentation {
   readonly blockedCells: readonly { tileX: number; tileY: number; reason: string }[];
 }
 
-export type InteractionTargetKind = 'npc' | 'raider' | 'resource' | 'drop' | 'creature' | 'facility' | 'garden' | 'woodlot' | 'town-hotspot' | 'site-container' | 'restoration';
+export type InteractionTargetKind = 'npc' | 'raider' | 'resource' | 'drop' | 'creature' | 'facility' | 'garden' | 'woodlot' | 'town-hotspot' | 'site-container' | 'restoration' | 'dummy';
 
 /** The same context-action target selected by WorldScene for the HUD. */
 export interface InteractionTargetPresentation {
@@ -44,6 +44,8 @@ export interface ThreePresentationState {
   readonly batchPlacements?: readonly BuildPlacementPresentation[];
   readonly shelterGuide?: { tileX: number; tileY: number } | null;
   readonly journeyWaypoint?: { tileX: number; tileY: number; label: string } | null;
+  /** Tile of the tracked quest's target in this region, for the gold beam; null hides it. */
+  readonly questBeam?: { x: number; y: number } | null;
   readonly placement: BuildPlacementPresentation | null;
   /** Explicitly opened facility; proximity or hovering alone is not inspection. */
   readonly inspectedBuildingId?: string | null;

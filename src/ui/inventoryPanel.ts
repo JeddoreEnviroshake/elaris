@@ -42,11 +42,13 @@ export interface InventoryPanelActions extends EquipmentPanelActions {
   onOpened: () => void;
   /** Save this world and return to the device's world list. */
   onQuitToMenu?: () => void | Promise<void>;
+  /** Settings → Replay tutorial (tutorial-plan.md): start the opening tutorial again. */
+  onReplayTutorial?: () => void;
   /** Durably save this world right now; resolves to the message to show. */
   onSaveNow?: () => Promise<string>;
 }
 
-export type MenuTabId = 'settings' | 'codex' | 'bag' | 'equipment' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'restoration' | 'magic' | 'grimoire';
+export type MenuTabId = 'settings' | 'codex' | 'bag' | 'equipment' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'goals' | 'restoration' | 'magic' | 'grimoire';
 
 interface MenuTab {
   label:string;
@@ -65,8 +67,9 @@ const TAB_ART:Record<MenuTabId,{icon:UiIconName;description:string}>={
   bag:{icon:'bag',description:'Equipment & supplies'},equipment:{icon:'crest',description:'Wear, compare & craft gear'},craft:{icon:'craft',description:'Tools, equipment & supplies'},build:{icon:'build',description:'Structures, furniture & workstations'},
   blueprints:{icon:'blueprint',description:'Your collected knowledge'},quests:{icon:'quest',description:'Stories worth following'},
   creatures:{icon:'creature',description:'Wild hearts, shared paths'},character:{icon:'character',description:'Grow into your journey'},
-  shelter:{icon:'shelter',description:'A place to weather the fog'},paddock:{icon:'creature',description:'A home for your companions'},
+  shelter:{icon:'shelter',description:'A place to weather the Whiteout'},paddock:{icon:'creature',description:'A home for your companions'},
   'supply-run':{icon:'compass',description:'Beyond the town gates'},garden:{icon:'garden',description:'A little care takes root'},
+  goals:{icon:'crest',description:'Optional goals for every trade'},
 };
 export type MenuGroupId = 'bag' | 'make' | 'magic' | 'journal' | 'companions' | 'settings';
 
@@ -87,7 +90,7 @@ export const MENU_GROUPS: readonly MenuGroup[] = [
   { id: 'bag', label: 'Bag', icon: 'bag', description: 'Items, gear & stats', sections: ['bag', 'equipment', 'character'] },
   { id: 'make', label: 'Make', icon: 'craft', description: 'Craft, build & blueprints', sections: ['craft', 'build', 'blueprints'] },
   { id: 'magic', label: 'Magic', icon: 'staff', description: 'Spells, ranks & modifiers', sections: ['magic', 'grimoire'] },
-  { id: 'journal', label: 'Journal', icon: 'quest', description: 'Quests, Elaris & discoveries', sections: ['quests', 'restoration', 'codex', 'shelter', 'supply-run', 'garden'] },
+  { id: 'journal', label: 'Journal', icon: 'quest', description: 'Quests, Elaris & discoveries', sections: ['quests', 'shelter', 'supply-run', 'garden', 'goals', 'restoration', 'codex'] },
   { id: 'companions', label: 'Companions', icon: 'creature', description: 'Creatures & paddock', sections: ['creatures', 'paddock'] },
   { id: 'settings', label: 'Settings', icon: 'gear', description: 'Save, sound & graphics', sections: ['settings'] },
 ];
@@ -128,12 +131,12 @@ export const KEYBOARD_REFERENCE: readonly (readonly [string, string])[] = [
   ['Scroll wheel', 'Zoom · out of first person into third, back in to return'],
   ['W A S D / arrows', 'Move · Shift toggles sprint · Space jumps'],
   ['E', 'Act on what is ahead'],
-  ['1–5 · 0', 'Hotbar slots · bare hands'],
+  ['1–5 · 0', 'Hotbar slots (tools or items) · bare hands'],
   ['6–9', 'Spell runes'],
   ['X', 'Draw the next wand · after the last one, put it away'],
-  ['Tab', 'Switch the hotbar between tools and magic'],
+  ['Tab', 'Switch the hotbar: Tools, Magic, Items'],
   ['F', 'Throw a snare'],
-  ['G', 'Collect a finished quest\u2019s reward'],
+  ['G', 'Close a temple sign · collect a finished quest\u2019s reward'],
   ['V', 'Switch first / third person'],
   ['I · C · B', 'Bag · Make'],
   ['M', 'World map'],
@@ -188,6 +191,8 @@ export class InventoryPanel {
   private readonly subnav: HTMLDivElement;
   /** Things waiting on the player per tab; the Menu button shows their sum. */
   private readonly badgeCounts = new Map<MenuTabId, number>();
+  /** Pages left out of their group's sub-tabs for now (setTabHidden). */
+  private readonly hiddenTabs = new Set<MenuTabId>();
   private readonly menuBadge: HTMLSpanElement;
   private readonly backdrop:HTMLDivElement;
   private readonly subtitle:HTMLDivElement;
@@ -217,6 +222,7 @@ export class InventoryPanel {
     this.menuButton = railButton('bag', 'Menu', () => this.toggle());
     this.menuButton.style.bottom = RAIL_BOTTOMS.menu;
     this.menuButton.dataset.gameplayMenuButton = '';
+    this.menuButton.dataset.tutorialGate = 'menu';
     setKeyHint(this.menuButton, 'I');
     this.menuBadge = attentionBadge();
     this.menuBadge.dataset.menuBadge = '';
@@ -332,6 +338,11 @@ export class InventoryPanel {
       save.dataset.menuSave = '';
       gameActions.append(save);
     }
+    if (this.actions.onReplayTutorial) {
+      const replay = uiButton('Replay tutorial', () => { this.close(); this.actions.onReplayTutorial?.(); });
+      replay.dataset.replayTutorial = '';
+      gameActions.append(replay);
+    }
     if (this.actions.onQuitToMenu) {
       const quit = uiButton('Quit to Menu', () => { void this.actions.onQuitToMenu?.(); });
       gameActions.append(quit);
@@ -394,7 +405,9 @@ export class InventoryPanel {
       this.toggleBlockedUntil=performance.now()+MENU_REOPEN_GUARD_MS;
       this.menuButton.style.pointerEvents='none';
       window.setTimeout(()=>{this.menuButton.style.pointerEvents='auto';},MENU_REOPEN_GUARD_MS);
-      this.menuButton.focus({preventScroll:true});
+      // Focus goes back to the world, never to Menu: a focused button would take Space from the jump.
+      const focused=document.activeElement;
+      if(focused instanceof HTMLElement&&this.panel.contains(focused))focused.blur();
     }
   }
 
@@ -440,6 +453,28 @@ export class InventoryPanel {
     }
   }
 
+  /**
+   * Put a walkthrough into the slot its page left for it (`data-guide-slot`),
+   * so the page's quests stay above it. A page nobody registered yet becomes
+   * the walkthrough's own tab.
+   */
+  mountGuide(id: MenuTabId, label: string, guide: HTMLElement, onActivate: () => void, place: 'guide' | 'board' = 'guide'): void {
+    const tab = this.tabViews.get(id);
+    const slot = tab?.content.querySelector<HTMLElement>(`[data-${place}-slot]`);
+    if (!tab || !slot) { this.registerTab(id, label, guide, onActivate); return; }
+    slot.replaceChildren(guide);
+    const activatePage = tab.onActivate;
+    tab.onActivate = () => { activatePage?.(); onActivate(); };
+  }
+
+  /** Leave a page out of its group's sub-tabs until it means something; opening it directly still works. */
+  setTabHidden(id: MenuTabId, hidden: boolean): void {
+    if (this.hiddenTabs.has(id) === hidden) return;
+    if (hidden) this.hiddenTabs.add(id); else this.hiddenTabs.delete(id);
+    const tab = this.tabViews.get(id);
+    if (tab && GROUP_OF.get(id) === GROUP_OF.get(this.activeTab)) tab.button.hidden = hidden && this.activeTab !== id;
+  }
+
   /** The sidebar button for a group, created when its first section registers. */
   private ensureGroup(group: MenuGroup): void {
     if (this.groupViews.has(group.id)) return;
@@ -471,7 +506,7 @@ export class InventoryPanel {
   }
 
   private registeredSections(group: MenuGroup): MenuTabId[] {
-    return group.sections.filter((id) => this.tabViews.has(id));
+    return group.sections.filter((id) => this.tabViews.has(id) && (!this.hiddenTabs.has(id) || id === this.activeTab));
   }
 
   /**
@@ -515,6 +550,19 @@ export class InventoryPanel {
     else this.openTab(id);
   }
 
+  /**
+   * Open a page already narrowed to `query` through its own search bar (the
+   * quest Go button: "Build Air Purifier" lands on the Air Purifier). A page
+   * with no search bar just opens.
+   */
+  openTabSearching(id: MenuTabId, query = ''): void {
+    this.openTab(id);
+    const input = this.tabViews.get(id)?.content.querySelector<HTMLInputElement>('[data-menu-search-bar] input[type="search"]');
+    if (!input) return;
+    input.value = query;
+    input.dispatchEvent(new Event('input'));
+  }
+
   openTab(id: MenuTabId): void {
     const next = this.tabViews.get(id);
     if (!next) return;
@@ -545,7 +593,7 @@ export class InventoryPanel {
     for (const [tabId, tab] of this.tabViews) {
       const selected = tabId === id;
       tab.content.style.display = selected ? 'block' : 'none';
-      tab.button.hidden = GROUP_OF.get(tabId) !== group;
+      tab.button.hidden = GROUP_OF.get(tabId) !== group || (this.hiddenTabs.has(tabId) && !selected);
       tab.button.setAttribute('aria-selected', selected ? 'true' : 'false');
       tab.button.tabIndex=selected && multi?0:-1;
     }

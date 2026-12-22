@@ -7,8 +7,25 @@ import { terrainAt } from '../../src/simulation/landscape';
 import { townPrecinctForArea } from '../../src/content/townBuildings';
 import { biomeHeight } from '../../src/three/biomeTerrain';
 import { isRoadPosition } from '../../src/content/roads';
+import { wildernessBluffs } from '../../src/content/wildernessLandforms';
 
 describe('regional hills', () => {
+  it('raises the Ironwatch climbs and rolls out beyond the rock footprint', () => {
+    const state = createInitialState(731), relief = new TerrainRelief();
+    state.currentArea = describeArea(state.seed, 0, -3);
+    relief.rebuild(state);
+    const bluffs = wildernessBluffs(state.seed, state.currentArea);
+    expect(bluffs).toHaveLength(3);
+    for (const b of bluffs) {
+      const x = b.x + b.w / 2, z = b.y + b.h / 2;
+      const shoulders = [relief.heightAt(b.x - 2, z), relief.heightAt(b.x + b.w + 2, z),
+        relief.heightAt(x, b.y - 2), relief.heightAt(x, b.y + b.h + 2)];
+      expect(relief.heightAt(x, z), b.id).toBeGreaterThan(4);
+      expect(Math.max(...shoulders), b.id).toBeGreaterThan(1);
+    }
+    relief.dispose();
+  });
+
   it('gives each lowland a distinct interior while retaining shared border heights',()=>{
     const samples = new Set<string>();
     for(const theme of ['forest','meadow','thicket','marsh'] as const){

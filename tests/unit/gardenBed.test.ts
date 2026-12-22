@@ -42,8 +42,8 @@ const tilePx = (tile: number) => tile * TILE_SIZE + TILE_SIZE / 2;
 function stateWithYard(): GameState {
   const state = createInitialState(SEED);
   state.resourceNodes = [];
-  state.buildings = enclosedEnvironment(90, 80, 4, 2, 'workYard');
-  state.player.x = tilePx(92);
+  state.buildings = enclosedEnvironment(84, 80, 4, 2, 'workYard');
+  state.player.x = tilePx(86);
   state.player.y = tilePx(81);
   state.highestAreaTierEver = 8;
   state.inventory.wood = 20;
@@ -53,7 +53,7 @@ function stateWithYard(): GameState {
 }
 
 function placeGardenBed(state: GameState): BuildingState {
-  const result = placeBuilding(state, state.buildings, buildableById('garden-bed'), 90, 80);
+  const result = placeBuilding(state, state.buildings, buildableById('garden-bed'), 84, 80);
   expect(result.ok).toBe(true);
   return result.building!;
 }
@@ -84,18 +84,18 @@ describe('garden bed unlock and placement', () => {
     state.highestAreaTierEver = 0;
     expect(placeableLockedReason(state, GARDEN_PLACEABLE)).toBeNull();
     expect(buildableLockedReason(state, 'garden-bed')).toBeNull();
-    expect(validatePlacement(state, state.buildings, buildableById('garden-bed'), 90, 80).ok).toBe(true);
+    expect(validatePlacement(state, state.buildings, buildableById('garden-bed'), 84, 80).ok).toBe(true);
   });
 
   it('places on open or enclosed footprints regardless of terrain', () => {
     const state = stateWithYard();
-    expect(starterBiomeAt(SEED, tilePx(90), tilePx(80))).toBe('grassland');
+    expect(starterBiomeAt(SEED, tilePx(84), tilePx(80))).toBe('grassland');
     const def = buildableById('garden-bed');
 
     // Unenclosed grassland: discovery is permanent, but current geometry gates placement.
     const openState = stateWithYard();
     openState.buildings = [];
-    expect(validatePlacement(openState, openState.buildings, def, 90, 80).ok).toBe(true);
+    expect(validatePlacement(openState, openState.buildings, def, 84, 80).ok).toBe(true);
 
     // Enclosed forest soil is rejected with the exact terrain reason.
     const forest = stateWithYard();
@@ -161,7 +161,7 @@ describe('garden bed growth simulation', () => {
 
     // Remove an edge (not corner) wall so the four-way flood actually escapes.
     const wall = state.buildings.find(
-      (building) => building.definitionId === 'wood-fence' && building.tileX === 91 && building.tileY === 80 && building.boundaryEdge === 'north',
+      (building) => building.definitionId === 'wood-fence' && building.tileX === 85 && building.tileY === 80 && building.boundaryEdge === 'north',
     )!;
     state.buildings = state.buildings.filter((building) => building.id !== wall.id);
     expect(describeGardenBed(state, bed)).toMatchObject({ phase: 'growing' });
@@ -237,7 +237,7 @@ describe('garden bed palette copy', () => {
     expect(buildableById('garden-bed')).toMatchObject({ tilesWide: 2, tilesHigh: 1 });
     expect(GARDEN_PLACEABLE).toMatchObject({ minEnvironmentArea: 8, environmentKind: 'workYard', requiredTerrain: 'grassland' });
     expect(GARDEN_PLACEABLE.requirement).toEqual({ allOf: [{ kind: 'highestAreaTierEver', atLeast: 8 }] });
-    const priced = checkPlacement(createInitialState(SEED), [], buildableById('garden-bed'), 90, 80);
+    const priced = checkPlacement(createInitialState(SEED), [], buildableById('garden-bed'), 84, 80);
     expect(priced.ok).toBe(false); // gated long before cost on a fresh save
   });
 });

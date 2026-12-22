@@ -233,7 +233,7 @@ export const CREATURE_DEFINITIONS: readonly CreatureDefinition[] = [{
   temperament: 'aggressive',
   tame: { favourite: 'berry', hpWeightBps: 5_500, foodCapBps: 3_600, unnoticedBps: 500 },
   habitat: 'grassland',
-  followRole: 'Fights back when something closes in',
+  followRole: 'Fights back when anything closes in',
   followEfficiencyAxes: ['safety'],
   followMode: 'mount',
   travelSpeedMultiplier: 1.3,
