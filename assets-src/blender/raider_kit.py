@@ -23,7 +23,7 @@ def begin(name, bones):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene; scene.render.fps = FPS
     bm = bmesh.new(); bone_layer = bm.verts.layers.int.new('bone')
-    bm.verts.layers.int.new('flesh'); SKIN.clear(); SPLAY.clear(); SWELLS.clear()
+    bm.verts.layers.int.new('flesh'); SKIN.clear(); CLOTH.clear(); SPLAY.clear(); SWELLS.clear()
 
 SPLAY = {}  # bone -> (pivot, turn): built away from the body, posed as if it were not
 
@@ -40,6 +40,7 @@ def splay(bones, pivot, turn):
     return move
 
 SKIN = {}  # bone -> (from, to, radius): what soft flesh follows
+CLOTH = {}  # the same for supple() sheets
 
 # --- Shapes: each belongs to one bone and one surface (an index) ------------
 def commit(part, bone, material, smooth=False, recalc=True):
@@ -221,10 +222,17 @@ def flesh(material, balls, tubes, skin, triangles, voxel=.013, soften=5):
         n = bm.faces.new([made[v] for v in f.verts]); n.material_index = material; n.smooth = True
     done.free()
 
-def follow(co, keep=3):
+def supple(make, **capsules):
+    """What `make()` adds bends between these capsules alone, so a wing flexes as one sheet."""
+    before = set(bm.verts); make(); soft = bm.verts.layers.int['flesh']
+    for v in set(bm.verts) - before: v[soft] = 2
+    for bone, (a, b, r) in capsules.items():
+        CLOTH[bone] = (Vector(a), Vector(b), r); CLOTH[bone[:-1] + 'L'] = (Vector((-a[0], *a[1:])), Vector((-b[0], *b[1:])), r)
+
+def follow(co, keep=3, capsules=None):
     """Bone weights for a skin point, in Blender space."""
     p = Vector((co.x, co.z, -co.y)); near = []
-    for bone, (a, b, r) in SKIN.items():
+    for bone, (a, b, r) in (SKIN if capsules is None else capsules).items():
         d = b - a; t = max(0, min(1, (p - a).dot(d) / max(d.length_squared, 1e-9)))
         near.append(((p - a - d * t).length / r + .02, bone))
     near = [(1 / d ** 5, bone) for d, bone in sorted(near)[:keep]]; total = sum(w for w, _ in near)
@@ -385,7 +393,7 @@ def bake_model(surfaces, near_budget, far_budget, map_size=512, roughness=.74, g
     for i, name in enumerate(names): low.vertex_groups.new(name=name).add([v for v, o in enumerate(owner) if o == i and not skin[v]], 1, 'REPLACE')
     for v in mesh.vertices:
         if skin[v.index]:
-            for bone, w in follow(v.co): low.vertex_groups[bone].add([v.index], w, 'REPLACE')
+            for bone, w in follow(v.co, capsules=CLOTH if skin[v.index] == 2 else None): low.vertex_groups[bone].add([v.index], w, 'REPLACE')
     for name in ('bone', 'flesh'): mesh.attributes.remove(mesh.attributes[name])
 
     far = low.copy(); far.data = mesh.copy(); far.name = far.data.name = NAME + '-far'; scene.collection.objects.link(far)

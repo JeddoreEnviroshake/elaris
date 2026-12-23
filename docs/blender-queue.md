@@ -25,8 +25,8 @@ without stopping for approval between them.
 | 8 | Slingtail | done |
 | 9 | Tuftle | done |
 | 10 | Quillfinch | done |
-| 11 | Mistmoth | next |
-| 12 | Lost supply cart (`supplyCart.ts`) | queued |
+| 11 | Mistmoth | done |
+| 12 | Lost supply cart (`supplyCart.ts`) | next |
 | 13 | Globe Key (`globeKey.ts`) | queued |
 | 14 | Other grey stand-ins, after checking which are still grey | queued |
 

@@ -20,6 +20,7 @@ export const CREATURE_BODIES: Partial<Record<SpeciesId, CreatureBodySpec>> = {
   slingtail: { path: '/assets/3d/elaris-wildlife/slingtail.glb', glance: .6 },
   tuftle: { path: '/assets/3d/elaris-wildlife/tuftle.glb', glance: .6 },
   quillfinch: { path: '/assets/3d/elaris-wildlife/quillfinch.glb', glance: .6 },
+  mistmoth: { path: '/assets/3d/elaris-wildlife/mistmoth.glb', glance: .4 },
 };
 
 export type CreatureClip = 'idle' | 'walk' | 'run' | 'alert' | 'attack' | 'hit' | 'assist';
