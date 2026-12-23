@@ -23,7 +23,7 @@ def begin(name, bones):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene; scene.render.fps = FPS
     bm = bmesh.new(); bone_layer = bm.verts.layers.int.new('bone')
-    bm.verts.layers.int.new('flesh'); SKIN.clear(); SPLAY.clear()
+    bm.verts.layers.int.new('flesh'); SKIN.clear(); SPLAY.clear(); SWELLS.clear()
 
 SPLAY = {}  # bone -> (pivot, turn): built away from the body, posed as if it were not
 
@@ -236,7 +236,8 @@ def rgb(hex_): return tuple(((hex_ >> s & 255) / 255) ** 2.2 for s in (16, 8, 0)
 
 def surface(name, base, light, dirt, wear, bump, masonry=0., glow=False, scale=1., under=None, scales=0.):
     """`scale` shrinks the grain for small bodies, `under` lightens what faces down,
-    and `scales` cracks the skin into plates."""
+    and `scales` cracks the skin into plates. `glow` True is a flat light; a share
+    such as .3 is lit skin that keeps its markings."""
     m = bpy.data.materials.new(name); m.use_nodes = True
     t = m.node_tree; t.nodes.clear(); N = t.nodes.new; L = t.links.new
     def math_(op, a, b=0., clamp=False):
@@ -261,7 +262,7 @@ def surface(name, base, light, dirt, wear, bump, masonry=0., glow=False, scale=1
     out = N('ShaderNodeOutputMaterial'); out.name = 'out'
     emit = N('ShaderNodeEmission'); emit.name = 'colour'
     lit = N('ShaderNodeBsdfPrincipled'); lit.name = 'lit'
-    mask = N('ShaderNodeEmission'); mask.name = 'glow'; mask.inputs[0].default_value = (1, 1, 1, 1) if glow else (0, 0, 0, 1)
+    mask = N('ShaderNodeEmission'); mask.name = 'glow'; mask.inputs[0].default_value = (float(glow),) * 3 + (1,)
     bevel = N('ShaderNodeBevel'); bevel.samples = 12; bevel.inputs['Radius'].default_value = .028 / scale
     geo = N('ShaderNodeNewGeometry')
     dot = N('ShaderNodeVectorMath'); dot.operation = 'DOT_PRODUCT'
@@ -296,7 +297,7 @@ def surface(name, base, light, dirt, wear, bump, masonry=0., glow=False, scale=1
     ao = N('ShaderNodeAmbientOcclusion'); ao.samples = 24; ao.inputs['Distance'].default_value = .42 / scale
     shade = ramp(ao.outputs['AO'], .15, .92)
     colour = mix(shade, mix(.72, colour, rgb(0x17151a)), colour)
-    if glow: colour = rgb(base)
+    if glow is True: colour = rgb(base)
     if isinstance(colour, tuple): emit.inputs[0].default_value = colour
     else: L(colour, emit.inputs[0])
     b = N('ShaderNodeBump'); b.inputs['Strength'].default_value = bump; b.inputs['Distance'].default_value = .02 / scale
@@ -402,10 +403,13 @@ def clip(name, frames, pose):
             if parent in SPLAY: q = SPLAY[parent][1] @ q
             if b.name in SPLAY: q = q @ SPLAY[b.name][1].inverted()
             b.rotation_quaternion = Quaternion((q.w, q.x, -q.z, q.y)); b.keyframe_insert('rotation_quaternion', frame=f)
+            if b.name in SWELLS: b.scale = (p.get(b.name + '~', (1,))[0],) * 3; b.keyframe_insert('scale', frame=f)
         root = rig.pose.bones[names[0]]; root.location = B(*p.get('move', (0, 0, 0)))
         bpy.context.view_layer.update()
         if SOLES: root.location.z -= min((rig.pose.bones[b].matrix @ rig.data.bones[b].matrix_local.inverted() @ co).z for b, cos in SOLES.items() for co in cos) - p.get('hop', (0,))[0]
         root.keyframe_insert('location', frame=f)
+
+SWELLS = set()  # bones whose size clips change, through a 'bone~': (size,) key
 
 def ease(t): t = max(0, min(1, t)); return t * t * (3 - 2 * t)
 def keys(t, *track):
@@ -433,7 +437,7 @@ def lowest(name, frame, bone):
 def export():
     out = os.path.join(ROOT, 'public', 'assets', '3d', 'elaris-constructs', NAME + '.glb')
     rig.animation_data.action = None
-    for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0)
+    for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0); b.scale = (1, 1, 1)
 
     if WORK: bpy.ops.wm.save_as_mainfile(filepath=os.path.join(WORK, NAME + '.blend'))
     os.makedirs(os.path.dirname(out), exist_ok=True)

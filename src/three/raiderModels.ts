@@ -22,6 +22,7 @@ export const RAIDER_MODELS: Partial<Record<RaiderKindId, RaiderModelSpec>> = {
   stalker: { path: '/assets/3d/elaris-constructs/stalker.glb', glow: 0x3a98ff },
   poacher: { path: '/assets/3d/elaris-constructs/poacher.glb', glow: 0xff8412 },
   breaker: { path: '/assets/3d/elaris-constructs/breaker.glb', glow: 0xff5a1c },
+  spitter: { path: '/assets/3d/elaris-constructs/spitter.glb', glow: 0x1fdc8c },
 };
 
 type ClipName = 'idle' | 'walk' | 'windup' | 'open' | 'stagger' | 'attack';
@@ -124,11 +125,12 @@ export function createRaiderModel(kindId: RaiderKindId, source: Template | undef
   const channels: Channel[] = [];
   for (const bone of near.skeleton.bones) {
     joints[bone.name] = bone;
-    for (const [property, target] of [['quaternion', bone.quaternion], ['position', bone.position]] as const) {
+    for (const [property, target] of [['quaternion', bone.quaternion], ['position', bone.position], ['scale', bone.scale]] as const) {
       const samplers: Partial<Record<ClipName, THREE.Interpolant>> = {};
       for (const [name, clip] of Object.entries(source.clips) as [ClipName, Clip][]) {
         const track = clip.tracks.get(`${bone.name}.${property}`);
-        if (track) samplers[name] = (track as unknown as { createInterpolant(): THREE.Interpolant }).createInterpolant();
+        // Only a swelling throat changes size; the exporter still writes a scale for every bone.
+        if (track && !(property === 'scale' && track.values.every((value) => Math.abs(value - 1) < 1e-3))) samplers[name] = (track as unknown as { createInterpolant(): THREE.Interpolant }).createInterpolant();
       }
       if (Object.keys(samplers).length) channels.push({ target, rest: target.toArray(), from: target.toArray(), samplers });
     }

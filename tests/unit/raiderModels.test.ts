@@ -3,12 +3,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { RAIDER_BODY } from '../../src/content/raiders';
+import { HOLLOW_SHARD_HEIGHT } from '../../src/simulation/hollowShards';
 import type { RaiderKindId } from '../../src/simulation/state';
 import { createRaiderRig } from '../../src/three/raiderRigs';
 import { RAIDER_MODELS, createRaiderModel, raiderTemplate, type RaiderModelRig } from '../../src/three/raiderModels';
 
 /** Triangles of the rig each model replaced, its distant copy's limit, and what strikes and stands. */
-const LIMITS: Partial<Record<RaiderKindId, { near: number; far: number; bytes: number; feet: string[]; weapon: string; reach: number }>> = {
+const LIMITS: Partial<Record<RaiderKindId, { near: number; far: number; bytes: number; feet: string[]; weapon: string; reach: number; spits?: boolean }>> = {
   sentinel: { near: 1252, far: 560, bytes: 500_000, feet: ['shinL', 'shinR'], weapon: 'foreL', reach: .12 },
   watcher: { near: 1592, far: 640, bytes: 320_000, feet: [], weapon: 'bladeL', reach: .12 },
   // The sculpted Scavenger drew 7,433.
@@ -21,6 +22,8 @@ const LIMITS: Partial<Record<RaiderKindId, { near: number; far: number; bytes: n
   poacher: { near: 3200, far: 840, bytes: 560_000, feet: ['footL', 'footR'], weapon: 'handL', reach: .3 },
   // The sculpted Breaker drew 9,213.
   breaker: { near: 3400, far: 840, bytes: 580_000, feet: ['footL', 'footR'], weapon: 'fist', reach: .15 },
+  // The sculpted Spitter drew 5,545. It never strikes: the shard leaves its mouth.
+  spitter: { near: 2700, far: 840, bytes: 480_000, feet: ['handL', 'handR', 'footL', 'footR'], weapon: 'jaw', reach: 0, spits: true },
 };
 
 const kinds = Object.keys(RAIDER_MODELS) as RaiderKindId[];
@@ -98,12 +101,24 @@ describe.each(kinds)('the Blender %s', (kindId) => {
     const raised = lowest(rig, limits.weapon);
     rig.animate(9_900, 'windup', false, 1);
     const struck = lowest(rig, limits.weapon);
-    expect(struck).toBeLessThan(limits.reach);
-    expect(struck).toBeGreaterThan(-.05);
-    expect(raised - struck).toBeGreaterThan(RAIDER_BODY[kindId].top * .3);
+    if (limits.spits) {
+      rig.root.updateMatrixWorld(true);
+      const mouth = rig.joints.mouth!.getWorldPosition(new THREE.Vector3());
+      expect(mouth.y).toBeCloseTo(HOLLOW_SHARD_HEIGHT, 1);
+      expect(mouth.z).toBeGreaterThan(.5);
+      // The throat fills, then empties with the shot.
+      expect(rig.joints.throat!.scale.x).toBeLessThan(1);
+      rig.animate(10_500, 'windup', false, .85); rig.animate(11_000, 'windup', false, .85);
+      expect(rig.joints.throat!.scale.x).toBeGreaterThan(1.5);
+      rig.animate(11_500, 'windup', false, 1);
+    } else {
+      expect(struck).toBeLessThan(limits.reach);
+      expect(struck).toBeGreaterThan(-.05);
+      expect(raised - struck).toBeGreaterThan(RAIDER_BODY[kindId].top * .3);
+    }
     // The counter window opens from the pose the hit ended in.
     const before = pose(rig);
-    rig.animate(9_916, 'open', false);
+    rig.animate(limits.spits ? 11_516 : 9_916, 'open', false);
     expect(apart(before, pose(rig))).toBeLessThan(.05);
   });
 

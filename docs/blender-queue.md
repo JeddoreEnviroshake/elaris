@@ -16,8 +16,8 @@ without stopping for approval between them.
 | # | Model | State |
 |---|---|---|
 | 1 | Breaker (also the Lieutenant and the Southwatch Breaker) | done |
-| 2 | Spitter | next |
-| 3 | Snarlfox | queued |
+| 2 | Spitter | done |
+| 3 | Snarlfox | next |
 | 4 | Bulwark Boar | queued |
 | 5 | Glade Stag | queued |
 | 6 | Craghopper | queued |

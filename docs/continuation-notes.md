@@ -5,6 +5,7 @@
 The user asked for a long list of models built one at a time without approving each. The list, its rules and each model's state are in `docs/blender-queue.md`. Nothing from it is deployed or pushed until the user has looked.
 
 - **Breaker** (also the Lieutenant and Southwatch Breaker): `breaker.py`. 2 draws with shadow (was 19), 2,988 triangles (was 9,213), 791 at a distance. Render p50 none/old/new, eight in view at 4x slowdown: phone 14.6/18.0/15.7 ms, phone performance 10.3/12.6/12.1, desktop 18.5/22.6/20.5. An ordinary Breaker now shows its contact hit through `raiderContactSwing`; the Southwatch one keeps its charge, played as the walk at 2.2x. It crouches into the slam because leaning put its head through the player's camera.
+- **Spitter:** `spitter.py`. 2 draws with shadow (was 19), 2,572 triangles (was 5,545), 791 at a distance. Its throat swells before it spits: clips can now scale a bone (`SWELLS` in the kit). Its `mouth` bone sits where the shard leaves. Render p50 none/old/new: phone 16.9/20.6/19.0 ms, phone performance 13.3/18.1/16.3, desktop 21.3/26.5/23.2 and 22.8/24.1/23.8 (the PC was noisier that hour). Shards only move on raid nights.
 
 ## Blender Poacher — December 22, 2026 (deployed December 23, `index-lFMsQNfD.js`)
 
