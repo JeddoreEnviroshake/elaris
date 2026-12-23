@@ -28,7 +28,11 @@ without stopping for approval between them.
 | 11 | Mistmoth | done |
 | 12 | Lost supply cart (`supplyCart.ts`) | done |
 | 13 | Globe Key (`globeKey.ts`) | done |
-| 14 | Other grey stand-ins, after checking which are still grey | next |
+| 14 | Other grey stand-ins: only the wood and stone building pillars were still grey | done, shaped in code to share the wall material |
 
 Not in this queue: first-person hands, terrain, sky, giant props, and anything
 ChatGPT has already restyled.
+
+**Checked and left alone.** The Fire Temple cues (`templePlaceholders/fireCues.ts`)
+call themselves stand-ins, but they are gauges the player reads: unlit, bright and
+exact. Baked models would make them harder to read.

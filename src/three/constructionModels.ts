@@ -138,11 +138,25 @@ export function createConstructionModel(id:BuildingDefinitionId,active=false,spa
       const h=(i+1)*STAIR_STEP_HEIGHT/1000;box([x,h/2,-STAIR_LENGTH_TILES/2+(i+.5)*depth],[.06,h,depth],C.dark);
     }
   } else if(isPillar(id)) {
-    // Grey-box stand-in (look owned by the art pass): base, shaft and cap,
-    // reaching the ceiling plane it holds up (DOOR_HEIGHT = two wall blocks).
-    box([0,.06,0],[.56,.12,.56],tier.dark);
-    box([0,DOOR_HEIGHT/2,0],[.40,DOOR_HEIGHT-.24,.40],tier.base);
-    box([0,DOOR_HEIGHT-.06,0],[.56,.12,.56],tier.light);
+    // Reaches the ceiling plane it holds up (DOOR_HEIGHT = two wall blocks).
+    const H=DOOR_HEIGHT;
+    if(definition.material==='stone') {
+      box([0,.07,0],[.56,.14,.56],tier.dark);box([0,.18,0],[.48,.08,.48],tier.light);
+      const top=H-.24,rows=5,h=(top-.22)/rows;
+      for(let i=0;i<rows;i++)box([0,.22+h*(i+.5),0],[.40-(i%2)*.018,h-.014,.40-(i%2)*.018],i%2?tier.light:tier.base,[0,(i%2?.03:-.02),0]);
+      box([0,(top+.22)/2,0],[.35,top-.22,.35],tier.dark);
+      box([0,H-.19,0],[.47,.10,.47],tier.base);box([0,H-.07,0],[.56,.14,.56],tier.light);
+    } else {
+      // A squared post on a heavy foot, strapped with iron and braced at the head.
+      box([0,.07,0],[.50,.14,.50],tier.dark);
+      box([0,H/2,0],[.29,H-.2,.29],tier.base);
+      for(const s of [-1,1]) {
+        box([s*.146,H/2,0],[.024,H-.46,.17],tier.light);box([0,H/2,s*.146],[.17,H-.46,.024],tier.light);
+        box([s*.190,H-.235,0],[.06,.29,.09],tier.dark,[0,0,-s*.5]);box([0,H-.235,s*.190],[.09,.29,.06],tier.dark,[s*.5,0,0]);
+      }
+      for(const y of [.32,H-.60])box([0,y,0],[.335,.065,.335],C.iron);
+      box([0,H-.06,0],[.56,.12,.56],tier.dark);
+    }
   } else if(id==='water') {
     const mesh=new THREE.Mesh(new THREE.PlaneGeometry(.995,.995),new THREE.MeshStandardMaterial({color:0x668f80,
       roughness:.32,metalness:.12,transparent:true,opacity:.92}));mesh.rotation.x=-Math.PI/2;mesh.position.y=.035;root.add(mesh);

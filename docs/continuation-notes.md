@@ -22,6 +22,8 @@ The user asked for a long list of models built one at a time without approving e
 - **Mistmoth:** `mistmoth.py`. 2 draws with shadow (was 9), 2,174 triangles (was 6,662), 832 at a distance. Render p50 none/old/new, middle of three runs: phone 11.5/14.9/14.2 ms, phone performance 9.0/10.7/10.7 (a tie; its slowest frames there are about 1 ms longer than the old moth's), desktop 14.9/18.3/16.8. The wing patterns are painted, and each forewing flexes as one sheet (`supple()` in the kit).
 - **Lost supply cart:** `supply-cart.py`, on the new `prop_kit.py` (still props: named parts, one material) and `src/three/propModels.ts`. The cargo part goes once it is emptied. 4 draws with shadow (was 16), 3,382 triangles (the grey one had about 170). Six of them, render p50 none/old/new: phone 11.0/12.2/11.4 ms, desktop 2.6/2.9/2.6. A missing file falls back to the grey cart. The two `opening-supply-run` browser tests pass.
 - **Globe Key:** `globe-key.py`, five parts raised a stage at a time by `createGlobeKey`, on the same contract. 8 draws with shadow when finished (was 10), 5,638 triangles for all parts. Six of them, render p50 none/old/new: phone 10.7/12.2/11.4 ms, desktop 2.7/2.8/2.8. Seen standing frozen in the ruined town.
+- **Building pillars:** the last true grey boxes, shaped in `constructionModels.ts` with the craft kit the walls use, not in Blender, so they share the walls' material and wear. One draw as before, 156 triangles in wood and 120 in stone (was 36).
+- **Left alone:** the Fire Temple cues (`fireCues.ts`) are gauges to read, not scenery.
 
 ## Blender Poacher — December 22, 2026 (deployed December 23, `index-lFMsQNfD.js`)
 
