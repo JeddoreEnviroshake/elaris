@@ -13,6 +13,7 @@ import { registerRaiderDetail } from './hollowArt';
 interface CreatureBodySpec { readonly path: string; readonly glance: number; readonly glow?: number }
 export const CREATURE_BODIES: Partial<Record<SpeciesId, CreatureBodySpec>> = {
   snarlfox: { path: '/assets/3d/elaris-wildlife/snarlfox.glb', glance: 1 },
+  'bulwark-boar': { path: '/assets/3d/elaris-wildlife/bulwark-boar.glb', glance: .55 },
 };
 
 export type CreatureClip = 'idle' | 'walk' | 'run' | 'alert' | 'attack' | 'hit' | 'assist';

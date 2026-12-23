@@ -5,7 +5,7 @@ const KIND = process.env.KIND ?? 'snarlfox';
 
 test(`the Blender ${KIND} draws once and never costs more than the old one`, async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop');
-  await page.setViewportSize({ width: 1800, height: 900 });
+  await page.setViewportSize({ width: 2400, height: 900 });
   await page.route('**/creature-review', route => route.fulfill({ contentType: 'text/html', body: '<body style="margin:0"></body>' }));
   const problems: string[] = [];
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });

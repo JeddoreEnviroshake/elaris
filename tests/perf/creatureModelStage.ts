@@ -2,13 +2,19 @@ import * as THREE from 'three';
 import type { SpeciesId } from '../../src/simulation/state';
 import { createCreatureBody, loadCreatureBodies } from '../../src/three/creatureBodies';
 import { createSculptedCreature } from '../../src/three/creatureModels';
-import type { CreatureMotion } from '../../src/three/characterRigs';
+import { createSaddle, type CreatureMotion } from '../../src/three/characterRigs';
+import { dressDungeonBoss } from '../../src/three/dungeonArt';
+import type { DungeonBoss } from '../../src/content/dungeons';
 
 /** Poses side by side: the sculpted creature on top, the Blender one below, then its distant copy. */
 export async function renderCreatureModel(species: SpeciesId) {
   const poses: [string, CreatureMotion, number, number][] = [ // label, motion, phase or progress, facing
     ['front', 'idle', 0, Math.PI + .5], ['back', 'idle', 0, .7], ['walk', 'walk', .25, Math.PI + 1.35], ['run', 'run', .3, Math.PI + 1.35], ['attack', 'attack', .36, Math.PI + 1.1], ['hit', 'hit', .2, Math.PI + .7],
   ];
+  // What the game puts on its back.
+  const bosses: Partial<Record<SpeciesId, DungeonBoss['attack']>> = { 'bulwark-boar': 'slam', masonmole: 'cross', 'glade-stag': 'frost' }, boss = bosses[species];
+  if (species === 'bulwark-boar' || species === 'glade-stag') poses.push(['saddle', 'idle', 0, Math.PI + .9]);
+  if (boss) poses.push(['boss', 'idle', 0, Math.PI + .9]);
   const cell = 300, renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(cell * poses.length, cell * 3);
   renderer.toneMapping = THREE.AgXToneMapping; renderer.shadowMap.enabled = true;
@@ -24,6 +30,8 @@ export async function renderCreatureModel(species: SpeciesId) {
     const rig = (row ? createCreatureBody(species) : null) ?? createSculptedCreature(species);
     rig.animate(0, 'idle', false); rig.animate(1000, motion, false, { phase: at, progress: at });
     if (row === 2) for (const [name, shown] of [[species, false], [`${species}-far`, true]] as const) { const mesh = rig.root.getObjectByName(name); if (mesh) mesh.visible = shown; }
+    if (label === 'saddle') { const saddle = createSaddle(species); rig.root.add(saddle); rig.root.updateMatrixWorld(true); rig.joints.body?.attach(saddle); }
+    if (label === 'boss') dressDungeonBoss(rig.root, { attack: boss } as DungeonBoss);
     rig.root.rotation.y = facing; scene.add(rig.root);
     size ||= new THREE.Box3().setFromObject(rig.root, true).getSize(new THREE.Vector3()).length() * .62;
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x5c6450 }));

@@ -8,9 +8,11 @@ import { creatureStride } from '../../src/three/creatureAnimation';
 import { CREATURE_BODIES, createCreatureBody, creatureTemplate, type CreatureBodyRig } from '../../src/three/creatureBodies';
 import { createSculptedCreature } from '../../src/three/creatureModels';
 
+const PAWS = ['handL', 'handR', 'footL', 'footR'];
 /** Limits for each model. `feet` follow the ground; `ridden` species keep a back under the saddle. */
 const LIMITS: Partial<Record<SpeciesId, { near: number; far: number; bytes: number; feet: string[]; ridden?: boolean }>> = {
-  snarlfox: { near: 3100, far: 840, bytes: 580_000, feet: ['handL', 'handR', 'footL', 'footR'], ridden: true },
+  snarlfox: { near: 3100, far: 840, bytes: 580_000, feet: PAWS },
+  'bulwark-boar': { near: 3600, far: 880, bytes: 640_000, feet: PAWS, ridden: true },
 };
 
 const species = Object.keys(CREATURE_BODIES) as SpeciesId[];

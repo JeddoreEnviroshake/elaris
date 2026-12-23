@@ -18,8 +18,8 @@ without stopping for approval between them.
 | 1 | Breaker (also the Lieutenant and the Southwatch Breaker) | done |
 | 2 | Spitter | done |
 | 3 | Snarlfox | done |
-| 4 | Bulwark Boar | next |
-| 5 | Glade Stag | queued |
+| 4 | Bulwark Boar | done |
+| 5 | Glade Stag | next |
 | 6 | Craghopper | queued |
 | 7 | Masonmole | queued |
 | 8 | Slingtail | queued |

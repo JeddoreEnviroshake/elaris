@@ -10,6 +10,7 @@ The user asked for a long list of models built one at a time without approving e
 - **Creature code:** `src/three/creatureBodies.ts` plays the clips behind the same `CreatureRig`; `bakedModel.ts` holds what it shares with the raiders. The sculpts stay as the fallback, and `?creatureModels=0` shows them in development. Walk and run follow distance travelled, and the paws are tested to stay planted. The world is built before the models arrive, so `adoptCreatureBodies` swaps them in behind the loading cover. A rider's height is read from the `body` bone, so it must rest at y = .5.
 - **Creature checks:** `creature-model-art` (review picture), `creature-model-cost`, `creature-life` (wild, attacking, following or ridden in the real game).
 - **Old browser failures, the same on commit f8c7b97:** `creatures.spec.ts:50` and `:64`, `creatureWander.spec.ts:218`, `world-style.spec.ts:120`. Not investigated.
+- **Bulwark Boar** (also the Ironback): `bulwark-boar.py`. 2 draws with shadow (was 15), 3,438 triangles (was 5,290), 806 at a distance. Render p50 none/old/new: phone 10.5/13.8/12.8 ms, phone performance 8.3/10.8/10.0, desktop 12.5/17.0/15.2. Checked ridden and in the Ironback's armour; back height is unchanged. `creature_kit.py` now holds the fur, eyes and four-legged motion the creatures share.
 
 ## Blender Poacher — December 22, 2026 (deployed December 23, `index-lFMsQNfD.js`)
 
