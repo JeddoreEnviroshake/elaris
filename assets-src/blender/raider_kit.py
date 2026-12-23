@@ -142,6 +142,34 @@ def _tube(part, points, radii, sides, steps=1):
     for row in (rows[0], rows[-1]):
         if len(row) > 1: part.faces.new(row)
 
+def blade(bone, material, sections):
+    """A pointed blade: (centre, across, width, thickness) per section, then a tip."""
+    part = bmesh.new(); rows = []
+    for at, across, w, t in sections[:-1]:
+        at, across = Vector(at), Vector(across).normalized()
+        rows.append([part.verts.new(at + o) for o in (across * w, Vector((t, 0, 0)), -across * w * .55, Vector((-t, 0, 0)))])
+    tip = part.verts.new(Vector(sections[-1]))
+    for u, v in zip(rows, rows[1:]):
+        for i in range(4): part.faces.new((u[i], u[(i + 1) % 4], v[(i + 1) % 4], v[i]))
+    for i in range(4): part.faces.new((rows[-1][i], rows[-1][(i + 1) % 4], tip))
+    part.faces.new(rows[0])
+    commit(part, bone, material)
+
+def sheet(bone, material, rows, thick=.008):
+    """Cloth through `rows` of points, given a thin second side so it shows from both."""
+    part = bmesh.new(); n = len(rows[0]); grid = [[Vector(p) for p in row] for row in rows]
+    def normal(r, c):
+        u = grid[r][min(c + 1, n - 1)] - grid[r][max(c - 1, 0)]; v = grid[min(r + 1, len(grid) - 1)][c] - grid[max(r - 1, 0)][c]
+        return u.cross(v).normalized() * thick
+    front = [[part.verts.new(p) for p in row] for row in grid]
+    back = [[part.verts.new(p + normal(r, c)) for c, p in enumerate(row)] for r, row in enumerate(grid)]
+    for r in range(len(grid) - 1):
+        for c in range(n - 1):
+            part.faces.new((front[r][c], front[r][c + 1], front[r + 1][c + 1], front[r + 1][c])); part.faces.new((back[r][c], back[r + 1][c], back[r + 1][c + 1], back[r][c + 1]))
+    rim = [(0, c) for c in range(n)] + [(r, n - 1) for r in range(1, len(grid))] + [(len(grid) - 1, c) for c in range(n - 2, -1, -1)] + [(r, 0) for r in range(len(grid) - 2, 0, -1)]
+    for (r, c), (p, q) in zip(rim, rim[1:] + rim[:1]): part.faces.new((front[r][c], back[r][c], back[p][q], front[p][q]))
+    commit(part, bone, material, True)
+
 def ball(bone, material, at, radii, turn=(0, 0, 0), sides=8, rows=5, cap=1.):
     """An ellipsoid; `cap` below 1 keeps only that share from the top, as a domed plate."""
     part = bmesh.new(); m = Euler(turn).to_matrix(); at = Vector(at)

@@ -17,6 +17,8 @@ const LIMITS: Partial<Record<RaiderKindId, { near: number; far: number; bytes: n
   drifter: { near: 3400, far: 840, bytes: 560_000, feet: ['footL', 'footR'], weapon: 'handL', reach: .12 },
   // The sculpted Stalker drew 7,429.
   stalker: { near: 3400, far: 840, bytes: 560_000, feet: ['footL', 'footR'], weapon: 'handL', reach: .1 },
+  // The sculpted Poacher drew 7,429.
+  poacher: { near: 3200, far: 840, bytes: 560_000, feet: ['footL', 'footR'], weapon: 'handL', reach: .3 },
 };
 
 const kinds = Object.keys(RAIDER_MODELS) as RaiderKindId[];

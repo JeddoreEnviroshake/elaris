@@ -20,6 +20,7 @@ export const RAIDER_MODELS: Partial<Record<RaiderKindId, RaiderModelSpec>> = {
   scavenger: { path: '/assets/3d/elaris-constructs/scavenger.glb', glow: 0xff3a1c },
   drifter: { path: '/assets/3d/elaris-constructs/drifter.glb', glow: 0xff3a1c },
   stalker: { path: '/assets/3d/elaris-constructs/stalker.glb', glow: 0x3a98ff },
+  poacher: { path: '/assets/3d/elaris-constructs/poacher.glb', glow: 0xff8412 },
 };
 
 type ClipName = 'idle' | 'walk' | 'windup' | 'open' | 'stagger' | 'attack';

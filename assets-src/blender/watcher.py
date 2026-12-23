@@ -52,19 +52,6 @@ def lid(bone, front, back, radius, thick, cols=8, rows=5):
         if sum((f.calc_center_median() - at).dot(f.normal) for f in part.faces) < 0: bmesh.ops.reverse_faces(part, faces=part.faces)
         commit(part, bone, material, material == STONE, recalc=False)
 
-def blade(bone, material, sections):
-    """A pointed blade: (centre, across, width, thickness) per section, then a tip."""
-    part = bmesh.new(); rows = []
-    for at, across, w, t in sections[:-1]:
-        at, across = Vector(at), Vector(across).normalized()
-        rows.append([part.verts.new(at + o) for o in (across * w, Vector((t, 0, 0)), -across * w * .55, Vector((-t, 0, 0)))])
-    tip = part.verts.new(Vector(sections[-1]))
-    for u, v in zip(rows, rows[1:]):
-        for i in range(4): part.faces.new((u[i], u[(i + 1) % 4], v[(i + 1) % 4], v[i]))
-    for i in range(4): part.faces.new((rows[-1][i], rows[-1][(i + 1) % 4], tip))
-    part.faces.new(rows[0])
-    commit(part, bone, material)
-
 # The eye: a dark ball, a lit lens in a toothed bezel, and two hinged lids.
 globe('body', DARK, C, .285, 12, 6)
 cog('body', (0, 1.28, .225), .165, .225, 9, .055, BRASS)

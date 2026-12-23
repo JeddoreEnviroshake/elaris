@@ -808,6 +808,28 @@ function huntPlayer(
   return { changed: true };
 }
 
+/** How long a contact hit's follow-through shows, and the raise before the next one. */
+const CONTACT_FOLLOW_TICKS = 8;
+const CONTACT_RAISE_TICKS = 24;
+
+/**
+ * A Poacher hits on contact, with no wind-up in the rules, so nothing used to
+ * show the blow. This reads the hit already scheduled: 0 to 1 as the next one
+ * nears, 1 just after it lands, null when no blow is coming. Presentation only.
+ */
+export function raiderContactSwing(state: GameState, raider: RaiderState): number | null {
+  if (raider.kindId !== 'poacher' || raider.targetBuildingId !== null) return null;
+  const left = raider.nextAttackTick - state.tick;
+  if (left <= 0 || raiderStaggered(state, raider)
+    || squaredDistance(raider.x, raider.y, state.player.x, state.player.y) > ATTACK_REACH_SQ || !playerIsHuntable(state)) return null;
+  const { windupTicks, attackCooldownTicks } = gameRaiderDefinition(state, raider.kindId);
+  // Given a real wind-up in Admin, it telegraphs like the others.
+  if ((windupTicks ?? 0) > 0) return null;
+  if (attackCooldownTicks - left < CONTACT_FOLLOW_TICKS) return 1;
+  const raise = Math.max(1, Math.min(CONTACT_RAISE_TICKS, attackCooldownTicks - CONTACT_FOLLOW_TICKS));
+  return left <= raise ? 1 - left / raise : null;
+}
+
 function huntWithShard(state: GameState, raider: RaiderState, definition: RaiderDefinition): RaiderAdvance {
   if (raiderWindingUp(raider)) {
     if (state.tick < raider.impactTick!) return { changed: false };

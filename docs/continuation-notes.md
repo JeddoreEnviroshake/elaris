@@ -1,8 +1,21 @@
 # Elaris development checkpoint
 
+## Blender Poacher — December 22, 2026 (not committed, not deployed)
+
+The user tested the first five on their phone and approved them ("Good"), so the style is settled.
+
+- **Source:** `assets-src/blender/poacher.py` builds `public/assets/3d/elaris-constructs/poacher.glb` (about 535 KB, 384 px maps). It has its own skeleton with a cloak bone. The kit gained `sheet()` for cloth, and `blade()` moved in from the Watcher; the other five rebuild unchanged.
+- **Look:** a hooded hunter in the cloth mask it drops, with a cloak, a quiver of arrows and two hooked knives. No bow, because it never shoots yet (`combat-feel-plan.md` Phase 3 plans that). Its eyes are now amber, not blue.
+- **Its attack is visible now:** the Poacher hits on contact with no wind-up, and used to stand idle while doing it. `raiderContactSwing` in `raids.ts` reads the hit already scheduled and shows the swing arriving on that tick. Damage, timing and reach are unchanged, and the very first touch still comes without warning. Whether it should get a real, dodgeable wind-up is the user's call.
+- **Breaker:** an ordinary Breaker also has no wind-up for hitting the player, so its model will need the same treatment.
+- **Fight check:** `KIND=<kind> npx playwright test -c tests/perf/playwright.perf.config.ts raider-fight --project=desktop` runs a live fight, checks each blow against its swing, and saves `tmp/<kind>/fight.png`.
+- **Cost:** 2 draws with its shadow (was 17), 3,114 triangles (was 7,429), 786 at a distance. Render p50 with none/old/new, eight in view at 4x CPU slowdown: phone viewport 11.6/14.8/14.3 ms, phone performance mode 9.1/11.4/10.3 ms, desktop 15.7/18.8/17.2 ms.
+- **Known failure, not from this work:** `enemyLevels.spec.ts:82` ("chases, and wears its level") fails 3 of 3 runs both here and on commit 3f9548a. The live-fight check shows a Poacher does close in, so suspect the test's setup; not investigated.
+- **Next:** the Breaker, then the Spitter.
+
 ## Deploy: five Blender raiders — December 22, 2026 (deployed as `index-Cobz5YU_.js`, commit 2697d17)
 
-Committed and deployed at the user's request to Firebase Hosting (https://elaris-abb6d.web.app). SHA-256 `95095db36a6b9f9c5e163ac82cfe6aac4d90b57b11170086aff31c96b58c6d35`; the live entry, bundle, sw.js and all five models match the build. Built from a clean checkout of the commit, not the working folder, so the uncommitted tutorial, touch-control and no-joystick changes are **not** live. Typecheck clean, 2,628 unit tests passed (18 skipped); the built game started a new world and loaded all five models without errors. Not pushed to GitHub. Waiting on the user's phone test.
+Committed and deployed at the user's request to Firebase Hosting (https://elaris-abb6d.web.app). SHA-256 `95095db36a6b9f9c5e163ac82cfe6aac4d90b57b11170086aff31c96b58c6d35`; the live entry, bundle, sw.js and all five models match the build. Built from a clean checkout of the commit, not the working folder, so the uncommitted tutorial, touch-control and no-joystick changes are **not** live. Typecheck clean, 2,628 unit tests passed (18 skipped); the built game started a new world and loaded all five models without errors. Not pushed to GitHub. The user's phone test passed.
 
 ## Blender Stalker — December 22, 2026 (deployed as `index-Cobz5YU_.js`, commit 2697d17)
 
@@ -10,7 +23,6 @@ Committed and deployed at the user's request to Firebase Hosting (https://elaris
 - **Look:** a slate hound on raised heels with tall swept horns, a bony tail and long scythe claws. It runs low, coils with its claws wide, and lunges onto one leg. It now has real open and stagger poses; the old rig stood idle for both.
 - **Cost:** 2 draws with its shadow (was 17), 3,270 triangles (was 7,429), 764 at a distance. Render p50 with none/old/new, eight in view at 4x CPU slowdown: phone viewport 11.8/14.8/13.6 ms, phone performance mode 9.6/11.4/10.7 ms, desktop 16.6/19.5/18.6 ms.
 - **Open:** the siege text says "Hunt the crowned Stalker" (`siege.ts`), but the Commander has never been drawn with a crown.
-- **Next:** the user's phone test of all five, then the Poacher (a person-like archer in role, so give it its own body), Breaker and Spitter.
 
 ## Blender Drifter — December 22, 2026 (deployed as `index-Cobz5YU_.js`, commit 2697d17)
 

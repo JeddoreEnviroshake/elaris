@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FIXED_STEP_MS, TILE_SIZE } from '../../src/config/platform';
 import { raiderDefinition } from '../../src/content/raiders';
-import { advanceRoamers, strikeRaiderMelee } from '../../src/simulation/raids';
+import { advanceRoamers, raiderContactSwing, strikeRaiderMelee } from '../../src/simulation/raids';
 import {
   COUNTER_DAMAGE_BPS,
   COUNTER_STAGGER_TICKS,
@@ -228,5 +228,51 @@ describe('telegraphed raider attacks', () => {
     advanceRoamers(state);
     expect(raiderOpen(state, roamer)).toBe(true);
     expect(() => canonicalizeGameState(state)).not.toThrow();
+  });
+});
+
+describe('the Poacher\'s contact swing (presentation only)', () => {
+  it('raises before every scheduled hit and lands on the tick it hurts', () => {
+    const state = inTheWild();
+    state.player.maxHp = state.player.hp = 900;
+    const poacher = addRoamer(state, 'poacher');
+    const hits: { before: number | null; after: number | null }[] = [];
+    let resting = false;
+    for (let i = 0; i < 200; i++) {
+      const hp = state.player.hp, before = raiderContactSwing(state, poacher);
+      advanceRoamers(state);
+      if (state.player.hp < hp) hits.push({ before, after: raiderContactSwing(state, poacher) });
+      else if (before === null) resting = true;
+      state.tick += 1;
+    }
+    expect(hits.length).toBeGreaterThanOrEqual(4);
+    // The first touch comes with no warning; every later one is shown coming.
+    expect(hits[0]!.before).toBeNull();
+    for (const hit of hits) expect(hit.after).toBe(1);
+    expect(resting).toBe(true);
+  });
+
+  it('climbs steadily to the blow, and drops when the player steps out of reach', () => {
+    const state = inTheWild(), poacher = addRoamer(state, 'poacher');
+    poacher.nextAttackTick = state.tick + 24;
+    const shown: number[] = [];
+    for (; state.tick < poacher.nextAttackTick; state.tick++) shown.push(raiderContactSwing(state, poacher)!);
+    expect(shown[0]).toBe(0);
+    expect(shown.at(-1)).toBeGreaterThan(.95);
+    expect(shown.every((value, i) => i === 0 || value > shown[i - 1]!)).toBe(true);
+    state.tick -= 1;
+    state.player.x -= 2 * TILE_SIZE;
+    expect(raiderContactSwing(state, poacher)).toBeNull();
+  });
+
+  it('stays out of the way of raiders with a real wind-up', () => {
+    const state = inTheWild(), drifter = addRoamer(state);
+    drifter.nextAttackTick = state.tick + 10;
+    expect(raiderContactSwing(state, drifter)).toBeNull();
+    const poacher = addRoamer(state, 'poacher', 'roamer-two');
+    poacher.nextAttackTick = state.tick + 10;
+    expect(raiderContactSwing(state, poacher)).not.toBeNull();
+    state.gameBalance.raiders.poacher.windupTicks = 20;
+    expect(raiderContactSwing(state, poacher)).toBeNull();
   });
 });

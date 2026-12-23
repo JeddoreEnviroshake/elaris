@@ -25,7 +25,7 @@ import { isWildernessArea } from '../content/worldGeography';
 import { wildernessBluffs } from '../content/wildernessLandforms';
 import { HIGHLAND_TRIAL_AREA } from '../content/highlandFormations';
 import { RaidEmergenceArt } from './raidEmergenceArt';
-import { RAID_RISE_TICKS } from '../simulation/raids';
+import { RAID_RISE_TICKS, raiderContactSwing } from '../simulation/raids';
 import { createWaystoneMonument, animateWaystoneMonument, addPurifierFooting } from './waystoneArt';
 import { RESTORATION_MESSAGE_BOARDS } from '../content/residentRestoration';
 import { RUINS_SURVIVOR, RUINS_SURVIVOR_BOARD } from '../content/ruinsArrival';
@@ -4353,11 +4353,13 @@ export class Elaris3DRenderer {
       visual.z += dz * chase;
       // A wind-up turns to face the spot it marked, so the player can see
       // exactly where the hit will land and which way to step.
-      const windup = raiderWindupProgress(this.state, raider);
+      const marked = raiderWindupProgress(this.state, raider);
+      const swing = marked === null ? raiderContactSwing(this.state, raider) : null;
+      const windup = marked ?? swing;
       const charging = raiderCharging(this.state, raider);
-      const facing = windup !== null && raider.strikeX !== undefined && raider.strikeY !== undefined
+      const facing = marked !== null && raider.strikeX !== undefined && raider.strikeY !== undefined
         ? worldToThree(raider.strikeX, raider.strikeY)
-        : null;
+        : swing !== null ? worldToThree(this.state.player.x, this.state.player.y) : null;
       if (visual.moving || facing) {
         const desired = facing ? Math.atan2(facing.x - visual.x, facing.z - visual.z) : Math.atan2(dx, dz);
         // Shortest-arc turn, so crossing the ±π seam never spins the rig.
