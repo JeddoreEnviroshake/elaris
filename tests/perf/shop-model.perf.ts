@@ -15,6 +15,7 @@ const STATES = (process.env.STATES ?? 'whole,ruined,rebuilt').split(',');
 /** Player tile, yaw (0 north, 180 south, more turns toward east) and pitch. */
 const VIEWS: Record<string, [number, number, number, number][]> = {
   market: [[79.6, 85.0, 200, 5], [82.2, 88.4, 178, 6], [89.0, 87.6, 140, 4], [79.4, 90.4, 192, 2], [88.2, 98.4, 46, 6], [82.0, 96.3, 8, 4]],
+  tavern: [[74.6, 83.4, 148, 12], [69.0, 82.6, 180, 11], [65.4, 84.0, 212, 12], [71.4, 86.4, 158, 8], [74.6, 97.0, 42, 10], [70.6, 90.6, 62, 5]],
 };
 
 async function place(page: Page, state: string, kind: string): Promise<void> {

@@ -3,8 +3,8 @@
 Asked for on December 23, 2026, after the user saw the new Elaris Market and
 said "Love it. Write up the plan to do all buildings like this, one at a time."
 
-**State:** the Market is built (not committed, not deployed). Nothing else has
-started. Claude makes the look for these buildings; other visuals still go to
+**State:** Step 0, the Market and the Tavern are built and committed, not
+deployed. Next: the Weaponsmith. Claude makes the look for these buildings; other visuals still go to
 ChatGPT.
 
 ## What the player gets
@@ -44,7 +44,7 @@ as a ruin.
 | # | Building | Draws | Triangles | Down | What makes it itself |
 |---|---|---|---|---|---|
 | done | Market | 8 (was 36) | 9,578 | yes | Open shop windows, awnings, hoist, brass scales |
-| 1 | Tavern | 42 | 11,875 | yes | Jettied upper floor, big chimney, dormers, porch with benches and barrels, warm windows |
+| done | Tavern | 8 (was 42 to 48) | 9,556 (was 11,875) | yes | Stone taproom under an overhanging timber floor, lit leaded windows, chimney on the hearth wall, hanging tankard |
 | 2 | Weaponsmith | 43 | 11,000 | yes | Open forge bay, heavy stone hearth and stack, iron roof, tool racks |
 | 3 | Church | 48 | 14,461 | yes | Pale stone, tall windows, bell tower with a shingled spire |
 | 4 | Magic Shop | 46 | 14,895 | yes | Crooked tower, slate and violet tiles, crystal finial, odd round windows |
@@ -78,7 +78,12 @@ half new. The older shop sets the region's style and the two halls follow it.
 - **District halls:** half-built, then whole. They were never ruins, so they need no ruin model.
 - **Older regional shops:** six of them can be seen standing or as a ruin, because they close when their Elaris shop is open. The Farm and the Sylvaren Arcanum always stand and need no ruin.
 
-## Step 0: get the kit ready
+## Step 0: get the kit ready (done)
+
+The sheet gained leaded glass, wood shingle, thatch, slate, sheet iron and cut
+stone. Lamp and window glass glow by themselves without lights. Packing saved 27%
+of the Market's file, less than the half hoped for. Loading by area is in place
+but unproven until the first regional building uses it.
 
 Do this once, before the Tavern.
 

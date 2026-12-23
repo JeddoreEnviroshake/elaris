@@ -52,7 +52,11 @@ blender --background --factory-startup --python assets-src/blender/town-review.p
 4. Outdoor things stand at `SOIL` (-.08), not 0. Footings go below it.
 5. Add one line to `SHOP_MODELS` in `src/three/shopModels.ts` and its limits to
    `tests/unit/shopModels.test.ts`.
+   Key it by `shopModelId()`: the civic id, or `type@area` for an older regional shop.
 6. Compare: `SHOP=<id> MODE=look|cost npx playwright test -c tests/perf/playwright.perf.config.ts shop-model --project=desktop`
    (add its viewpoints to `VIEWS` first).
+
+`market.py` is timber on a stone foot; `tavern.py` is full stone with an upper storey.
+Drop pieces that `grounded()` rejects: they landed on a keep-clear box, not on rubble.
 
 Shade in the game is cold and dark. Paint wood lighter than looks right in Blender.

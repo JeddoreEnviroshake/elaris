@@ -17,9 +17,7 @@ DOOR, HALF, TALL = .5, .75, 2.2    # doorway centre, half width, height
 IN, OUT = .17, .0                  # wall faces, in and out from the shell line
 PLINTH, RAIL = .74, .92            # top of the stone, top of the rail the windows stand on
 PEAK, EAVE_X, EAVE_Z = 2.22, .46, .44
-SOIL, FOOT = -.08, -.14            # the street lies below the room's floor; footings go under it
 GLAZE, GREEN, CREAM, RED = tint(0x4f9276), tint(0x58a688), tint(0xfff3d8), tint(0xc4604a)
-LIME, PALE, DARK, HONEY = tint(0xfff0da), tint(0xe2c79c), tint(0x8c6b4e), tint(0xd9b27e)
 # Openings per wall: (centre along it, width, foot, head). The front has two shop windows.
 FRONT = [(-2.42, 2.05, RAIL, 2.36), (DOOR, HALF * 2, 0, TALL), (2.80, 1.55, RAIL, 2.36)]
 BACK = [(-2.55, 1.0, RAIL + .04, 2.24), (0, 1.0, RAIL + .04, 2.24), (2.55, 1.0, RAIL + .04, 2.24)]
@@ -30,6 +28,10 @@ WALLS = [  # place, turn, length, openings: each is built facing +z about its ow
 def roof_y(x):
     """The roof's line: steep at the ridge, easing out over the eaves."""
     t = min(1.2, abs(x) / (X + EAVE_X)); return H + PEAK * (1 - t) + .30 * t * t - .30 * t + .02
+
+kit_tiles, kit_ridge = tiles, ridge
+def tiles(*a, **k): kit_tiles(*a, **{'colour': GLAZE, 'y': roof_y, **k})
+def ridge(b, z0, z1, count, y, r=.13): kit_ridge(b, z0, z1, count, y, r, GLAZE)
 
 # --- Whole -------------------------------------------------------------------
 def wall(b, length, openings, plain=False, soot=1.):
@@ -83,12 +85,6 @@ def corners(b):
             b.beam((sx * (X - .06), PLINTH - .05, sz * (Z - .06)), (sx * (X - .06), H, sz * (Z - .06)), .27, .27, up=(0, 0, 1), chamfer=.03, ends=False)
             for i, (h, k) in enumerate(((.39, .42), (.24, .36), (.25, .40))): b.stone((sx * (X - .07), .055 if i == 0 else .125 + i * .247, sz * (Z - .07)), (k, h, .78 - k), course=i, rough=.008)
 
-def shutter(b, x, foot, head, w, s, swing):
-    """A painted board leaf hung open on the wall."""
-    with b.frame((x, 0, .085), (0, s * -swing, 0)):
-        b.box((s * w / 2, (foot + head) / 2, .01), (w, head - foot, .035), 'plank', GREEN, skip=()); 
-        for y in (foot + .20, head - .20): b.box((s * w / 2, y, .040), (w * .94, .075, .025), 'iron', skip=('-z',))
-
 def gable(b, z, s, front):
     """The fan of timbers under the roof's end, with boards between them."""
     n = 6; xs = [-X + W * i / (n * 2) for i in range(n * 2 + 1)]
@@ -115,23 +111,6 @@ def gable(b, z, s, front):
         b.turned((0, H + 1.60, .74), [(.0, -.03), (.085, -.03), (.06, 0), (.085, .03), (0, .03)], 'iron', 8, turn=(0, 0, math.pi / 2))
         b.beam((0, H + .93, .83), (0, H + 1.60, .83), .022, .022, 'cloth', HONEY, chamfer=0, ends=False)
         b.turned((0, H + .45, .83), [(.0, 0), (.13, .02), (.185, .16), (.16, .33), (.05, .43), (.085, .50)], 'cloth', 8, tint(0xc9a468), caps=False)
-
-def tiles(b, x0, x1, z0, z1, s, courses, bays, loose=.012, colour=GLAZE, y=roof_y, gone=()):
-    """Overlapping courses from eave to ridge on the slope toward `s`."""
-    for r in range(courses):
-        a, c = x1 + (x0 - x1) * r / courses, x1 + (x0 - x1) * (r + 1.32) / courses; c = max(c, 0.0)
-        cuts = [z0 + (z1 - z0) * (i + (.5 if r % 2 and 0 < i < bays else 0)) / bays for i in range(bays + 1)]; shift = b.rng.uniform(0, 4)
-        for i, (p, q) in enumerate(zip(cuts, cuts[1:])):
-            if (r, i) in gone: continue
-            lift = .052 + b.j(loose); k = 1 + b.j(.10); paint = tuple(min(1, v * k) for v in colour); low, high = y(a) + lift, y(c) + .006
-            pts = [(s * a, low, p), (s * a, low, q), (s * c, high, q), (s * c, high, p)]
-            b.face(pts, [b.uv('tile', shift + p, 0), b.uv('tile', shift + q, 0), b.uv('tile', shift + q, 1), b.uv('tile', shift + p, 1)], paint, out=(s * .3, 1, 0))
-            b.face([(s * a, low - .055, p), (s * a, low - .055, q), (s * a, low, q), (s * a, low, p)], [b.uv('tile', shift + v, .10 + h) for v, h in ((p, 0), (q, 0), (q, .1), (p, .1))], tuple(v * .55 for v in paint), out=(s, 0, 0))
-
-def ridge(b, z0, z1, count, y, r=.13, colour=GLAZE):
-    for i in range(count):
-        a, c = z0 + (z1 - z0) * i / count, z0 + (z1 - z0) * (i + 1.12) / count; k = 1 + b.j(.1)
-        with b.frame((0, y + b.j(.008), (a + c) / 2), (math.pi / 2, 0, 0)): b.turned((0, 0, 0), [(r * 1.10, -(c - a) / 2), (r * .94, (c - a) / 2)], 'tile', 5, tuple(min(1, v * k * .92) for v in colour), arc=math.pi * 1.1, start=math.pi * .95, caps=False)
 
 def roof(b):
     ez = Z + EAVE_Z; ex = X + EAVE_X
@@ -185,19 +164,6 @@ def awning(b, x, w, colours, torn=False):
     b.beam((x - w / 2 - .05, top + .02, .11), (x + w / 2 + .05, top + .02, .11), .08, .09, 'oak2')
     for s in (-1, 1): e = x + s * (w / 2 - .02); b.beam((e, 1.62, .07), (e, top - .50, .10 + out - .03), .05, .05, 'iron', chamfer=0, ends=False)
 
-def crate(b, at, size, turn=(0, 0, 0), heap=None, rows=(3, 2), r=.075):
-    """An open box of boards, piled with `heap` (its colours)."""
-    w, h, d = size
-    with b.frame(at, turn):
-        for s in (-1, 1): b.box((0, h / 2, s * d / 2), (w, h, .028), 'plank', PALE, skip=('-y',)); b.box((s * w / 2, h / 2, 0), (.028, h, d), 'plank', PALE, skip=('-y',))
-        b.box((0, .05, 0), (w - .02, .03, d - .02), 'plank', DARK, skip=('-y', '-x', '+x', '-z', '+z'))
-        for sx in (-1, 1):
-            for sz in (-1, 1): b.box((sx * (w / 2 - .02), h / 2 + .01, sz * (d / 2 + .02)), (.05, h + .03, .025), 'oak', HONEY)
-        if not heap: return
-        for i in range(rows[0]):
-            for k in range(rows[1]): b.fruit(((i - (rows[0] - 1) / 2) * (w - .06) / rows[0] + b.j(.012), h - .005 + b.j(.015), (k - (rows[1] - 1) / 2) * (d - .05) / rows[1] + b.j(.012)), r * (1 + b.j(.1)), tuple(v * (1 + b.j(.12)) for v in b.rng.choice(heap)))
-
-APPLE, PEAR, ORANGE, PLUM, CABBAGE, LOAF = [tint(0xc94a34), tint(0xb8382c), tint(0xd9763c)], [tint(0xb9bf4e), tint(0xa3b144)], [tint(0xe8943a), tint(0xdd8230)], [tint(0x6c3f63), tint(0x7f4a68)], [tint(0x7fa050), tint(0x93b263)], [tint(0xc98f4e), tint(0xb67d42)]
 
 def counter(b, x, w, goods):
     """The board let down from the shop window, on trestles, set out with the day's stock."""
@@ -208,22 +174,6 @@ def counter(b, x, w, goods):
     n = len(goods)
     for i, heap in enumerate(goods): crate(b, (x + (i - (n - 1) / 2) * (w - .06) / n, y + .055, z + .04), ((w - .16) / n, .15, .46), (.24, 0, 0), heap, (3, 3), .068)
 
-def barrel(b, at, r=.24, h=.66, turn=(0, 0, 0), heap=None):
-    with b.frame(at, turn):
-        b.turned((0, 0, 0), [(r * .84, 0), (r, h * .5), (r * .84, h)], 'plank', 10, HONEY, caps=heap is None)
-        for y, k in ((.10, .905), (.90, .905), (.36, 1.0), (.64, 1.0)): b.turned((0, h * y - .02, 0), [(r * k + .010, 0), (r * k + .010, .04)], 'iron', 10, caps=False)
-        if heap:
-            b.turned((0, h * .9, 0), [(r * .8, 0), (0, .01)], 'end', 10, caps=False)
-            for i in range(6): a = i * math.tau / 5; k = 0 if i == 5 else r * .52; b.fruit((math.cos(a) * k, h + (.05 if i == 5 else .0), math.sin(a) * k), .085, b.rng.choice(heap))
-
-def sack(b, at, r=.19, h=.40, turn=(0, 0, 0)): b.turned(at, [(r * .7, 0), (r, h * .22), (r * .92, h * .6), (r * .30, h * .86), (r * .42, h * .96), (r * .2, h)], 'cloth', 8, tint(0xd9bf90), turn, caps=False)
-
-def lamp(b, at):
-    x, y, z = at; b.beam((x, y + .30, .02), (x, y + .30, z + .02), .045, .055, 'iron', chamfer=0); b.beam((x, y + .10, .04), (x, y + .27, z - .06), .03, .03, 'iron', chamfer=0, ends=False)
-    b.turned((x, y - .10, z), [(.05, -.03), (.095, 0), (.095, .02)], 'iron', 6); b.turned((x, y - .08, z), [(.070, 0), (.085, .20)], 'lamp', 6, caps=False)
-    for i in range(3): a = i * math.tau / 3; b.beam((x + math.cos(a) * .08, y - .08, z + math.sin(a) * .08), (x + math.cos(a) * .095, y + .13, z + math.sin(a) * .095), .014, .014, 'iron', chamfer=0, ends=False)
-    b.turned((x, y + .12, z), [(.13, 0), (.06, .08), (.02, .10), (.02, .17)], 'iron', 6)
-
 def whole():
     b = Build(11)
     for at, turn, length, openings in WALLS:
@@ -232,13 +182,13 @@ def whole():
     with b.frame((0, 0, Z)):
         awning(b, -2.42, 2.55, (GREEN, CREAM)); awning(b, 2.80, 2.05, (RED, CREAM)); counter(b, -2.42, 2.1, (APPLE, CABBAGE, ORANGE)); counter(b, 2.80, 1.6, (LOAF, PLUM))
         lamp(b, (-.62, 1.72, .30)); lamp(b, (1.62, 1.72, .30))
-        for x, s in ((-3.58, -1), (3.70, 1)): shutter(b, x, RAIL, 2.36, .32, s, .22)
-        for x, s in ((-1.27, 1), (1.90, -1)): shutter(b, x, RAIL, 2.36, .30, s, .10)
+        for x, s in ((-3.58, -1), (3.70, 1)): shutter(b, x, RAIL, 2.36, .32, s, .22, GREEN)
+        for x, s in ((-1.27, 1), (1.90, -1)): shutter(b, x, RAIL, 2.36, .30, s, .10, GREEN)
         barrel(b, (-3.86, SOIL, .30), heap=APPLE); sack(b, (1.62, SOIL, .34)); sack(b, (1.36, SOIL, .62), .15, .30, (0, .4, 0))
     for at, turn, length, openings in WALLS[1:]:
         with b.frame(at, (0, turn, 0)):
             for c, w, foot, head in openings:
-                for s in (-1, 1): shutter(b, c + s * (w / 2 + .04), foot, head, .34, s, .16)
+                for s in (-1, 1): shutter(b, c + s * (w / 2 + .04), foot, head, .34, s, .16, GREEN)
     with b.frame((0, 0, -Z), (0, math.pi, 0)): crate(b, (1.35, SOIL, .32), (.52, .36, .42), (0, .15, 0)); crate(b, (1.28, SOIL + .37, .30), (.42, .28, .36), (0, -.3, 0), CABBAGE, (2, 2), .10); barrel(b, (-1.3, SOIL, .30)); sack(b, (-.95, SOIL, .34))
     return b
 
@@ -276,41 +226,7 @@ def far():
     return b
 
 # --- Ruin --------------------------------------------------------------------
-CHAR, ASH, SOOT, DULL = tint(0x5a4a40), tint(0xa79f90), tint(0x6f6458), tint(0x5b7f6d)
-
-def broken(b, length, openings, height, skin):
-    """A wall after the fall: a rubble core under torn plaster, both cut to ragged heights."""
-    half = length / 2; n = max(6, round(length / .27)); xs = sorted({round(-half + length * i / n, 4) for i in range(n + 1)} | {round(v, 4) for c, w, _, _ in openings for v in (c - w / 2, c + w / 2)}); xs = [x for i, x in enumerate(xs) if i == 0 or x - xs[i - 1] > .03]
-    top = {x: max(.30, height(x) + b.j(.10)) for x in xs}; peel = {x: max(PLINTH, min(top[x] - .10, skin(x) + b.j(.12))) for x in xs}; core, face = -.03, .035
-    def strip(x0, x1, low, h0, h1, z, way, kind, paint=ASH):
-        if max(h0, h1) - low < .03: return
-        rows = max(1, round((max(h0, h1) - low) / .66)); u = 7.3 if kind == 'plaster' else 2.1
-        for r in range(rows):
-            y = [low + (max(h, low) - low) * k / rows for h in (h0, h1) for k in (r, r + 1)]; pts = [(x0, y[0], z), (x1, y[2], z), (x1, y[3], z), (x0, y[1], z)]
-            tall = (STRIPS[kind][1] - 5) / PER_TILE; base = low + r * tall * .8
-            b.face(pts, [b.uv(kind, u + p[0], max(0, min(1, (p[1] - low - (max(h0, h1) - low) * r / rows) / tall))) for p in pts], paint, out=(0, 0, way))
-    for a, c in zip(xs, xs[1:]):
-        hole = next((o for o in openings if abs((a + c) / 2 - o[0]) < o[1] / 2), None); ha, hc = top[a], top[c]
-        if hole and hole[2] == 0: continue
-        if hole: ha, hc = min(ha, hole[2] - .02 - b.rng.random() * .12), min(hc, hole[2] - .02 - b.rng.random() * .12)
-        bands = [(0, ha, hc)]
-        for low, h0, h1 in bands:
-            strip(a, c, low, h0, h1, core, 1, 'stone'); strip(a, c, low, h0, h1, -.24, -1, 'stone', tint(0x8d8373))
-            q0, q1 = (min(h - .06, 1.15 + .95 * math.sin(v * 1.35 + length)) for h, v in ((h0, a), (h1, c)))
-            if min(q0, q1) > .15: strip(a, c, low, q0, q1, -.265, -1, 'plaster', tint(0xa8977c))
-            b.face([(a, h0, core), (c, h1, core), (c, h1, -.24), (a, h0, -.24)], [b.uv('stone', a + v[0], v[1]) for v in ((0, .7), (c - a, .7), (c - a, .95), (0, .95))], ASH, out=(0, 1, 0))
-        if not hole or low > 0: strip(a, c, max(low, PLINTH), min(h0 - .05, peel[a]), min(h1 - .05, peel[c]), face, 1, 'plaster', tint(0xc4b59b))
-        if not hole:
-            pa, pc = min(h0 - .05, peel[a]), min(h1 - .05, peel[c])
-            if min(pa, pc) > PLINTH: b.face([(a, pa, face), (c, pc, face), (c, pc, core), (a, pa, core)], [b.uv('plaster', a, .1), b.uv('plaster', c, .1), b.uv('plaster', c, .16), b.uv('plaster', a, .16)], tint(0xb9a27c), out=(0, 1, 0))
-        strip(a, c, FOOT, min(h0, PLINTH) if low == 0 else PLINTH, min(h1, PLINTH) if low == 0 else PLINTH, .085, 1, 'stone'); foot = min(PLINTH, h0 if low == 0 else PLINTH, h1 if low == 0 else PLINTH); b.panel((a, foot, .085), (c - a, 0, 0), (0, 0, -.12), 'stone', ASH, (0, 1, 0), cell=3)
-    for c, w, foot, head in openings:  # what stands at each side of an opening
-        for s in (-1, 1): x = c + s * w / 2; h = min(top.get(round(x, 4), 1), 3); b.panel((x, foot, -.24), (0, 0, .30), (0, max(.05, h - foot), 0), 'stone', ASH, (-s, 0, 0), cell=.9)
-    for s in (-1, 1): h = top[xs[0] if s < 0 else xs[-1]]; b.panel((s * half, 0, -.24), (0, 0, .30), (0, h, 0), 'stone', ASH, (s, 0, 0), cell=.9)
-
-def bump(x, *hills):
-    """Wall heights as hills: (centre, half width, height) over a low ruin."""
-    return max([.62] + [h - max(0, abs(x - c) - w) * 2.6 for c, w, h in hills])
+DULL = tint(0x5b7f6d)
 
 def ruin():
     b = Build(23)
@@ -327,7 +243,7 @@ def ruin():
     apex = (-1.2, roof_y(1.2) - .15)
     for i, z in enumerate((-Z + .05, -Z + .85, -Z + 1.65, -Z + 2.5)):
         k = (1., .92, .70, .45)[i]; foot = Vector((-X - .32, roof_y(X + .32) - .08, z)); tip = foot.lerp(Vector((apex[0], apex[1], z)), k); b.beam(foot, tip, .11, .14, 'oak2', CHAR, chamfer=0)
-    tiles(b, 2.62, X + EAVE_X, -Z - EAVE_Z, -Z + 1.75, -1, 5, 2, .03, DULL, gone={(4, 1), (3, 1)})
+    tiles(b, 2.62, X + EAVE_X, -Z - EAVE_Z, -Z + 1.75, -1, 5, 2, .03, colour=DULL, gone={(4, 1), (3, 1)})
     b.panel((-X - EAVE_X + .02, roof_y(X + EAVE_X) - .03, -Z - EAVE_Z), (0, 0, 2.1), (1.35, roof_y(X + EAVE_X - 1.35) - roof_y(X + EAVE_X), 0), 'plank', SOOT, (0, -1, 0), cell=.9)
     # One awning still hangs by a corner over its broken counter.
     with b.frame((0, 0, Z)):
@@ -348,42 +264,24 @@ def ruin():
     for a, c, k in (((-3.3, 1.5, -1.4), (-2.9, 2.5, 1.5), .19), ((3.0, 1.0, -1.7), (3.45, 2.0, 1.2), .20), ((3.3, 2.4, 1.3), (2.6, 2.6, -1.9), .15), ((-1.6, 1.2, -1.95), (1.4, 1.9, -1.75), .19), ((1.0, 2.6, -1.8), (3.6, 2.9, -1.6), .13), ((-3.4, 3.2, .3), (-3.0, 3.4, 2.0), .13), ((2.0, 1.4, 1.75), (3.6, 1.9, 1.85), .13)):
         drop(lambda: b.beam(a, c, k, k * 1.05, 'oak2', CHAR, chamfer=.02, taper=.93), 'beam')
     for at, turn in (((3.05, 1.7, -.5), (.2, .3, -.5)), ((-2.7, 1.9, 1.0), (.1, -.4, .5)), ((2.2, 2.9, -1.75), (-.5, .2, .1))):  # slabs of roof come down in one piece
-        def slab():
-            with b.frame(at, turn):
-                b.box((0, -.05, 0), (.95, .045, 1.05), 'plank', SOOT)
-                for q in range(3): 
-                    for s in (0, 1):
-                        if q == 2 and s: continue
-                        x = .50 - q * .31; pts = [(x, .055, -.55 + s * .55), (x, .055, s * .55), (x - .42, .02, s * .55), (x - .42, .02, -.55 + s * .55)]; b.face(pts, [b.uv('tile', p[2], 0 if i < 2 else 1) for i, p in enumerate(pts)], DULL, out=(0, 1, 0)); b.face([(x, .055, -.55 + s * .55), (x, .055, s * .55), (x, 0, s * .55), (x, 0, -.55 + s * .55)], [b.uv('tile', 0, .1)] * 4, tint(0x38493f), out=(1, 0, 0))
-        drop(slab, 'slab')
+        drop(lambda: slab(b, at, turn, DULL, tint(0x38493f)), 'slab')
     for i in range(22):
         at = (r.choice((-1, 1)) * r.uniform(2.3, 3.6), r.uniform(1.4, 2.6), b.j(1.9)) if i < 13 else (r.uniform(-3.6, 3.6), 1.2, r.choice((-1, 1)) * (Z + .5))
-        def tile():
-            with b.frame(at, (b.j(1), b.j(3), b.j(1))):
-                k = r.randrange(16) * 64 / PER_TILE; pts = [(-.14, 0, .2), (.14, 0, .2), (.14, 0, -.2), (-.14, 0, -.2)]; uvs = [b.uv('tile', k, .12), b.uv('tile', k + .27, .12), b.uv('tile', k + .27, 1), b.uv('tile', k, 1)]
-                b.face([(x, .018, z) for x, _, z in pts], uvs, DULL, out=(0, 1, 0)); b.face([(x, -.018, z) for x, _, z in pts], uvs, tint(0x4d5a50), out=(0, -1, 0))
-                for p, q in zip(pts, pts[1:] + pts[:1]): b.face([(p[0], -.018, p[2]), (q[0], -.018, q[2]), (q[0], .018, q[2]), (p[0], .018, p[2])], [b.uv('tile', k, .5)] * 4, DULL, out=((p[0] + q[0]), 0, (p[2] + q[2])))
-        drop(tile, 'tile')
+        drop(lambda: lost_tile(b, at, DULL, tint(0x4d5a50)), 'tile')
     drop(lambda: (b.box((-3.15, .95, Z + .55), (1.25, .055, .60), 'plank', SOOT, (.1, .1, .35)), b.beam((-3.6, .5, Z + .4), (-3.55, .95, Z + .5), .07, .07, 'oak2', CHAR, chamfer=0)), 'counter')
     drop(lambda: crate(b, (3.0, .5, Z + .46), (.50, .24, .42), (.5, .5, .9)), 'crate'); drop(lambda: barrel(b, (-3.75, .7, Z + .45), turn=(.3, 0, 1.4)), 'barrel')
     drop(lambda: (b.box((2.55, 2.5, -1.1), (.95, .60, 1.2), 'plank', SOOT, (.3, .5, .25)), b.beam((2.55, 2.5, -1.1), (2.75, 3.3, -1.0), .05, .05, 'brass', chamfer=0)), 'cupola')
     # The way in and the middle of the room stay clear, as they do in the game's collision.
-    settle(pieces, solid, SOIL, [((0, -.1, 0), (W, .2, D)), ((0, 1.5, .15), (4.7, 3, 2.5)), ((DOOR, 1.5, 2.2), (2.0, 3, 2.7)), ((-1.35, .6, Z + .5), (1.95, 1.2, .8))])
-    b.pieces = [p for p in b.pieces if p.faces and all(v.y > -.4 and abs(v.x) < 5.4 and abs(v.z) < 4.2 for f in p.faces for v in f[0])]; print('KEPT', len(b.pieces) - 1, 'of', len(pieces), 'fallen pieces')
+    clear = [((0, -.1, 0), (W, .2, D)), ((0, 1.5, .15), (4.7, 3, 2.5)), ((DOOR, 1.5, 2.2), (2.0, 3, 2.7)), ((-1.35, .6, Z + .5), (1.95, 1.2, .8))]
+    settle(pieces, solid, SOIL, clear)
+    b.pieces = [p for p in b.pieces if p.faces and (p is solid[0] or grounded(p, clear)) and all(v.y > -.4 and abs(v.x) < 5.4 and abs(v.z) < 4.2 for f in p.faces for v in f[0])]; print('KEPT', len(b.pieces) - 1, 'of', len(pieces), 'fallen pieces')
     return b
 
 def ruin_far():
     b = Build(23); profile = [((-3.72, .30, 3.05), (-1.05, .40, 2.62), (1.55, .16, 2.55), (3.95, .22, 2.0)), ((3.4, .75, 3.1), (1.2, .5, 2.75), (-3.75, .2, 1.5), (-1.3, .3, 1.15)), ((-1.95, .55, 1.7), (2.1, .40, 1.2), (0, .2, 1.45)), ((-2.0, .55, 3.0), (.1, .32, 2.2), (2.1, .45, 3.0))]
     for (at, turn, length, openings), hills in zip(WALLS, profile):
         with b.frame(at, (0, turn, 0)):
-            n = 12; xs = [-length / 2 + length * i / n for i in range(n + 1)]
-            for a, c in zip(xs, xs[1:]):
-                hole = next((o for o in openings if abs((a + c) / 2 - o[0]) < o[1] / 2), None); h0, h1 = bump(a, *hills), bump(c, *hills)
-                if hole and hole[2] == 0: continue
-                if hole: h0, h1 = min(h0, hole[2]), min(h1, hole[2])
-                for z, way in ((.03, 1), (-.24, -1)): b.face([(a, 0, z), (c, 0, z), (c, h1, z), (a, h0, z)], [b.uv('plaster', a, 0), b.uv('plaster', c, 0), b.uv('plaster', c, min(1, h1 / 2)), b.uv('plaster', a, min(1, h0 / 2))], tint(0xb9ae9b), out=(0, 0, way))
-                b.face([(a, h0, .03), (c, h1, .03), (c, h1, -.24), (a, h0, -.24)], [b.uv('stone', 0, .5)] * 4, ASH, out=(0, 1, 0))
-                b.panel((a, FOOT, .09), (c - a, 0, 0), (0, min(PLINTH, h0, h1) - FOOT, 0), 'stone', out=(0, 0, 1), cell=9)
+            broken_far(b, length, openings, lambda x, k=hills: bump(x, *k))
     for sx, sz, h in ((-1, 1, 3.1), (-1, -1, H), (1, 1, 1.7), (1, -1, 1.15)): b.beam((sx * (X - .06), .5, sz * (Z - .06)), (sx * (X - .06), h, sz * (Z - .06)), .25, .25, 'oak2', CHAR, up=(0, 0, 1), chamfer=0, ends=False)
     for s in (-1, 1): b.beam((DOOR + s * .85, 0, Z + .06), (DOOR + s * .85, TALL + .1, Z + .06), .2, .24, 'oak2', CHAR, up=(0, 0, 1), chamfer=0, ends=False)
     b.beam((DOOR - 1.1, TALL + .2, Z + .07), (DOOR + 1.05, TALL + .06, Z + .07), .28, .19, 'oak2', CHAR, chamfer=0)
@@ -412,15 +310,6 @@ def mended():
             u, v = p.lerp(q, .16), p.lerp(q, .84); tip = p.lerp(q, .5) - Vector((0, .27, -.03 - .03 * (i % 2))); paint = flags[(i + (s > 0) * 3) % 6]
             for way in (1, -1): b.face([u, v, tip], [b.uv('cloth', 0, 1), b.uv('cloth', .25, 1), b.uv('cloth', .12, 0)], paint, out=(0, .1, way))
     return b
-
-def weather(p, n):
-    """Splash and moss at the foot, damp under the eaves."""
-    foot = max(0, 1 - max(0, p.y) / .55); wash = .5 + .5 * math.sin(p.x * 2.3 + p.z * 3.1) * math.sin(p.z * 1.7 - p.x * 1.1 + p.y)
-    k = 1 - .34 * foot * foot; return (k * (1 - .05 * wash), k * (1 - .02 * wash), k * (1 - .10 * wash - .10 * foot))
-
-def burnt(p, n):
-    k = weather(p, n); up = max(0, min(1, (p.y - 1.0) / 2.0)); lick = .5 + .5 * math.sin(p.x * 3.7 + p.z * 2.9 + math.sin(p.x * 1.3) * 2); s = 1 - .58 * up * lick; ash = 1.06 if n.y > .7 else 1.
-    return tuple(min(1, v * s * ash) for v in k)
 
 only = os.environ.get('ONLY', 'whole,far,ruin,ruin-far,mended').split(',')
 make = {'whole': (whole, 56, 1.5, weather), 'far': (far, 40, 1.8, weather), 'ruin': (ruin, 56, 1.4, burnt), 'ruin-far': (ruin_far, 40, 1.6, burnt), 'mended': (mended, 24, .6, None)}

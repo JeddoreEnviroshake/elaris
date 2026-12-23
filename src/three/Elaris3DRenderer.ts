@@ -3046,7 +3046,7 @@ export class Elaris3DRenderer {
     // The assembly resolves later; its occluder belongs to the slot built now.
     const slot = this.world;
     if (!ruined && !rising) this.hangTownDoor(group, building, cut);
-    const labelHeight = building.id === 'church' ? 8 : building.id === 'magic-shop' ? 8.7 : 5.5;
+    const labelHeight = building.id === 'church' ? 8 : building.id === 'magic-shop' ? 8.7 : building.civicId === 'tavern' ? 7.8 : 5.5;
     if (rising && building.civicId) {
       const height = labelHeight - .4;
       cut.constant = civicRiseHeight(height, civicStagesDone(this.state, building.civicId));

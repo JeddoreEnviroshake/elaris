@@ -301,9 +301,9 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
     sign.scale.setScalar(.72);
   }
   if (elaris && building.id === 'tavern') {
-    // Fasten to the projecting fascia, clear of the rafters and canopy.
-    sign.position.set(-frame.x * Math.cos(frame.rotation), 2.71, .42);
-    sign.scale.setScalar(.76);
+    // Hung over the door from the storey that overhangs it.
+    sign.position.set(0, 2.70, .46);
+    sign.scale.setScalar(.80);
   }
   if (ruined) sign.rotation.z = .08;
   root.add(sign);
@@ -331,8 +331,8 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
   const dress = (): void => { if (!ruined) entranceProps(root, building.id, frame.signSide); };
   if (!hasShopModel(building)) { dress(); return; }
   // A modelled shop has its own stalls, and its ruin leaves no wall to hang the sign on.
-  void loadShopModels().then(() => {
-    if (!isShopModelReady(building.id)) dress();
+  void loadShopModels(building.areaKey).then(() => {
+    if (!isShopModelReady(building)) dress();
     else if (ruined) { sign.position.set(-1.72, .39, .42); sign.rotation.set(-.30, .10, .07); }
   });
 }

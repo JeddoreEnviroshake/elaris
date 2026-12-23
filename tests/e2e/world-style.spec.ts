@@ -125,14 +125,14 @@ test('walk-in rooms load their stonework and timber inside the town buildings',a
   // Standing just inside the tavern's doorway: the room is part of the world.
   await page.evaluate(()=>{
     const scene=(globalThis as unknown as Debug).__game.scene.getScene('world');
-    scene.state.player.x=91*16;scene.state.player.y=87.2*16;scene.snapRenderPoseToState();
+    scene.state.player.x=69*16;scene.state.player.y=89.8*16;scene.snapRenderPoseToState();
   });
   await expect.poll(()=>page.evaluate(()=>{
     const root=(globalThis as unknown as Debug).__renderer3d.worldRoot;
     const room=root.getObjectByName('town-room:tavern');
     const floor=room?.getObjectByName('room-floor:tavern') as THREE.Mesh|undefined;
     return !!floor&&(floor.material as THREE.MeshStandardMaterial).map!==null
-      && !!root.getObjectByName('town.tavern')?.getObjectByName('batch.entrance.wall-window')
+      && !!root.getObjectByName('town.tavern')?.getObjectByName('shop-model.tavern.whole')
       && (globalThis as unknown as Debug).__renderer3d.getSnapshot().interiorActive;
   })).toBe(true);
   await expect(page.getByRole('button',{name:'Enter Tavern',exact:true})).toHaveCount(0);

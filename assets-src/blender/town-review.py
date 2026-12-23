@@ -10,6 +10,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(file
 m = bpy.data.materials.new('review'); m.use_nodes = True; t = m.node_tree; N, L = t.nodes.new, t.links.new; shade = next(n for n in t.nodes if n.type == 'BSDF_PRINCIPLED'); shade.inputs['Roughness'].default_value = .88
 def image(file, data): n = N('ShaderNodeTexImage'); n.image = bpy.data.images.load(os.path.join(base, file)); n.image.colorspace_settings.name = 'Non-Color' if data else 'sRGB'; return n.outputs[0]
 paint = N('ShaderNodeVertexColor'); mix = N('ShaderNodeVectorMath'); mix.operation = 'MULTIPLY'; L(image('sheet-colour.webp', False), mix.inputs[0]); L(paint.outputs[0], mix.inputs[1]); L(mix.outputs[0], shade.inputs['Base Color'])
+at, row, lit = N('ShaderNodeUVMap'), N('ShaderNodeSeparateXYZ'), N('ShaderNodeMath'); L(at.outputs[0], row.inputs[0]); L(row.outputs[1], lit.inputs[0]); lit.operation = 'COMPARE'; lit.inputs[1].default_value, lit.inputs[2].default_value = 1 - 1057 / 1536, 63 / 1536; L(mix.outputs[0], shade.inputs['Emission Color']); L(lit.outputs[0], shade.inputs['Emission Strength'])
 bump = N('ShaderNodeNormalMap'); L(image('sheet-normal.webp', True), bump.inputs['Color']); L(bump.outputs[0], shade.inputs['Normal'])
 for o in s.objects:
     if o.type == 'MESH': o.data.materials.clear(); o.data.materials.append(m)
@@ -18,7 +19,7 @@ sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sun.data.e
 w = bpy.data.worlds.new('w'); s.world = w; w.use_nodes = True; next(n for n in w.node_tree.nodes if n.type == 'BACKGROUND').inputs[0].default_value = (.50, .60, .74, 1); next(n for n in w.node_tree.nodes if n.type == 'BACKGROUND').inputs[1].default_value = .75
 cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); s.collection.objects.link(cam); s.camera = cam; cam.data.lens_unit = 'FOV'; cam.data.angle = math.radians(66)
 s.render.engine = 'CYCLES'; s.cycles.samples = 20; s.cycles.use_denoising = True; s.cycles.max_bounces = 3; s.render.resolution_x, s.render.resolution_y = 960, 600; s.view_settings.view_transform = 'AgX'
-views = {'front': ((.6, 1.7, 8.6), (.2, 2.3, 0)), 'corner': ((-7.2, 1.7, 6.4), (0, 2.1, 0)), 'close': ((-1.0, 1.6, 4.7), (-3.0, 1.4, 2.4)), 'back': ((6.8, 3.4, -6.2), (0, 1.9, 0)), 'inside': ((2.6, 1.6, -1.7), (-1.2, 1.5, 2.0)), 'above': ((-5.5, 8.5, 7.5), (0, 1.2, 0))}
+views = {'front': ((.6, 1.7, 8.6), (.2, 2.3, 0)), 'corner': ((-7.2, 1.7, 6.4), (0, 2.1, 0)), 'close': ((-1.0, 1.6, 4.7), (-3.0, 1.4, 2.4)), 'back': ((6.8, 3.4, -6.2), (0, 1.9, 0)), 'inside': ((2.6, 1.6, -1.7), (-1.2, 1.5, 2.0)), 'above': ((-5.5, 8.5, 7.5), (0, 1.2, 0)), 'square': ((-7.6, 1.7, 9.6), (0, 3.1, 0)), 'west': ((8.2, 1.7, 5.4), (0, 3.2, 0))}
 for part in parts:
     for o in s.objects:
         if o.type == 'MESH' and o is not ground: o.hide_render = not (o.name == part or (part == 'mended' and o.name == 'whole'))

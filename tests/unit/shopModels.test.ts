@@ -6,17 +6,18 @@ import { DOORWAY_HALF_WIDTH, townBuildingShell } from '../../src/content/interio
 import { TOWN_BUILDINGS } from '../../src/content/townBuildings';
 import { elarisEntranceFrame } from '../../src/three/elarisTownArt';
 import { settlementWallHeight } from '../../src/three/quaterniusArt';
-import { hasShopModel, SHOP_MODELS, SHOP_PARTS, shopModel, type ShopModelId, type ShopState } from '../../src/three/shopModels';
+import { GLOW_ROWS, hasShopModel, SHOP_MODELS, SHOP_PARTS, shopModel, shopModelId, type ShopModelId, type ShopState } from '../../src/three/shopModels';
 
 /** What each shop may cost. `kit` is what the kit-built one drew, whole: the model must never need more. */
 const LIMITS: Record<ShopModelId, { kit: number; triangles: Record<ShopState, number>; bytes: number }> = {
-  market: { kit: 10_757, triangles: { whole: 9_300, ruined: 3_900, rebuilt: 9_700 }, bytes: 1_100_000 },
+  market: { kit: 10_757, triangles: { whole: 9_300, ruined: 3_900, rebuilt: 9_700 }, bytes: 800_000 },
+  tavern: { kit: 11_875, triangles: { whole: 9_100, ruined: 4_100, rebuilt: 9_500 }, bytes: 800_000 },
 };
 
 describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) => {
-  const building = TOWN_BUILDINGS.find((candidate) => candidate.id === id && candidate.areaKey === '0,0')!;
+  const building = TOWN_BUILDINGS.find((candidate) => shopModelId(candidate) === id)!;
   const surface = new THREE.MeshStandardMaterial({ vertexColors: true });
-  const limits = LIMITS[id], path = `public${SHOP_MODELS[id]}`;
+  const limits = LIMITS[id], path = `public${SHOP_MODELS[id].url}`;
   let scene: THREE.Group;
   const levels = (state: ShopState) => (shopModel(id, state, scene, surface)!.root.children[0] as THREE.LOD).levels.map((level) => level.object);
   const meshes = (root: THREE.Object3D) => { const found: THREE.Mesh[] = []; root.traverse((child) => { if (child instanceof THREE.Mesh) found.push(child); }); return found; };
@@ -45,6 +46,18 @@ describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) 
     expect(cost(far)).toBeLessThan(700);
   });
 
+  it('lights its lamps while it is open, and none in its ruin', () => {
+    // Lamp glass and leaded windows sit on these rows of the sheet; the shader makes them shine.
+    const glowing = (state: ShopState) => meshes(levels(state)[0]!).some((mesh) => {
+      const uv = mesh.geometry.attributes.uv!;
+      return Array.from({ length: uv.count }, (_, i) => uv.getY(i)).some((v) => v > GLOW_ROWS[0] && v < GLOW_ROWS[1]);
+    });
+    expect([glowing('whole'), glowing('rebuilt'), glowing('ruined')]).toEqual([true, true, false]);
+    const shader = { fragmentShader: THREE.ShaderLib.standard.fragmentShader } as THREE.WebGLProgramParametersWithUniforms;
+    shopModel(id, 'whole', scene, surface)!.material.onBeforeCompile(shader, undefined as never);
+    expect(shader.fragmentShader).toContain('totalEmissiveRadiance += diffuseColor.rgb');
+  });
+
   it('is cut open and faded by itself', () => {
     expect(shopModel(id, 'whole', scene, surface)!.material).not.toBe(shopModel(id, 'whole', scene, surface)!.material);
   });
@@ -67,9 +80,10 @@ describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) 
     }
   });
 
-  it('keeps the kit-built shop until the files have loaded, and stays in Elaris', () => {
+  it('keeps the kit-built shop until the files have loaded, and is only for its own place', () => {
     expect(shopModel(id, 'whole')).toBeNull();
     expect(hasShopModel(building)).toBe(true);
-    for (const other of TOWN_BUILDINGS) if (other.areaKey !== '0,0') expect(hasShopModel(other)).toBe(false);
+    expect(SHOP_MODELS[id].area).toBe(building.areaKey);
+    for (const other of TOWN_BUILDINGS) if (other !== building && other.id === building.id) expect(shopModelId(other)).not.toBe(id);
   });
 });

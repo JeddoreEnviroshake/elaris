@@ -10,10 +10,10 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 import numpy as np
-from town_kit import STRIPS, SHEET, ROOT, WORK
+from town_kit import STRIPS, SHEET, TALLNESS, ROOT, WORK
 
 rng = np.random.default_rng(7341)
-colour = np.zeros((SHEET, SHEET, 3)); height = np.zeros((SHEET, SHEET)); glow = np.zeros((SHEET, SHEET))
+colour = np.zeros((TALLNESS, SHEET, 3)); height = np.zeros((TALLNESS, SHEET))
 
 def noise(h, fx, fy, power=1.6):
     """Smooth random 0..1 that repeats sideways; `fx`, `fy` are its busiest frequencies."""
@@ -27,9 +27,8 @@ def step(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 *
 def srgb(hex_): return np.array([(hex_ >> s & 255) / 255 for s in (16, 8, 0)])
 def mix(a, b, t): return a + (b - a) * np.asarray(t)[..., None]
 def grid(h): return np.meshgrid(np.arange(SHEET), np.arange(h))
-def lay(name, c, z, g=None):
+def lay(name, c, z):
     top, h = STRIPS[name]; colour[top:top + h] = c; height[top:top + h] = z
-    if g is not None: glow[top:top + h] = g
 def blur(z, r):
     for axis in (0, 1):
         for _ in range(2):
@@ -97,7 +96,47 @@ h = STRIPS['brass'][1]; a, b = noise(h, 26, 26, 1.2), noise(h, 90, 90); lay('bra
 h = STRIPS['skin'][1]; a, b = noise(h, 20, 12), noise(h, 160, 160); lay('skin', mix(srgb(0xcdc7ba), srgb(0xffffff), a * .7 + b * .3), a * 2 + b)
 h = STRIPS['end'][1]; X, Y = grid(h); r = np.hypot((X % h) - h / 2, Y - h / 2) + (noise(h, 40, 40) - .5) * 5; ring = .5 + .5 * np.sin(r * 1.9); check = step(1.6, .4, np.abs(((X % h) - h / 2) - (Y - h / 2) * .4)) * step(1, 5, r)
 lay('end', mix(mix(srgb(0x6d4a2c), srgb(0xa87d50), ring), srgb(0x2a1b10), np.clip(check * .8 + step(h * .42, h * .52, r) * .5, 0, 1)), ring * 2 - check * 5)
-h = STRIPS['lamp'][1]; a = noise(h, 24, 10); lay('lamp', mix(srgb(0xe89a3c), srgb(0xffe3a0), a), a, np.ones((h, SHEET)))
+h = STRIPS['lamp'][1]; a = noise(h, 24, 10); lay('lamp', mix(srgb(0xe89a3c), srgb(0xffe3a0), a), a)
+
+# Leaded glass with lamplight behind it: small diamonds, no two quite the same.
+h = STRIPS['glass'][1]; X, Y = grid(h); p, q = X * 40 / SHEET + Y / 38, X * 40 / SHEET - Y / 38; tones = rng.random((40, 40)); tone = tones[np.floor(p).astype(int) % 40, np.floor(q).astype(int) % 40]
+fp, fq = p % 1, q % 1; d = np.minimum(np.minimum(fp, 1 - fp), np.minimum(fq, 1 - fq)) * 21; lead = step(1.9, 1.0, d); light = np.clip(.30 + .42 * noise(h, 7, 5) + .34 * (Y / h) + (tone - .5) * .36, 0, 1)
+c = mix(mix(srgb(0xb9672a), srgb(0xf2ad4c), np.clip(light * 2, 0, 1)), srgb(0xffe9b4), np.clip(light * 2 - 1, 0, 1)); c = mix(c, srgb(0x27221f), lead)
+lay('glass', c, lead * 7 + (tone - .5) * 2.5 + (fp + fq) * 1.2)
+
+def course(h, low, high, ragged, seed_gap):
+    """Uneven butted pieces in one row: their index, distance to an edge, and the row's ragged foot."""
+    X, Y = grid(h); cuts = [int(rng.integers(0, 30))]
+    while cuts[-1] < cuts[0] + SHEET - high: cuts.append(cuts[-1] + int(rng.integers(low, high)))
+    at = np.zeros((h, SHEET), int); side = np.zeros((h, SHEET)); ends = cuts[1:] + [cuts[0] + SHEET]
+    for n, (a, b) in enumerate(zip(cuts, ends)):
+        x = (X - a) % SHEET; inside = x < b - a; at[inside] = n; side = np.where(inside, np.minimum(x, b - a - x), side)
+    foot = h - 4 - rng.random(len(cuts))[at] * ragged; return at, np.minimum(side - seed_gap, foot - Y), foot - Y, len(cuts), Y
+
+# Split oak shakes, silvered and curling.
+h = STRIPS['shingle'][1]; at, d, foot, n, Y = course(h, 34, 74, 15, 1.2); tone, tilt = rng.random(n)[at], rng.random(n)[at]; long = noise(h, 170, 5, 1.0); chips = noise(h, 40, 40, 1.2); d = d + (noise(h, 40, 30) - .5) * 5; on = step(0, 2.4, d); split = step(.30, .22, long) * step(.4, .7, chips)
+c = mix(srgb(0x8d7d69), srgb(0xd9ccb4), np.clip(long * .9 + (tone - .5) * .6, 0, 1)); c = mix(c, srgb(0x4a3b2c), split * .6); c = mix(c, srgb(0xf0e6cf), step(6, 1.5, foot) * .35); c = c * (1 - .55 * step(40, 0, Y))[..., None]
+lay('shingle', mix(np.tile(srgb(0x231b14), (h, SHEET, 1)), c, on), on * (9 + tone * 6 + long * 4 + 5 * Y / h) - split * 4)
+
+# Combed straw, its cut ends showing along the foot.
+h = STRIPS['thatch'][1]; X, Y = grid(h); straw, fine, bundle = noise(h, 230, 7, .9), noise(h, 330, 24, .8), noise(h, 30, 5); foot = h - 3 - noise(h, 120, 2, 1.)[:1] * 14 - Y; on = step(0, 3, foot)
+c = mix(srgb(0x8b6c3c), srgb(0xe3c988), np.clip(straw * 1.1 + (fine - .5) * .5 - .05, 0, 1)); c = mix(c, srgb(0x6b5230), step(.60, .85, bundle) * .4); c = mix(c, srgb(0xf4e3ad), step(12, 3, foot) * step(.45, .6, fine) * .5); c = c * (1 - .45 * step(34, 0, Y))[..., None]
+lay('thatch', mix(np.tile(srgb(0x2c2114), (h, SHEET, 1)), c, on), on * (6 + straw * 7 + fine * 5 + bundle * 5))
+
+# Riven slates, pale so each roof can choose its blue, green or violet.
+h = STRIPS['slate'][1]; at, d, foot, n, Y = course(h, 44, 78, 7, 1.0); tone, tilt = rng.random(n)[at], rng.random(n)[at]; cleft, grain = noise(h, 18, 26, 1.3), noise(h, 120, 90, 1.); on = step(0, 2, d + (noise(h, 60, 60) - .5) * 3)
+c = mix(srgb(0x8f959c), srgb(0xdfe2e3), np.clip(tone * .7 + cleft * .5 - .1, 0, 1)) * (.88 + .22 * grain)[..., None]; c = mix(c, srgb(0xffffff), step(4, 1, foot) * .35); c = mix(c, srgb(0xb9b48b), step(.70, .8, noise(h, 24, 24, 1.2)) * .45); c = c * (1 - .5 * step(34, 0, Y))[..., None]
+lay('slate', mix(np.tile(srgb(0x26282b), (h, SHEET, 1)), c, on), on * (10 + tilt * 5 + np.round(cleft * 4) * 1.6 + grain * 1.2))
+
+# Beaten iron roofing: lapped plates, rivets, rust running from the seams.
+h = STRIPS['sheet'][1]; X, Y = grid(h); x = X % 128; seam = step(5, 2, np.minimum(x, 128 - x)); dent, rust = noise(h, 22, 22, 1.3), noise(h, 60, 9, 1.2); rivet = step(3.0, 1.8, np.hypot(np.abs(x - 64) - 54, (Y % 16) - 8))
+c = mix(srgb(0x5a5e63), srgb(0x8b9095), dent); c = mix(c, srgb(0x8a5230), np.clip(step(.58, .80, rust) * .7 + seam * .25, 0, 1)); c = mix(c, srgb(0xa9adb0), rivet * .5) * (1 - .4 * step(10, 0, Y))[..., None]
+lay('sheet', c, dent * 6 + seam * 7 + rivet * 4 + step(0, 6, h - Y) * 3)
+
+# One course of finely cut stone, for the buildings that could afford it.
+h = STRIPS['ashlar'][1]; at, d, foot, n, Y = course(h, 104, 176, 0, 1.0); d = np.minimum(d, Y + 1.) + (noise(h, 40, 40) - .5) * 1.4; tone = rng.random(n)[at]; pit, soft = noise(h, 140, 140, 1.), noise(h, 9, 9); on = step(0, 2, d)
+c = mix(srgb(0xb7ab92), srgb(0xe6dcc4), np.clip(tone * .6 + soft * .5, 0, 1)) * (.93 + .12 * pit)[..., None]; c = mix(c, srgb(0xfaf3df), step(6, 2, d) * .3); c = mix(c, srgb(0x9b9176), step(.6, .85, noise(h, 40, 6)) * .3)
+lay('ashlar', mix(np.tile(srgb(0x6d6350), (h, SHEET, 1)), c, on), on * (9 + step(0, 7, d) * 4) + pit * 1.4 - step(.80, .86, pit) * 2)
 
 # Crevices darken and proud edges lift, from the relief itself.
 near, wide = blur(height, 2), blur(height, 7); cavity = np.clip((height - near) * .035 + (height - wide) * .017, -.30, .16); colour = np.clip(colour * (1 + cavity)[..., None], 0, 1)
@@ -106,7 +145,7 @@ for top, h in STRIPS.values(): gy[top] = gy[top + 1]; gy[top + h - 1] = gy[top +
 n = np.dstack((-gx * .30, gy * .30, np.ones_like(gx))); n /= np.linalg.norm(n, axis=2, keepdims=True)
 
 def save(name, pixels, data, quality):
-    image = bpy.data.images.new(name, SHEET, SHEET, alpha=False); image.colorspace_settings.name = 'Non-Color' if data else 'sRGB'
+    image = bpy.data.images.new(name, SHEET, TALLNESS, alpha=False); image.colorspace_settings.name = 'Non-Color' if data else 'sRGB'
     image.pixels.foreach_set(np.dstack((pixels, np.ones(pixels.shape[:2])))[::-1].astype(np.float32).ravel())
     out = os.path.join(ROOT, 'public', 'assets', '3d', 'elaris-town', name + '.webp'); os.makedirs(os.path.dirname(out), exist_ok=True)
     image.filepath_raw = out; image.file_format = 'WEBP'; image.save(quality=quality); print('WROTE', out, os.path.getsize(out))

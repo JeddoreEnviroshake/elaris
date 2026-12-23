@@ -1,8 +1,20 @@
 # Elaris development checkpoint
 
-## Blender Market, the trial shop — December 23, 2026 (not committed, not deployed)
+## Blender Tavern, and the kit made ready — December 23, 2026 (committed, not deployed)
 
-The user asked how Blender could most improve the game, then said "Build one shop". The user saw the pictures ("Love it") and asked for a plan to do every building this way, one at a time: [blender-buildings-plan.md](../blender-buildings-plan.md). Nothing is committed or live yet.
+Building 1 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Tavern". **Waiting on the user's look at the pictures.**
+
+- **Look:** a stone taproom under an overhanging timber storey, lit leaded windows, a gabled bay over the door, a hanging tankard, and the chimney on the wall where the room has its hearth. The ruin keeps the chimney and a corner of the upper floor. Source: `assets-src/blender/tavern.py`.
+- **Kit:** `town_kit.py` now holds the parts shops share (tiles, casks, broken walls, masonry, flags). The sheet is 1024 x 1536 with six new surfaces. Rows for lamp and window glass shine in the shader (`GLOW_ROWS`, no lights, no extra texture). `pack()` stores positions in 16 bits and normals in 8. The Market was rebuilt on it: same shape and colours; its lamps now glow and cask lids look right.
+- **Loader:** `SHOP_MODELS` is keyed by place (`shopModelId`: the civic id, or `type@area` for the older regional shops), and `loadShopModels(area)` loads one area's shops. No regional building uses it yet.
+- **Cost, old to new:** whole 48 to 8 draws, 24 to 5 materials, 11,875 to 9,556 triangles; ruined 10 to 5 draws, 2,318 to 4,086 triangles; rebuilt 46 to 8 draws. At 4x CPU slowdown on desktop the whole one went from about 3 ms of a frame to too little to measure; ruined shows no change. Phone size: 46 to 9 draws.
+- **Checks:** 2,747 unit tests and the build pass. `town-entrance`, `civicBuild`, `interior-polish` and `world-style` browser tests pass, after teaching three specs that the Tavern is a model (`world-polish` still cannot run). `homestead-art` fails in all three tests for older reasons: the removed "First person" button and a saved-game fixture without `ceilingLevel`. Half-built, distant, third person, performance graphics and missing files were checked by eye. Not tested on a real phone.
+- **Watch:** falling pieces can land on the invisible boxes that keep a room clear and hang in the air; filter them with `grounded()`. Anything that hangs should start above the height its bracket is cut at while half-built.
+- **Next:** the user's look, then the Weaponsmith.
+
+## Blender Market, the trial shop — December 23, 2026 (committed, not deployed)
+
+The user asked how Blender could most improve the game, then said "Build one shop". The user saw the pictures ("Love it") and asked for a plan to do every building this way, one at a time: [blender-buildings-plan.md](../blender-buildings-plan.md). It is not live yet.
 
 - **Source:** `assets-src/blender/market.py` on the new `town_kit.py` (shapes, baked shade, export), `town_fall.py` (the collapse, run as real falling bodies) and `town-sheet.py` (the shared picture). Output in `public/assets/3d/elaris-town/`: `market.glb` (1.04 MB, 0.29 MB zipped) and two sheets (0.45 MB) that every later shop reuses.
 - **How it draws:** a whole building is one mesh on one material. Paint, shade and dirt are vertex colours over the shared sheet, so it stays sharp up close. `src/three/shopModels.ts` loads it; `buildStyledSettlement` uses it for the Elaris Market only. If a file is missing the kit-built shop comes back. `?shopModels=0` shows the old one in development.
@@ -11,7 +23,7 @@ The user asked how Blender could most improve the game, then said "Build one sho
 - **Checks:** `tests/unit/shopModels.test.ts`; `shop-model` in `tests/perf` (`MODE=look` for pictures in `tmp/market/`, `MODE=cost` for timing).
 - **Results in this folder:** 2,736 unit tests pass, the build is clean, and all five `town-entrance` and the rising-Market `civicBuild` browser tests pass. The three `world-polish.spec.ts` tests wait for a "First person" button the game no longer has. In `districts`, `elaris-protections` and `restoration`, ten desktop tests fail the same on commit d08d26a (old button text "Rebuild Elaris", a renamed Defences page, a story pop-up in the way). The phone forge test (`restoration.spec.ts:97`) fails only with the uncommitted hidden-joystick edit in `touchControls.ts`: it still taps the drawn pad.
 - **Watch:** the soil outside is drawn at y -.08 and the room floor at 0, so anything outdoors stands at `SOIL`. Blender 5.3 crashes on export if a mesh has duplicate faces; `mesh_of` now refuses them.
-- **Next:** the user's go-ahead on the plan, then its Step 0 (kit, loading by area) and the Tavern. `building-census` in `tests/perf` measures all 31 buildings.
+- `building-census` in `tests/perf` measures all 31 buildings.
 
 ## Overnight Blender queue — December 23, 2026 (deployed as `index-BL5OiXv7.js`, commit 88a806c)
 
