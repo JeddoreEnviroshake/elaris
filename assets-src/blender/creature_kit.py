@@ -45,10 +45,12 @@ AMBLE = {'thighL': 0, 'armL': -.25, 'thighR': .5, 'armR': .25}
 GALLOP = {'armL': 0, 'armR': .08, 'thighL': .50, 'thighR': .57}
 
 def motions(walk, run, coil, leap, strike, after, flinch, call, low, tail=(), idle=None, weight=1., gait=TROT, bound=GALLOP,
-            hop=.05, crouch=.03, ears=True, gallop_head=.18, carry=0., frames=(210, 24, 16, 66, 20, 12, 24), strike_at=.41):
+            hop=.05, crouch=.03, sink=0., toe=1., ears=True, gallop_head=.18, carry=0., frames=(210, 24, 16, 66, 20, 12, 24), strike_at=.41):
     """All seven clips. `walk` and `run` are (stride, contact, lift); strides must match
     CREATURE_GAITS and RUN_STRIDES in creatureAnimation.ts. `low` is the angry stance;
-    `coil`, `leap`, `strike`, `after` the attack; each pose lists only what it changes."""
+    `coil`, `leap`, `strike`, `after` the attack; each pose lists only what it changes.
+    `sink` and `crouch` lower the body in the walk and the run, so short legs can reach;
+    `toe` is how far a lifted foot points down, less for long flat feet."""
     bones = [b for b in kit.names if b != 'eyes']; REST = {**{b: (0, 0, 0) for b in bones}, **four(), 'move': (0, 0, 0), **{b + '~': (1.,) for b in kit.SWELLS}}
     pose = lambda *layers: {k: v for layer in (REST, *layers) for k, v in layer.items()}
     def plus(p, q): return {**p, **{b: tuple(x + y for x, y in zip(p.get(b, (0, 0, 0)), v)) for b, v in q.items()}}
@@ -62,12 +64,12 @@ def motions(walk, run, coil, leap, strike, after, flinch, call, low, tail=(), id
         return plus(p, idle(t)) if idle else p
     def walk_(t):
         w = t * math.tau; stride, contact, lift = walk; roll = .02 * weight
-        p = pose(legs(lambda n: step(t + gait[n], contact, stride, lift)), {'body': (0, .035 * math.sin(w), roll * math.sin(w)), 'chest': (.015 * math.cos(2 * w), -.06 * math.sin(w), -roll * math.sin(w)),
+        p = pose(legs(lambda n: (lambda f, u, a: (f, u + sink, a * toe))(*step(t + gait[n], contact, stride, lift))), {'body': (0, .035 * math.sin(w), roll * math.sin(w)), 'chest': (.015 * math.cos(2 * w), -.06 * math.sin(w), -roll * math.sin(w)),
             'head': (.02 - .04 * weight * math.cos(2 * w - .5), .03 * math.sin(w), 0), 'hop': (.008 * abs(math.sin(w)),)})
         return plus(p, wag(w - .6, .13, .04))
     def run_(t):
         w = t * math.tau; stride, contact, lift = run
-        def at(n): f, u, tilt = step(t + bound[n], contact, stride, lift); return f, u + crouch, tilt * 1.6
+        def at(n): f, u, tilt = step(t + bound[n], contact, stride, lift); return f, u + crouch, tilt * 1.6 * toe
         mid = lambda a, b: contact / 2 - (bound[a] + bound[b]) / 2
         rise = (mid('armL', 'armR') + (mid('thighL', 'thighR') % 1)) / 2; half = (.5 - contact - abs(bound['armL'] - bound['armR'])) / 2
         edge = math.cos(4 * pi * max(0, half)); air = max(0, math.cos(4 * pi * (t - rise)) - edge) / max(.2, 1 - edge) if half > 0 else 0

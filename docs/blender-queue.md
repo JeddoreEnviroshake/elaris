@@ -20,8 +20,8 @@ without stopping for approval between them.
 | 3 | Snarlfox | done |
 | 4 | Bulwark Boar | done |
 | 5 | Glade Stag | done |
-| 6 | Craghopper | next |
-| 7 | Masonmole | queued |
+| 6 | Craghopper | done |
+| 7 | Masonmole | next |
 | 8 | Slingtail | queued |
 | 9 | Tuftle | queued |
 | 10 | Quillfinch | queued |

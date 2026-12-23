@@ -14,6 +14,7 @@ const LIMITS: Partial<Record<SpeciesId, { near: number; far: number; bytes: numb
   snarlfox: { near: 3100, far: 840, bytes: 580_000, feet: PAWS },
   'bulwark-boar': { near: 3600, far: 880, bytes: 640_000, feet: PAWS, ridden: true },
   'glade-stag': { near: 3900, far: 900, bytes: 640_000, feet: PAWS, ridden: true },
+  craghopper: { near: 3000, far: 900, bytes: 660_000, feet: PAWS },
 };
 
 const species = Object.keys(CREATURE_BODIES) as SpeciesId[];

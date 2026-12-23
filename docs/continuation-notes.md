@@ -14,6 +14,7 @@ The user asked for a long list of models built one at a time without approving e
 - **Glade Stag** (also the Rimehorn): `glade-stag.py`. 2 draws with shadow (was 15), 3,076 triangles (was 5,828), 817 at a distance. Render p50 none/old/new: phone 10.0/14.1/12.6 ms, phone performance 8.3/10.8/9.9, desktop 13.2/16.9/15.1. It attacks by rearing and stamping, because a lunge put its head through the player's camera.
 - **Shader hitch fixed on the way:** `compileShadowPrograms` borrowed its programs from whichever creature it met first. If that one stood in the area (a stag near the start does), leaving the area freed the program and the next creature compiled it again mid-walk. It now borrows from the kept warm-up rigs first.
 - **Seen, not changed:** the Rimehorn's armour (`dungeonArt.ts`, heights .91 to 1.23) hangs under a stag's belly, since its back is at 1.46. It was the same on the old model.
+- **Craghopper:** `craghopper.py`. 2 draws with shadow (was 15), 2,348 triangles (was 3,620), 716 at a distance. Render p50 none/old/new: phone 10.1/13.5/11.5 ms, phone performance 9.0/11.6/10.7, desktop 19.7/23.0/20.2. The amber glows as lit skin, with no light of its own. The kit gained `sink` and `toe` for short legs and long flat feet.
 
 ## Blender Poacher — December 22, 2026 (deployed December 23, `index-lFMsQNfD.js`)
 
