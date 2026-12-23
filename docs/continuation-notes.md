@@ -1,6 +1,8 @@
 # Elaris development checkpoint
 
-## Blender Poacher — December 22, 2026 (not committed, not deployed)
+## Blender Poacher — December 22, 2026 (deployed December 23, `index-lFMsQNfD.js`)
+
+Commit `c54783d`, deployed at the user's request to https://elaris-abb6d.web.app. SHA-256 `2db2596ad3dbfd58b764bfa4b7791e48fd2fe62d85b08c8331a3660286903b82`. Built and tested in a clean copy of that commit (2,637 unit tests passed), so the uncommitted bow-damage, Admin, tutorial and touch-control edits in the working folder are not live. Not pushed to GitHub. Not yet seen on the user's phone.
 
 The user tested the first five on their phone and approved them ("Good"), so the style is settled.
 
