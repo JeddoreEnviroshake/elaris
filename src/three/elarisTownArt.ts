@@ -297,7 +297,8 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
     sign.scale.setScalar(.83);
   }
   if (elaris && building.id === 'church') {
-    sign.position.set(0, 2.62, .42);
+    // On the face of the stone porch, inside its gable.
+    sign.position.set(0, 2.68, .46);
     sign.scale.setScalar(.72);
   }
   if (elaris && building.id === 'tavern') {
@@ -334,6 +335,6 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
   void loadShopModels(building.areaKey).then(() => {
     if (!isShopModelReady(building)) dress();
     // The Weaponsmith's hearth and the town bench stand on the usual side.
-    else if (ruined) { sign.position.set(building.id === 'weaponsmith' ? 1.75 : -1.72, .39, .42); sign.rotation.set(-.30, .10, .07); }
+    else if (ruined) { sign.position.set(building.id === 'weaponsmith' ? 1.75 : building.id === 'church' ? -2.15 : -1.72, .39, .42); sign.rotation.set(-.30, .10, .07); }
   });
 }

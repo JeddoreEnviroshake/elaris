@@ -102,6 +102,7 @@ h = STRIPS['lamp'][1]; a = noise(h, 24, 10); lay('lamp', mix(srgb(0xe89a3c), srg
 h = STRIPS['glass'][1]; X, Y = grid(h); p, q = X * 40 / SHEET + Y / 38, X * 40 / SHEET - Y / 38; tones = rng.random((40, 40)); tone = tones[np.floor(p).astype(int) % 40, np.floor(q).astype(int) % 40]
 fp, fq = p % 1, q % 1; d = np.minimum(np.minimum(fp, 1 - fp), np.minimum(fq, 1 - fq)) * 21; lead = step(1.9, 1.0, d); light = np.clip(.30 + .42 * noise(h, 7, 5) + .34 * (Y / h) + (tone - .5) * .36, 0, 1)
 c = mix(mix(srgb(0xb9672a), srgb(0xf2ad4c), np.clip(light * 2, 0, 1)), srgb(0xffe9b4), np.clip(light * 2 - 1, 0, 1)); c = mix(c, srgb(0x27221f), lead)
+clear = slice(812, 1022); grey = c[:, clear].mean(axis=2, keepdims=True); c[:, clear] = np.clip(grey * 1.34, 0, 1) * np.array([.97, 1., 1.])  # clear panes, for stained glass of any colour: town_kit.PANES
 lay('glass', c, lead * 7 + (tone - .5) * 2.5 + (fp + fq) * 1.2)
 
 def course(h, low, high, ragged, seed_gap):

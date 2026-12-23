@@ -58,10 +58,15 @@ blender --background --factory-startup --python assets-src/blender/town-review.p
    the awkward cases: `CASES=rising,far,third,performance,night,missing`.
 
 `market.py` is timber on a stone foot; `tavern.py` is full stone with an upper storey;
-`weaponsmith.py` is one tall stone room open to its rafters, with a fire on the street.
+`weaponsmith.py` is one tall stone room open to its rafters, with a fire on the street;
+`church.py` has a tower, pointed windows and coloured glass.
 Stone walls, their window fittings and corner stones are shared: `stone_wall()`,
 `fittings()` and `quoins()` in the kit.
 Lamps and lit glass can be put out for one building with its material's `lampsLit`.
+Coloured glass: the stretch `PANES` of the `glass` strip is clear, so the face colour
+becomes the glass colour (`pane()` in `church.py`). `panel()` keeps amber glass out of it.
+Distant copies: never stretch a stone or shingle strip up a tall face, it turns into streaks
+or fades to white. Use plaster or slate there.
 A live fire is added by the game (`lightForge` in `townEntrance.ts`), never modelled.
 Drop pieces that `grounded()` rejects: they landed on a keep-clear box, not on rubble.
 

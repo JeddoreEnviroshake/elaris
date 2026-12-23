@@ -18,6 +18,7 @@ for _name, _rows in (('plaster', 244), ('stone', 180), ('tile', 122), ('oak', 56
                     ('glass', 96), ('shingle', 104), ('thatch', 88), ('slate', 88), ('sheet', 48), ('ashlar', 88)):  # lamp and glass shine: GLOW_ROWS in shopModels.ts
     STRIPS[_name] = (_row, _rows); _row += _rows
 assert _row == TALLNESS
+PANES = (3.68, 4.59)                # where along 'glass', in tiles, the leaded panes are clear and take any tint
 
 def B(p): return Vector((p[0], -p[2], p[1]))
 def tint(hex_, k=1.): return tuple(min(1, ((hex_ >> s & 255) / 255) ** 2.2 * k) for s in (16, 8, 0))
@@ -59,6 +60,7 @@ class Build:
         corner, right, up = Vector(corner), Vector(right), Vector(up); w, h = right.length, up.length
         if w < .01 or h < .01: return
         nx, ny = max(1, round(w / cell)), max(1, round(h / cell)); u = self.rng.uniform(0, 4) if u is None else u
+        if strip == 'glass': u *= max(0, PANES[0] - .05 - w) / 4  # ordinary amber glass keeps out of the clear panes
         tall = (STRIPS[strip][1] - 5) / PER_TILE; span = min(1, h / tall) if fit else 1; low = self.rng.uniform(0, 1 - span)
         for i in range(nx):
             for k in range(ny):

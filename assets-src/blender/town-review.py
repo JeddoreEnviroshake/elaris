@@ -19,7 +19,8 @@ sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sun.data.e
 w = bpy.data.worlds.new('w'); s.world = w; w.use_nodes = True; next(n for n in w.node_tree.nodes if n.type == 'BACKGROUND').inputs[0].default_value = (.50, .60, .74, 1); next(n for n in w.node_tree.nodes if n.type == 'BACKGROUND').inputs[1].default_value = .75
 cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); s.collection.objects.link(cam); s.camera = cam; cam.data.lens_unit = 'FOV'; cam.data.angle = math.radians(66)
 s.render.engine = 'CYCLES'; s.cycles.samples = 20; s.cycles.use_denoising = True; s.cycles.max_bounces = 3; s.render.resolution_x, s.render.resolution_y = 960, 600; s.view_settings.view_transform = 'AgX'
-views = {'front': ((.6, 1.7, 8.6), (.2, 2.3, 0)), 'corner': ((-7.2, 1.7, 6.4), (0, 2.1, 0)), 'close': ((-1.0, 1.6, 4.7), (-3.0, 1.4, 2.4)), 'back': ((6.8, 3.4, -6.2), (0, 1.9, 0)), 'inside': ((2.6, 1.6, -1.7), (-1.2, 1.5, 2.0)), 'above': ((-5.5, 8.5, 7.5), (0, 1.2, 0)), 'square': ((-7.6, 1.7, 9.6), (0, 3.1, 0)), 'west': ((8.2, 1.7, 5.4), (0, 3.2, 0))}
+views = {'front': ((.6, 1.7, 8.6), (.2, 2.3, 0)), 'corner': ((-7.2, 1.7, 6.4), (0, 2.1, 0)), 'close': ((-1.0, 1.6, 4.7), (-3.0, 1.4, 2.4)), 'back': ((6.8, 3.4, -6.2), (0, 1.9, 0)), 'inside': ((2.6, 1.6, -1.7), (-1.2, 1.5, 2.0)), 'above': ((-5.5, 8.5, 7.5), (0, 1.2, 0)), 'square': ((-7.6, 1.7, 9.6), (0, 3.1, 0)), 'west': ((8.2, 1.7, 5.4), (0, 3.2, 0)),
+         'tall': ((-5.5, 1.7, 12.5), (.3, 4.6, 0)), 'tallback': ((9.5, 2.5, -10), (0, 4.4, 0)), 'tower': ((5.2, 6.2, 8.2), (1.8, 6.2, 0))}
 for part in parts:
     for o in s.objects:
         if o.type == 'MESH' and o is not ground: o.hide_render = not (o.name == part or (part == 'mended' and o.name == 'whole'))

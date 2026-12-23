@@ -1,8 +1,19 @@
 # Elaris development checkpoint
 
+## Blender Church — December 23, 2026 (committed, not deployed)
+
+Building 3 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Church". **Waiting on the user's look at the pictures.**
+
+- **Look:** a buttressed stone chapel under steep blue slate, with a stone porch, stained glass in pointed windows, a rose window over the door, and a bell tower on the street corner under a shingled spire. Inside: a blue boarded ceiling with gold stars, a ring of candles, and shelves of small lights for the names in Elowen's book. Lit stones outside stand for the households that never came home. In the ruin the porch still stands, the bell lies at the foot of its torn tower and the spire's tip lies on the east side. Source: `assets-src/blender/church.py`.
+- **Glass:** part of the shared sheet's glass is now clear, so any building can have coloured panes that shine at night. Two panes on the Tavern's distant copy used that part and turned white; the kit now avoids it, and the Tavern was rebuilt with only those panes changed.
+- **Signs:** the shop sign hangs in the porch gable; the fallen one moved left, clear of the porch pier.
+- **Cost, old to new:** measured by hiding it: whole 48 draws, now 9 to 11; ruined 12 to 6. Triangles: whole 14,461 to 8,781, ruined 2,270 to 4,042. Materials: whole 24 to 5. Its share of a frame at 4x CPU slowdown, two runs each: whole, desktop 2.4 and 3.3 ms, now .2 and 1.2; phone size 1.7 and 1.5 ms, now .3 and too little to measure. Ruined, one run each: desktop .1 to .5 ms, phone size .7 both. First timings were thrown away because another session's browser tests were running; time only on a quiet computer.
+- **Checks:** 2,767 unit tests, typecheck and build pass. `town-entrance`, `civicBuild`, `interior-polish` and `world-style` browser tests pass. Half-built, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
+- **Next:** the user's look, then the Magic Shop.
+
 ## Blender Weaponsmith — December 23, 2026 (committed, not deployed)
 
-Building 2 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Weaponsmith". **Waiting on the user's look at the pictures.**
+Building 2 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Weaponsmith". The user went on to the Church.
 
 - **Look:** a stone smithy under a rust-red iron roof with a smoke vent and hammer weathervane, a great tapering stack over an open hearth on the street, a copper hood, a sword rack, a hanging anvil and a grindstone. Inside, the room is open to its rafters. In the ruin the stack still stands over fallen iron sheets. Source: `assets-src/blender/weaponsmith.py`.
 - **Fire:** the game adds it (`lightForge` in `townEntrance.ts`): live coals, their glow and darker smoke, which used to be too pale to see against the sky. A rebuilt forge stands cold, its lantern out, until Mara is home. `lampsLit` on a shop's material puts out its lamps without another shader.
@@ -10,7 +21,6 @@ Building 2 of [blender-buildings-plan.md](../blender-buildings-plan.md), after t
 - **Cost, old to new:** the forge alone draws 10, the plan's limit (the Market and Tavern draw 9 counted the same way; the extra one is the coals). Measured by hiding it, which moves a little with whatever else is in view: whole 41 to 43, now 7 to 12; ruined 16 to 4; rebuilt 41 to 11. Triangles: whole 11,000 to 7,770, ruined 2,636 to 4,107, rebuilt 10,842 to 7,388. Materials 23 to 6. Its share of a frame at 4x CPU slowdown: desktop whole 1.3 to 2.2 ms, now .1 to .3 (two clean runs; a first, noisy run read .2 and .8), ruined .9 to 0, rebuilt 1.9 to 1.0; phone size whole 1.5 to .6, ruined .9 to .1.
 - **Checks:** 2,757 unit tests, typecheck and build pass. `town-entrance`, `civicBuild`, `interior-polish` and `world-style` browser tests pass. `tests/perf/shop-edges.perf.ts` is new: awkward cases as pictures, and `CASES=relight` checks the forge lights itself when Mara returns. Not tested on a real phone.
 - **Stale browser tests, not caused by this:** 20 failures in `restoration`, `npc-consequences` and `first-person-polish` stop at the same places in a copy without the Weaponsmith (mostly old button text "Rebuild Elaris" and the removed "First person" button). `woodland-slice` waits for that same button, and `homestead-art` fails as noted below. So no browser test follows Mara's whole chapter at the moment.
-- **Next:** the user's look, then the Church.
 
 ## Blender Tavern, and the kit made ready — December 23, 2026 (committed, not deployed)
 
