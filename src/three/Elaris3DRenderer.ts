@@ -160,6 +160,7 @@ import {
 } from './characterRigs';
 import { createRaiderRig, type RaiderRig } from './raiderRigs';
 import { disposeRaiderModels, loadRaiderModels } from './raiderModels';
+import { creatureBodyReady, disposeCreatureBodies, loadCreatureBodies } from './creatureBodies';
 import { RAIDER_BODY } from '../content/raiders';
 import { HOLLOW_SHARD_HEIGHT, hollowShardPosition } from '../simulation/hollowShards';
 import { raiderCharging, raiderOpen, raiderStaggered, raiderWindupProgress } from '../simulation/enemyWindup';
@@ -1143,8 +1144,9 @@ export class Elaris3DRenderer {
   /** Upload shared maps and compile hidden rooms while the loading menu covers
    * the world, so approaching the forge does not pay their first-use cost. */
   async prepare(): Promise<void> {
-    await Promise.all([this.models.whenReady(), loadRaiderModels()]);
+    await Promise.all([this.models.whenReady(), loadRaiderModels(), loadCreatureBodies()]);
     if (this.disposed) return;
+    this.adoptCreatureBodies();
     const textures = new Set<THREE.Texture>();
     this.scene.traverse(child => {
       if (!(child instanceof THREE.Mesh || child instanceof THREE.Sprite || child instanceof THREE.Points)) return;
@@ -1213,6 +1215,17 @@ export class Elaris3DRenderer {
     this.scene.fog = null;
     try { return this.renderer.compileAsync(proxies, this.camera, this.scene); }
     finally { this.scene.fog = fog; this.renderer.setRenderTarget(previous); }
+  }
+
+  /** The world is built before the creature models arrive: swap the simple rigs already standing in it. */
+  private adoptCreatureBodies(): void {
+    for (const rigs of [this.workerRigs, this.followerRigs]) for (const [id, rig] of rigs) {
+      if (!creatureBodyReady(rig.speciesId)) continue;
+      this.workerRoot.remove(rig.root); this.disposeObject(rig.root); rigs.delete(id);
+    }
+    if (this.mountSpecies && creatureBodyReady(this.mountSpecies)) this.syncMount(null);
+    this.cancelEntitySync();
+    for (const _step of this.syncEntitySteps(true, false)) { /* the loading cover is up */ }
   }
 
   /** One hidden rig per species (once per session) and one tree per size
@@ -1343,6 +1356,7 @@ export class Elaris3DRenderer {
     disposeWildlife();
     disposeHollowArt();
     disposeRaiderModels();
+    disposeCreatureBodies();
     disposeTownFinishes();
     this.models.dispose();
     this.regionalTrees.dispose();
@@ -3333,7 +3347,7 @@ export class Elaris3DRenderer {
       if (sync(`resource:${node.id}`, `${node.kind}:${node.x}:${node.y}:${node.hp > 0}`, () => this.buildResourceNode(node), node.x, node.y)) yield;
     }
     for (const creature of this.state.wildCreatures) {
-      if (sync(`creature:${creature.id}`, `${creature.speciesId}:${creature.level}`, () => {
+      if (sync(`creature:${creature.id}`, `${creature.speciesId}:${creature.level}:${creatureBodyReady(creature.speciesId)}`, () => {
       const position = worldToThree(creature.x, creature.y);
       const rig = createCreatureRig(creature.speciesId);
       const boss = dungeonBossFor(this.state.currentArea.key, creature.id);
@@ -4793,6 +4807,7 @@ export class Elaris3DRenderer {
         this.state.player.x/TILE_SIZE-rig.root.position.x,this.state.player.y/TILE_SIZE-rig.root.position.z,rig.root.rotation.y) : 0;
       rig.animate(time+phase*370,hurtProgress<1?'hit':attackProgress<1?'attack':(frame.speed??0)>2?'run':(frame.speed??0)>.04?'walk':attentive?'alert':'idle',
         reducedMotion,hurtProgress<1?{...frame,progress:hurtProgress}:attackProgress<1?{...frame,progress:attackProgress}:glance?{...frame,glance}:frame);
+      raiderDetail(rig.root,rig.root.position.distanceToSquared(this.cameraTarget),this.performanceMode);
       if (!reducedMotion) this.maybeSpawnCreatureTrace(id, rig, time);
     }
   }

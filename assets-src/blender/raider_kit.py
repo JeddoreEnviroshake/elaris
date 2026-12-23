@@ -234,10 +234,12 @@ def follow(co, keep=3):
 # --- Surfaces ---------------------------------------------------------------
 def rgb(hex_): return tuple(((hex_ >> s & 255) / 255) ** 2.2 for s in (16, 8, 0)) + (1,)
 
-def surface(name, base, light, dirt, wear, bump, masonry=0., glow=False, scale=1., under=None, scales=0.):
+def surface(name, base, light, dirt, wear, bump, masonry=0., glow=False, scale=1., under=None, scales=0., fur=0., legs=0., marks=()):
     """`scale` shrinks the grain for small bodies, `under` lightens what faces down,
     and `scales` cracks the skin into plates. `glow` True is a flat light; a share
-    such as .3 is lit skin that keeps its markings."""
+    such as .3 is lit skin that keeps its markings. `fur` combs the coat from nose
+    to tail, and downward below the height `legs`. `marks` are coat patches:
+    (colour, centre, radii, softness), each a blob with a ragged furry edge."""
     m = bpy.data.materials.new(name); m.use_nodes = True
     t = m.node_tree; t.nodes.clear(); N = t.nodes.new; L = t.links.new
     def math_(op, a, b=0., clamp=False):
@@ -281,6 +283,26 @@ def surface(name, base, light, dirt, wear, bump, masonry=0., glow=False, scale=1
         cells = N('ShaderNodeTexVoronoi'); cells.feature = 'DISTANCE_TO_EDGE'; cells.inputs['Scale'].default_value = 13 * scale
         L(co, cells.inputs['Vector']); crack = ramp(cells.outputs['Distance'], .10, .0)
         height = math_('SUBTRACT', height, math_('MULTIPLY', crack, scales)); colour = mix(math_('MULTIPLY', crack, .5), colour, rgb(dirt))
+    for shade_, at, radii, soft in marks:
+        ragged = N('ShaderNodeVectorMath'); ragged.operation = 'MULTIPLY_ADD'
+        wild = N('ShaderNodeTexNoise'); wild.inputs['Scale'].default_value = 17 * scale; L(co, wild.inputs['Vector'])
+        L(next(o for o in wild.outputs if o.name == 'Color'), ragged.inputs[0]); ragged.inputs[1].default_value = (.07 / scale,) * 3; L(co, ragged.inputs[2])
+        place = N('ShaderNodeVectorMath'); place.operation = 'SUBTRACT'; L(ragged.outputs[0], place.inputs[0]); place.inputs[1].default_value = B(*at) + Vector((.035 / scale,) * 3)
+        fit = N('ShaderNodeVectorMath'); fit.operation = 'DIVIDE'; L(place.outputs[0], fit.inputs[0]); fit.inputs[1].default_value = (radii[0], radii[2], radii[1])
+        far_ = N('ShaderNodeVectorMath'); far_.operation = 'LENGTH'; L(fit.outputs[0], far_.inputs[0])
+        colour = mix(ramp(next(o for o in far_.outputs if o.name == 'Value'), 1 + soft, 1 - soft), colour, rgb(shade_))
+    if fur:
+        def combed(stretch):
+            m_ = N('ShaderNodeVectorMath'); m_.operation = 'MULTIPLY'; L(co, m_.inputs[0]); m_.inputs[1].default_value = stretch
+            n_ = N('ShaderNodeTexNoise'); n_.inputs['Scale'].default_value = 9 * scale; n_.inputs['Detail'].default_value = 3; L(m_.outputs[0], n_.inputs['Vector'])
+            return next(o for o in n_.outputs if o.name in ('Fac', 'Factor'))
+        hair = combed((7, 1.3, 7))
+        if legs:
+            tall = N('ShaderNodeSeparateXYZ'); L(co, tall.inputs[0]); low_ = ramp(tall.outputs[2], legs * 1.1, legs * .8)
+            hair = math_('ADD', math_('MULTIPLY', combed((7, 7, 1.3)), low_), math_('MULTIPLY', hair, math_('SUBTRACT', 1., low_)))
+        colour = mix(math_('MULTIPLY', ramp(hair, .52, .34), fur), colour, mix(.62, colour, rgb(dirt)))
+        colour = mix(math_('MULTIPLY', ramp(hair, .52, .70), fur * .8), colour, mix(.5, colour, rgb(wear)))
+        height = math_('ADD', math_('MULTIPLY', height, .3), math_('MULTIPLY', hair, 1.1))
     if masonry:
         split = N('ShaderNodeSeparateXYZ'); L(co, split.inputs[0])
         flat = N('ShaderNodeCombineXYZ'); L(math_('ADD', split.outputs[0], split.outputs[1]), flat.inputs[0]); L(split.outputs[2], flat.inputs[1])
@@ -427,6 +449,28 @@ def both(**parts):
     """The same turn on both sides, given for the right."""
     return {bone + side: turn if side == 'R' else (turn[0], -turn[1], -turn[2]) for bone, turn in parts.items() for side in 'LR'}
 
+def reach(upper, lower, foot, forward=0., up=0., tilt=0.):
+    """Turns for a right-side leg (`upper`, `lower`, `foot` bone names) that put its
+    ankle `forward` and `up` from where it was built; the foot keeps its own angle
+    plus `tilt`. Lower the body by lifting every ankle by the same amount."""
+    h, k, a = (BONES[b][1][1:] for b in (upper + 'R', lower + 'R', foot + 'R'))
+    ang = lambda v: math.atan2(v[1], v[0]); sub = lambda p, q: (p[0] - q[0], p[1] - q[1])
+    u, l, was = sub(k, h), sub(a, k), sub(a, h); to = (was[0] + up, was[1] + forward)
+    lu, ll = math.hypot(*u), math.hypot(*l); d = max(abs(lu - ll) + 1e-4, min(lu + ll - 1e-4, math.hypot(*to)))
+    side = 1 if was[0] * u[1] - was[1] * u[0] > 0 else -1
+    knee = math.acos(max(-1, min(1, (lu * lu + d * d - ll * ll) / (2 * lu * d))))
+    hip = ang(to) + side * knee - ang(u); at = (lu * math.cos(hip + ang(u)), lu * math.sin(hip + ang(u)))
+    aim = (to[0] * d / math.hypot(*to), to[1] * d / math.hypot(*to)); low_ = ang(sub(aim, at)) - ang(l)
+    wrap = lambda x: math.atan2(math.sin(x), math.cos(x))
+    return {upper: (wrap(hip), 0, 0), lower: (wrap(low_ - hip), 0, 0), foot: (wrap(-low_) + tilt, 0, 0)}
+
+def step(t, contact, stride, lift):
+    """A foot through one cycle: planted and carried back at a steady rate, then swung
+    forward. `stride` is the ground covered per cycle. Returns (forward, up, tilt)."""
+    t %= 1; half = stride * contact / 2
+    if t < contact: return half - 2 * half * t / contact, 0, 0
+    k = (t - contact) / (1 - contact); return -half + 2 * half * ease(k), math.sin(math.pi * k) * lift, .55 * math.sin(math.pi * k)
+
 def lowest(name, frame, bone):
     """Lowest skinned point of one bone's vertices, for checking contacts."""
     rig.animation_data.action = bpy.data.actions[name]
@@ -434,8 +478,8 @@ def lowest(name, frame, bone):
     i = low.vertex_groups[bone].index
     return round(min(shape.vertices[v.index].co.z for v in mesh.vertices if main(v) == i), 3)
 
-def export():
-    out = os.path.join(ROOT, 'public', 'assets', '3d', 'elaris-constructs', NAME + '.glb')
+def export(folder='elaris-constructs'):
+    out = os.path.join(ROOT, 'public', 'assets', '3d', folder, NAME + '.glb')
     rig.animation_data.action = None
     for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0); b.scale = (1, 1, 1)
 

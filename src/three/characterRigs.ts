@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { worldLight } from './pointLightPool';
 import { equipmentAppearance, type EquipmentAppearance } from './playerEquipment';
 import { buildWarden } from './playerModel';
+import { createCreatureBody } from './creatureBodies';
 import { createSculptedCreature } from './creatureModels';
 import { Sculpt, surface, type SculptDetail } from './characterSculpt';
 import { WardenAnimator } from './playerAnimation';
@@ -277,5 +278,7 @@ export function createSaddle(speciesId: SpeciesId): THREE.Group {
 }
 
 export function createCreatureRig(speciesId: SpeciesId): CreatureRig {
-  return createSculptedCreature(speciesId);
+  // `?creatureModels=0` shows the sculpted rigs in development, for comparison.
+  const sculpted = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('creatureModels') === '0';
+  return (sculpted ? null : createCreatureBody(speciesId)) ?? createSculptedCreature(speciesId);
 }
