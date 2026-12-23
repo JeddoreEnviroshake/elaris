@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
  */
 export const PROP_MODELS = {
   'supply-cart': '/assets/3d/elaris-props/supply-cart.glb',
+  'globe-key': '/assets/3d/elaris-props/globe-key.glb',
 } as const;
 export type PropModelId = keyof typeof PROP_MODELS;
 

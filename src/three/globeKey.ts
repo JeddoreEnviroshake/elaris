@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { propParts } from './propModels';
 
 /**
  * The Globe Key (snow-globe-plan.md Phase 6): the winding key of the music box
- * under Elaris, at GLOBE_KEY_SITE beside the arena lane. Grey stand-in by
- * Claude; ChatGPT owns the look (GLOBE-ART-HANDOFF.md "The Globe Key").
+ * under Elaris, at GLOBE_KEY_SITE beside the arena lane. Drawn from
+ * its Blender model (assets-src/blender/globe-key.py), or a plain one if that
+ * did not load (GLOBE-ART-HANDOFF.md "The Globe Key").
  *
  * Contract: returns a group centred on the 2×2 site, base at y = 0, at most
  * 4.2 tall and 2 wide. `stagesDone` is 0–4 (the civic stages: clear the
@@ -14,6 +16,8 @@ import * as THREE from 'three';
 export function createGlobeKey(stagesDone: number): THREE.Group {
   const root = new THREE.Group();
   root.name = 'globe-key';
+  const model = propParts('globe-key', ['shaft', ...(stagesDone < 1 ? ['ice'] : []), ...['collar', 'stem', 'bow'].slice(0, Math.max(0, stagesDone - 1))]);
+  if (model) { root.add(...model); return root; }
   const brass = new THREE.MeshStandardMaterial({ color: 0xb08d3c, metalness: .7, roughness: .38 });
   const stone = new THREE.MeshStandardMaterial({ color: 0x8d8a82, roughness: .95 });
   const frost = new THREE.MeshStandardMaterial({ color: 0xdde8ee, roughness: .6 });

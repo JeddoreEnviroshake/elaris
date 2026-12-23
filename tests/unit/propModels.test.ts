@@ -7,6 +7,7 @@ import { PROP_MODELS, propParts, type PropModelId } from '../../src/three/propMo
 /** What each prop may cost and where it must stand; `height` and `reach` come from its contract. */
 const LIMITS: Partial<Record<PropModelId, { parts: string[]; triangles: number; bytes: number; height: number; reach: [number, number] }>> = {
   'supply-cart': { parts: ['cart', 'cargo'], triangles: 3400, bytes: 420_000, height: 1.3, reach: [1.3, 1.1] },
+  'globe-key': { parts: ['shaft', 'ice', 'collar', 'stem', 'bow'], triangles: 6500, bytes: 620_000, height: 4.2, reach: [1.05, 1.05] },
 };
 
 describe.each(Object.keys(PROP_MODELS) as PropModelId[])('the Blender %s', (id) => {

@@ -27,8 +27,8 @@ without stopping for approval between them.
 | 10 | Quillfinch | done |
 | 11 | Mistmoth | done |
 | 12 | Lost supply cart (`supplyCart.ts`) | done |
-| 13 | Globe Key (`globeKey.ts`) | next |
-| 14 | Other grey stand-ins, after checking which are still grey | queued |
+| 13 | Globe Key (`globeKey.ts`) | done |
+| 14 | Other grey stand-ins, after checking which are still grey | next |
 
 Not in this queue: first-person hands, terrain, sky, giant props, and anything
 ChatGPT has already restyled.

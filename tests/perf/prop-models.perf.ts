@@ -34,7 +34,7 @@ test(`the ${PROP} in the game`, async ({ page }, info) => {
     const build = (stage: number, x: number, z: number, plain: boolean) => {
       const url = new URL(location.href); url.searchParams.set('propModels', plain ? '0' : '1'); history.replaceState(null, '', url);
       if (prop === 'supply-cart') return buildSupplyCart('look', x, z, stage === 0);
-      const key = createGlobeKey(stage); key.position.set(x / 16, .02, z / 16); return key;
+      const key = createGlobeKey(stage); key.position.set(x / 16, .02, z / 16); key.rotation.y = 1.2; return key;
     };
     let shown: any[] = [], times: number[] = [], onFrame: (() => void) | null = null;
     const render = renderer.finish.render;
@@ -67,7 +67,7 @@ test(`the ${PROP} in the game`, async ({ page }, info) => {
   const cold = await run('new');
   mkdirSync(`tmp/${PROP}`, { recursive: true });
   if (info.project.name === 'desktop') {
-    const png: string = await page.evaluate(([stages, d]) => (globalThis as any).lookAtProp(stages, d), [PROP === 'supply-cart' ? [[1, true], [1, false], [0, false]] : [[4, true], [0, false], [2, false], [3, false], [4, false]], PROP === 'supply-cart' ? 2.6 : 5.5] as const);
+    const png: string = await page.evaluate(([stages, d]) => (globalThis as any).lookAtProp(stages, d), [PROP === 'supply-cart' ? [[1, true], [1, false], [0, false]] : [[4, true], [0, false], [2, false], [3, false], [4, false]], PROP === 'supply-cart' ? 2.6 : 4.6] as const);
     writeFileSync(`tmp/${PROP}/game.png`, Buffer.from(png.split(',')[1]!, 'base64'));
   } else await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const rounds: Record<string, any[]> = { none: [], old: [], new: [] };
