@@ -408,6 +408,7 @@ def bake_model(surfaces, near_budget, far_budget, map_size=512, roughness=.74, g
     for v in mesh.vertices:
         bone = low.vertex_groups[main(v)].name
         if bone in ground and v.co.z < .02: SOLES.setdefault(bone, []).append(v.co.copy())
+    if SOLES: print('SOLES', {b: round(min(co.z for co in cos), 4) for b, cos in SOLES.items()})
 
 def main(v): return max(v.groups, key=lambda g: g.weight).group
 

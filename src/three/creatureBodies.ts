@@ -16,6 +16,7 @@ export const CREATURE_BODIES: Partial<Record<SpeciesId, CreatureBodySpec>> = {
   'bulwark-boar': { path: '/assets/3d/elaris-wildlife/bulwark-boar.glb', glance: .55 },
   'glade-stag': { path: '/assets/3d/elaris-wildlife/glade-stag.glb', glance: .8 },
   craghopper: { path: '/assets/3d/elaris-wildlife/craghopper.glb', glance: .6 },
+  masonmole: { path: '/assets/3d/elaris-wildlife/masonmole.glb', glance: .5 },
 };
 
 export type CreatureClip = 'idle' | 'walk' | 'run' | 'alert' | 'attack' | 'hit' | 'assist';
