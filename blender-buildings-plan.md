@@ -3,8 +3,8 @@
 Asked for on December 23, 2026, after the user saw the new Elaris Market and
 said "Love it. Write up the plan to do all buildings like this, one at a time."
 
-**State:** Step 0, the Market and the Tavern are built and committed, not
-deployed. Next: the Weaponsmith. Claude makes the look for these buildings; other visuals still go to
+**State:** Step 0, the Market, the Tavern and the Weaponsmith are built and
+committed, not deployed. Next: the Church. Claude makes the look for these buildings; other visuals still go to
 ChatGPT.
 
 ## What the player gets
@@ -45,7 +45,7 @@ as a ruin.
 |---|---|---|---|---|---|
 | done | Market | 8 (was 36) | 9,578 | yes | Open shop windows, awnings, hoist, brass scales |
 | done | Tavern | 8 (was 42 to 48) | 9,556 (was 11,875) | yes | Stone taproom under an overhanging timber floor, lit leaded windows, chimney on the hearth wall, hanging tankard |
-| 2 | Weaponsmith | 43 | 11,000 | yes | Open forge bay, heavy stone hearth and stack, iron roof, tool racks |
+| done | Weaponsmith | 10 (was 43) | 7,770 (was 11,000) | yes | Stone smithy, great street hearth and stack with live coals and smoke, iron roof with a smoke vent, sword rack and hanging anvil |
 | 3 | Church | 48 | 14,461 | yes | Pale stone, tall windows, bell tower with a shingled spire |
 | 4 | Magic Shop | 46 | 14,895 | yes | Crooked tower, slate and violet tiles, crystal finial, odd round windows |
 | 5 | Armoury | 43 | 10,573 | yes | Squat strong-house, buttresses, iron-bound shutters, shield display |
@@ -149,9 +149,9 @@ once Elaris is finished, because half a town in each style would look odd.
 
 ## Risks
 
-- **Weaponsmith:** its fire, smoke and glow are separate from the walls, in
-  `townEntrance.ts`. They must still go out in the ruin and relight when Mara
-  returns.
+- **Weaponsmith (settled):** its coals, smoke and glow are added in
+  `townEntrance.ts`. They are out in the ruin and in a rebuilt forge, and relight
+  when Mara returns; `shop-edges` checks it (`CASES=relight`).
 - **Arena:** its round fence is drawn by its own code (`buildArena`), and it has
   no roof or room walls. It needs its own route into the loader.
 - **Towers:** the Church and Magic Shop are taller, so check the half-built cut
@@ -192,3 +192,5 @@ The plan uses the default unless you say otherwise.
 - `tests/perf/building-census.perf.ts`: draws, materials and triangles for all
   31 buildings, before and after the fall (`AREAS='0,0;1,0'` picks regions).
 - `tests/perf/shop-model.perf.ts`: old and new pictures, and frame time.
+- `tests/perf/shop-edges.perf.ts`: half-built, distant, third person, performance
+  graphics, night, a missing file, and the forge relighting.

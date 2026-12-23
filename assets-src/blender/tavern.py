@@ -11,8 +11,7 @@ from town_kit import *
 bpy.ops.wm.read_factory_settings(use_empty=True)
 W, D, H = 6.1, 4.9, 3.188          # shell width and depth, wall height
 X, Z = W / 2, D / 2
-DOOR, HALF, TALL = .5, .75, 2.2    # doorway centre, half width, height
-IN, OUT = .17, .075                # wall faces, in and out from the shell line
+DOOR = .5                          # the doorway's centre
 SILL, HEAD = .98, 2.26             # the taproom's windows
 JET = .45                          # how far the upper storey overhangs the street
 LIP, MID, RUN = Z + JET, JET / 2, (D + JET) / 2  # its front, and the roof's middle and half depth
@@ -46,42 +45,6 @@ def sway(b):
 def slope(): return dict(at=(0, 0, MID), turn=(0, -math.pi / 2, 0))  # tiles() runs its courses along z; here +x is the street side
 
 # --- Whole -------------------------------------------------------------------
-def wall(b, length, openings, plain=False):
-    """One side of the taproom: squared stone outside, limewash within."""
-    half = length / 2; u = length * 1.7; edges = sorted({-half, half} | {v for c, w, _, _ in openings for v in (c - w / 2, c + w / 2)}); cell = 3 if plain else .85
-    for a, c in zip(edges, edges[1:]):
-        hole = next((o for o in openings if abs((a + c) / 2 - o[0]) < o[1] / 2), None)
-        for low, high in (((FOOT, H),) if not hole else ((FOOT, hole[2]), (hole[3], H))):
-            if high - low > .02 and not (hole and hole[2] == 0 and low < 0): masonry(b, a - (OUT if plain and a == -half else 0), c + (OUT if plain and c == half else 0), low, high, OUT, u, cell)
-        for low, high in (((0, H),) if not hole else ((0, hole[2]), (hole[3], H))):
-            if high - low > .02 and not plain: b.panel((c, low, -IN), (a - c, 0, 0), (0, high - low, 0), 'plaster', LIME, cell=.8)
-    for c, w, foot, head in openings:
-        for s in (-1, 1): b.panel((c + s * w / 2, foot, -IN), (0, 0, IN + OUT), (0, head - foot, 0), 'stone', PALE_STONE, (-s, 0, 0), cell=1)
-        b.panel((c - w / 2, head, -IN), (w, 0, 0), (0, 0, IN + OUT), 'plank', DARK, (0, -1, 0), cell=2)
-        if foot: b.panel((c - w / 2, foot, -IN), (w, 0, 0), (0, 0, IN + OUT), 'plank', PALE, (0, 1, 0), cell=2)
-PALE_STONE = tint(0xf2ead8)
-
-def fittings(b, length, openings):
-    """Lintels, sills and glazing bars, and the door's frame and step."""
-    for c, w, foot, head in openings:
-        if foot:
-            b.beam((c - w / 2 - .20, head + .10, OUT - .02), (c + w / 2 + .20, head + .10, OUT - .02), .16, .22, chamfer=.025)
-            b.box((c, foot - .05, OUT + .02), (w + .30, .13, .22), 'ashlar', PALE_STONE, skip=('-z',))
-            n = 2 if w < 1.2 else 4
-            for i in range(1, n): b.beam((c - w / 2 + w * i / n, foot, -.02), (c - w / 2 + w * i / n, head, -.02), .06, .07, chamfer=0, ends=False)
-            b.beam((c - w / 2, head - .42, -.02), (c + w / 2, head - .42, -.02), .05, .06, chamfer=0, ends=False)
-        else:
-            for s in (-1, 1): b.beam((c + s * (HALF + .10), FOOT, .08), (c + s * (HALF + .10), TALL + .04, .08), .20, .26, up=(0, 0, 1), chamfer=.03, skip=('-u',), ends=False)
-            b.beam((c - HALF - .34, TALL + .14, .09), (c + HALF + .34, TALL + .14, .09), .30, .22, chamfer=.035)
-            b.box((c, -.03, .20), (HALF * 2 + .1, .19, .50), 'stone', skip=('-y', '-z'))
-
-def quoins(b):
-    for sx in (-1, 1):
-        for sz in (-1, 1):
-            y = FOOT
-            for i in range(9):
-                h = .36 + (.02 if i % 2 else -.02); k = .46 if i % 2 else .30; b.stone((sx * (X - k / 2 + .10), y + h / 2, sz * (Z - (.76 - k) / 2 + .10)), (k, h - .012, .76 - k), course=i % 3, rough=.007, colour=PALE_STONE); y += h
-
 def storey(b, length, windows, studs=(), top=EAVE, low=FLOOR):
     """The timbered upper wall: limed panels in close-set oak, with lit windows."""
     half = length / 2; edges = sorted({-half, half} | {v for c, w, _ in windows for v in (c - w / 2, c + w / 2)})
@@ -271,8 +234,8 @@ def ceiling(b):
 def whole():
     b = Build(41)
     for at, turn, length, openings in WALLS:
-        with b.frame(at, (0, turn, 0)): wall(b, length, openings); fittings(b, length, openings)
-    quoins(b); ceiling(b); jetty(b); upper(b); bay(b); roof(b); dormer(b, -1.78, 1.55); chimney(b); dressing(b)
+        with b.frame(at, (0, turn, 0)): stone_wall(b, length, openings, H); fittings(b, openings)
+    quoins(b, X, Z); ceiling(b); jetty(b); upper(b); bay(b); roof(b); dormer(b, -1.78, 1.55); chimney(b); dressing(b)
     for at, turn, length, openings in WALLS[1:]:
         with b.frame(at, (0, turn, 0)):
             for c, w, foot, head in openings:
@@ -290,7 +253,7 @@ def far():
         for c, w, _ in windows: b.panel((c - w / 2 - .06, UP - .06, .03), (w + .12, 0, 0), (0, DOWN - UP + .12, 0), 'oak', cell=9); b.panel((c - w / 2, UP, .05), (w, 0, 0), (0, DOWN - UP, 0), 'glass', cell=9)
     for at, turn, length, openings in WALLS:
         with b.frame(at, (0, turn, 0)):
-            wall(b, length, openings, True)
+            stone_wall(b, length, openings, H, True)
             for c, w, foot, head in openings:
                 if foot:
                     for s in (-1, 1): b.panel((c + s * (w / 2 + .16) - .13, foot, OUT + .02), (.26, 0, 0), (0, head - foot, 0), 'plank', RED, cell=9)

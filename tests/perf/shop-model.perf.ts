@@ -15,6 +15,7 @@ const STATES = (process.env.STATES ?? 'whole,ruined,rebuilt').split(',');
 /** Player tile, yaw (0 north, 180 south, more turns toward east) and pitch. */
 const VIEWS: Record<string, [number, number, number, number][]> = {
   market: [[79.6, 85.0, 200, 5], [82.2, 88.4, 178, 6], [89.0, 87.6, 140, 4], [79.4, 90.4, 192, 2], [88.2, 98.4, 46, 6], [82.0, 96.3, 8, 4]],
+  weaponsmith: [[80.6, 84.8, 34, 12], [75.7, 85.6, 0, 12], [70.8, 84.6, 328, 12], [73.9, 82.6, 6, 4], [81.8, 71.0, 136, 11], [76.0, 78.5, 326, 12]],
   tavern: [[74.6, 83.4, 148, 12], [69.0, 82.6, 180, 11], [65.4, 84.0, 212, 12], [71.4, 86.4, 158, 8], [74.6, 97.0, 42, 10], [70.6, 90.6, 62, 5]],
 };
 
@@ -27,7 +28,7 @@ async function place(page: Page, state: string, kind: string): Promise<void> {
     world.state.civic.lays[shop] = state === 'rebuilt' ? civicBuildingTotalLays(civicBuilding(shop)) : 0;
     renderer.rebuildWorld();
   }, { shop: SHOP, state, kind });
-  await page.waitForFunction((shop) => (globalThis as any).__renderer3d.scene.getObjectByName(`town.${shop}`)?.userData.quaterniusReady, SHOP, { timeout: 30_000 });
+  await page.waitForFunction((shop) => { const ready = (globalThis as any).__renderer3d.scene.getObjectByName(`town.${shop}`)?.userData; return ready?.quaterniusReady || ready?.entranceForgeReady; }, SHOP, { timeout: 30_000 });
   await page.waitForTimeout(1_200);
 }
 

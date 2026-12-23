@@ -333,6 +333,7 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
   // A modelled shop has its own stalls, and its ruin leaves no wall to hang the sign on.
   void loadShopModels(building.areaKey).then(() => {
     if (!isShopModelReady(building)) dress();
-    else if (ruined) { sign.position.set(-1.72, .39, .42); sign.rotation.set(-.30, .10, .07); }
+    // The Weaponsmith's hearth and the town bench stand on the usual side.
+    else if (ruined) { sign.position.set(building.id === 'weaponsmith' ? 1.75 : -1.72, .39, .42); sign.rotation.set(-.30, .10, .07); }
   });
 }

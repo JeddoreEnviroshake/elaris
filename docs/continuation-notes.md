@@ -1,8 +1,20 @@
 # Elaris development checkpoint
 
+## Blender Weaponsmith — December 23, 2026 (committed, not deployed)
+
+Building 2 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Weaponsmith". **Waiting on the user's look at the pictures.**
+
+- **Look:** a stone smithy under a rust-red iron roof with a smoke vent and hammer weathervane, a great tapering stack over an open hearth on the street, a copper hood, a sword rack, a hanging anvil and a grindstone. Inside, the room is open to its rafters. In the ruin the stack still stands over fallen iron sheets. Source: `assets-src/blender/weaponsmith.py`.
+- **Fire:** the game adds it (`lightForge` in `townEntrance.ts`): live coals, their glow and darker smoke, which used to be too pale to see against the sky. A rebuilt forge stands cold, its lantern out, until Mara is home. `lampsLit` on a shop's material puts out its lamps without another shader.
+- **Kit:** stone walls, window fittings and corner stones are now shared (`stone_wall`, `fittings`, `quoins`). Rebuilding with them also removed small floating slivers from the Market and Tavern ruins, and corner stones that poked into the Tavern's room.
+- **Cost, old to new:** the forge alone draws 10, the plan's limit (the Market and Tavern draw 9 counted the same way; the extra one is the coals). Measured by hiding it, which moves a little with whatever else is in view: whole 41 to 43, now 7 to 12; ruined 16 to 4; rebuilt 41 to 11. Triangles: whole 11,000 to 7,770, ruined 2,636 to 4,107, rebuilt 10,842 to 7,388. Materials 23 to 6. Its share of a frame at 4x CPU slowdown: desktop whole 1.3 to 2.2 ms, now .1 to .3 (two clean runs; a first, noisy run read .2 and .8), ruined .9 to 0, rebuilt 1.9 to 1.0; phone size whole 1.5 to .6, ruined .9 to .1.
+- **Checks:** 2,757 unit tests, typecheck and build pass. `town-entrance`, `civicBuild`, `interior-polish` and `world-style` browser tests pass. `tests/perf/shop-edges.perf.ts` is new: awkward cases as pictures, and `CASES=relight` checks the forge lights itself when Mara returns. Not tested on a real phone.
+- **Stale browser tests, not caused by this:** 20 failures in `restoration`, `npc-consequences` and `first-person-polish` stop at the same places in a copy without the Weaponsmith (mostly old button text "Rebuild Elaris" and the removed "First person" button). `woodland-slice` waits for that same button, and `homestead-art` fails as noted below. So no browser test follows Mara's whole chapter at the moment.
+- **Next:** the user's look, then the Church.
+
 ## Blender Tavern, and the kit made ready — December 23, 2026 (committed, not deployed)
 
-Building 1 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Tavern". **Waiting on the user's look at the pictures.**
+Building 1 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Tavern". The user went on to the Weaponsmith.
 
 - **Look:** a stone taproom under an overhanging timber storey, lit leaded windows, a gabled bay over the door, a hanging tankard, and the chimney on the wall where the room has its hearth. The ruin keeps the chimney and a corner of the upper floor. Source: `assets-src/blender/tavern.py`.
 - **Kit:** `town_kit.py` now holds the parts shops share (tiles, casks, broken walls, masonry, flags). The sheet is 1024 x 1536 with six new surfaces. Rows for lamp and window glass shine in the shader (`GLOW_ROWS`, no lights, no extra texture). `pack()` stores positions in 16 bits and normals in 8. The Market was rebuilt on it: same shape and colours; its lamps now glow and cask lids look right.
@@ -10,7 +22,6 @@ Building 1 of [blender-buildings-plan.md](../blender-buildings-plan.md), after t
 - **Cost, old to new:** whole 48 to 8 draws, 24 to 5 materials, 11,875 to 9,556 triangles; ruined 10 to 5 draws, 2,318 to 4,086 triangles; rebuilt 46 to 8 draws. At 4x CPU slowdown on desktop the whole one went from about 3 ms of a frame to too little to measure; ruined shows no change. Phone size: 46 to 9 draws.
 - **Checks:** 2,747 unit tests and the build pass. `town-entrance`, `civicBuild`, `interior-polish` and `world-style` browser tests pass, after teaching three specs that the Tavern is a model (`world-polish` still cannot run). `homestead-art` fails in all three tests for older reasons: the removed "First person" button and a saved-game fixture without `ceilingLevel`. Half-built, distant, third person, performance graphics and missing files were checked by eye. Not tested on a real phone.
 - **Watch:** falling pieces can land on the invisible boxes that keep a room clear and hang in the air; filter them with `grounded()`. Anything that hangs should start above the height its bracket is cut at while half-built.
-- **Next:** the user's look, then the Weaponsmith.
 
 ## Blender Market, the trial shop — December 23, 2026 (committed, not deployed)
 

@@ -12,6 +12,7 @@ import { GLOW_ROWS, hasShopModel, SHOP_MODELS, SHOP_PARTS, shopModel, shopModelI
 const LIMITS: Record<ShopModelId, { kit: number; triangles: Record<ShopState, number>; bytes: number }> = {
   market: { kit: 10_757, triangles: { whole: 9_300, ruined: 3_900, rebuilt: 9_700 }, bytes: 800_000 },
   tavern: { kit: 11_875, triangles: { whole: 9_100, ruined: 4_100, rebuilt: 9_500 }, bytes: 800_000 },
+  weaponsmith: { kit: 11_000, triangles: { whole: 6_800, ruined: 4_100, rebuilt: 7_100 }, bytes: 700_000 },
 };
 
 describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) => {
@@ -53,9 +54,14 @@ describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) 
       return Array.from({ length: uv.count }, (_, i) => uv.getY(i)).some((v) => v > GLOW_ROWS[0] && v < GLOW_ROWS[1]);
     });
     expect([glowing('whole'), glowing('rebuilt'), glowing('ruined')]).toEqual([true, true, false]);
-    const shader = { fragmentShader: THREE.ShaderLib.standard.fragmentShader } as THREE.WebGLProgramParametersWithUniforms;
-    shopModel(id, 'whole', scene, surface)!.material.onBeforeCompile(shader, undefined as never);
+    const shader = { uniforms: {}, fragmentShader: THREE.ShaderLib.standard.fragmentShader } as THREE.WebGLProgramParametersWithUniforms;
+    const { material } = shopModel(id, 'whole', scene, surface)!;
+    material.onBeforeCompile(shader, undefined as never);
     expect(shader.fragmentShader).toContain('totalEmissiveRadiance += diffuseColor.rgb');
+    // A forge nobody has lit yet puts its own lamps out, and no other shop's.
+    material.userData.lampsLit.value = 0;
+    expect(shader.uniforms.lampsLit!.value).toBe(0);
+    expect(shopModel(id, 'whole', scene, surface)!.material.userData.lampsLit.value).toBe(1);
   });
 
   it('is cut open and faded by itself', () => {

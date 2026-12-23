@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { riverLook } from './riverLandscape';
 import { areaFrame } from './areaFrame';
 import { GLOBE_CORNER_RADIUS_TILES, worldHalfSpanTiles } from '../content/snowGlobe';
@@ -16,6 +17,7 @@ import { addRoofUnderside } from './buildingUndersides';
 import { townBuildingShell } from '../content/interiors';
 import { QuaterniusArt, buildStyledSettlement, settlementModules, settlementWallHeight } from './quaterniusArt';
 import { batchArchitecture } from './architectureBatch';
+import { hasShopModel, loadShopModels, shopModel } from './shopModels';
 import { finishRoof } from './visualDirection';
 import { buildForgeCraft, buildMaraForgeEntrance, buildWoodlandGate } from './woodlandLandmarks';
 import { gateStudy, dressGatewaySteps, dressForge, buildOakDeck } from './gateStudy';
@@ -204,15 +206,43 @@ export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture,
   return finishRouteSurface(material, { kind: 'gravel', cell, origin, bounded: true });
 }
 
+/** Where assets-src/blender/weaponsmith.py leaves room for the fire: `out` is from the front wall, toward the street. */
+const FORGE_HEARTH = { x: -2.03, y: .60, out: .27, stackTop: 7.7 } as const;
+
+/** Live coals for the street hearth. Unlit colours, so they burn the same by day and by night. */
+export function streetCoals(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> {
+  const heat = [new THREE.Color(.035, .014, .010), new THREE.Color(.60, .10, 0), new THREE.Color(1.3, .58, .01)] as const;
+  const lumps: THREE.BufferGeometry[] = [], colour = new THREE.Color();
+  for (let i = 0; i < 34; i++) {
+    const turn = i * 2.4, reach = Math.sqrt(i / 34), x = Math.cos(turn) * reach * .37, z = Math.sin(turn) * reach * .17;
+    const lump = new THREE.IcosahedronGeometry(.046 + (i * 7 % 5) * .006, 0).rotateX(i * 1.3).rotateY(turn).translate(x, .16 - reach * .08 + (i * 3 % 4) * .008, z);
+    const at = lump.getAttribute('position'), paint = new Float32Array(at.count * 3);
+    for (let v = 0; v < at.count; v++) {
+      // Hottest deep in the heap, crusted with ash on top and out at its edge.
+      const warmth = Math.max(0, 1.2 - reach * .8 - Math.max(0, at.getY(v) - .14) * 9 + (i * 5 % 7) * .05 - (i % 4 === 0 ? .45 : 0));
+      if (warmth < .5) colour.lerpColors(heat[0], heat[1], warmth * 2); else colour.lerpColors(heat[1], heat[2], Math.min(1, warmth * 2 - 1));
+      colour.toArray(paint, v * 3);
+    }
+    lump.setAttribute('color', new THREE.BufferAttribute(paint, 3));
+    lumps.push(lump);
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(lumps), new THREE.MeshBasicMaterial({ vertexColors: true }));
+  for (const lump of lumps) lump.dispose();
+  mesh.name = 'forge.street-coals';
+  return mesh;
+}
+
 export class TownEntrance {
   readonly root = new THREE.Group();
   private readonly smoke: THREE.Points;
   private readonly smokePositions = new Float32Array(18 * 3);
+  private readonly smokeColours = new Float32Array(18 * 4);
   private readonly ripples: THREE.InstancedMesh;
   private readonly rippleBases: ModelPlacement[] = [];
   private readonly transform = new THREE.Object3D();
   private disposed = false;
   private smokeOrigin = new THREE.Vector3(76.8, 5.8, 76);
+  private coals: THREE.MeshBasicMaterial | null = null;
   private readonly forgeGlow = worldLight(0xffa456, 3.2, 5.5, 2);
   private footprints: readonly EnvironmentFootprint[] = [];
   private understorySignature = '';
@@ -221,14 +251,15 @@ export class TownEntrance {
     this.root.name = 'town-entrance';
     const smokeGeometry = new THREE.BufferGeometry();
     smokeGeometry.setAttribute('position', new THREE.BufferAttribute(this.smokePositions, 3));
+    smokeGeometry.setAttribute('color', new THREE.BufferAttribute(this.smokeColours, 4));
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = 32;
     const context = canvas.getContext('2d')!;
     const gradient = context.createRadialGradient(16, 16, 0, 16, 16, 16);
-    gradient.addColorStop(0, 'rgba(210,200,182,.45)'); gradient.addColorStop(1, 'rgba(210,200,182,0)');
+    gradient.addColorStop(0, 'rgba(255,255,255,.8)'); gradient.addColorStop(1, 'rgba(255,255,255,0)');
     context.fillStyle = gradient; context.fillRect(0, 0, 32, 32);
     this.smoke = new THREE.Points(smokeGeometry, new THREE.PointsMaterial({
-      map: new THREE.CanvasTexture(canvas), color: 0xc2b7a3, size: 1.4,
-      transparent: true, opacity: .34, depthWrite: false,
+      map: new THREE.CanvasTexture(canvas), vertexColors: true, size: 1.4,
+      transparent: true, depthWrite: false,
     }));
     this.smoke.name = 'entrance.forge-smoke';
     this.smoke.frustumCulled = false;
@@ -344,7 +375,13 @@ export class TownEntrance {
    * the player walks through. The leaf itself is hung by the renderer so it
    * can swing.
    */
-  async buildForge(group: THREE.Group, building: TownBuildingDefinition, ruined: boolean): Promise<THREE.Material[]> {
+  async buildForge(group: THREE.Group, building: TownBuildingDefinition, ruined: boolean, mended = false): Promise<THREE.Material[]> {
+    if (hasShopModel(building)) {
+      this.smoke.visible = false;
+      await loadShopModels(building.areaKey);
+      const shop = shopModel('weaponsmith', ruined ? 'ruined' : mended ? 'rebuilt' : 'whole');
+      if (shop) return this.lightForge(group, building, shop, !ruined && isMaraForgeLit(this.state));
+    }
     if (ruined) {
       this.forgeGlow.userData.lit = false;
       this.smoke.visible = false;
@@ -421,15 +458,43 @@ export class TownEntrance {
     return [...materials];
   }
 
+  /**
+   * The Blender forge with its street fire: coals, their glow and the smoke.
+   * A rebuilt forge stands dark, lamps and all, until Mara is home to light it.
+   */
+  private lightForge(group: THREE.Group, building: TownBuildingDefinition,
+    shop: NonNullable<ReturnType<typeof shopModel>>, lit: boolean): THREE.Material[] {
+    const materials: THREE.Material[] = [shop.material];
+    shop.material.userData.lampsLit.value = lit ? 1 : 0;
+    group.add(shop.root);
+    const shell = townBuildingShell(building), front = (shell.bottom - shell.top) / 2;
+    this.forgeGlow.userData.lit = lit; this.smoke.visible = lit;
+    if (lit) {
+      const coals = streetCoals();
+      coals.position.set(FORGE_HEARTH.x, FORGE_HEARTH.y, front + FORGE_HEARTH.out);
+      group.add(coals); materials.push(coals.material); this.coals = coals.material;
+      this.forgeGlow.position.set(FORGE_HEARTH.x, 1.05, front + .85); group.add(this.forgeGlow);
+      this.smokeOrigin.set(group.position.x + FORGE_HEARTH.x, FORGE_HEARTH.stackTop, group.position.z + front + .16);
+    }
+    group.userData.entranceForgeReady = group.userData.quaterniusReady = true;
+    group.userData.doorTile = building.door;
+    return materials;
+  }
+
   update(time: number, reducedMotion: boolean): void {
     const seconds = reducedMotion ? 0 : time / 1000;
     for(let i=0;i<18;i++) {
       const age = ((seconds*.15+i/18)%1);
       this.smokePositions.set([this.smokeOrigin.x + age*1.4 + Math.sin(i*2.3+seconds*.3)*age*.2,
         this.smokeOrigin.y+age*3.1, this.smokeOrigin.z+age*.45],i*3);
+      // Dark and thick from the stack, thinning and paling as it drifts.
+      const tone=.018+age*age*.16;
+      this.smokeColours.set([tone*1.04,tone,tone*.97,Math.min(1,age*9)*(1-age)*.95],i*4);
     }
-    (this.smoke.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate=true;
+    for (const name of ['position','color']) (this.smoke.geometry.getAttribute(name) as THREE.BufferAttribute).needsUpdate=true;
     this.forgeGlow.intensity=3.1+(reducedMotion?0:Math.sin(seconds*7)*.18);
+    // The coals breathe with their glow, as if someone were at the bellows.
+    this.coals?.color.setScalar(.92+(reducedMotion?0:Math.sin(seconds*1.7)*.10+Math.sin(seconds*7)*.04));
     this.rippleBases.forEach((p,i)=>{
       this.transform.position.set(p.x+Math.sin(seconds*.3+i)*.12,p.y,p.z+Math.cos(seconds*.2+i)*.08);
       this.transform.rotation.set(-Math.PI/2,0,.1);

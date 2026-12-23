@@ -54,9 +54,15 @@ blender --background --factory-startup --python assets-src/blender/town-review.p
    `tests/unit/shopModels.test.ts`.
    Key it by `shopModelId()`: the civic id, or `type@area` for an older regional shop.
 6. Compare: `SHOP=<id> MODE=look|cost npx playwright test -c tests/perf/playwright.perf.config.ts shop-model --project=desktop`
-   (add its viewpoints to `VIEWS` first).
+   (add its viewpoints to `VIEWS` first). `shop-edges` in the same folder photographs
+   the awkward cases: `CASES=rising,far,third,performance,night,missing`.
 
-`market.py` is timber on a stone foot; `tavern.py` is full stone with an upper storey.
+`market.py` is timber on a stone foot; `tavern.py` is full stone with an upper storey;
+`weaponsmith.py` is one tall stone room open to its rafters, with a fire on the street.
+Stone walls, their window fittings and corner stones are shared: `stone_wall()`,
+`fittings()` and `quoins()` in the kit.
+Lamps and lit glass can be put out for one building with its material's `lampsLit`.
+A live fire is added by the game (`lightForge` in `townEntrance.ts`), never modelled.
 Drop pieces that `grounded()` rejects: they landed on a keep-clear box, not on rubble.
 
 Shade in the game is cold and dark. Paint wood lighter than looks right in Blender.

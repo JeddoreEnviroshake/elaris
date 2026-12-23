@@ -13,6 +13,7 @@ import type { TownBuildingDefinition } from '../content/townBuildings';
 export const SHOP_MODELS = {
   market: { area: '0,0', url: '/assets/3d/elaris-town/market.glb' },
   tavern: { area: '0,0', url: '/assets/3d/elaris-town/tavern.glb' },
+  weaponsmith: { area: '0,0', url: '/assets/3d/elaris-town/weaponsmith.glb' },
 } as const;
 export type ShopModelId = keyof typeof SHOP_MODELS;
 export type ShopState = 'whole' | 'ruined' | 'rebuilt';
@@ -60,12 +61,18 @@ export async function loadShopModels(area = '0,0'): Promise<void> {
   }));
 }
 
-/** Lamp and window glass keep their own light after dark: no lights, no extra texture. Clones drop this hook, so every copy asks for it. */
+/**
+ * Lamp and window glass keep their own light after dark: no lights, no extra texture. Clones drop this hook, so
+ * every copy asks for it. `lampsLit` puts one building's glass out without another shader.
+ */
 function shine(material: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const lampsLit = { value: 1 };
+  material.userData.lampsLit = lampsLit;
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    shader.uniforms.lampsLit = lampsLit;
+    shader.fragmentShader = `uniform float lampsLit;\n${shader.fragmentShader}`.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       #ifdef USE_MAP
-        totalEmissiveRadiance += diffuseColor.rgb * (step(${GLOW_ROWS[0].toFixed(5)}, vMapUv.y) * step(vMapUv.y, ${GLOW_ROWS[1].toFixed(5)}) * .85);
+        totalEmissiveRadiance += diffuseColor.rgb * (step(${GLOW_ROWS[0].toFixed(5)}, vMapUv.y) * step(vMapUv.y, ${GLOW_ROWS[1].toFixed(5)}) * .85 * lampsLit);
       #endif`);
   };
   material.customProgramCacheKey = () => 'elaris-town-shine';

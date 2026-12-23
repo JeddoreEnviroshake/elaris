@@ -234,7 +234,10 @@ def broken(b, length, openings, height, skin, PLINTH=.74, courses=False):
             if min(pa, pc) > PLINTH: b.face([(a, pa, face), (c, pc, face), (c, pc, core), (a, pa, core)], [b.uv('plaster', a, .1), b.uv('plaster', c, .1), b.uv('plaster', c, .16), b.uv('plaster', a, .16)], tint(0xb9a27c), out=(0, 1, 0))
         strip(a, c, FOOT, min(h0, PLINTH) if low == 0 else PLINTH, min(h1, PLINTH) if low == 0 else PLINTH, .085, 1, 'stone'); foot = min(PLINTH, h0 if low == 0 else PLINTH, h1 if low == 0 else PLINTH); b.panel((a, foot, .085), (c - a, 0, 0), (0, 0, -.12), 'stone', ASH, (0, 1, 0), cell=3)
     for c, w, foot, head in openings:  # what stands at each side of an opening
-        for s in (-1, 1): x = c + s * w / 2; h = min(top.get(round(x, 4), 1), 3); ends(x, foot, max(.05, h - foot), -s)
+        for s in (-1, 1):
+            x = c + s * w / 2; h = min(top.get(round(x, 4), 1), 3)
+            if h - foot > .05: ends(x, foot, h - foot, -s)
+            else: b.rng.random(), b.rng.random()  # fallen below the sill: nothing stands here, and the rubble still falls as it did
     for s in (-1, 1): h = top[xs[0] if s < 0 else xs[-1]]; ends(s * half, 0, h, s)
 
 def bump(x, *hills):
@@ -249,6 +252,46 @@ def masonry(b, x0, x1, y0, y1, z=0., u=0., cell=.85, colour=WHITE, band=.83):
         for i in range(n):
             a, c = x0 + (x1 - x0) * i / n, x0 + (x1 - x0) * (i + 1) / n; q = [(a, low), (c, low), (c, high), (a, high)]
             b.face([(x, y, z) for x, y in q], [b.uv('stone', shift + x, (y - base) / band) for x, y in q], colour, out=(0, 0, 1))
+
+HALF, TALL = .75, 2.2              # every doorway's half width and height
+IN, OUT = .17, .075                # wall faces, in and out from the shell line
+PALE_STONE = tint(0xf2ead8)
+
+def stone_wall(b, length, openings, H, plain=False, colour=WHITE, lining=None):
+    """A storey of squared stone outside, limewash within."""
+    half = length / 2; u = length * 1.7; edges = sorted({-half, half} | {v for c, w, _, _ in openings for v in (c - w / 2, c + w / 2)}); cell = 3 if plain else .85
+    for a, c in zip(edges, edges[1:]):
+        hole = next((o for o in openings if abs((a + c) / 2 - o[0]) < o[1] / 2), None)
+        for low, high in (((FOOT, H),) if not hole else ((FOOT, hole[2]), (hole[3], H))):
+            if high - low > .02 and not (hole and hole[2] == 0 and low < 0): masonry(b, a - (OUT if plain and a == -half else 0), c + (OUT if plain and c == half else 0), low, high, OUT, u, cell, colour)
+        for low, high in (((0, H),) if not hole else ((0, hole[2]), (hole[3], H))):
+            if high - low > .02 and not plain: b.panel((c, low, -IN), (a - c, 0, 0), (0, high - low, 0), 'plaster', lining or LIME, cell=.8)
+    for c, w, foot, head in openings:
+        for s in (-1, 1): b.panel((c + s * w / 2, foot, -IN), (0, 0, IN + OUT), (0, head - foot, 0), 'stone', PALE_STONE, (-s, 0, 0), cell=1)
+        b.panel((c - w / 2, head, -IN), (w, 0, 0), (0, 0, IN + OUT), 'plank', DARK, (0, -1, 0), cell=2)
+        if foot: b.panel((c - w / 2, foot, -IN), (w, 0, 0), (0, 0, IN + OUT), 'plank', PALE, (0, 1, 0), cell=2)
+
+def fittings(b, openings, bars=None):
+    """Lintels, sills and glazing bars, and the door's frame and step."""
+    for c, w, foot, head in openings:
+        if foot:
+            b.beam((c - w / 2 - .20, head + .10, OUT - .02), (c + w / 2 + .20, head + .10, OUT - .02), .16, .22, chamfer=.025)
+            b.box((c, foot - .05, OUT + .02), (w + .30, .13, .22), 'ashlar', PALE_STONE, skip=('-z',))
+            n = 2 if w < 1.2 else 4
+            for i in range(1, n): b.beam((c - w / 2 + w * i / n, foot, -.02), (c - w / 2 + w * i / n, head, -.02), .06, .07, bars, chamfer=0, ends=False)
+            b.beam((c - w / 2, head - .42, -.02), (c + w / 2, head - .42, -.02), .05, .06, bars, chamfer=0, ends=False)
+        else:
+            for s in (-1, 1): b.beam((c + s * (HALF + .10), FOOT, .08), (c + s * (HALF + .10), TALL + .04, .08), .20, .26, up=(0, 0, 1), chamfer=.03, skip=('-u',), ends=False)
+            b.beam((c - HALF - .34, TALL + .14, .09), (c + HALF + .34, TALL + .14, .09), .30, .22, chamfer=.035)
+            b.box((c, -.03, .20), (HALF * 2 + .1, .19, .50), 'stone', skip=('-y', '-z'))
+
+def quoins(b, X, Z, count=9, colour=None):
+    """Long and short dressed stones at the four corners."""
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            y = FOOT
+            for i in range(count):
+                h = .36 + (.02 if i % 2 else -.02); k = .46 if i % 2 else .25; b.stone((sx * (X - k / 2 + .10), y + h / 2, sz * (Z - (.71 - k) / 2 + .10)), (k, h - .012, .71 - k), course=i % 3, rough=.007, colour=colour or PALE_STONE); y += h
 
 def pennants(b, start, end, n, colours, sag):
     """Little flags on a line, one colour from each household that laid a piece."""

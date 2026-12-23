@@ -3046,14 +3046,15 @@ export class Elaris3DRenderer {
     // The assembly resolves later; its occluder belongs to the slot built now.
     const slot = this.world;
     if (!ruined && !rising) this.hangTownDoor(group, building, cut);
-    const labelHeight = building.id === 'church' ? 8 : building.id === 'magic-shop' ? 8.7 : building.civicId === 'tavern' ? 7.8 : 5.5;
+    const labelHeight = building.id === 'church' ? 8 : building.id === 'magic-shop' ? 8.7 : building.civicId === 'tavern' ? 7.8
+      : building.civicId === 'weaponsmith' ? 8.1 : 5.5;
     if (rising && building.civicId) {
       const height = labelHeight - .4;
       cut.constant = civicRiseHeight(height, civicStagesDone(this.state, building.civicId));
       this.civicRises.push({ id: building.civicId, cut, height });
     }
     const assembly = this.entrance && building.id === 'weaponsmith'
-      ? this.entrance.buildForge(group, building, ruined)
+      ? this.entrance.buildForge(group, building, ruined, isTownBuildingMended(this.state, building))
       : buildStyledSettlement(this.worldArt!, group, building, ruined, isTownBuildingMended(this.state, building));
     void assembly.then((materials) => {
       if (revision !== this.worldRevision || !group.parent) return;
