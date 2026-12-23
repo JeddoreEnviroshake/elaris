@@ -24,6 +24,9 @@ The user asked for a long list of models built one at a time without approving e
 - **Globe Key:** `globe-key.py`, five parts raised a stage at a time by `createGlobeKey`, on the same contract. 8 draws with shadow when finished (was 10), 5,638 triangles for all parts. Six of them, render p50 none/old/new: phone 10.7/12.2/11.4 ms, desktop 2.7/2.8/2.8. Seen standing frozen in the ruined town.
 - **Building pillars:** the last true grey boxes, shaped in `constructionModels.ts` with the craft kit the walls use, not in Blender, so they share the walls' material and wear. One draw as before, 156 triangles in wood and 120 in stone (was 36).
 - **Left alone:** the Fire Temple cues (`fireCues.ts`) are gauges to read, not scenery.
+- **Final checks:** the last model commit (`7d02cb2`) in a clean copy: 2,723 unit tests passed and the build is clean. In this folder: 17 creature browser tests and the four supply run ones passed. `raid.spec.ts:5` and `:21` fail, and fail the same on `c54783d`, from before the queue; not investigated.
+- **Download:** the Blender models are now 9.1 MB in all, up from 2.7 MB live. They load with the first world and are then kept offline. First load time on a phone has not been measured.
+- **Next:** the user looks, then a phone test, then deploy.
 
 ## Blender Poacher — December 22, 2026 (deployed December 23, `index-lFMsQNfD.js`)
 
