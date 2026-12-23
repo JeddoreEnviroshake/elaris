@@ -1,15 +1,24 @@
 # Elaris development checkpoint
 
+## Blender Armoury — December 23, 2026 (committed, not deployed)
+
+Building 5 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Armoury". **Waiting on the user's look at the pictures.**
+
+- **Look:** a squat stone strong-house with buttresses and battlements. Its turret wears a giant knight's helm with lit eye slits and a red crest. The town's shield hangs over crossed halberds above the door, a suit of armour stands in a niche beside it, and shields and health potions are on show. Fire baskets burn on the front corners. Archery target, pike rack and stores outside; beams, an iron lamp wheel and company banners inside. In the ruin the helm lies tipped on the broken corner. Source: `assets-src/blender/armoury.py`.
+- **Cost, old to new:** draws measured by hiding it: whole 42 to 9, ruined 10 to 5. Triangles: whole 10,573 to 8,581, ruined 2,306 to 3,981. Materials: whole 21 to 5. Its share of a frame at 4x CPU slowdown, one quiet run each: whole, desktop 2.2 to .7 ms, phone size 1.1 to .1; ruined, desktop .3 to .5, phone size .2 to .3 (too small to tell apart in one run).
+- **Freeze fixed on the way:** three's `compile()` ignores each material's clipping planes and uses the count left by the last draw. Town buildings are clipped so they can rise, so their shaders were prepared wrong and built again on first sight. The old Armoury partly hid this. `src/three/clippedCompile.ts` now prepares each group with its own count, in every precompile path. Longest freeze after jumping to area -3,0 on this desktop: 1.9 to 2.5 s (.8 to 1.1 s with the old Armoury), now .28 s. Use `compileClipped`, never `renderer.compileAsync`.
+- **Checks:** 2,789 unit tests, typecheck and build pass, and all 15 `town-entrance`, `civicBuild`, `interior-polish` and `world-style` browser tests. Half-built, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
+- **Next:** the user's look, then the Arena.
+
 ## Blender Magic Shop — December 23, 2026 (committed, not deployed)
 
-Building 4 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start Magic Shop". **Waiting on the user's look at the pictures.**
+Building 4 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start Magic Shop". The user went on to the Armoury.
 
 - **Look:** Lyra's shop has a crooked tower under a bent witch's hat of violet shingles, with a crystal in brass rings on its tip and Lyra's telescope poking out toward the square. The roof's corners curl up. A crescent moon window sits over the door, round windows of every size show swirling coloured glass, and potions stand in the big one. Runes glow in the foundation stones. Inside, star maps cover the ceiling and the tower is open above the rune circle, lined with books. In the ruin the hat sits on the corner of the broken walls, the runes are dark and the crystal lies in its bent rings on the cobbles. Source: `assets-src/blender/magic-shop.py`.
 - **Only Elaris's:** the three Sylvaren halls that share its type keep their old look until their own turn.
 - **Cost, old to new:** draws measured by hiding it: whole 48 to 9, ruined 10 to 12, now 4 to 6. Triangles: whole 14,895 to 9,839, ruined 2,306 to 4,199. Materials: whole 24 to 5. Its share of a frame at 4x CPU slowdown, one quiet run each: whole, desktop 2.0 to .1 ms, phone size 3.6 to .5; ruined, desktop .6 to .2, phone size .5 to .2.
 - **Checks:** 2,777 unit tests, typecheck and build pass. `town-entrance` (now also visits this shop), `civicBuild`, `interior-polish` and `world-style` browser tests pass. After them only a few glass shards in the ruin were removed; its model tests and pictures were run again. Half-built, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
-- **Stale browser tests:** repaired by another session on the local branch `claude/sharp-maxwell-320c41` (commit a9e8b45, tests only), not merged here. It will conflict with the Church commit in `world-polish.spec.ts`; keep both changes. That session also found a desktop bug, not fixed: E still acts on the world while a story card is open, so a conversation can open underneath.
-- **Next:** the user's look, then the Armoury.
+- **Stale browser tests:** repaired by another session on the local branch `claude/sharp-maxwell-320c41` (commit a9e8b45, tests only), not merged here. It will conflict with the Church commit in `world-polish.spec.ts`; keep both changes. That session also found that E acts on the world while a story card is open, and reports it fixed on the same branch (commit 092859a, changes `WorldScene.ts`; not checked or merged here).
 
 ## Blender Church — December 23, 2026 (committed, not deployed)
 

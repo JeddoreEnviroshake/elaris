@@ -5,6 +5,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { GameState, RaiderKindId, ResourceNodeState } from '../simulation/state';
 import { RAIDER_BODY } from '../content/raiders';
 import { TILE_SIZE } from '../config/platform';
+import { compileClipped } from './clippedCompile';
 import { PerformanceScene } from './performanceScene';
 
 /** A restrained photographic finish; DOM text and controls remain sharp. */
@@ -79,7 +80,7 @@ export class SceneFinish {
     const previous = this.renderer.getRenderTarget();
     // compileAsync reads the target synchronously, then only waits.
     this.renderer.setRenderTarget(this.composer.readBuffer);
-    try { return this.renderer.compileAsync(scene, camera, targetScene); }
+    try { return compileClipped(this.renderer, scene, camera, targetScene); }
     finally { this.renderer.setRenderTarget(previous); }
   }
 

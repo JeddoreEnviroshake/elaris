@@ -4,6 +4,7 @@ import { fountainTime } from './fountainCourt';
 import { addDistrictArtSteps } from './elarisDistrictArt';
 import { buildVerticalIndex, floorAt, isStairs, JUMP_VELOCITY, stairFacingFromPlayer, STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
 import { areaFrame } from './areaFrame';
+import { compileClipped } from './clippedCompile';
 import { worldPlatforms } from '../simulation/silverfall';
 import { SILVERFALL, isSilverfallReserved } from '../content/silverfall';
 import { SilverfallArt } from './silverfallArt';
@@ -1217,7 +1218,7 @@ export class Elaris3DRenderer {
     // (the fog and fogExp2 key fields). compileAsync reads it synchronously.
     const fog = this.scene.fog;
     this.scene.fog = null;
-    try { return this.renderer.compileAsync(proxies, this.camera, this.scene); }
+    try { return compileClipped(this.renderer, proxies, this.camera, this.scene, true); }
     finally { this.scene.fog = fog; this.renderer.setRenderTarget(previous); }
   }
 
@@ -3047,7 +3048,7 @@ export class Elaris3DRenderer {
     const slot = this.world;
     if (!ruined && !rising) this.hangTownDoor(group, building, cut);
     const labelHeight = building.id === 'church' ? 11 : building.civicId === 'magic-shop' ? 11.6 : building.id === 'magic-shop' ? 8.7 : building.civicId === 'tavern' ? 7.8
-      : building.civicId === 'weaponsmith' ? 8.1 : 5.5;
+      : building.civicId === 'weaponsmith' ? 8.1 : building.civicId === 'armoury' ? 8.9 : 5.5;
     if (rising && building.civicId) {
       const height = labelHeight - .4;
       cut.constant = civicRiseHeight(height, civicStagesDone(this.state, building.civicId));

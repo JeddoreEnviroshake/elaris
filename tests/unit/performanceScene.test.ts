@@ -12,7 +12,7 @@ describe('Performance scene rendering', () => {
     const scene = new THREE.Scene(), effects = new PerformanceScene(), source = new THREE.MeshStandardMaterial();
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), source); scene.add(mesh);
     const finishes: Array<() => void> = []; let proxy!: THREE.Material;
-    const device = { compileAsync: () => {
+    const device = { render: () => undefined, compileAsync: () => {
       proxy = mesh.material;
       return new Promise<void>(resolve => finishes.push(resolve));
     } } as unknown as THREE.WebGLRenderer;
@@ -30,7 +30,7 @@ describe('Performance scene rendering', () => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), source); mesh.visible = false; scene.add(mesh);
     let ready!: () => void;
     const pending = new Promise<void>(resolve => { ready = resolve; });
-    const device = { compileAsync: vi.fn(() => { expect(mesh.material).toBeInstanceOf(THREE.MeshLambertMaterial); return pending; }) } as unknown as THREE.WebGLRenderer;
+    const device = { render: () => undefined, compileAsync: vi.fn(() => { expect(mesh.material).toBeInstanceOf(THREE.MeshLambertMaterial); return pending; }) } as unknown as THREE.WebGLRenderer;
     const result = effects.prepare(device, scene, new THREE.PerspectiveCamera());
     expect(mesh.material).toBe(source); expect(mesh.visible).toBe(false);
     ready(); await result; effects.clear();

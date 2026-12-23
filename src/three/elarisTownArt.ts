@@ -335,6 +335,6 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
   void loadShopModels(building.areaKey).then(() => {
     if (!isShopModelReady(building)) dress();
     // The Weaponsmith's hearth and the town bench stand on the usual side.
-    else if (ruined) { sign.position.set(building.id === 'weaponsmith' ? 1.75 : building.id === 'church' ? -2.15 : -1.72, .39, .42); sign.rotation.set(-.30, .10, .07); }
+    else if (ruined) { sign.position.set(building.id === 'weaponsmith' ? 1.75 : building.id === 'church' ? -2.15 : building.id === 'armoury' ? -2.25 : -1.72, .39, building.id === 'armoury' ? .74 : .42); sign.rotation.set(-.30, .10, .07); }
   });
 }

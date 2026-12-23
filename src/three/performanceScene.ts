@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { compileClipped } from './clippedCompile';
 
 interface SceneryBatch {
   children: number;
@@ -48,7 +49,7 @@ export class PerformanceScene {
           held.add(proxy); this.compiling.set(proxy, (this.compiling.get(proxy) ?? 0) + 1);
         }
       });
-      return renderer.compileAsync(scene, camera).then(() => undefined).finally(release);
+      return compileClipped(renderer, scene, camera).then(() => undefined).finally(release);
     } catch (error) {
       release(); throw error;
     } finally {

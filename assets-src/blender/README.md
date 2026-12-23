@@ -60,12 +60,15 @@ blender --background --factory-startup --python assets-src/blender/town-review.p
 `market.py` is timber on a stone foot; `tavern.py` is full stone with an upper storey;
 `weaponsmith.py` is one tall stone room open to its rafters, with a fire on the street;
 `church.py` has a tower, pointed windows and coloured glass; `magic-shop.py` has a hipped
-roof with curled corners, round windows, a bent hat (`bend()`) and stones that glow (`lit()`).
+roof with curled corners, round windows, a bent hat (`bend()`) and stones that glow (`lit()`);
+`armoury.py` has battlements, buttresses, `shield()`, `halberd()` and a `helm()` used at three sizes.
 Stone walls, their window fittings and corner stones are shared: `stone_wall()`,
 `fittings()` and `quoins()` in the kit.
 Lamps and lit glass can be put out for one building with its material's `lampsLit`.
 Coloured glass: the stretch `PANES` of the `glass` strip is clear, so the face colour
 becomes the glass colour (`pane()` in `church.py`). `panel()` keeps amber glass out of it.
+The game draws one side of a face: `cloth(both=False)` can vanish there though Blender shows it.
+The perf server (`tests/perf/vite.perf.config.mjs`) ignores edits to `src/`: restart it after one.
 Distant copies: never stretch a stone or shingle strip up a tall face, it turns into streaks
 or fades to white. Use plaster or slate there, and keep slate between .2 and .8 of its strip.
 Roofs show only from above: anything that overhangs needs boards or a brim underneath.

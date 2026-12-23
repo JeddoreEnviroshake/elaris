@@ -3,8 +3,8 @@
 Asked for on December 23, 2026, after the user saw the new Elaris Market and
 said "Love it. Write up the plan to do all buildings like this, one at a time."
 
-**State:** Step 0, the Market, Tavern, Weaponsmith, Church and Magic Shop are
-built and committed, not deployed. Next: the Armoury. Claude makes the look
+**State:** Step 0, the Market, Tavern, Weaponsmith, Church, Magic Shop and
+Armoury are built and committed, not deployed. Next: the Arena. Claude makes the look
 for these buildings; other visuals still go to ChatGPT.
 
 ## What the player gets
@@ -48,7 +48,7 @@ as a ruin.
 | done | Weaponsmith | 10 (was 43) | 7,770 (was 11,000) | yes | Stone smithy, great street hearth and stack with live coals and smoke, iron roof with a smoke vent, sword rack and hanging anvil |
 | done | Church | 9 (was 48) | 8,781 (was 14,461) | yes | Buttressed pale stone, blue slate, stained glass with a rose window, bell tower with a shingled spire |
 | done | Magic Shop | 9 (was 48) | 9,839 (was 14,895) | yes | Crooked tower in a bent witch's hat, crystal in brass rings, moon window, round windows, glowing foundation runes |
-| 5 | Armoury | 43 | 10,573 | yes | Squat strong-house, buttresses, iron-bound shutters, shield display |
+| done | Armoury | 9 (was 42) | 8,581 (was 10,573) | yes | Squat buttressed strong-house with battlements, turret wearing a giant knight's helm, town shield over crossed halberds, suit of armour in a niche |
 | 6 | Arena | 12 | 2,790 | yes | Timber stands, banner poles, a proper gate, weathered rails |
 | 7 | The street set: two cottages, two terraces, two stalls | not measured | not measured | partly | Small homes and stalls in the same materials, as one shared model |
 
