@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { dressRaider } from './hollowArt';
+import { dressRaider, registerRaiderDetail } from './hollowArt';
 import { rigLimb, rigMaterial, rigMesh, rigSphere } from './characterRigs';
+import { createRaiderModel } from './raiderModels';
 import type { RaiderKindId } from '../simulation/state';
 
 /**
@@ -24,7 +25,7 @@ export type RaiderMotion = 'idle' | 'walk' | 'attack' | 'windup' | 'charge' | 'o
 export interface RaiderRig {
   readonly root: THREE.Group;
   readonly kindId: RaiderKindId;
-  readonly joints: Readonly<Record<string, THREE.Group>>;
+  readonly joints: Readonly<Record<string, THREE.Object3D>>;
   /** `progress` is the wind-up's 0 to 1 toward impact; ignored by other motions. */
   animate(timeMs: number, motion: RaiderMotion, reducedMotion: boolean, progress?: number): void;
 }
@@ -377,6 +378,7 @@ function constructLimb(parent: THREE.Group, name: string, x: number, y: number, 
  * Sentinel: a walking stone vault guard. Square shoulders, a brass-banded
  * chest with the core showing through, and two hammer fists. It is built,
  * not grown, so it never breathes or sways: still at rest, ponderous on the move.
+ * Only a stand-in: the Blender model (raiderModels.ts) replaces it.
  */
 function sentinelRig(): RaiderRig {
   const root = new THREE.Group();
@@ -633,6 +635,13 @@ function windingBezel(radius: number, tube: number, teeth: number) {
 }
 
 export function createRaiderRig(kindId: RaiderKindId): RaiderRig {
+  // `?raiderModels=0` shows the code-built rigs in development, for comparison.
+  const model = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('raiderModels') === '0'
+    ? null : createRaiderModel(kindId);
+  if (model) {
+    registerRaiderDetail(model.root, [model.near], [model.far]);
+    return model;
+  }
   switch (kindId) {
     case 'scavenger': return scavengerRig(kindId);
     case 'breaker': return breakerRig();

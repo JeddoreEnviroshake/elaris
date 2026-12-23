@@ -189,6 +189,11 @@ type Motion=(time:number,motion:RaiderMotion,still:number,progress:number)=>void
 type Detail={near:THREE.Mesh[];far:THREE.Mesh[];distant:boolean};
 const lod=new WeakMap<THREE.Group,Detail>();
 
+/** Swap `near` meshes for `far` ones at the distance the Hollow do. */
+export function registerRaiderDetail(root:THREE.Group,near:THREE.Mesh[],far:THREE.Mesh[]){
+  lod.set(root,{near,far,distant:false});
+}
+
 export function raiderDetail(root:THREE.Group,distanceSquared:number,performance:boolean){
   const detail=lod.get(root);
   if(!detail)return;

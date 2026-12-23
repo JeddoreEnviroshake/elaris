@@ -1,5 +1,20 @@
 # Elaris development checkpoint
 
+## Blender trial: the Sentinel — December 22, 2026 (committed, not deployed)
+
+The first model made in Blender (5.3, run headless by script). The user chose it as the trial for moving enemies to Blender.
+
+- **Source:** `assets-src/blender/sentinel.py` (with the shared `raider_kit.py`; how-to in the README beside it) builds the model, bakes its maps, and writes the skeleton and six clips (idle, walk, windup, open, stagger, attack) to `public/assets/3d/elaris-constructs/sentinel.glb` (424 KB). The command is at the top of the script; a full build takes about 12 s, and `--reuse-maps` skips baking when only motion changed.
+- **Game side:** `src/three/raiderModels.ts` loads it in `prepare()` and plays the clips behind the same `RaiderRig` interface. The old box rig is the fallback if the file fails to load; `?raiderModels=0` shows it in development.
+- **Wind-up:** follows the simulation's progress. The hammers reach the ground at the tick the hit lands, and the counter window starts from that pose.
+- **Cost:** one draw plus one for its shadow (was 34 + 34), 1,163 triangles (was 1,252), 542 past 17 tiles (10 in Performance graphics). Eight in view at 4x CPU slowdown added 1.8 ms to the render on the phone viewport, against 11 ms before (`tests/perf/raider-model-cost.perf.ts`).
+- **Shadow warm-up fix:** `compileShadowPrograms` now copies each surface's maps onto its depth material and handles skinned meshes. Textured casters used to compile a shader the first time they cast a shadow.
+- **No death motion:** the game removes a defeated raider at once, so no enemy has a death clip yet.
+- **Bundle:** the main script is 39 KB under the 5 MB offline cache limit in `vite.config.ts`.
+- **Checked:** typecheck, 2,603 unit tests, the build and `night-raid.spec.ts`. Its two "emergence render" tests failed in two runs (the first-person crosshair stayed hidden), then passed in every later run with the same code; cause not found. Not play-tested in a vault or on a phone.
+- **Next:** the user's phone test. If approved, do the Watcher and then the Hollow the same way.
+
+
 ## Deploy: whole tree — December 21, 2026 (deployed as `index-CjoSG1a9.js`, commit 3070478)
 
 Committed and deployed at the user's request to Firebase Hosting (https://elaris-abb6d.web.app). SHA-256 `db90e8689ca084d1396952261ba99d44442ad9769df57ecb8955efc566cf5769`; the live entry, bundle and sw.js match the build. Typecheck clean, 2,597 unit tests passed (18 skipped). Not pushed to GitHub.

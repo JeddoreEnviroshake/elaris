@@ -159,6 +159,7 @@ import {
   type PlayerRig,
 } from './characterRigs';
 import { createRaiderRig, type RaiderRig } from './raiderRigs';
+import { disposeRaiderModels, loadRaiderModels } from './raiderModels';
 import { RAIDER_BODY } from '../content/raiders';
 import { HOLLOW_SHARD_HEIGHT, hollowShardPosition } from '../simulation/hollowShards';
 import { raiderCharging, raiderOpen, raiderStaggered, raiderWindupProgress } from '../simulation/enemyWindup';
@@ -1142,7 +1143,7 @@ export class Elaris3DRenderer {
   /** Upload shared maps and compile hidden rooms while the loading menu covers
    * the world, so approaching the forge does not pay their first-use cost. */
   async prepare(): Promise<void> {
-    await this.models.whenReady();
+    await Promise.all([this.models.whenReady(), loadRaiderModels()]);
     if (this.disposed) return;
     const textures = new Set<THREE.Texture>();
     this.scene.traverse(child => {
@@ -1189,11 +1190,16 @@ export class Elaris3DRenderer {
       if (!(child instanceof THREE.Mesh) || !child.castShadow || !child.customDepthMaterial) return;
       const depth = child.customDepthMaterial, surface = child.material as THREE.Material;
       depth.side = surface.shadowSide ?? sides[surface.side];
+      // The shadow pass lends each depth material its surface's maps, and a
+      // map is part of the program key.
+      const { map = null, alphaMap = null } = surface as THREE.MeshStandardMaterial;
+      Object.assign(depth, { map, alphaMap, alphaTest: surface.alphaToCoverage ? .5 : surface.alphaTest });
       const instanced = child instanceof THREE.InstancedMesh;
-      const key = `${depth.type}:${depth.customProgramCacheKey()}:${depth.side}:${depth.alphaTest > 0}:${instanced}:${child.geometry.morphAttributes.position ? 1 : 0}`;
+      const key = `${depth.type}:${depth.customProgramCacheKey()}:${depth.side}:${depth.alphaTest > 0}:${map?.channel}:${alphaMap?.channel}:${instanced}:${child instanceof THREE.SkinnedMesh}:${child.geometry.morphAttributes.position ? 1 : 0}`;
       if (seen.has(key)) return;
       seen.add(key);
-      proxies.add(instanced ? new THREE.InstancedMesh(child.geometry, depth, 1) : new THREE.Mesh(child.geometry, depth));
+      proxies.add(instanced ? new THREE.InstancedMesh(child.geometry, depth, 1)
+        : child instanceof THREE.SkinnedMesh ? new THREE.SkinnedMesh(child.geometry, depth) : new THREE.Mesh(child.geometry, depth));
     });
     if (!proxies.children.length) return Promise.resolve();
     const sun = this.scene.children.find((child): child is THREE.DirectionalLight => child instanceof THREE.DirectionalLight && child.castShadow);
@@ -1336,6 +1342,7 @@ export class Elaris3DRenderer {
     disposeForest();
     disposeWildlife();
     disposeHollowArt();
+    disposeRaiderModels();
     disposeTownFinishes();
     this.models.dispose();
     this.regionalTrees.dispose();
@@ -5698,6 +5705,7 @@ export class Elaris3DRenderer {
       if (!(child instanceof THREE.Mesh)) return;
       child.customDepthMaterial?.dispose();child.customDistanceMaterial?.dispose();
       if (child instanceof THREE.InstancedMesh) child.dispose();
+      if (child instanceof THREE.SkinnedMesh) child.skeleton.dispose();
       if (!child.userData.sharedModelGeometry) child.geometry.dispose();
       const materials = Array.isArray(child.material) ? child.material : [child.material];
       for (const material of materials) {
