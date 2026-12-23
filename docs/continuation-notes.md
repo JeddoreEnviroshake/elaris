@@ -1,6 +1,10 @@
 # Elaris development checkpoint
 
-## Blender Stalker — December 22, 2026 (not committed, not deployed)
+## Deploy: five Blender raiders — December 22, 2026 (deployed as `index-Cobz5YU_.js`, commit 2697d17)
+
+Committed and deployed at the user's request to Firebase Hosting (https://elaris-abb6d.web.app). SHA-256 `95095db36a6b9f9c5e163ac82cfe6aac4d90b57b11170086aff31c96b58c6d35`; the live entry, bundle, sw.js and all five models match the build. Built from a clean checkout of the commit, not the working folder, so the uncommitted tutorial, touch-control and no-joystick changes are **not** live. Typecheck clean, 2,628 unit tests passed (18 skipped); the built game started a new world and loaded all five models without errors. Not pushed to GitHub. Waiting on the user's phone test.
+
+## Blender Stalker — December 22, 2026 (deployed as `index-Cobz5YU_.js`, commit 2697d17)
 
 - **Source:** `assets-src/blender/stalker.py` builds `public/assets/3d/elaris-constructs/stalker.glb` (about 520 KB, 384 px maps). The sculpted rig stays as the fallback, and the Poacher still uses it.
 - **Look:** a slate hound on raised heels with tall swept horns, a bony tail and long scythe claws. It runs low, coils with its claws wide, and lunges onto one leg. It now has real open and stagger poses; the old rig stood idle for both.
@@ -8,14 +12,14 @@
 - **Open:** the siege text says "Hunt the crowned Stalker" (`siege.ts`), but the Commander has never been drawn with a crown.
 - **Next:** the user's phone test of all five, then the Poacher (a person-like archer in role, so give it its own body), Breaker and Spitter.
 
-## Blender Drifter — December 22, 2026 (not committed, not deployed)
+## Blender Drifter — December 22, 2026 (deployed as `index-Cobz5YU_.js`, commit 2697d17)
 
 - **Source:** `assets-src/blender/drifter.py` builds `public/assets/3d/elaris-constructs/drifter.glb` (about 545 KB, 384 px maps). The sculpted rig stays as the fallback.
 - **Own skeleton and clips:** it is twice the Scavenger's height and walks upright, so it shares the kit's methods, not the Scavenger's bones.
 - **Look:** a gaunt, hunched walker with a low horned skull, bare ribs, arms to its shins and a bundle of sticks on its back (it drops wood). It shambles, rears up with claws wide, then heaves at claws stuck in the dirt for the long counter window.
 - **Cost:** 2 draws with its shadow (was 17), 3,290 triangles (was 7,693), 762 at a distance. Render p50 with none/old/new, eight in view at 4x CPU slowdown: phone viewport 14.0/17.0/15.7 ms, phone performance mode 11.0/13.1/12.4 ms, desktop 20.2/23.8/22.6 ms.
 
-## Blender Scavenger — December 22, 2026 (not committed, not deployed)
+## Blender Scavenger — December 22, 2026 (deployed as `index-Cobz5YU_.js`, commit 2697d17)
 
 The first of the Hollow in Blender, and the first with soft skin. It replaces sculpted art, not boxes.
 
@@ -25,7 +29,7 @@ The first of the Hollow in Blender, and the first with soft skin. It replaces sc
 - **Ground shadows:** Blender raiders now join the shared `ContactShadows` draw in `sceneFinish.ts`, so the soft patch under them costs no extra draw.
 - **Cost:** 2 draws with its shadow (was 17), 3,136 triangles (was 7,433), 755 at a distance. Render p50 with none/old/new, eight in view at 4x CPU slowdown: phone viewport 15.2/18.1/17.2 ms, desktop 20.2/23.8/22.1 ms.
 
-## Blender Watcher — December 22, 2026 (not committed, not deployed)
+## Blender Watcher — December 22, 2026 (deployed as `index-Cobz5YU_.js`, commit 2697d17)
 
 The second Blender raider, made with the Sentinel's shared kit. The user chose one model at a time, in one session.
 
@@ -33,7 +37,7 @@ The second Blender raider, made with the Sentinel's shared kit. The user chose o
 - **Look:** a hovering eye with a pupil, two hinged stone lids, a turning toothed hoop, a winding bar, a plumb weight and two scythe arms. The lids are the tell: open wide in the wind-up, squeezed shut in a stagger.
 - **Cost:** 2 draws with its shadow (was 18), 1,146 triangles (was 1,592), 620 at a distance. Eight in view on the phone viewport at 4x CPU slowdown added 1.5 ms, against 3.7 ms before. The desktop timing was too noisy to use.
 
-## Blender trial: the Sentinel — December 22, 2026 (committed, not deployed)
+## Blender trial: the Sentinel — December 22, 2026 (deployed as `index-Cobz5YU_.js`, commit 2697d17)
 
 The first model made in Blender (5.3, run headless by script). The user chose it as the trial for moving enemies to Blender.
 
