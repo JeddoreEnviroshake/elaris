@@ -17,6 +17,7 @@ The user asked for a long list of models built one at a time without approving e
 - **Craghopper:** `craghopper.py`. 2 draws with shadow (was 15), 2,348 triangles (was 3,620), 716 at a distance. Render p50 none/old/new: phone 10.1/13.5/11.5 ms, phone performance 9.0/11.6/10.7, desktop 19.7/23.0/20.2. The amber glows as lit skin, with no light of its own. The kit gained `sink` and `toe` for short legs and long flat feet.
 - **Masonmole:** `masonmole.py`. 2 draws with shadow (was 13), 3,228 triangles (was 5,502), 808 at a distance. Render p50 none/old/new: phone 12.3/15.9/13.9 ms, phone performance 9.2/11.1/10.3, desktop 15.8/18.5/16.6. The Glassback boss crystals still sit on its back.
 - **Slingtail:** `slingtail.py`. 2 draws with shadow (was 15), 2,972 triangles (was 5,038), 788 at a distance. Render p50 none/old/new: phone 10.9/14.9/13.8 ms, phone performance 9.1/11.3/11.1, desktop 14.9/19.5/16.7. It carries its stone in the curl of its ringed tail; the stone leaves the tail as the throw lets go.
+- **Tuftle:** `tuftle.py`. 2 draws with shadow (was 17), 3,858 triangles (was 5,192), 794 at a distance. Render p50 none/old/new: phone 11.4/16.0/13.7 ms, phone performance 10.2/12.9/12.1, desktop 14.4/19.2/17.0. Its leaf ears are one skin over two joints, so they fold and trail without splitting. `world-style.spec.ts` looked for a part name of the old sculpt and now looks for the new model.
 
 ## Blender Poacher — December 22, 2026 (deployed December 23, `index-lFMsQNfD.js`)
 

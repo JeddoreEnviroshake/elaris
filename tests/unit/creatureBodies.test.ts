@@ -17,6 +17,7 @@ const LIMITS: Partial<Record<SpeciesId, { near: number; far: number; bytes: numb
   craghopper: { near: 3000, far: 900, bytes: 660_000, feet: PAWS },
   masonmole: { near: 3700, far: 900, bytes: 660_000, feet: PAWS },
   slingtail: { near: 3700, far: 900, bytes: 660_000, feet: PAWS },
+  tuftle: { near: 3900, far: 900, bytes: 660_000, feet: PAWS },
 };
 
 const species = Object.keys(CREATURE_BODIES) as SpeciesId[];

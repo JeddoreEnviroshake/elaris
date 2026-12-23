@@ -28,6 +28,7 @@ test(`a live ${KIND} wanders, fights, follows and carries a rider`, async ({ pag
   const result = await page.evaluate(async (speciesId) => {
     const { firstPersonView } = await import('/src/three/firstPersonView.ts' as string);
     firstPersonView.look.yawDegrees = 270; firstPersonView.look.pitchDegrees = -12;
+    const { signatureCompanionAbility } = await import('/src/content/companionAbilities.ts' as string);
     const g = globalThis as any, renderer = g.__renderer3d, { state } = g.__game.scene.getScene('world');
     const shots: HTMLCanvasElement[] = [], kinds: string[] = [];
     let want: (() => boolean) | null = null, taken: (() => void) | null = null;
@@ -59,7 +60,7 @@ test(`a live ${KIND} wanders, fights, follows and carries a rider`, async ({ pag
     await shoot('attack', () => { if (motion() !== 'attack') { began = 0; return false; } began ||= performance.now(); return performance.now() - began > 200; });
     const fight = motion();
     state.wildCreatures = [];
-    state.ownedCreatures = [{ id: 'pal', speciesId, name: 'Pal', role: 'follow', assignment: null, worksiteId: null, nextWorkTick: 0, bondXp: 0, encounterCooldownUntilTick: 0, selectedBattleAbilityId: null }];
+    state.ownedCreatures = [{ id: 'pal', speciesId, name: 'Pal', role: 'follow', assignment: null, worksiteId: null, nextWorkTick: 0, bondXp: 0, encounterCooldownUntilTick: 0, selectedBattleAbilityId: signatureCompanionAbility(speciesId) }];
     await wait(900);
     const riding = !!renderer.mountRig, followers = renderer.followerRigs.size;
     // From outside: over the shoulder, to see the saddle and the rider.

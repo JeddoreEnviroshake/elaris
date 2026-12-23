@@ -23,8 +23,8 @@ without stopping for approval between them.
 | 6 | Craghopper | done |
 | 7 | Masonmole | done |
 | 8 | Slingtail | done |
-| 9 | Tuftle | next |
-| 10 | Quillfinch | queued |
+| 9 | Tuftle | done |
+| 10 | Quillfinch | next |
 | 11 | Mistmoth | queued |
 | 12 | Lost supply cart (`supplyCart.ts`) | queued |
 | 13 | Globe Key (`globeKey.ts`) | queued |

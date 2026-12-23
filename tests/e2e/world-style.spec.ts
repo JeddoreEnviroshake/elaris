@@ -155,7 +155,7 @@ test('woodland scenery and articulated combatants remain in the real-time overwo
   await expect.poll(()=>page.evaluate(()=>{
     const renderer=(globalThis as unknown as Debug).__renderer3d;
     return renderer.creatureRigs.has('style-combatant')&&!!renderer.worldRoot.getObjectByName('grove.wind-swept-understory')
-      &&!!renderer.entityRoot.getObjectByName('expressive-eyes');
+      &&!!renderer.entityRoot.getObjectByName('tuftle-far');
   })).toBe(true);
   const damage=await page.evaluate(()=>{
     const scene=(globalThis as unknown as Debug).__game.scene.getScene('world');
