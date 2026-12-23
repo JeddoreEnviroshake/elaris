@@ -813,12 +813,14 @@ const CONTACT_FOLLOW_TICKS = 8;
 const CONTACT_RAISE_TICKS = 24;
 
 /**
- * A Poacher hits on contact, with no wind-up in the rules, so nothing used to
- * show the blow. This reads the hit already scheduled: 0 to 1 as the next one
+ * A Poacher or an ordinary Breaker hits on contact, with no wind-up in the
+ * rules, so nothing used to show the blow. This reads the hit already scheduled: 0 to 1 as the next one
  * nears, 1 just after it lands, null when no blow is coming. Presentation only.
  */
 export function raiderContactSwing(state: GameState, raider: RaiderState): number | null {
-  if (raider.kindId !== 'poacher' || raider.targetBuildingId !== null) return null;
+  // Southwatch's Breaker never hits on contact: its cooldown leads to a charge.
+  if ((raider.kindId !== 'poacher' && raider.kindId !== 'breaker') || raider.targetBuildingId !== null
+    || isSouthwatchBreaker(state.currentArea.key, raider.id)) return null;
   const left = raider.nextAttackTick - state.tick;
   if (left <= 0 || raiderStaggered(state, raider)
     || squaredDistance(raider.x, raider.y, state.player.x, state.player.y) > ATTACK_REACH_SQ || !playerIsHuntable(state)) return null;

@@ -1,5 +1,11 @@
 # Elaris development checkpoint
 
+## Overnight Blender queue — December 23, 2026 (committed locally, not deployed)
+
+The user asked for a long list of models built one at a time without approving each. The list, its rules and each model's state are in `docs/blender-queue.md`. Nothing from it is deployed or pushed until the user has looked.
+
+- **Breaker** (also the Lieutenant and Southwatch Breaker): `breaker.py`. 2 draws with shadow (was 19), 2,988 triangles (was 9,213), 791 at a distance. Render p50 none/old/new, eight in view at 4x slowdown: phone 14.6/18.0/15.7 ms, phone performance 10.3/12.6/12.1, desktop 18.5/22.6/20.5. An ordinary Breaker now shows its contact hit through `raiderContactSwing`; the Southwatch one keeps its charge, played as the walk at 2.2x. It crouches into the slam because leaning put its head through the player's camera.
+
 ## Blender Poacher — December 22, 2026 (deployed December 23, `index-lFMsQNfD.js`)
 
 Commit `c54783d`, deployed at the user's request to https://elaris-abb6d.web.app. SHA-256 `2db2596ad3dbfd58b764bfa4b7791e48fd2fe62d85b08c8331a3660286903b82`. Built and tested in a clean copy of that commit (2,637 unit tests passed), so the uncommitted bow-damage, Admin, tutorial and touch-control edits in the working folder are not live. Not pushed to GitHub. Not yet seen on the user's phone.

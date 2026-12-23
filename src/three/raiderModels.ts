@@ -21,6 +21,7 @@ export const RAIDER_MODELS: Partial<Record<RaiderKindId, RaiderModelSpec>> = {
   drifter: { path: '/assets/3d/elaris-constructs/drifter.glb', glow: 0xff3a1c },
   stalker: { path: '/assets/3d/elaris-constructs/stalker.glb', glow: 0x3a98ff },
   poacher: { path: '/assets/3d/elaris-constructs/poacher.glb', glow: 0xff8412 },
+  breaker: { path: '/assets/3d/elaris-constructs/breaker.glb', glow: 0xff5a1c },
 };
 
 type ClipName = 'idle' | 'walk' | 'windup' | 'open' | 'stagger' | 'attack';
@@ -33,6 +34,9 @@ const CLIP: Record<RaiderMotion, ClipName> = {
 const LOOPS: ReadonlySet<ClipName> = new Set(['idle', 'walk', 'attack']);
 /** Blend into each clip. `open` starts on the frame `windup` ends, so it needs none. */
 const BLEND_MS: Record<ClipName, number> = { idle: 320, walk: 220, attack: 220, windup: 110, open: 40, stagger: 70 };
+
+/** A charge is the walk at a run: the Breaker covers three tiles in about half a second. */
+const CHARGE_PACE = 2.2;
 
 /** Glow at rest and at the instant of impact: the telegraph that survives reduced motion. */
 const GLOW_REST = 1.1;
@@ -154,7 +158,7 @@ export function createRaiderModel(kindId: RaiderKindId, source: Template | undef
       const { duration } = source.clips[name];
       const seconds = name === 'windup' ? draw * duration
         // Loops hold their first frame under reduced motion, and one-shots their last.
-        : LOOPS.has(name) ? (reducedMotion ? 0 : (timeMs / 1000) % duration)
+        : LOOPS.has(name) ? (reducedMotion ? 0 : (timeMs / 1000 * (motion === 'charge' ? CHARGE_PACE : 1)) % duration)
           : reducedMotion ? duration : Math.min(duration, elapsed / 1000);
       const mix = reducedMotion ? 1 : Math.min(1, elapsed / BLEND_MS[name]);
       const blend = mix * mix * (3 - 2 * mix);

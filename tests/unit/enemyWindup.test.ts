@@ -10,6 +10,7 @@ import {
   raiderStaggered,
   raiderWindupProgress,
 } from '../../src/simulation/enemyWindup';
+import { SOUTHWATCH_BREAKER, SOUTHWATCH_VAULT } from '../../src/content/dungeons';
 import { multipliedDamage } from '../../src/simulation/strike';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
 import { createGridMovementState, NO_MOVE, stepMovement } from '../../src/simulation/commands';
@@ -231,14 +232,14 @@ describe('telegraphed raider attacks', () => {
   });
 });
 
-describe('the Poacher\'s contact swing (presentation only)', () => {
-  it('raises before every scheduled hit and lands on the tick it hurts', () => {
+describe('the contact swing of kinds with no wind-up (presentation only)', () => {
+  it.each(['poacher', 'breaker'] as const)('shows the %s raising before every scheduled hit, and landing on the tick it hurts', (kindId) => {
     const state = inTheWild();
     state.player.maxHp = state.player.hp = 900;
-    const poacher = addRoamer(state, 'poacher');
+    const poacher = addRoamer(state, kindId);
     const hits: { before: number | null; after: number | null }[] = [];
     let resting = false;
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 260; i++) {
       const hp = state.player.hp, before = raiderContactSwing(state, poacher);
       advanceRoamers(state);
       if (state.player.hp < hp) hits.push({ before, after: raiderContactSwing(state, poacher) });
@@ -263,6 +264,14 @@ describe('the Poacher\'s contact swing (presentation only)', () => {
     state.tick -= 1;
     state.player.x -= 2 * TILE_SIZE;
     expect(raiderContactSwing(state, poacher)).toBeNull();
+  });
+
+  it('leaves the Southwatch Breaker to its charge', () => {
+    const state = inTheWild(), breaker = addRoamer(state, 'breaker', SOUTHWATCH_BREAKER.id);
+    breaker.nextAttackTick = state.tick + 10;
+    expect(raiderContactSwing(state, breaker)).not.toBeNull();
+    state.currentArea.key = SOUTHWATCH_VAULT.instance.key;
+    expect(raiderContactSwing(state, breaker)).toBeNull();
   });
 
   it('stays out of the way of raiders with a real wind-up', () => {
