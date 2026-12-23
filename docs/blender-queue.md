@@ -19,8 +19,8 @@ without stopping for approval between them.
 | 2 | Spitter | done |
 | 3 | Snarlfox | done |
 | 4 | Bulwark Boar | done |
-| 5 | Glade Stag | next |
-| 6 | Craghopper | queued |
+| 5 | Glade Stag | done |
+| 6 | Craghopper | next |
 | 7 | Masonmole | queued |
 | 8 | Slingtail | queued |
 | 9 | Tuftle | queued |

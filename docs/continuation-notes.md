@@ -11,6 +11,9 @@ The user asked for a long list of models built one at a time without approving e
 - **Creature checks:** `creature-model-art` (review picture), `creature-model-cost`, `creature-life` (wild, attacking, following or ridden in the real game).
 - **Old browser failures, the same on commit f8c7b97:** `creatures.spec.ts:50` and `:64`, `creatureWander.spec.ts:218`, `world-style.spec.ts:120`. Not investigated.
 - **Bulwark Boar** (also the Ironback): `bulwark-boar.py`. 2 draws with shadow (was 15), 3,438 triangles (was 5,290), 806 at a distance. Render p50 none/old/new: phone 10.5/13.8/12.8 ms, phone performance 8.3/10.8/10.0, desktop 12.5/17.0/15.2. Checked ridden and in the Ironback's armour; back height is unchanged. `creature_kit.py` now holds the fur, eyes and four-legged motion the creatures share.
+- **Glade Stag** (also the Rimehorn): `glade-stag.py`. 2 draws with shadow (was 15), 3,076 triangles (was 5,828), 817 at a distance. Render p50 none/old/new: phone 10.0/14.1/12.6 ms, phone performance 8.3/10.8/9.9, desktop 13.2/16.9/15.1. It attacks by rearing and stamping, because a lunge put its head through the player's camera.
+- **Shader hitch fixed on the way:** `compileShadowPrograms` borrowed its programs from whichever creature it met first. If that one stood in the area (a stag near the start does), leaving the area freed the program and the next creature compiled it again mid-walk. It now borrows from the kept warm-up rigs first.
+- **Seen, not changed:** the Rimehorn's armour (`dungeonArt.ts`, heights .91 to 1.23) hangs under a stag's belly, since its back is at 1.46. It was the same on the old model.
 
 ## Blender Poacher — December 22, 2026 (deployed December 23, `index-lFMsQNfD.js`)
 

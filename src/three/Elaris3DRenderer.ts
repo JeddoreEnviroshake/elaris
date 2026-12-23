@@ -1188,7 +1188,9 @@ export class Elaris3DRenderer {
     if (!this.renderer.shadowMap.enabled) return Promise.resolve();
     const sides = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
     const proxies = new THREE.Group(), seen = new Set<string>();
-    this.scene.traverse((child) => {
+    // The kept warm-up rigs first: a program borrowed from a creature standing
+    // in this area would be freed with it, and compile again in the next one.
+    for (const root of [this.streamWarmup, this.scene]) root.traverse((child) => {
       if (!(child instanceof THREE.Mesh) || !child.castShadow || !child.customDepthMaterial) return;
       const depth = child.customDepthMaterial, surface = child.material as THREE.Material;
       depth.side = surface.shadowSide ?? sides[surface.side];

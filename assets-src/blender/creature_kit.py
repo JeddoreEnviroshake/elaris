@@ -49,7 +49,7 @@ def motions(walk, run, coil, leap, strike, after, flinch, call, low, tail=(), id
     """All seven clips. `walk` and `run` are (stride, contact, lift); strides must match
     CREATURE_GAITS and RUN_STRIDES in creatureAnimation.ts. `low` is the angry stance;
     `coil`, `leap`, `strike`, `after` the attack; each pose lists only what it changes."""
-    bones = [b for b in kit.names if b != 'eyes']; REST = {**{b: (0, 0, 0) for b in bones}, **four(), 'move': (0, 0, 0)}
+    bones = [b for b in kit.names if b != 'eyes']; REST = {**{b: (0, 0, 0) for b in bones}, **four(), 'move': (0, 0, 0), **{b + '~': (1.,) for b in kit.SWELLS}}
     pose = lambda *layers: {k: v for layer in (REST, *layers) for k, v in layer.items()}
     def plus(p, q): return {**p, **{b: tuple(x + y for x, y in zip(p.get(b, (0, 0, 0)), v)) for b, v in q.items()}}
     def wag(w, side, lift=0., lag=.7): return {b: (carry * (i == 0) + lift * math.sin(2 * w - lag * i), side * (1 + .15 * i) * math.sin(w - lag * i), 0) for i, b in enumerate(tail)}

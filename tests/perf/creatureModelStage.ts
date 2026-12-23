@@ -33,7 +33,7 @@ export async function renderCreatureModel(species: SpeciesId) {
     if (label === 'saddle') { const saddle = createSaddle(species); rig.root.add(saddle); rig.root.updateMatrixWorld(true); rig.joints.body?.attach(saddle); }
     if (label === 'boss') dressDungeonBoss(rig.root, { attack: boss } as DungeonBoss);
     rig.root.rotation.y = facing; scene.add(rig.root);
-    size ||= new THREE.Box3().setFromObject(rig.root, true).getSize(new THREE.Vector3()).length() * .62;
+    if (!size) { const box = new THREE.Box3().setFromObject(rig.root, true); size = Math.max(box.getSize(new THREE.Vector3()).length() * .62, box.max.y * .95); }
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x5c6450 }));
     floor.receiveShadow = true; scene.add(floor);
     camera.position.set(0, size * .75, size * 2.7); camera.lookAt(0, size * .42, 0);
