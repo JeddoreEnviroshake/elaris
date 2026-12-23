@@ -114,6 +114,7 @@ import { CREATURE_DEFINITIONS, creatureDefinition } from '../content/creatures';
 import { regionalIdentityForArea } from '../content/regions';
 import { buildableById } from '../content/buildingParts';
 import { buildSupplyCart } from './supplyCart';
+import { disposePropModels, loadPropModels } from './propModels';
 import { isSupplyRunCart } from '../simulation/supplyRuns';
 import { TILE_SIZE, WORLD_PX, WORLD_TILES } from '../config/platform';
 import { describeArea, previewAreaActivation } from '../simulation/areas';
@@ -1144,7 +1145,7 @@ export class Elaris3DRenderer {
   /** Upload shared maps and compile hidden rooms while the loading menu covers
    * the world, so approaching the forge does not pay their first-use cost. */
   async prepare(): Promise<void> {
-    await Promise.all([this.models.whenReady(), loadRaiderModels(), loadCreatureBodies()]);
+    await Promise.all([this.models.whenReady(), loadRaiderModels(), loadCreatureBodies(), loadPropModels()]);
     if (this.disposed) return;
     this.adoptCreatureBodies();
     const textures = new Set<THREE.Texture>();
@@ -1239,7 +1240,7 @@ export class Elaris3DRenderer {
       for (const { speciesId } of CREATURE_DEFINITIONS) creatures.add(createCreatureRig(speciesId).root);
       if(hollowCreatures)for(const kind of ['scavenger','stalker','breaker','spitter','drifter','poacher','sentinel','watcher'] as const)
         creatures.add(createRaiderRig(kind).root);
-      this.streamWarmup.add(creatures);
+      this.streamWarmup.add(creatures, buildSupplyCart('warm.cart', 0, 0, false));
       warmSignLettering();
     }
     const theme = this.state.currentArea.theme;
@@ -1359,6 +1360,7 @@ export class Elaris3DRenderer {
     disposeHollowArt();
     disposeRaiderModels();
     disposeCreatureBodies();
+    disposePropModels();
     disposeTownFinishes();
     this.models.dispose();
     this.regionalTrees.dispose();

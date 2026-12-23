@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../config/platform';
+import { propParts } from './propModels';
 
 /**
- * The lost supply cart: a grey stand-in for the art pass. Contract: a group
+ * The lost supply cart, from its Blender model (assets-src/blender/supply-cart.py),
+ * or a plain grey one if that did not load. Contract: a group
  * named by the container id, standing on y = 0 within about 1.6 × 1 tiles;
  * `opened` shows it emptied. Plain materials and no lights.
  */
@@ -12,6 +14,8 @@ export function buildSupplyCart(id: string, x: number, y: number, opened: boolea
   group.position.set(x / TILE_SIZE, 0, y / TILE_SIZE);
   group.rotation.y = .35;
   group.userData.opened = opened;
+  const model = propParts('supply-cart', opened ? ['cart'] : ['cart', 'cargo']);
+  if (model) { group.add(...model); return group; }
   const wood = new THREE.MeshStandardMaterial({ color: 0x8b8b86, roughness: .9 });
   const add = (geometry: THREE.BufferGeometry, px: number, py: number, pz: number, rx = 0, rz = 0) => {
     const mesh = new THREE.Mesh(geometry, wood);
