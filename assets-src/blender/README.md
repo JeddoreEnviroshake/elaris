@@ -23,8 +23,12 @@ The folder after `--` receives the `.blend` and maps for inspection. Add
 ## Rules
 
 - No more draws or triangles than the rig it replaces, one material, one map set
-  sized to the body (512 for the Sentinel, 256 for the Watcher), and a distant copy.
+  sized to the body (512 for the Sentinel, 256 for the Watcher, 384 for the soft-skinned Hollow), and a distant copy.
 - `windup` is scrubbed by the simulation from 0 to 1. The weapon must arrive at
   exactly 1, and `open` must start in that pose.
 - The glow map is only a mask; the game brightens it toward impact.
 - Feet never sink: pass the foot bones as `ground`.
+- Soft bodies: `flesh()` for the skin, `splay()` for limbs that hang beside the
+  body. Watch the raised and staggered poses in the review picture for webbing.
+- Dusk light in the game cools and saturates colour. Judge the hide in
+  `game-desktop-quality.png` from `raider-model-cost`, not only the review picture.

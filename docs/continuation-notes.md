@@ -1,5 +1,38 @@
 # Elaris development checkpoint
 
+## Blender Stalker — December 22, 2026 (not committed, not deployed)
+
+- **Source:** `assets-src/blender/stalker.py` builds `public/assets/3d/elaris-constructs/stalker.glb` (about 520 KB, 384 px maps). The sculpted rig stays as the fallback, and the Poacher still uses it.
+- **Look:** a slate hound on raised heels with tall swept horns, a bony tail and long scythe claws. It runs low, coils with its claws wide, and lunges onto one leg. It now has real open and stagger poses; the old rig stood idle for both.
+- **Cost:** 2 draws with its shadow (was 17), 3,270 triangles (was 7,429), 764 at a distance. Render p50 with none/old/new, eight in view at 4x CPU slowdown: phone viewport 11.8/14.8/13.6 ms, phone performance mode 9.6/11.4/10.7 ms, desktop 16.6/19.5/18.6 ms.
+- **Open:** the siege text says "Hunt the crowned Stalker" (`siege.ts`), but the Commander has never been drawn with a crown.
+- **Next:** the user's phone test of all five, then the Poacher (a person-like archer in role, so give it its own body), Breaker and Spitter.
+
+## Blender Drifter — December 22, 2026 (not committed, not deployed)
+
+- **Source:** `assets-src/blender/drifter.py` builds `public/assets/3d/elaris-constructs/drifter.glb` (about 545 KB, 384 px maps). The sculpted rig stays as the fallback.
+- **Own skeleton and clips:** it is twice the Scavenger's height and walks upright, so it shares the kit's methods, not the Scavenger's bones.
+- **Look:** a gaunt, hunched walker with a low horned skull, bare ribs, arms to its shins and a bundle of sticks on its back (it drops wood). It shambles, rears up with claws wide, then heaves at claws stuck in the dirt for the long counter window.
+- **Cost:** 2 draws with its shadow (was 17), 3,290 triangles (was 7,693), 762 at a distance. Render p50 with none/old/new, eight in view at 4x CPU slowdown: phone viewport 14.0/17.0/15.7 ms, phone performance mode 11.0/13.1/12.4 ms, desktop 20.2/23.8/22.6 ms.
+
+## Blender Scavenger — December 22, 2026 (not committed, not deployed)
+
+The first of the Hollow in Blender, and the first with soft skin. It replaces sculpted art, not boxes.
+
+- **Source:** `assets-src/blender/scavenger.py` builds `public/assets/3d/elaris-constructs/scavenger.glb` (about 480 KB, 384 px maps). The sculpted rig stays as the fallback.
+- **Kit additions:** `flesh()` melts balls and tubes into one skin that bends at the joints, `splay()` builds arms away from the body so they do not melt into it, plus `tube()` and `ball()`. The Sentinel and Watcher rebuild unchanged.
+- **Look:** a knee-high armoured digger with overlapping back plates, long claws, tusks, a working jaw and red eyes. It scurries on all fours and rears up, claws wide, to strike.
+- **Ground shadows:** Blender raiders now join the shared `ContactShadows` draw in `sceneFinish.ts`, so the soft patch under them costs no extra draw.
+- **Cost:** 2 draws with its shadow (was 17), 3,136 triangles (was 7,433), 755 at a distance. Render p50 with none/old/new, eight in view at 4x CPU slowdown: phone viewport 15.2/18.1/17.2 ms, desktop 20.2/23.8/22.1 ms.
+
+## Blender Watcher — December 22, 2026 (not committed, not deployed)
+
+The second Blender raider, made with the Sentinel's shared kit. The user chose one model at a time, in one session.
+
+- **Source:** `assets-src/blender/watcher.py` builds `public/assets/3d/elaris-constructs/watcher.glb` (about 295 KB, 256 px maps). One line in `RAIDER_MODELS` (`src/three/raiderModels.ts`) turns it on; the old rig is the fallback.
+- **Look:** a hovering eye with a pupil, two hinged stone lids, a turning toothed hoop, a winding bar, a plumb weight and two scythe arms. The lids are the tell: open wide in the wind-up, squeezed shut in a stagger.
+- **Cost:** 2 draws with its shadow (was 18), 1,146 triangles (was 1,592), 620 at a distance. Eight in view on the phone viewport at 4x CPU slowdown added 1.5 ms, against 3.7 ms before. The desktop timing was too noisy to use.
+
 ## Blender trial: the Sentinel — December 22, 2026 (committed, not deployed)
 
 The first model made in Blender (5.3, run headless by script). The user chose it as the trial for moving enemies to Blender.
@@ -12,7 +45,6 @@ The first model made in Blender (5.3, run headless by script). The user chose it
 - **No death motion:** the game removes a defeated raider at once, so no enemy has a death clip yet.
 - **Bundle:** the main script is 39 KB under the 5 MB offline cache limit in `vite.config.ts`.
 - **Checked:** typecheck, 2,603 unit tests, the build and `night-raid.spec.ts`. Its two "emergence render" tests failed in two runs (the first-person crosshair stayed hidden), then passed in every later run with the same code; cause not found. Not play-tested in a vault or on a phone.
-- **Next:** the user's phone test. If approved, do the Watcher and then the Hollow the same way.
 
 
 ## Deploy: whole tree — December 21, 2026 (deployed as `index-CjoSG1a9.js`, commit 3070478)

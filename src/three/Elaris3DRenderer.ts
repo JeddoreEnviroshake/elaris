@@ -5160,7 +5160,7 @@ export class Elaris3DRenderer {
     this.world.townsfolk?.update(time, camera, player, this.state,
       this.compactCrowd,
       this.performanceMode, reducedMotion, !!insideRoom);
-    this.contactShadows.update(this.state, this.workerRoot.children, pose, this.creatureRigs.values(), this.world.townsfolk?.instances);
+    this.contactShadows.update(this.state, this.workerRoot.children, pose, this.creatureRigs.values(), this.world.townsfolk?.instances, this.raiderVisuals.values());
     this.world.terrainVisibility.update(camera, this.world.origin);
     this.shownNeighbour?.terrainVisibility.update(camera, this.shownNeighbour.origin);
     this.finish.render();

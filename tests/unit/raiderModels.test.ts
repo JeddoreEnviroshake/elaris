@@ -10,6 +10,13 @@ import { RAIDER_MODELS, createRaiderModel, raiderTemplate, type RaiderModelRig }
 /** Triangles of the rig each model replaced, its distant copy's limit, and what strikes and stands. */
 const LIMITS: Partial<Record<RaiderKindId, { near: number; far: number; bytes: number; feet: string[]; weapon: string; reach: number }>> = {
   sentinel: { near: 1252, far: 560, bytes: 500_000, feet: ['shinL', 'shinR'], weapon: 'foreL', reach: .12 },
+  watcher: { near: 1592, far: 640, bytes: 320_000, feet: [], weapon: 'bladeL', reach: .12 },
+  // The sculpted Scavenger drew 7,433.
+  scavenger: { near: 3200, far: 800, bytes: 500_000, feet: ['footL', 'footR'], weapon: 'handL', reach: .05 },
+  // The sculpted Drifter drew 7,693.
+  drifter: { near: 3400, far: 840, bytes: 560_000, feet: ['footL', 'footR'], weapon: 'handL', reach: .12 },
+  // The sculpted Stalker drew 7,429.
+  stalker: { near: 3400, far: 840, bytes: 560_000, feet: ['footL', 'footR'], weapon: 'handL', reach: .1 },
 };
 
 const kinds = Object.keys(RAIDER_MODELS) as RaiderKindId[];

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import type { GameState, ResourceNodeState } from '../simulation/state';
+import type { GameState, RaiderKindId, ResourceNodeState } from '../simulation/state';
+import { RAIDER_BODY } from '../content/raiders';
 import { TILE_SIZE } from '../config/platform';
 import { PerformanceScene } from './performanceScene';
 
@@ -142,7 +143,8 @@ export class ContactShadows {
   }
 
   update(state: GameState, actors: readonly THREE.Object3D[] = [], playerPosition: Pick<GameState['player'], 'x' | 'y'> = state.player,
-    wildlife?: Iterable<{ root: THREE.Object3D }>, pedestrians?: THREE.InstancedMesh): void {
+    wildlife?: Iterable<{ root: THREE.Object3D }>, pedestrians?: THREE.InstancedMesh,
+    raiders?: Iterable<{ rig: { root: THREE.Object3D; kindId: RaiderKindId } }>): void {
     this.index=this.resourceCount;
     this.add(playerPosition.x/TILE_SIZE,playerPosition.y/TILE_SIZE,.7,.46);
     if (wildlife) for (const { root } of wildlife) this.add(root.position.x,root.position.z,.95,.65);
@@ -151,6 +153,11 @@ export class ContactShadows {
     if (pedestrians) {
       const matrices = pedestrians.instanceMatrix.array;
       for (let i=0; i<pedestrians.count; i++) this.add(matrices[i*16+12]!,matrices[i*16+14]!,.8,.52);
+    }
+    // The sculpted Hollow bring their own; the Blender raiders share this draw.
+    if (raiders) for (const { rig: { root, kindId } } of raiders) if (root.visible && !root.userData.hollow) {
+      const { radius } = RAIDER_BODY[kindId];
+      this.add(root.position.x,root.position.z,radius*3.4,radius*2.8);
     }
     this.mesh.count=this.index;
     this.mesh.instanceMatrix.clearUpdateRanges();

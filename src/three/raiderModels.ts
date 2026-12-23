@@ -16,6 +16,10 @@ interface RaiderModelSpec { readonly path: string; readonly glow: number }
 const CONSTRUCT_BLUE = 0x8fd8ff;
 export const RAIDER_MODELS: Partial<Record<RaiderKindId, RaiderModelSpec>> = {
   sentinel: { path: '/assets/3d/elaris-constructs/sentinel.glb', glow: CONSTRUCT_BLUE },
+  watcher: { path: '/assets/3d/elaris-constructs/watcher.glb', glow: CONSTRUCT_BLUE },
+  scavenger: { path: '/assets/3d/elaris-constructs/scavenger.glb', glow: 0xff3a1c },
+  drifter: { path: '/assets/3d/elaris-constructs/drifter.glb', glow: 0xff3a1c },
+  stalker: { path: '/assets/3d/elaris-constructs/stalker.glb', glow: 0x3a98ff },
 };
 
 type ClipName = 'idle' | 'walk' | 'windup' | 'open' | 'stagger' | 'attack';

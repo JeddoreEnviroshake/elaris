@@ -239,6 +239,12 @@ describe('woodland slice presentation', () => {
     expect(shadows.mesh.instanceMatrix.updateRanges[0]?.start).toBe(dynamicOffset);
     const matrix = new THREE.Matrix4(); shadows.mesh.getMatrixAt(dynamicOffset / 16 + 1, matrix);
     expect(matrix.elements[12]).toBe(4); expect(matrix.elements[14]).toBe(6);
+    // Blender raiders share the draw; the sculpted Hollow carry their own patch.
+    const before = shadows.mesh.count, sculpted = new THREE.Group(), hidden = new THREE.Group();
+    sculpted.userData.hollow = true; hidden.visible = false;
+    shadows.update(state, [], state.player, [{ root: wildlife }], undefined,
+      [wildlife, sculpted, hidden].map(root => ({ rig: { root, kindId: 'scavenger' as const } })));
+    expect(shadows.mesh.count).toBe(before + 1);
     state.resourceNodes.find(n => n.hp > 0)!.hp = 0;
     shadows.syncResources(state.resourceNodes); shadows.update(state);
     expect(shadows.mesh.instanceMatrix.updateRanges[0]?.start).toBe(0);

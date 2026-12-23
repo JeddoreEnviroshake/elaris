@@ -23,12 +23,31 @@ def begin(name, bones):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene; scene.render.fps = FPS
     bm = bmesh.new(); bone_layer = bm.verts.layers.int.new('bone')
+    bm.verts.layers.int.new('flesh'); SKIN.clear(); SPLAY.clear()
+
+SPLAY = {}  # bone -> (pivot, turn): built away from the body, posed as if it were not
+
+def splay(bones, pivot, turn):
+    """Build these right-side bones turned outward about `pivot`, so a soft limb does
+    not melt into the body. Write shapes and clips as if the limb hung straight;
+    returns the same turn for the points given to flesh()."""
+    m = Euler(turn).to_matrix(); pivot = Vector(pivot); q = m.to_quaternion()
+    move = lambda p: tuple(m @ (Vector(p) - pivot) + pivot)
+    for bone in bones:
+        left = bone[:-1] + 'L'; at = move(BONES[bone][1])
+        BONES[bone] = (BONES[bone][0], at); BONES[left] = (BONES[left][0], (-at[0], at[1], at[2]))
+        SPLAY[bone] = (move, q); SPLAY[left] = (None, Quaternion((q.w, q.x, -q.y, -q.z)))
+    return move
+
+SKIN = {}  # bone -> (from, to, radius): what soft flesh follows
 
 # --- Shapes: each belongs to one bone and one surface (an index) ------------
 def commit(part, bone, material, smooth=False, recalc=True):
     """Move a finished part (built in game axes) into the shared mesh."""
     if recalc: bmesh.ops.recalc_face_normals(part, faces=part.faces)
     made = {}
+    if bone in SPLAY:
+        for v in part.verts: v.co = SPLAY[bone][0](v.co)
     for v in part.verts:
         n = bm.verts.new(B(*v.co)); n[bone_layer] = names.index(bone); made[v] = n
     for f in part.faces:
@@ -94,10 +113,102 @@ def dome(bone, material, at, radius, sides, bulge):
         part.faces.new((rims[0][i], rims[0][j], rims[1][j], rims[1][i])); part.faces.new((rims[1][i], rims[1][j], tip))
     commit(part, bone, material, True)
 
+def tube(bone, material, points, radii, sides=6, smooth=True, steps=1):
+    """A round limb, claw or horn through `points`; a zero end radius makes a tip."""
+    part = bmesh.new(); commit_ = lambda: commit(part, bone, material, smooth)
+    _tube(part, points, radii, sides, steps); commit_()
+
+def _tube(part, points, radii, sides, steps=1):
+    pts = [Vector(p) for p in points]; path = []
+    for i in range(len(pts) - 1):
+        a, b, c, d = pts[max(0, i - 1)], pts[i], pts[i + 1], pts[min(len(pts) - 1, i + 2)]
+        for k in range(steps):
+            t = k / steps
+            path.append((.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3), radii[i] + (radii[i + 1] - radii[i]) * t))
+    path.append((pts[-1], radii[-1]))
+    up, rows = Vector((0, 0, 1)), []
+    for i, (p, r) in enumerate(path):
+        along = (path[min(i + 1, len(path) - 1)][0] - path[max(i - 1, 0)][0]).normalized()
+        u = along.cross(up)
+        if u.length < .2: u = along.cross(Vector((1, 0, 0)))
+        u.normalize(); up = u.cross(along).normalized()
+        rows.append([part.verts.new(p)] if r <= 1e-5 else [part.verts.new(p + r * (math.cos(k / sides * math.tau) * u + math.sin(k / sides * math.tau) * up)) for k in range(sides)])
+    for a, b in zip(rows, rows[1:]):
+        for k in range(sides):
+            j = (k + 1) % sides
+            if len(a) == 1: part.faces.new((a[0], b[k], b[j]))
+            elif len(b) == 1: part.faces.new((a[k], a[j], b[0]))
+            else: part.faces.new((a[k], a[j], b[j], b[k]))
+    for row in (rows[0], rows[-1]):
+        if len(row) > 1: part.faces.new(row)
+
+def ball(bone, material, at, radii, turn=(0, 0, 0), sides=8, rows=5, cap=1.):
+    """An ellipsoid; `cap` below 1 keeps only that share from the top, as a domed plate."""
+    part = bmesh.new(); m = Euler(turn).to_matrix(); at = Vector(at)
+    def p(a, h): return part.verts.new(at + m @ Vector((radii[0] * math.sin(h) * math.cos(a), radii[1] * math.cos(h), radii[2] * math.sin(h) * math.sin(a))))
+    tip = p(0, 0); last = rows if cap < 1 else rows - 1
+    rings = [[p(i / sides * math.tau, math.pi * cap * k / rows) for i in range(sides)] for k in range(1, last + 1)]
+    for i in range(sides): part.faces.new((tip, rings[0][i], rings[0][(i + 1) % sides]))
+    for a, b in zip(rings, rings[1:]):
+        for i in range(sides): part.faces.new((a[i], b[i], b[(i + 1) % sides], a[(i + 1) % sides]))
+    if cap < 1: part.faces.new(rings[-1])
+    else:
+        end = p(0, math.pi)
+        for i in range(sides): part.faces.new((end, rings[-1][(i + 1) % sides], rings[-1][i]))
+    commit(part, bone, material, True)
+
+def flesh(material, balls, tubes, skin, triangles, voxel=.013, soften=5):
+    """One continuous skin melted together from overlapping balls (at, radii) and
+    tubes (points, radii). Give the middle and the right side; it is symmetric.
+    `skin` maps bones to (from, to, radius) capsules, and each point follows the
+    nearest ones, so joints bend smoothly."""
+    for bone, capsule in skin.items():
+        SKIN[bone] = tuple(Vector(p) for p in capsule[:2]) + (capsule[2],)
+        if bone.endswith('R'): SKIN[bone[:-1] + 'L'] = tuple(Vector((-p[0], p[1], p[2])) for p in capsule[:2]) + (capsule[2],)
+    part = bmesh.new()
+    for at, radii in balls:
+        for s in ((1, -1) if at[0] else (1,)):
+            for v in bmesh.ops.create_icosphere(part, subdivisions=3, radius=1)['verts']:
+                v.co = Vector((v.co.x * radii[0] + at[0] * s, v.co.y * radii[1] + at[1], v.co.z * radii[2] + at[2]))
+    for points, radii in tubes:
+        for s in (1, -1): _tube(part, [(p[0] * s, p[1], p[2]) for p in points], radii, 14, 5)
+    for v in part.verts: v.co = B(*v.co)
+    bmesh.ops.recalc_face_normals(part, faces=part.faces)
+    data = bpy.data.meshes.new('flesh'); part.to_mesh(data); part.free()
+    body = bpy.data.objects.new('flesh', data); scene.collection.objects.link(body)
+    melt = body.modifiers.new('melt', 'REMESH'); melt.mode = 'VOXEL'; melt.voxel_size = voxel
+    smooth = body.modifiers.new('smooth', 'SMOOTH'); smooth.factor = .5; smooth.iterations = soften
+    half = body.modifiers.new('half', 'MIRROR'); half.use_bisect_axis[0] = True; half.use_mirror_merge = True
+    half.use_axis[0] = True
+    graph = bpy.context.evaluated_depsgraph_get(); solid = bmesh.new(); solid.from_object(body, graph)
+    bmesh.ops.bisect_plane(solid, geom=solid.verts[:] + solid.edges[:] + solid.faces[:], plane_co=(0, 0, 0), plane_no=(1, 0, 0), clear_inner=True, dist=1e-5)
+    data2 = bpy.data.meshes.new('half'); solid.to_mesh(data2); solid.free(); bpy.data.objects.remove(body)
+    side = bpy.data.objects.new('half', data2); scene.collection.objects.link(side)
+    cut = side.modifiers.new('cut', 'DECIMATE'); cut.ratio = min(1, triangles / 2 / sum(len(f.vertices) - 2 for f in data2.polygons))
+    done = bmesh.new(); done.from_object(side, bpy.context.evaluated_depsgraph_get()); bpy.data.objects.remove(side)
+    soft = bm.verts.layers.int['flesh']; made = {}
+    for v in done.verts:
+        n = bm.verts.new((0 if v.is_boundary else max(v.co.x, 1e-3), v.co.y, v.co.z)); n[soft] = 1; made[v] = n
+    for f in done.faces:
+        n = bm.faces.new([made[v] for v in f.verts]); n.material_index = material; n.smooth = True
+    done.free()
+
+def follow(co, keep=3):
+    """Bone weights for a skin point, in Blender space."""
+    p = Vector((co.x, co.z, -co.y)); near = []
+    for bone, (a, b, r) in SKIN.items():
+        d = b - a; t = max(0, min(1, (p - a).dot(d) / max(d.length_squared, 1e-9)))
+        near.append(((p - a - d * t).length / r + .02, bone))
+    near = [(1 / d ** 5, bone) for d, bone in sorted(near)[:keep]]; total = sum(w for w, _ in near)
+    near = [(w / total, bone) for w, bone in near if w / total > .04]; total = sum(w for w, _ in near)
+    return [(bone, w / total) for w, bone in near]
+
 # --- Surfaces ---------------------------------------------------------------
 def rgb(hex_): return tuple(((hex_ >> s & 255) / 255) ** 2.2 for s in (16, 8, 0)) + (1,)
 
-def surface(name, base, light, dirt, wear, bump, masonry=0., glow=False):
+def surface(name, base, light, dirt, wear, bump, masonry=0., glow=False, scale=1., under=None, scales=0.):
+    """`scale` shrinks the grain for small bodies, `under` lightens what faces down,
+    and `scales` cracks the skin into plates."""
     m = bpy.data.materials.new(name); m.use_nodes = True
     t = m.node_tree; t.nodes.clear(); N = t.nodes.new; L = t.links.new
     def math_(op, a, b=0., clamp=False):
@@ -115,15 +226,15 @@ def surface(name, base, light, dirt, wear, bump, masonry=0., glow=False):
             if isinstance(v, (int, float, tuple)): sock.default_value = v
             else: L(v, sock)
         return next(s for s in n.outputs if s.identifier == 'Result_Color')
-    def noise(scale, detail):
-        n = N('ShaderNodeTexNoise'); n.inputs['Scale'].default_value = scale; n.inputs['Detail'].default_value = detail
+    def noise(size, detail):
+        n = N('ShaderNodeTexNoise'); n.inputs['Scale'].default_value = size * scale; n.inputs['Detail'].default_value = detail
         L(co, n.inputs['Vector']); return next(o for o in n.outputs if o.name in ('Fac', 'Factor'))
     co = N('ShaderNodeTexCoord').outputs['Object']
     out = N('ShaderNodeOutputMaterial'); out.name = 'out'
     emit = N('ShaderNodeEmission'); emit.name = 'colour'
     lit = N('ShaderNodeBsdfPrincipled'); lit.name = 'lit'
     mask = N('ShaderNodeEmission'); mask.name = 'glow'; mask.inputs[0].default_value = (1, 1, 1, 1) if glow else (0, 0, 0, 1)
-    bevel = N('ShaderNodeBevel'); bevel.samples = 12; bevel.inputs['Radius'].default_value = .028
+    bevel = N('ShaderNodeBevel'); bevel.samples = 12; bevel.inputs['Radius'].default_value = .028 / scale
     geo = N('ShaderNodeNewGeometry')
     dot = N('ShaderNodeVectorMath'); dot.operation = 'DOT_PRODUCT'
     L(bevel.outputs[0], dot.inputs[0]); L(geo.outputs['Normal'], dot.inputs[1])
@@ -134,6 +245,13 @@ def surface(name, base, light, dirt, wear, bump, masonry=0., glow=False):
     height = math_('SUBTRACT', height, math_('MULTIPLY', pits, .5))
     tone = math_('ADD', math_('MULTIPLY', big, .7), math_('MULTIPLY', mid, .45))
     colour = mix(ramp(tone, .38, .8), rgb(base), rgb(light))
+    if under is not None:
+        facing = N('ShaderNodeSeparateXYZ'); L(geo.outputs['Normal'], facing.inputs[0])
+        colour = mix(ramp(math_('ADD', facing.outputs[2], math_('MULTIPLY', big, .5)), .35, -.55), colour, rgb(under))
+    if scales:
+        cells = N('ShaderNodeTexVoronoi'); cells.feature = 'DISTANCE_TO_EDGE'; cells.inputs['Scale'].default_value = 13 * scale
+        L(co, cells.inputs['Vector']); crack = ramp(cells.outputs['Distance'], .10, .0)
+        height = math_('SUBTRACT', height, math_('MULTIPLY', crack, scales)); colour = mix(math_('MULTIPLY', crack, .5), colour, rgb(dirt))
     if masonry:
         split = N('ShaderNodeSeparateXYZ'); L(co, split.inputs[0])
         flat = N('ShaderNodeCombineXYZ'); L(math_('ADD', split.outputs[0], split.outputs[1]), flat.inputs[0]); L(split.outputs[2], flat.inputs[1])
@@ -147,13 +265,13 @@ def surface(name, base, light, dirt, wear, bump, masonry=0., glow=False):
     colour = mix(math_('MULTIPLY', pits, .4), colour, rgb(dirt))
     edge = math_('MULTIPLY', ramp(dot.outputs['Value'], .995, .90), ramp(mid, .36, .56), True)
     colour = mix(math_('MULTIPLY', edge, .85), colour, rgb(wear))
-    ao = N('ShaderNodeAmbientOcclusion'); ao.samples = 24; ao.inputs['Distance'].default_value = .42
+    ao = N('ShaderNodeAmbientOcclusion'); ao.samples = 24; ao.inputs['Distance'].default_value = .42 / scale
     shade = ramp(ao.outputs['AO'], .15, .92)
     colour = mix(shade, mix(.72, colour, rgb(0x17151a)), colour)
     if glow: colour = rgb(base)
     if isinstance(colour, tuple): emit.inputs[0].default_value = colour
     else: L(colour, emit.inputs[0])
-    b = N('ShaderNodeBump'); b.inputs['Strength'].default_value = bump; b.inputs['Distance'].default_value = .02
+    b = N('ShaderNodeBump'); b.inputs['Strength'].default_value = bump; b.inputs['Distance'].default_value = .02 / scale
     L(height, b.inputs['Height']); L(bevel.outputs[0], b.inputs['Normal']); L(b.outputs[0], lit.inputs['Normal'])
     return m
 
@@ -176,7 +294,7 @@ def bake(label, node, kind, size, colour):
 
 def image_node(t, image): n = t.nodes.new('ShaderNodeTexImage'); n.image = image; return n.outputs[0]
 
-def bake_model(surfaces, near_budget, far_budget, map_size=512, roughness=.74, ground=()):
+def bake_model(surfaces, near_budget, far_budget, map_size=512, roughness=.74, ground=(), uv_angle=50):
     """Bake every surface to one map set, mirror, weight, cut the distant copy and add the skeleton."""
     global mesh, low, far, rig, SOLES
     mesh = bpy.data.meshes.new(NAME); bm.to_mesh(mesh); bm.free()
@@ -184,7 +302,7 @@ def bake_model(surfaces, near_budget, far_budget, map_size=512, roughness=.74, g
     for m in surfaces: mesh.materials.append(m)
     bpy.context.view_layer.objects.active = low; low.select_set(True)
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.smart_project(angle_limit=math.radians(50), island_margin=.008, area_weight=0, correct_aspect=True, scale_to_bounds=False)
+    bpy.ops.uv.smart_project(angle_limit=math.radians(uv_angle), island_margin=.008, area_weight=0, correct_aspect=True, scale_to_bounds=False)
     bpy.ops.object.mode_set(mode='OBJECT')
 
     scene.render.engine = 'CYCLES'; scene.cycles.samples = 24; scene.cycles.use_denoising = False
@@ -199,19 +317,25 @@ def bake_model(surfaces, near_budget, far_budget, map_size=512, roughness=.74, g
     t.links.new(image_node(t, glow), bsdf.inputs['Emission Color']); bsdf.inputs['Emission Strength'].default_value = 1
     bsdf.inputs['Roughness'].default_value = roughness; bsdf.inputs['Metallic'].default_value = 0
     whole = bmesh.new(); whole.from_mesh(mesh)
-    layer = whole.verts.layers.int['bone']
-    sided = [f for f in whole.faces if names[f.verts[0][layer]].endswith('R')]
+    layer = whole.verts.layers.int['bone']; soft = whole.verts.layers.int['flesh']
+    sided = [f for f in whole.faces if f.verts[0][soft] or names[f.verts[0][layer]].endswith('R')]
     new = bmesh.ops.duplicate(whole, geom=sided + list({e for f in sided for e in f.edges}) + list({v for f in sided for v in f.verts}))['geom']
     for v in (g for g in new if isinstance(g, bmesh.types.BMVert)):
-        v.co.x *= -1; v[layer] = names.index(names[v[layer]][:-1] + 'L')
+        v.co.x *= -1
+        if not v[soft]: v[layer] = names.index(names[v[layer]][:-1] + 'L')
     bmesh.ops.reverse_faces(whole, faces=[g for g in new if isinstance(g, bmesh.types.BMFace)])
+    bmesh.ops.remove_doubles(whole, verts=[v for v in whole.verts if v[soft] and abs(v.co.x) < 1e-5], dist=1e-5)
     for f in whole.faces: f.material_index = 0
     bmesh.ops.triangulate(whole, faces=whole.faces)
     whole.to_mesh(mesh); whole.free()
     mesh.materials.clear(); mesh.materials.append(final)
     owner = [d.value for d in mesh.attributes['bone'].data]
-    for i, name in enumerate(names): low.vertex_groups.new(name=name).add([v for v, o in enumerate(owner) if o == i], 1, 'REPLACE')
-    mesh.attributes.remove(mesh.attributes['bone'])
+    skin = [d.value for d in mesh.attributes['flesh'].data]
+    for i, name in enumerate(names): low.vertex_groups.new(name=name).add([v for v, o in enumerate(owner) if o == i and not skin[v]], 1, 'REPLACE')
+    for v in mesh.vertices:
+        if skin[v.index]:
+            for bone, w in follow(v.co): low.vertex_groups[bone].add([v.index], w, 'REPLACE')
+    for name in ('bone', 'flesh'): mesh.attributes.remove(mesh.attributes[name])
 
     far = low.copy(); far.data = mesh.copy(); far.name = far.data.name = NAME + '-far'; scene.collection.objects.link(far)
     cut = far.modifiers.new('cut', 'DECIMATE'); cut.ratio = far_budget / len(mesh.polygons) * .97
@@ -231,12 +355,14 @@ def bake_model(surfaces, near_budget, far_budget, map_size=512, roughness=.74, g
     for b in rig.pose.bones: b.rotation_mode = 'QUATERNION'
     SOLES = {}
     for v in mesh.vertices:
-        bone = low.vertex_groups[v.groups[0].group].name
+        bone = low.vertex_groups[main(v)].name
         if bone in ground and v.co.z < .02: SOLES.setdefault(bone, []).append(v.co.copy())
+
+def main(v): return max(v.groups, key=lambda g: g.weight).group
 
 # --- Motion -----------------------------------------------------------------
 def clip(name, frames, pose):
-    """`pose(t)` returns {bone: (rx, ry, rz)} in game axes; 'move' shifts the root bone.
+    """`pose(t)` returns {bone: (rx, ry, rz)} in game axes; 'move' shifts the root bone and 'hop' lifts it off the ground.
     With `ground` bones, it then settles until the lowest sole stands on the ground."""
     rig.animation_data_create(); action = bpy.data.actions.new(name); action.use_fake_user = True
     rig.animation_data.action = action
@@ -244,10 +370,13 @@ def clip(name, frames, pose):
         p = pose(f / frames)
         for b in rig.pose.bones:
             q = Euler(p.get(b.name, (0, 0, 0)), 'YXZ').to_quaternion()
+            parent = BONES[b.name][0]
+            if parent in SPLAY: q = SPLAY[parent][1] @ q
+            if b.name in SPLAY: q = q @ SPLAY[b.name][1].inverted()
             b.rotation_quaternion = Quaternion((q.w, q.x, -q.z, q.y)); b.keyframe_insert('rotation_quaternion', frame=f)
         root = rig.pose.bones[names[0]]; root.location = B(*p.get('move', (0, 0, 0)))
         bpy.context.view_layer.update()
-        if SOLES: root.location.z -= min((rig.pose.bones[b].matrix @ rig.data.bones[b].matrix_local.inverted() @ co).z for b, cos in SOLES.items() for co in cos)
+        if SOLES: root.location.z -= min((rig.pose.bones[b].matrix @ rig.data.bones[b].matrix_local.inverted() @ co).z for b, cos in SOLES.items() for co in cos) - p.get('hop', (0,))[0]
         root.keyframe_insert('location', frame=f)
 
 def ease(t): t = max(0, min(1, t)); return t * t * (3 - 2 * t)
@@ -262,12 +391,16 @@ def keys(t, *track):
             return out
     return track[-1][1]
 
+def both(**parts):
+    """The same turn on both sides, given for the right."""
+    return {bone + side: turn if side == 'R' else (turn[0], -turn[1], -turn[2]) for bone, turn in parts.items() for side in 'LR'}
+
 def lowest(name, frame, bone):
     """Lowest skinned point of one bone's vertices, for checking contacts."""
     rig.animation_data.action = bpy.data.actions[name]
     scene.frame_set(frame); shape = low.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
     i = low.vertex_groups[bone].index
-    return round(min(shape.vertices[v.index].co.z for v in mesh.vertices if v.groups[0].group == i), 3)
+    return round(min(shape.vertices[v.index].co.z for v in mesh.vertices if main(v) == i), 3)
 
 def export():
     out = os.path.join(ROOT, 'public', 'assets', '3d', 'elaris-constructs', NAME + '.glb')
