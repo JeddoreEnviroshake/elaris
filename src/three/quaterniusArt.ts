@@ -23,6 +23,8 @@ import { REGIONAL_ART, type RegionalArtPalette } from './regionalPalette';
 import { effectiveBuildingDimensions } from '../simulation/buildingGeometry';
 import { DOOR_HEIGHT } from '../simulation/wallStacking';
 import { buildSettlementRuin } from './settlementRuins';
+import { elarisEntranceFrame } from './elarisTownArt';
+import { hasShopModel, loadShopModels, shopModel, type ShopModelId } from './shopModels';
 export { artNoise } from './visualNoise';
 
 export interface ArtModel extends ModelPlacement {
@@ -265,7 +267,16 @@ export function settlementModules(building: TownBuildingDefinition): ArtModel[] 
 }
 
 export async function buildStyledSettlement(art: QuaterniusArt, root: THREE.Group, building: TownBuildingDefinition,
-  ruined: boolean): Promise<THREE.Material[]> {
+  ruined: boolean, mended = false): Promise<THREE.Material[]> {
+  if (hasShopModel(building)) {
+    await loadShopModels();
+    const shop = shopModel(building.id as ShopModelId, ruined ? 'ruined' : mended ? 'rebuilt' : 'whole');
+    if (shop) {
+      shop.root.rotation.y = elarisEntranceFrame(building).rotation; root.add(shop.root);
+      root.userData.quaterniusReady = true; root.userData.visualStyle = 'quaternius';
+      return [shop.material];
+    }
+  }
   const pieces = settlementModules(building);
   const { width, depth } = shellFrame(building);
   const wallHeight = settlementWallHeight(building);

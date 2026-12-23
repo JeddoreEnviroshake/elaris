@@ -123,7 +123,7 @@ test('every service has distinct craft and a clear, working doorway in both regi
     },site);
     await expect.poll(()=>page.evaluate(site=>{
       const r=(globalThis as any).__renderer3d,building=r.worldRoot.getObjectByName(`town.${site.id}`);
-      return r.areaKey===`${site.x},${site.y}`&&!!building?.getObjectByName(site.id==='weaponsmith'?'forge.authored-craft':`settlement-craft.${site.id}`)
+      return r.areaKey===`${site.x},${site.y}`&&!!building?.getObjectByName(site.id==='weaponsmith'?'forge.authored-craft':site.id==='market'?'shop-model.market.whole':`settlement-craft.${site.id}`)
         &&!!building?.getObjectByName(`building-sign.${site.id}`);
     },site)).toBe(true);
     await page.evaluate(async()=>{await(globalThis as any).__renderer3d.prepare();});await page.waitForTimeout(700);

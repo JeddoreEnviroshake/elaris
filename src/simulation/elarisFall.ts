@@ -149,6 +149,11 @@ export function isTownBuildingStanding(state: GameState, building: TownBuildingD
   return !building.requiresElarisStanding || !hasElarisFallen(state);
 }
 
+/** A shop the town raised again after the fall, and shows it. */
+export function isTownBuildingMended(state: GameState, building: TownBuildingDefinition): boolean {
+  return building.areaKey === '0,0' && isCivicBuildingId(building.id) && hasElarisFallen(state) && isCivicRebuilt(state, building.id);
+}
+
 export function townBuildingStatusLabel(state: GameState, building: TownBuildingDefinition): string {
   if (npcIsDead(state, building.npcId)) return `${building.displayName} · ${townBuildingHasGhost(state, building) ? 'Haunted' : 'Keeper dead — closed'}`;
   if (building.district && building.civicId) {

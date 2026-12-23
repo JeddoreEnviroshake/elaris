@@ -24,7 +24,8 @@ test('Elaris streets and service entrances stay readable in both camera views', 
   await expect.poll(() => page.evaluate(ids => {
     const root = (globalThis as unknown as Debug).__renderer3d.worldRoot;
     return ids.every(id => !!root.getObjectByName(`building-sign.${id}`)?.getObjectByName('building-sign.lettering')
-      && !!root.getObjectByName(`entrance-props.${id}`)) && !!root.getObjectByName('batch.entrance.paving');
+      // The Blender Market carries its own stalls.
+      && !!root.getObjectByName(id === 'market' ? 'shop-model.market.whole' : `entrance-props.${id}`)) && !!root.getObjectByName('batch.entrance.paving');
   }, ids)).toBe(true);
   const streets = await page.evaluate(() => {
     const renderer = (globalThis as unknown as Debug).__renderer3d;
@@ -95,13 +96,15 @@ test('Elaris streets and service entrances stay readable in both camera views', 
       firstPersonView.look.yawDegrees = frame.rotation * 180 / Math.PI;
       firstPersonView.look.pitchDegrees = 4;
       const sign = debug.__renderer3d.worldRoot.getObjectByName(`building-sign.${id}`)!;
-      const props = debug.__renderer3d.worldRoot.getObjectByName(`entrance-props.${id}`) as THREE.Mesh;
+      const modelled = id === 'market';
+      const props = debug.__renderer3d.worldRoot.getObjectByName(modelled ? 'market.whole' : `entrance-props.${id}`) as THREE.Mesh;
       const positions = props.geometry.getAttribute('position');
       const landscapePath = '/src/simulation/landscape.ts';
       const { terrainAt } = await import(landscapePath);
       let doorwayClear = true, grounded = true;
       for (let i = 0; i < positions.count; i++) {
-        if (Math.abs(positions.getX(i)) < 1.05) doorwayClear = false;
+        // shopModels.test.ts walks the modelled doorway: this one has its own door frame.
+        if (!modelled && Math.abs(positions.getX(i)) < 1.05) doorwayClear = false;
         if (positions.getY(i) > .08) continue;
         const p = props.localToWorld(props.position.clone().fromBufferAttribute(positions, i));
         if (terrainAt(scene.state.seed, scene.state.currentArea, Math.floor(p.x), Math.floor(p.z)) !== 'ground') grounded = false;

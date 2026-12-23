@@ -32,3 +32,27 @@ The folder after `--` receives the `.blend` and maps for inspection. Add
   body. Watch the raised and staggered poses in the review picture for webbing.
 - Dusk light in the game cools and saturates colour. Judge the hide in
   `game-desktop-quality.png` from `raider-model-cost`, not only the review picture.
+
+## Elaris shops
+
+`town_kit.py` builds a whole building as one mesh on one material. `town-sheet.py`
+paints the shared strips (oak, lime, stone, tile, cloth and so on); rerun it only
+when a surface changes. Each shop is one script, `market.py` being the first:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python assets-src/blender/market.py -- tmp/market
+blender --background --factory-startup --python assets-src/blender/town-review.py -- tmp/market market whole ruin
+```
+
+1. Match the shell, door and wall height the game uses: `townBuildingShell()` and
+   `settlementWallHeight()`. The street front faces +z.
+2. Export `whole`, `far`, `ruin`, `ruin-far` and `mended`. Keep the doorway and the
+   middle of the room clear in all of them; the unit test walks through.
+3. Ruins: build the standing part, then drop loose pieces with `settle()`.
+4. Outdoor things stand at `SOIL` (-.08), not 0. Footings go below it.
+5. Add one line to `SHOP_MODELS` in `src/three/shopModels.ts` and its limits to
+   `tests/unit/shopModels.test.ts`.
+6. Compare: `SHOP=<id> MODE=look|cost npx playwright test -c tests/perf/playwright.perf.config.ts shop-model --project=desktop`
+   (add its viewpoints to `VIEWS` first).
+
+Shade in the game is cold and dark. Paint wood lighter than looks right in Blender.

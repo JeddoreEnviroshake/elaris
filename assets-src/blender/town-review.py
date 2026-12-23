@@ -1,0 +1,26 @@
+"""Pictures of a building's parts under plain daylight, to judge a change before opening the game.
+
+    blender --background --factory-startup --python assets-src/blender/town-review.py -- tmp/market market whole ruin
+"""
+import bpy, math, os, sys
+from mathutils import Vector
+args = sys.argv[sys.argv.index('--') + 1:]; out, name, parts = os.path.abspath(args[0]), args[1], args[2:]
+base = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'public', 'assets', '3d', 'elaris-town')
+bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=os.path.join(base, name + '.glb')); s = bpy.context.scene
+m = bpy.data.materials.new('review'); m.use_nodes = True; t = m.node_tree; N, L = t.nodes.new, t.links.new; shade = next(n for n in t.nodes if n.type == 'BSDF_PRINCIPLED'); shade.inputs['Roughness'].default_value = .88
+def image(file, data): n = N('ShaderNodeTexImage'); n.image = bpy.data.images.load(os.path.join(base, file)); n.image.colorspace_settings.name = 'Non-Color' if data else 'sRGB'; return n.outputs[0]
+paint = N('ShaderNodeVertexColor'); mix = N('ShaderNodeVectorMath'); mix.operation = 'MULTIPLY'; L(image('sheet-colour.webp', False), mix.inputs[0]); L(paint.outputs[0], mix.inputs[1]); L(mix.outputs[0], shade.inputs['Base Color'])
+bump = N('ShaderNodeNormalMap'); L(image('sheet-normal.webp', True), bump.inputs['Color']); L(bump.outputs[0], shade.inputs['Normal'])
+for o in s.objects:
+    if o.type == 'MESH': o.data.materials.clear(); o.data.materials.append(m)
+bpy.ops.mesh.primitive_plane_add(size=60); g = bpy.data.materials.new('g'); g.use_nodes = True; next(n for n in g.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Base Color'].default_value = (.12, .16, .06, 1); ground = bpy.context.object; ground.data.materials.append(g)
+sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sun.data.energy = 3.4; sun.data.angle = .02; sun.rotation_euler = (math.radians(48), 0, math.radians(38)); s.collection.objects.link(sun)
+w = bpy.data.worlds.new('w'); s.world = w; w.use_nodes = True; next(n for n in w.node_tree.nodes if n.type == 'BACKGROUND').inputs[0].default_value = (.50, .60, .74, 1); next(n for n in w.node_tree.nodes if n.type == 'BACKGROUND').inputs[1].default_value = .75
+cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); s.collection.objects.link(cam); s.camera = cam; cam.data.lens_unit = 'FOV'; cam.data.angle = math.radians(66)
+s.render.engine = 'CYCLES'; s.cycles.samples = 20; s.cycles.use_denoising = True; s.cycles.max_bounces = 3; s.render.resolution_x, s.render.resolution_y = 960, 600; s.view_settings.view_transform = 'AgX'
+views = {'front': ((.6, 1.7, 8.6), (.2, 2.3, 0)), 'corner': ((-7.2, 1.7, 6.4), (0, 2.1, 0)), 'close': ((-1.0, 1.6, 4.7), (-3.0, 1.4, 2.4)), 'back': ((6.8, 3.4, -6.2), (0, 1.9, 0)), 'inside': ((2.6, 1.6, -1.7), (-1.2, 1.5, 2.0)), 'above': ((-5.5, 8.5, 7.5), (0, 1.2, 0))}
+for part in parts:
+    for o in s.objects:
+        if o.type == 'MESH' and o is not ground: o.hide_render = not (o.name == part or (part == 'mended' and o.name == 'whole'))
+    for key in os.environ.get('VIEWS', 'front,corner,close,back,inside,above').split(','):
+        at, to = (Vector((p[0], -p[2], p[1])) for p in views[key]); cam.location = at; cam.rotation_euler = (to - at).to_track_quat('-Z', 'Y').to_euler(); s.render.filepath = os.path.join(out, f'{part}-{key}.png'); bpy.ops.render.render(write_still=True)

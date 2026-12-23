@@ -1,5 +1,18 @@
 # Elaris development checkpoint
 
+## Blender Market, the trial shop — December 23, 2026 (not committed, not deployed)
+
+The user asked how Blender could most improve the game, then said "Build one shop". The user saw the pictures ("Love it") and asked for a plan to do every building this way, one at a time: [blender-buildings-plan.md](../blender-buildings-plan.md). Nothing is committed or live yet.
+
+- **Source:** `assets-src/blender/market.py` on the new `town_kit.py` (shapes, baked shade, export), `town_fall.py` (the collapse, run as real falling bodies) and `town-sheet.py` (the shared picture). Output in `public/assets/3d/elaris-town/`: `market.glb` (1.04 MB, 0.29 MB zipped) and two sheets (0.45 MB) that every later shop reuses.
+- **How it draws:** a whole building is one mesh on one material. Paint, shade and dirt are vertex colours over the shared sheet, so it stays sharp up close. `src/three/shopModels.ts` loads it; `buildStyledSettlement` uses it for the Elaris Market only. If a file is missing the kit-built shop comes back. `?shopModels=0` shows the old one in development.
+- **States:** whole, ruined after the fall, half-built (the whole shop cut at the ledger's height) and rebuilt (fresh boards, bright new tiles and a flag line; `isTownBuildingMended`). Each has a distant copy past 34 tiles. The door leaf, lettered sign and furnished room are still the game's own; the sign lies against the wall in the ruin.
+- **Cost, old to new** (whole building with door, sign and room in view): whole 36 to 9 draws, 19 to 5 materials, 10,757 to 9,578 triangles; ruined 11 to 5 draws, 2,678 to about 3,940 triangles; rebuilt 35 to 10 draws. Its share of a frame at 4x CPU slowdown, old to new: whole, desktop 2.2 to 0.3 ms and phone size 1.7 to 0.2 ms; rebuilt, desktop 2.2 to 0.8 ms and phone size 1.3 ms to nothing measurable; ruined, no measurable change either way.
+- **Checks:** `tests/unit/shopModels.test.ts`; `shop-model` in `tests/perf` (`MODE=look` for pictures in `tmp/market/`, `MODE=cost` for timing).
+- **Results in this folder:** 2,736 unit tests pass, the build is clean, and all five `town-entrance` and the rising-Market `civicBuild` browser tests pass. The three `world-polish.spec.ts` tests wait for a "First person" button the game no longer has. In `districts`, `elaris-protections` and `restoration`, ten desktop tests fail the same on commit d08d26a (old button text "Rebuild Elaris", a renamed Defences page, a story pop-up in the way). The phone forge test (`restoration.spec.ts:97`) fails only with the uncommitted hidden-joystick edit in `touchControls.ts`: it still taps the drawn pad.
+- **Watch:** the soil outside is drawn at y -.08 and the room floor at 0, so anything outdoors stands at `SOIL`. Blender 5.3 crashes on export if a mesh has duplicate faces; `mesh_of` now refuses them.
+- **Next:** the user's go-ahead on the plan, then its Step 0 (kit, loading by area) and the Tavern. `building-census` in `tests/perf` measures all 31 buildings.
+
 ## Overnight Blender queue — December 23, 2026 (deployed as `index-BL5OiXv7.js`, commit 88a806c)
 
 Deployed at the user's request, after seeing before-and-after pictures, to https://elaris-abb6d.web.app. SHA-256 `2cd0f8a6cf7df0a0123be7b2e1bdbca173a02a6b3bced476f93183b94916cec5`; the live entry, bundle, sw.js and all 19 models match the build. Built from a clean copy of the commit (2,723 unit tests passed), so other uncommitted edits in the working folder are not live. A new world on the live site loaded all 19 models without errors. Not pushed to GitHub. Waiting on the user's phone test, including the first load (models are 9.1 MB, were 2.7 MB).

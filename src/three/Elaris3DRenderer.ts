@@ -94,7 +94,7 @@ import {creatureStride} from './creatureAnimation';
 import { tiledWaterSteps } from './silverfallLandscapeGeometry';
 import { isRoadPosition } from '../content/roads';
 import { townBuildingsInArea, type TownBuildingDefinition } from '../content/townBuildings';
-import { civicStagesDone, districtOpensWhen, hasElarisFallen, isCharterVoteOpen, isCivicRebuilt, isDistrictOpen, isElarisCoreRebuilt, isElarisProtectionRebuilt, isTownBuildingStanding, townBuildingStatusLabel } from '../simulation/elarisFall';
+import { civicStagesDone, districtOpensWhen, hasElarisFallen, isCharterVoteOpen, isCivicRebuilt, isDistrictOpen, isElarisCoreRebuilt, isElarisProtectionRebuilt, isTownBuildingMended, isTownBuildingStanding, townBuildingStatusLabel } from '../simulation/elarisFall';
 import { PROTECTION_CHAPTERS } from '../content/elarisProtections';
 import { paneWritingNow } from '../presentation/paneWriting';
 import { createGlobeKey } from './globeKey';
@@ -115,6 +115,7 @@ import { regionalIdentityForArea } from '../content/regions';
 import { buildableById } from '../content/buildingParts';
 import { buildSupplyCart } from './supplyCart';
 import { disposePropModels, loadPropModels } from './propModels';
+import { disposeShopModels, loadShopModels } from './shopModels';
 import { isSupplyRunCart } from '../simulation/supplyRuns';
 import { TILE_SIZE, WORLD_PX, WORLD_TILES } from '../config/platform';
 import { describeArea, previewAreaActivation } from '../simulation/areas';
@@ -1145,7 +1146,7 @@ export class Elaris3DRenderer {
   /** Upload shared maps and compile hidden rooms while the loading menu covers
    * the world, so approaching the forge does not pay their first-use cost. */
   async prepare(): Promise<void> {
-    await Promise.all([this.models.whenReady(), loadRaiderModels(), loadCreatureBodies(), loadPropModels()]);
+    await Promise.all([this.models.whenReady(), loadRaiderModels(), loadCreatureBodies(), loadPropModels(), loadShopModels()]);
     if (this.disposed) return;
     this.adoptCreatureBodies();
     const textures = new Set<THREE.Texture>();
@@ -1361,6 +1362,7 @@ export class Elaris3DRenderer {
     disposeRaiderModels();
     disposeCreatureBodies();
     disposePropModels();
+    disposeShopModels();
     disposeTownFinishes();
     this.models.dispose();
     this.regionalTrees.dispose();
@@ -3052,7 +3054,7 @@ export class Elaris3DRenderer {
     }
     const assembly = this.entrance && building.id === 'weaponsmith'
       ? this.entrance.buildForge(group, building, ruined)
-      : buildStyledSettlement(this.worldArt!, group, building, ruined);
+      : buildStyledSettlement(this.worldArt!, group, building, ruined, isTownBuildingMended(this.state, building));
     void assembly.then((materials) => {
       if (revision !== this.worldRevision || !group.parent) return;
       finishTownShell(group);

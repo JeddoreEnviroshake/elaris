@@ -5,6 +5,7 @@ import { TOWN_BUILDINGS, townBuildingAtTile, type TownBuildingDefinition, type T
 import { isWithinTownSafeZoneWorldPosition } from '../content/townDefences';
 import { townBuildingShell } from '../content/interiors';
 import { Sculpt, type Point } from './characterSculpt';
+import { hasShopModel, isShopModelReady, loadShopModels } from './shopModels';
 import { finishTownMesh, townArt } from './townFinishes';
 import type { QuaterniusArt } from './quaterniusArt';
 import { authoredWorldAreaByKey } from '../content/world';
@@ -325,9 +326,13 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
     map: texture, emissiveMap: texture, roughness: .9, emissive: 0xffffff, emissiveIntensity: .3,
   }));
   face.name = 'building-sign.lettering'; face.position.z = .065; sign.add(face);
-  if (!ruined) {
-    entranceProps(root, building.id, frame.signSide);
-    // The bench outside the Weaponsmith is the town's public workbench, drawn
-    // (and made usable) at ELARIS_PUBLIC_WORKBENCH_TILE by the renderer.
-  }
+  // The bench outside the Weaponsmith is the town's public workbench, drawn
+  // (and made usable) at ELARIS_PUBLIC_WORKBENCH_TILE by the renderer.
+  const dress = (): void => { if (!ruined) entranceProps(root, building.id, frame.signSide); };
+  if (!hasShopModel(building)) { dress(); return; }
+  // A modelled shop has its own stalls, and its ruin leaves no wall to hang the sign on.
+  void loadShopModels().then(() => {
+    if (!isShopModelReady(building.id)) dress();
+    else if (ruined) { sign.position.set(-1.72, .39, .42); sign.rotation.set(-.30, .10, .07); }
+  });
 }
