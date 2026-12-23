@@ -1,8 +1,10 @@
 # Elaris development checkpoint
 
-## Overnight Blender queue — December 23, 2026 (committed locally, not deployed)
+## Overnight Blender queue — December 23, 2026 (deployed as `index-BL5OiXv7.js`, commit 88a806c)
 
-The user asked for a long list of models built one at a time without approving each. The list, its rules and each model's state are in `docs/blender-queue.md`. Nothing from it is deployed or pushed until the user has looked.
+Deployed at the user's request, after seeing before-and-after pictures, to https://elaris-abb6d.web.app. SHA-256 `2cd0f8a6cf7df0a0123be7b2e1bdbca173a02a6b3bced476f93183b94916cec5`; the live entry, bundle, sw.js and all 19 models match the build. Built from a clean copy of the commit (2,723 unit tests passed), so other uncommitted edits in the working folder are not live. A new world on the live site loaded all 19 models without errors. Not pushed to GitHub. Waiting on the user's phone test, including the first load (models are 9.1 MB, were 2.7 MB).
+
+The user asked for a long list of models built one at a time without approving each. The list, its rules and each model's state are in `docs/blender-queue.md`. The user looked before it was deployed.
 
 - **Breaker** (also the Lieutenant and Southwatch Breaker): `breaker.py`. 2 draws with shadow (was 19), 2,988 triangles (was 9,213), 791 at a distance. Render p50 none/old/new, eight in view at 4x slowdown: phone 14.6/18.0/15.7 ms, phone performance 10.3/12.6/12.1, desktop 18.5/22.6/20.5. An ordinary Breaker now shows its contact hit through `raiderContactSwing`; the Southwatch one keeps its charge, played as the walk at 2.2x. It crouches into the slam because leaning put its head through the player's camera.
 - **Spitter:** `spitter.py`. 2 draws with shadow (was 19), 2,572 triangles (was 5,545), 791 at a distance. Its throat swells before it spits: clips can now scale a bone (`SWELLS` in the kit). Its `mouth` bone sits where the shard leaves. Render p50 none/old/new: phone 16.9/20.6/19.0 ms, phone performance 13.3/18.1/16.3, desktop 21.3/26.5/23.2 and 22.8/24.1/23.8 (the PC was noisier that hour). Shards only move on raid nights.
@@ -26,7 +28,7 @@ The user asked for a long list of models built one at a time without approving e
 - **Left alone:** the Fire Temple cues (`fireCues.ts`) are gauges to read, not scenery.
 - **Final checks:** the last model commit (`7d02cb2`) in a clean copy: 2,723 unit tests passed and the build is clean. In this folder: 17 creature browser tests and the four supply run ones passed. `raid.spec.ts:5` and `:21` fail, and fail the same on `c54783d`, from before the queue; not investigated.
 - **Download:** the Blender models are now 9.1 MB in all, up from 2.7 MB live. They load with the first world and are then kept offline. First load time on a phone has not been measured.
-- **Next:** the user looks, then a phone test, then deploy.
+- **Next:** the user's phone test.
 
 ## Blender Poacher — December 22, 2026 (deployed December 23, `index-lFMsQNfD.js`)
 
