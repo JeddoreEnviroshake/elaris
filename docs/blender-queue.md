@@ -22,8 +22,8 @@ without stopping for approval between them.
 | 5 | Glade Stag | done |
 | 6 | Craghopper | done |
 | 7 | Masonmole | done |
-| 8 | Slingtail | next |
-| 9 | Tuftle | queued |
+| 8 | Slingtail | done |
+| 9 | Tuftle | next |
 | 10 | Quillfinch | queued |
 | 11 | Mistmoth | queued |
 | 12 | Lost supply cart (`supplyCart.ts`) | queued |
