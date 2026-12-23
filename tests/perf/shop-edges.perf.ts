@@ -16,6 +16,7 @@ const SPOTS: Record<string, { street: Stand; front: Stand; indoors: Stand; detai
   market: { street: [82.2, 88.4, 178, 6], front: [79.6, 85, 200, 5], indoors: [82, 96.3, 8, 20], detail: [89, 87.6, 140, 4] },
   tavern: { street: [74.6, 83.4, 148, 10], front: [69, 82.6, 180, 10], indoors: [69.2, 90.6, 0, 25], detail: [71.4, 86.4, 158, 8] },
   weaponsmith: { street: [80.6, 84.8, 34, 12], front: [75.7, 85.6, 0, 12], indoors: [76, 77.6, 180, 25], detail: [73.1, 81.4, 354, -4] },
+  'magic-shop': { street: [104.2, 87.0, 24, 14], front: [99, 86.6, 0, 14], indoors: [99, 74.8, 180, 20], detail: [99.6, 77.9, 0, 64] },
   church: { street: [70.6, 86.0, 20, 14], front: [66, 85.4, 0, 14], indoors: [66, 70.6, 180, 20], detail: [66, 79.4, 0, 28] },
 };
 const CASES = (process.env.CASES ?? `rising,far,third,performance,night,missing${SHOP === 'weaponsmith' ? ',relight' : ''}`).split(',');

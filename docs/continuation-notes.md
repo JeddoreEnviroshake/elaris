@@ -1,15 +1,25 @@
 # Elaris development checkpoint
 
+## Blender Magic Shop — December 23, 2026 (committed, not deployed)
+
+Building 4 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start Magic Shop". **Waiting on the user's look at the pictures.**
+
+- **Look:** Lyra's shop has a crooked tower under a bent witch's hat of violet shingles, with a crystal in brass rings on its tip and Lyra's telescope poking out toward the square. The roof's corners curl up. A crescent moon window sits over the door, round windows of every size show swirling coloured glass, and potions stand in the big one. Runes glow in the foundation stones. Inside, star maps cover the ceiling and the tower is open above the rune circle, lined with books. In the ruin the hat sits on the corner of the broken walls, the runes are dark and the crystal lies in its bent rings on the cobbles. Source: `assets-src/blender/magic-shop.py`.
+- **Only Elaris's:** the three Sylvaren halls that share its type keep their old look until their own turn.
+- **Cost, old to new:** draws measured by hiding it: whole 48 to 9, ruined 10 to 12, now 4 to 6. Triangles: whole 14,895 to 9,839, ruined 2,306 to 4,199. Materials: whole 24 to 5. Its share of a frame at 4x CPU slowdown, one quiet run each: whole, desktop 2.0 to .1 ms, phone size 3.6 to .5; ruined, desktop .6 to .2, phone size .5 to .2.
+- **Checks:** 2,777 unit tests, typecheck and build pass. `town-entrance` (now also visits this shop), `civicBuild`, `interior-polish` and `world-style` browser tests pass. After them only a few glass shards in the ruin were removed; its model tests and pictures were run again. Half-built, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
+- **Stale browser tests:** repaired by another session on the local branch `claude/sharp-maxwell-320c41` (commit a9e8b45, tests only), not merged here. It will conflict with the Church commit in `world-polish.spec.ts`; keep both changes. That session also found a desktop bug, not fixed: E still acts on the world while a story card is open, so a conversation can open underneath.
+- **Next:** the user's look, then the Armoury.
+
 ## Blender Church — December 23, 2026 (committed, not deployed)
 
-Building 3 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Church". **Waiting on the user's look at the pictures.**
+Building 3 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Church". The user went on to the Magic Shop.
 
 - **Look:** a buttressed stone chapel under steep blue slate, with a stone porch, stained glass in pointed windows, a rose window over the door, and a bell tower on the street corner under a shingled spire. Inside: a blue boarded ceiling with gold stars, a ring of candles, and shelves of small lights for the names in Elowen's book. Lit stones outside stand for the households that never came home. In the ruin the porch still stands, the bell lies at the foot of its torn tower and the spire's tip lies on the east side. Source: `assets-src/blender/church.py`.
 - **Glass:** part of the shared sheet's glass is now clear, so any building can have coloured panes that shine at night. Two panes on the Tavern's distant copy used that part and turned white; the kit now avoids it, and the Tavern was rebuilt with only those panes changed.
 - **Signs:** the shop sign hangs in the porch gable; the fallen one moved left, clear of the porch pier.
 - **Cost, old to new:** measured by hiding it: whole 48 draws, now 9 to 11; ruined 12 to 6. Triangles: whole 14,461 to 8,781, ruined 2,270 to 4,042. Materials: whole 24 to 5. Its share of a frame at 4x CPU slowdown, two runs each: whole, desktop 2.4 and 3.3 ms, now .2 and 1.2; phone size 1.7 and 1.5 ms, now .3 and too little to measure. Ruined, one run each: desktop .1 to .5 ms, phone size .7 both. First timings were thrown away because another session's browser tests were running; time only on a quiet computer.
 - **Checks:** 2,767 unit tests, typecheck and build pass. `town-entrance`, `civicBuild`, `interior-polish` and `world-style` browser tests pass. Half-built, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
-- **Next:** the user's look, then the Magic Shop.
 
 ## Blender Weaponsmith — December 23, 2026 (committed, not deployed)
 

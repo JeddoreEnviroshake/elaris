@@ -15,6 +15,7 @@ export const SHOP_MODELS = {
   tavern: { area: '0,0', url: '/assets/3d/elaris-town/tavern.glb' },
   weaponsmith: { area: '0,0', url: '/assets/3d/elaris-town/weaponsmith.glb' },
   church: { area: '0,0', url: '/assets/3d/elaris-town/church.glb' },
+  'magic-shop': { area: '0,0', url: '/assets/3d/elaris-town/magic-shop.glb' },
 } as const;
 export type ShopModelId = keyof typeof SHOP_MODELS;
 export type ShopState = 'whole' | 'ruined' | 'rebuilt';

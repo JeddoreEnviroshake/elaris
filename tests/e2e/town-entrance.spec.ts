@@ -20,12 +20,12 @@ test('Elaris streets and service entrances stay readable in both camera views', 
   page.on('console', message => { if (/\[3d\] Unable|Shader Error/.test(message.text())) errors.push(message.text()); });
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page); await waitForDebugHandles(page);
-  const ids = ['weaponsmith', 'church', 'market', 'armoury', 'tavern', 'arena'];
+  const ids = ['weaponsmith', 'church', 'market', 'magic-shop', 'armoury', 'tavern', 'arena'];
   await expect.poll(() => page.evaluate(ids => {
     const root = (globalThis as unknown as Debug).__renderer3d.worldRoot;
     return ids.every(id => !!root.getObjectByName(`building-sign.${id}`)?.getObjectByName('building-sign.lettering')
       // The Blender shops carry their own stalls and benches.
-      && !!root.getObjectByName(['market', 'tavern', 'weaponsmith', 'church'].includes(id) ? `shop-model.${id}.whole` : `entrance-props.${id}`)) && !!root.getObjectByName('batch.entrance.paving');
+      && !!root.getObjectByName(['market', 'tavern', 'weaponsmith', 'church', 'magic-shop'].includes(id) ? `shop-model.${id}.whole` : `entrance-props.${id}`)) && !!root.getObjectByName('batch.entrance.paving');
   }, ids)).toBe(true);
   const streets = await page.evaluate(() => {
     const renderer = (globalThis as unknown as Debug).__renderer3d;
@@ -96,7 +96,7 @@ test('Elaris streets and service entrances stay readable in both camera views', 
       firstPersonView.look.yawDegrees = frame.rotation * 180 / Math.PI;
       firstPersonView.look.pitchDegrees = 4;
       const sign = debug.__renderer3d.worldRoot.getObjectByName(`building-sign.${id}`)!;
-      const modelled = ['market', 'tavern', 'weaponsmith', 'church'].includes(id);
+      const modelled = ['market', 'tavern', 'weaponsmith', 'church', 'magic-shop'].includes(id);
       const props = debug.__renderer3d.worldRoot.getObjectByName(modelled ? `${id}.whole` : `entrance-props.${id}`) as THREE.Mesh;
       const positions = props.geometry.getAttribute('position');
       const landscapePath = '/src/simulation/landscape.ts';

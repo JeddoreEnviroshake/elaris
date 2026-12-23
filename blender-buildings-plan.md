@@ -3,8 +3,8 @@
 Asked for on December 23, 2026, after the user saw the new Elaris Market and
 said "Love it. Write up the plan to do all buildings like this, one at a time."
 
-**State:** Step 0, the Market, the Tavern, the Weaponsmith and the Church are
-built and committed, not deployed. Next: the Magic Shop. Claude makes the look
+**State:** Step 0, the Market, Tavern, Weaponsmith, Church and Magic Shop are
+built and committed, not deployed. Next: the Armoury. Claude makes the look
 for these buildings; other visuals still go to ChatGPT.
 
 ## What the player gets
@@ -47,7 +47,7 @@ as a ruin.
 | done | Tavern | 8 (was 42 to 48) | 9,556 (was 11,875) | yes | Stone taproom under an overhanging timber floor, lit leaded windows, chimney on the hearth wall, hanging tankard |
 | done | Weaponsmith | 10 (was 43) | 7,770 (was 11,000) | yes | Stone smithy, great street hearth and stack with live coals and smoke, iron roof with a smoke vent, sword rack and hanging anvil |
 | done | Church | 9 (was 48) | 8,781 (was 14,461) | yes | Buttressed pale stone, blue slate, stained glass with a rose window, bell tower with a shingled spire |
-| 4 | Magic Shop | 46 | 14,895 | yes | Crooked tower, slate and violet tiles, crystal finial, odd round windows |
+| done | Magic Shop | 9 (was 48) | 9,839 (was 14,895) | yes | Crooked tower in a bent witch's hat, crystal in brass rings, moon window, round windows, glowing foundation runes |
 | 5 | Armoury | 43 | 10,573 | yes | Squat strong-house, buttresses, iron-bound shutters, shield display |
 | 6 | Arena | 12 | 2,790 | yes | Timber stands, banner poles, a proper gate, weathered rails |
 | 7 | The street set: two cottages, two terraces, two stalls | not measured | not measured | partly | Small homes and stalls in the same materials, as one shared model |
@@ -154,9 +154,9 @@ once Elaris is finished, because half a town in each style would look odd.
   when Mara returns; `shop-edges` checks it (`CASES=relight`).
 - **Arena:** its round fence is drawn by its own code (`buildArena`), and it has
   no roof or room walls. It needs its own route into the loader.
-- **Towers:** the Magic Shop is tall, so check the half-built cut height and the
-  third-person view. The Church's cut is set by its label height (11) in
-  `Elaris3DRenderer.ts`, and both checks passed.
+- **Towers (settled):** the half-built cut follows the label height in
+  `Elaris3DRenderer.ts` (Church 11, Elaris Magic Shop 11.6). Both were checked
+  half-built and in third person.
 - **Sameness:** a shared kit can make everything look alike. The "three things"
   step and the regional styles are there to stop that.
 - **Neighbouring regions:** a town can be seen from across its border. Its

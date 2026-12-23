@@ -13,6 +13,7 @@ const LIMITS: Record<ShopModelId, { kit: number; triangles: Record<ShopState, nu
   market: { kit: 10_757, triangles: { whole: 9_300, ruined: 3_900, rebuilt: 9_700 }, bytes: 800_000 },
   tavern: { kit: 11_875, triangles: { whole: 9_100, ruined: 4_100, rebuilt: 9_500 }, bytes: 800_000 },
   weaponsmith: { kit: 11_000, triangles: { whole: 6_800, ruined: 4_100, rebuilt: 7_100 }, bytes: 700_000 },
+  'magic-shop': { kit: 14_895, triangles: { whole: 9_350, ruined: 4_050, rebuilt: 9_800 }, bytes: 850_000 },
   church: { kit: 14_461, triangles: { whole: 8_200, ruined: 4_000, rebuilt: 8_700 }, bytes: 800_000 },
 };
 
