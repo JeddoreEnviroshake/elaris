@@ -19,6 +19,7 @@ const VIEWS: Record<string, [number, number, number, number][]> = {
   church: [[70.6, 86.0, 20, 14], [66.0, 85.4, 0, 14], [60.6, 84.4, 326, 14], [64.6, 79.6, 346, 14], [72.4, 63.6, 146, 14], [66.4, 73.6, 0, 12]],
   'magic-shop': [[104.2, 87.0, 24, 14], [99.0, 86.6, 0, 14], [93.4, 85.8, 324, 14], [97.4, 81.4, 346, 14], [106.0, 65.0, 146, 14], [100.0, 78.4, 0, 14]],
   armoury: [[94.6, 82.0, 24, 12], [89.4, 81.6, 0, 12], [84.0, 80.8, 324, 12], [87.6, 78.6, 346, 10], [96.4, 61.4, 146, 12], [89.4, 73.2, 0, 12]],
+  arena: [[76.8, 91.4, 158, 4], [72.0, 94.4, 180, 14], [66.2, 94.6, 222, 10], [72.0, 99.3, 180, 6], [82.4, 109.6, 52, 6], [76.4, 102.6, 122, 8]],
   tavern: [[74.6, 83.4, 148, 12], [69.0, 82.6, 180, 11], [65.4, 84.0, 212, 12], [71.4, 86.4, 158, 8], [74.6, 97.0, 42, 10], [70.6, 90.6, 62, 5]],
 };
 
@@ -31,7 +32,7 @@ async function place(page: Page, state: string, kind: string): Promise<void> {
     world.state.civic.lays[shop] = state === 'rebuilt' ? civicBuildingTotalLays(civicBuilding(shop)) : 0;
     renderer.rebuildWorld();
   }, { shop: SHOP, state, kind });
-  await page.waitForFunction((shop) => { const ready = (globalThis as any).__renderer3d.scene.getObjectByName(`town.${shop}`)?.userData; return ready?.quaterniusReady || ready?.entranceForgeReady; }, SHOP, { timeout: 30_000 });
+  await page.waitForFunction((shop) => { const ready = (globalThis as any).__renderer3d.scene.getObjectByName(`town.${shop}`)?.userData; return ready?.quaterniusReady || ready?.entranceForgeReady || (shop === 'arena' && ready?.visualStyle); }, SHOP, { timeout: 30_000 });
   await page.waitForTimeout(1_200);
 }
 
@@ -91,13 +92,13 @@ test(`the ${SHOP} in the town`, async ({ page }, info) => {
       const finish = renderer.finish, own = Object.hasOwn(finish, 'render'), render = finish.render; let times: number[] = [], calls = 0;
       finish.render = function (...args: unknown[]) { three.info.autoReset = false; three.info.reset(); const t = performance.now(); render.apply(this, args); times.push(performance.now() - t); calls = Math.max(calls, three.info.render.calls); three.info.autoReset = true; };
       const sample = async (shown: boolean) => { root.visible = shown; for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame); times = []; calls = 0; for (let i = 0; i < 45; i++) await new Promise(requestAnimationFrame); return { times, calls }; };
-      const on: number[] = [], off: number[] = []; let callsOn = 0, callsOff = 0;
-      for (let round = 0; round < 6; round++) for (const shown of round % 2 ? [true, false] : [false, true]) { const s = await sample(shown); if (shown) { on.push(...s.times); callsOn = s.calls; } else { off.push(...s.times); callsOff = s.calls; } }
+      const on: number[] = [], off: number[] = [], gaps: number[] = [], middle = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1]!; let callsOn = 0, callsOff = 0;
+      for (let round = 0; round < 6; round++) for (const shown of round % 2 ? [true, false] : [false, true]) { const s = await sample(shown); gaps[round] = (gaps[round] ?? 0) + (shown ? 1 : -1) * middle(s.times); if (shown) { on.push(...s.times); callsOn = s.calls; } else { off.push(...s.times); callsOff = s.calls; } }
       root.visible = true; if (own) finish.render = render; else delete finish.render;
-      return { objects, triangles, materials: materials.size, textures: textures.size, draws: callsOn - callsOff, on, off };
+      return { objects, triangles, materials: materials.size, textures: textures.size, draws: callsOn - callsOff, on, off, gaps };
     }, SHOP);
     console.log(info.project.name, state, kind, 'objects', result.objects, 'materials', result.materials, 'maps', result.textures, 'triangles', result.triangles, 'draws', result.draws,
-      'render p50 without/with', quantile(result.off, .5), quantile(result.on, .5), 'p95', quantile(result.off, .95), quantile(result.on, .95));
+      'render p50 without/with', quantile(result.off, .5), quantile(result.on, .5), 'p95', quantile(result.off, .95), quantile(result.on, .95), 'added per round', result.gaps.map((v) => +v.toFixed(1)).sort((a, b) => a - b).join(' '));
   }
   expect(errors).toEqual([]);
 });

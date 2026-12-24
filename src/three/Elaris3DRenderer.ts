@@ -116,7 +116,7 @@ import { regionalIdentityForArea } from '../content/regions';
 import { buildableById } from '../content/buildingParts';
 import { buildSupplyCart } from './supplyCart';
 import { disposePropModels, loadPropModels } from './propModels';
-import { disposeShopModels, loadShopModels } from './shopModels';
+import { disposeShopModels, hasShopModel, isShopModelReady, loadShopModels, shopModel, shopModelId } from './shopModels';
 import { isSupplyRunCart } from '../simulation/supplyRuns';
 import { TILE_SIZE, WORLD_PX, WORLD_TILES } from '../config/platform';
 import { describeArea, previewAreaActivation } from '../simulation/areas';
@@ -144,7 +144,7 @@ import { TownEntrance, disposePaintedGround, entranceRoadMaterial, meadowMateria
 import { buildAreaContinuationSteps } from './areaContinuation';
 import { TerrainVisibility } from './terrainVisibility';
 import { ContinuationScenery } from './areaContinuationScenery';
-import { addElarisEntranceArt, isElarisStoneStreetTile, warmSignLettering } from './elarisTownArt';
+import { addElarisEntranceArt, elarisEntranceFrame, isElarisStoneStreetTile, warmSignLettering } from './elarisTownArt';
 import { QuaterniusArt, VegetationStream, buildStyledSettlement, settlementDoor, styledWaterMaterial, updateStyledWater } from './quaterniusArt';
 import type {
   BuildPlacementPresentation,
@@ -470,6 +470,8 @@ function isDrawn(object: THREE.Object3D): boolean {
 }
 /** A cut plane parked here clips nothing. */
 const TOWN_CUT_OPEN = 1e4;
+/** The modelled Arena, to the tips of its flags: its stages end at the footing, the rails and the banners. */
+const ARENA_HEIGHT = 5.2;
 /** Town doors open inward; placed doors keep DOOR_OPEN_ANGLE. */
 const TOWN_DOOR_OPEN_ANGLE = Math.PI * 0.52;
 
@@ -3033,8 +3035,9 @@ export class Elaris3DRenderer {
 
   private *buildTownBuildingSteps(building: TownBuildingDefinition, ruined = false, rising = false): Generator<void, void> {
     if (building.id === 'arena') {
-      // The arena is low and open: it stays a ruin under scaffolding until complete.
-      yield* this.buildArena(building, ruined || rising);
+      // The kit-built arena stays a ruin under scaffolding until complete; the modelled one rises like the shops.
+      if (hasShopModel(building)) yield* this.buildModelledArena(building, ruined, rising);
+      else yield* this.buildArena(building, ruined || rising);
       return;
     }
     const group = new THREE.Group();
@@ -3173,14 +3176,72 @@ export class Elaris3DRenderer {
   }
 
   /**
+   * The Arena from its Blender model. Open to the sky, it brings its own floor and
+   * needs no door or roof. Without its file the kit-built ring stands instead.
+   */
+  private *buildModelledArena(building: TownBuildingDefinition, ruined: boolean, rising: boolean): Generator<void, void> {
+    const slot = this.world, revision = this.worldRevision;
+    const group = new THREE.Group(), cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), TOWN_CUT_OPEN);
+    group.name = 'town.arena';
+    group.position.set(building.footprint.tileX + building.footprint.tilesWide / 2, 0,
+      building.footprint.tileY + building.footprint.tilesHigh / 2);
+    this.worldRoot.add(group);
+    if (rising && building.civicId) {
+      cut.constant = civicRiseHeight(ARENA_HEIGHT, civicStagesDone(this.state, building.civicId));
+      this.civicRises.push({ id: building.civicId, cut, height: ARENA_HEIGHT });
+    }
+    const label = this.createWorldLabel(townBuildingStatusLabel(this.state, building));
+    label.position.set(0, ARENA_HEIGHT + .4, 0);
+    group.add(label);
+    let signed = rising; // a site under construction has no sign yet
+    const sign = (): void => { if (!signed) { signed = true; addElarisEntranceArt(group, building, ruined, slot.worldArt!); } };
+    void loadShopModels(building.areaKey).then(() => {
+      if (revision !== this.worldRevision || !group.parent) return;
+      const shop = shopModel(shopModelId(building), ruined ? 'ruined' : isTownBuildingMended(this.state, building) ? 'rebuilt' : 'whole');
+      if (shop) {
+        shop.root.rotation.y = elarisEntranceFrame(building).rotation;
+        group.add(shop.root);
+        shop.material.clippingPlanes = [cut];
+        this.registerOccluder(group, building.footprint.tilesWide * .43, [shop.material], .24, 'world', slot);
+      } else this.addKitArena(group, building, ruined || rising);
+      sign();
+      group.userData.quaterniusReady = true;
+    });
+    group.userData.visualStyle = 'quaternius';
+    yield;
+    // The sign hangs on the gate, so it waits to know there is one.
+    if (isShopModelReady(building)) sign();
+    if (!rising) yield* this.addTownRoom(building, ruined, group, cut, label);
+    this.addRestorationScaffolding(group, building);
+  }
+
+  /**
    * The open-air arena: a sand oval fenced by posts and rails, with a gap at
    * its gate. The fence stands on the same ellipse the simulation collides with.
    */
   private *buildArena(building: TownBuildingDefinition, ruined = false): Generator<void, void> {
-    const { footprint, interiorTheme } = building;
-    const shell = townBuildingShell(building);
+    const { footprint } = building, shell = townBuildingShell(building);
     const group = new THREE.Group();
     group.position.set(footprint.tileX + footprint.tilesWide / 2, 0, footprint.tileY + footprint.tilesHigh / 2);
+    group.name = 'town.arena';
+    group.userData.visualStyle = 'quaternius';
+    this.worldRoot.add(group);
+    this.addKitArena(group, building, ruined);
+    this.addRestorationScaffolding(group, building);
+    const label = this.createWorldLabel(townBuildingStatusLabel(this.state, building));
+    label.position.set(0, 3.2, (shell.top - shell.bottom) / 2);
+    group.add(label);
+    yield;
+    yield* this.addTownRoom(building, ruined, group, new THREE.Plane(new THREE.Vector3(0, -1, 0), TOWN_CUT_OPEN), label);
+    addElarisEntranceArt(group, building, ruined, this.worldArt!);
+  }
+
+  private addKitArena(town: THREE.Group, building: TownBuildingDefinition, ruined: boolean): void {
+    const { footprint, interiorTheme } = building;
+    const shell = townBuildingShell(building);
+    // Joined to the world first: borrowed surfaces are only given to scenery that is in it.
+    const group = new THREE.Group();
+    town.add(group);
     const radiusX = (shell.right - shell.left) / 2;
     const radiusZ = (shell.bottom - shell.top) / 2;
     const floor = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.16, 40),
@@ -3242,16 +3303,6 @@ export class Elaris3DRenderer {
     group.add(fence);
     buildSettlementCraft(group,building,ruined);
     if (ruined) applyRuinAppearance(group);
-    this.addRestorationScaffolding(group, building);
-    group.name = 'town.arena';
-    group.userData.visualStyle = 'quaternius';
-    this.worldRoot.add(group);
-    const label = this.createWorldLabel(townBuildingStatusLabel(this.state, building));
-    label.position.set(0, 3.2, -radiusZ);
-    group.add(label);
-    yield;
-    yield* this.addTownRoom(building, ruined, group, new THREE.Plane(new THREE.Vector3(0, -1, 0), TOWN_CUT_OPEN), label);
-    addElarisEntranceArt(group, building, ruined, this.worldArt!);
   }
 
   /**

@@ -8,13 +8,15 @@ import { elarisEntranceFrame } from '../../src/three/elarisTownArt';
 import { settlementWallHeight } from '../../src/three/quaterniusArt';
 import { GLOW_ROWS, hasShopModel, SHOP_MODELS, SHOP_PARTS, shopModel, shopModelId, type ShopModelId, type ShopState } from '../../src/three/shopModels';
 
-/** What each shop may cost. `kit` is what the kit-built one drew, whole: the model must never need more. */
+/** What each shop may cost. `kit` is what the kit-built one drew, whole: the model must never need more (but see the Arena). */
 const LIMITS: Record<ShopModelId, { kit: number; triangles: Record<ShopState, number>; bytes: number }> = {
   market: { kit: 10_757, triangles: { whole: 9_300, ruined: 3_900, rebuilt: 9_700 }, bytes: 800_000 },
   tavern: { kit: 11_875, triangles: { whole: 9_100, ruined: 4_100, rebuilt: 9_500 }, bytes: 800_000 },
   weaponsmith: { kit: 11_000, triangles: { whole: 6_800, ruined: 4_100, rebuilt: 7_100 }, bytes: 700_000 },
   'magic-shop': { kit: 14_895, triangles: { whole: 9_350, ruined: 4_050, rebuilt: 9_800 }, bytes: 850_000 },
   armoury: { kit: 10_573, triangles: { whole: 8_100, ruined: 3_900, rebuilt: 8_400 }, bytes: 700_000 },
+  // The open ring was only posts and sand: the plan lets it cost more, up to 6,000, if it measures no slower.
+  arena: { kit: 6_000, triangles: { whole: 5_200, ruined: 2_800, rebuilt: 5_600 }, bytes: 600_000 },
   church: { kit: 14_461, triangles: { whole: 8_200, ruined: 4_000, rebuilt: 8_700 }, bytes: 800_000 },
 };
 

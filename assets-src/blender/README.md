@@ -61,7 +61,9 @@ blender --background --factory-startup --python assets-src/blender/town-review.p
 `weaponsmith.py` is one tall stone room open to its rafters, with a fire on the street;
 `church.py` has a tower, pointed windows and coloured glass; `magic-shop.py` has a hipped
 roof with curled corners, round windows, a bent hat (`bend()`) and stones that glow (`lit()`);
-`armoury.py` has battlements, buttresses, `shield()`, `halberd()` and a `helm()` used at three sizes.
+`armoury.py` has battlements, buttresses, `shield()`, `halberd()` and a `helm()` used at three sizes;
+`arena.py` is an open ring with its own floor, tents (`canopy()`), banners and a `skull()`.
+Fire baskets (`basket()`) and flat four-cornered faces (`quad()`) are in the kit.
 Stone walls, their window fittings and corner stones are shared: `stone_wall()`,
 `fittings()` and `quoins()` in the kit.
 Lamps and lit glass can be put out for one building with its material's `lampsLit`.

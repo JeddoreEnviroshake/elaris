@@ -25,8 +25,6 @@ EAST = [(-1.10, .90, SILL, HEAD)]  # racks of armour take the backs of both side
 WEST = [(1.10, .90, SILL, HEAD)]
 WALLS = [((0, 0, Z), 0, W, FRONT), ((0, 0, -Z), math.pi, W, BACK), ((X, 0, 0), math.pi / 2, D, EAST), ((-X, 0, 0), -math.pi / 2, D, WEST)]
 
-def quad(b, pts, strip, colour, out, spots=((0, 0), (1, 0), (1, 1), (0, 1)), smooth=False): b.face(pts, [b.uv(strip, u, v) for u, v in spots], colour, smooth, out)
-
 # --- The helm ----------------------------------------------------------------
 SKULL = [(1.30, .0), (1.22, .42), (1.25, .80), (1.25, 1.06), (1.19, 1.45), (1.00, 1.84), (.64, 2.13), (0, 2.27)]
 def on_helm(a, r, y):
@@ -196,10 +194,7 @@ def hung(b, length, side):
 
 def brazier(b, x):
     """A fire basket on a corner tooth, to light the walk after dark."""
-    with b.frame((x, CROWN + .07, EDGE - .15)):
-        for i in range(3): a = math.tau * i / 3; b.beam((math.cos(a) * .15, 0, math.sin(a) * .15), (math.cos(a) * .04, .20, math.sin(a) * .04), .03, .03, 'iron', chamfer=0, ends=False)
-        b.turned((0, 0, 0), [(.05, .18), (.19, .26), (.22, .42)], 'iron', 8, DULL, caps=False); b.turned((0, 0, 0), [(.20, .38), (.15, .52), (.02, .86)], 'lamp', 7, caps=False); [b.turned((x, .40, z), [(.07, 0), (.075, .12), (0, .34)], 'lamp', 5, GOLD, (0, 0, -x * 2), caps=False) for x, z in ((-.12, .08), (.13, .03), (.0, -.13))]
-        for i in range(8): a = math.tau * (i + .5) / 8; b.beam((math.cos(a) * .20, .38, math.sin(a) * .20), (math.cos(a) * .23, .54, math.sin(a) * .23), .025, .025, 'iron', chamfer=0, ends=False)
+    with b.frame((x, CROWN + .07, EDGE - .15)): basket(b)
 
 def flask(b, x, y, z, k, paint):
     b.turned((x, y, z), [(.06 * k, 0), (.085 * k, .05 * k), (.07 * k, .12 * k), (.028 * k, .16 * k), (.028 * k, .21 * k)], 'skin', 7, paint, caps=False); b.turned((x, y + .20 * k, z), [(.034 * k, 0), (.028 * k, .05 * k)], 'end', 5, HONEY)

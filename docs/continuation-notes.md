@@ -1,14 +1,23 @@
 # Elaris development checkpoint
 
+## Blender Arena — December 23, 2026 (committed, not deployed)
+
+Building 6 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Arena". **Waiting on the user's look at the pictures.** It is the last of Elaris's seven service buildings.
+
+- **Look:** a tournament ground. A low ring of stone and boards round raked sand, with a stone trial circle and a red and a blue starting mark. Benches under striped tents at the four corners, red on one side and blue on the other. The gate has stone and timber posts, fire baskets, the Arena sign and the skull of a giant horned beast. A tally board, a gong and a cask of wooden swords stand outside. Mended adds bunting and fresh boards. In the ruin the skull lies on the broken ring with one horn snapped, and one tent hangs in rags. Source: `assets-src/blender/arena.py`.
+- **How it is drawn:** `buildModelledArena` in `Elaris3DRenderer.ts`. It now rises stage by stage like the shops, where the old one stayed a ruin until finished. If its file is missing the old ring stands instead (`addKitArena`). Hollowmarch's arena keeps its old look. The ground the player can walk on is unchanged.
+- **Cost, old to new:** draws measured by hiding it: whole 10 to 13, now 5 or 6; ruined 6 to 5. Triangles: whole 2,790 to 5,054, ruined 978 to 2,377; the plan allows an arena more if it is no slower. Median added per frame at 4x CPU slowdown: whole, desktop about 1 ms, now none measurable; phone size about .8, now none; ruined .4 both (one run). The computer was busy during the early runs, so `shop-model.perf.ts` now also prints the added time round by round.
+- **Checks:** 2,799 unit tests, typecheck and build pass, and all 18 `town-entrance`, `civicBuild`, `interior-polish`, `world-style` and `practice-dummy` browser tests. `practice-dummy` needs the dev server, and the project config sends it to the built game, where it can only time out; it was run with a temporary config. Half-built, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
+- **Next:** the user's look, then the street set (two cottages, two terraces, two stalls).
+
 ## Blender Armoury — December 23, 2026 (committed, not deployed)
 
-Building 5 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Armoury". **Waiting on the user's look at the pictures.**
+Building 5 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Armoury". The user went on to the Arena.
 
 - **Look:** a squat stone strong-house with buttresses and battlements. Its turret wears a giant knight's helm with lit eye slits and a red crest. The town's shield hangs over crossed halberds above the door, a suit of armour stands in a niche beside it, and shields and health potions are on show. Fire baskets burn on the front corners. Archery target, pike rack and stores outside; beams, an iron lamp wheel and company banners inside. In the ruin the helm lies tipped on the broken corner. Source: `assets-src/blender/armoury.py`.
 - **Cost, old to new:** draws measured by hiding it: whole 42 to 9, ruined 10 to 5. Triangles: whole 10,573 to 8,581, ruined 2,306 to 3,981. Materials: whole 21 to 5. Its share of a frame at 4x CPU slowdown, one quiet run each: whole, desktop 2.2 to .7 ms, phone size 1.1 to .1; ruined, desktop .3 to .5, phone size .2 to .3 (too small to tell apart in one run).
 - **Freeze fixed on the way:** three's `compile()` ignores each material's clipping planes and uses the count left by the last draw. Town buildings are clipped so they can rise, so their shaders were prepared wrong and built again on first sight. The old Armoury partly hid this. `src/three/clippedCompile.ts` now prepares each group with its own count, in every precompile path. Longest freeze after jumping to area -3,0 on this desktop: 1.9 to 2.5 s (.8 to 1.1 s with the old Armoury), now .28 s. Use `compileClipped`, never `renderer.compileAsync`.
 - **Checks:** 2,789 unit tests, typecheck and build pass, and all 15 `town-entrance`, `civicBuild`, `interior-polish` and `world-style` browser tests. Half-built, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
-- **Next:** the user's look, then the Arena.
 
 ## Blender Magic Shop — December 23, 2026 (committed, not deployed)
 

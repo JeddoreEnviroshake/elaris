@@ -285,8 +285,9 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
   const sign = new THREE.Group(); sign.name = `building-sign.${building.id}`;
   sign.userData.buildingName = building.displayName;
   // Only the arena needs a freestanding signpost.
-  const postMounted = building.id === 'arena';
   const elaris = building.areaKey === '0,0' && !ruined;
+  const onGate = elaris && building.id === 'arena' && isShopModelReady(building);
+  const postMounted = building.id === 'arena' && !(building.areaKey === '0,0' && isShopModelReady(building));
   const maraForge = elaris && building.id === 'weaponsmith';
   sign.position.set(frame.signSide * (building.id === 'arena' ? 2.25 : building.id === 'tavern' ? .7 : 1.7),
     building.id === 'tavern' ? 2.79 : 1.96, .17);
@@ -304,6 +305,11 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
   if (elaris && building.id === 'tavern') {
     // Hung over the door from the storey that overhangs it.
     sign.position.set(0, 2.70, .46);
+    sign.scale.setScalar(.80);
+  }
+  if (onGate) {
+    // On the boards between the gateposts, under the skull.
+    sign.position.set(0, 2.62, .19);
     sign.scale.setScalar(.80);
   }
   if (ruined) sign.rotation.z = .08;
@@ -335,6 +341,6 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
   void loadShopModels(building.areaKey).then(() => {
     if (!isShopModelReady(building)) dress();
     // The Weaponsmith's hearth and the town bench stand on the usual side.
-    else if (ruined) { sign.position.set(building.id === 'weaponsmith' ? 1.75 : building.id === 'church' ? -2.15 : building.id === 'armoury' ? -2.25 : -1.72, .39, building.id === 'armoury' ? .74 : .42); sign.rotation.set(-.30, .10, .07); }
+    else if (ruined) { sign.position.set(building.id === 'weaponsmith' ? 1.75 : building.id === 'church' ? -2.15 : building.id === 'armoury' ? -2.25 : building.id === 'arena' ? 2.0 : -1.72, .39, building.id === 'armoury' ? .74 : building.id === 'arena' ? .52 : .42); sign.rotation.set(-.30, .10, .07); }
   });
 }

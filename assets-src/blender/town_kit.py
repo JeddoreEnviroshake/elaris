@@ -196,6 +196,15 @@ def barrel(b, at, r=.24, h=.66, turn=(0, 0, 0), heap=None):
 
 def sack(b, at, r=.19, h=.40, turn=(0, 0, 0)): b.turned(at, [(r * .7, 0), (r, h * .22), (r * .92, h * .6), (r * .30, h * .86), (r * .42, h * .96), (r * .2, h)], 'cloth', 8, tint(0xd9bf90), turn, caps=False)
 
+def quad(b, pts, strip, colour, out, spots=((0, 0), (1, 0), (1, 1), (0, 1)), smooth=False): b.face(pts, [b.uv(strip, u, v) for u, v in spots], colour, smooth, out)
+
+BLUED, FLAME = tint(0x93a2ae), tint(0xffd98a)
+def basket(b):
+    """An iron fire basket on three legs, burning."""
+    for i in range(3): a = math.tau * i / 3; b.beam((math.cos(a) * .15, 0, math.sin(a) * .15), (math.cos(a) * .04, .20, math.sin(a) * .04), .03, .03, 'iron', chamfer=0, ends=False)
+    b.turned((0, 0, 0), [(.05, .18), (.19, .26), (.22, .42)], 'iron', 8, BLUED, caps=False); b.turned((0, 0, 0), [(.20, .38), (.15, .52), (.02, .86)], 'lamp', 7, caps=False); [b.turned((x, .40, z), [(.07, 0), (.075, .12), (0, .34)], 'lamp', 5, FLAME, (0, 0, -x * 2), caps=False) for x, z in ((-.12, .08), (.13, .03), (.0, -.13))]
+    for i in range(8): a = math.tau * (i + .5) / 8; b.beam((math.cos(a) * .20, .38, math.sin(a) * .20), (math.cos(a) * .23, .54, math.sin(a) * .23), .025, .025, 'iron', chamfer=0, ends=False)
+
 def lamp(b, at):
     x, y, z = at; b.beam((x, y + .30, .02), (x, y + .30, z + .02), .045, .055, 'iron', chamfer=0); b.beam((x, y + .10, .04), (x, y + .27, z - .06), .03, .03, 'iron', chamfer=0, ends=False)
     b.turned((x, y - .10, z), [(.05, -.03), (.095, 0), (.095, .02)], 'iron', 6); b.turned((x, y - .08, z), [(.070, 0), (.085, .20)], 'lamp', 6, caps=False)
