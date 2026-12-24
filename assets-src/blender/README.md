@@ -62,7 +62,9 @@ blender --background --factory-startup --python assets-src/blender/town-review.p
 `church.py` has a tower, pointed windows and coloured glass; `magic-shop.py` has a hipped
 roof with curled corners, round windows, a bent hat (`bend()`) and stones that glow (`lit()`);
 `armoury.py` has battlements, buttresses, `shield()`, `halberd()` and a `helm()` used at three sizes;
-`arena.py` is an open ring with its own floor, tents (`canopy()`), banners and a `skull()`.
+`arena.py` is an open ring with its own floor, tents (`canopy()`), banners and a `skull()`;
+`street.py` puts six small lots in two models (`homes`, `stalls`), and bends a thatched roof with `bend_last()`.
+Review one lot of it with `SPOT=x,z` (its place from the model's middle) and the `lot` or `stall` views.
 Fire baskets (`basket()`) and flat four-cornered faces (`quad()`) are in the kit.
 Stone walls, their window fittings and corner stones are shared: `stone_wall()`,
 `fittings()` and `quoins()` in the kit.

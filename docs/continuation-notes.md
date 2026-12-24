@@ -1,14 +1,23 @@
 # Elaris development checkpoint
 
+## Blender street set — December 23, 2026 (committed, not deployed)
+
+Building 7 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the street set". **Waiting on the user's look at the pictures.** It finishes Elaris.
+
+- **Look:** a baker's cottage under wavy golden thatch with a lit bread oven, a fisher's house under blue slate with fish and nets drying on its walls, a greengrocer's stall, a trader's wagon that opens into a shop, the Tavern's cask table under a parasol, and a table under a vine for the Market. Each has its own ruin. Source: `assets-src/blender/street.py`.
+- **How it is drawn:** one file, two models: the homes and the Tavern's table stand or fall with the Tavern, the stalls and the vine table with the Market (`STREET_SETS` and `streetModel` in `shopModels.ts`, placed by `elarisDistrictArt.ts`). A lot that an old save's player building stands on is left out. If the file is missing the plain ones stand instead. Lots, collision and saves are unchanged.
+- **Cost, old to new:** triangles whole 6,816 to 6,789, ruined 168 to 1,962. The old ones shared the lamps' mesh, so the new ones add 4 draws to a frame of about 200 to 340. Old and new were swapped in one scene every few frames, whole and ruined, two views, desktop and phone size, at 4x CPU slowdown: .14 ms more on average, give or take .17, so no measurable difference.
+- **Checks:** 2,804 unit tests, typecheck and build pass, and all 19 `town-entrance`, `civicBuild`, `interior-polish`, `world-style` and `practice-dummy` browser tests (the last with the temporary dev-server config). Rebuilt, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
+- **Next:** the user's look, then a deploy and phone test of the whole town, including first-load time. After that, Verdant Reach.
+
 ## Blender Arena — December 23, 2026 (committed, not deployed)
 
-Building 6 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Arena". **Waiting on the user's look at the pictures.** It is the last of Elaris's seven service buildings.
+Building 6 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Arena". The user went on to the street set. It is the last of Elaris's seven service buildings.
 
 - **Look:** a tournament ground. A low ring of stone and boards round raked sand, with a stone trial circle and a red and a blue starting mark. Benches under striped tents at the four corners, red on one side and blue on the other. The gate has stone and timber posts, fire baskets, the Arena sign and the skull of a giant horned beast. A tally board, a gong and a cask of wooden swords stand outside. Mended adds bunting and fresh boards. In the ruin the skull lies on the broken ring with one horn snapped, and one tent hangs in rags. Source: `assets-src/blender/arena.py`.
 - **How it is drawn:** `buildModelledArena` in `Elaris3DRenderer.ts`. It now rises stage by stage like the shops, where the old one stayed a ruin until finished. If its file is missing the old ring stands instead (`addKitArena`). Hollowmarch's arena keeps its old look. The ground the player can walk on is unchanged.
 - **Cost, old to new:** draws measured by hiding it: whole 10 to 13, now 5 or 6; ruined 6 to 5. Triangles: whole 2,790 to 5,054, ruined 978 to 2,377; the plan allows an arena more if it is no slower. Median added per frame at 4x CPU slowdown: whole, desktop about 1 ms, now none measurable; phone size about .8, now none; ruined .4 both (one run). The computer was busy during the early runs, so `shop-model.perf.ts` now also prints the added time round by round.
 - **Checks:** 2,799 unit tests, typecheck and build pass, and all 18 `town-entrance`, `civicBuild`, `interior-polish`, `world-style` and `practice-dummy` browser tests. `practice-dummy` needs the dev server, and the project config sends it to the built game, where it can only time out; it was run with a temporary config. Half-built, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
-- **Next:** the user's look, then the street set (two cottages, two terraces, two stalls).
 
 ## Blender Armoury — December 23, 2026 (committed, not deployed)
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import type { TownBuildingDefinition } from '../content/townBuildings';
+import type { TownBuildingDefinition, TownBuildingId } from '../content/townBuildings';
 
 /**
  * Elaris buildings modelled in Blender (assets-src/blender/town_kit.py). A
@@ -30,10 +30,23 @@ const FAR_TILES = 34;
 /** Rows of the sheet holding lamp glass and leaded windows (town_kit.STRIPS), which shine by themselves. */
 export const GLOW_ROWS = [994 / 1536, 1120 / 1536] as const;
 
-const shapes = new Map<ShopModelId, THREE.Group>();
+/**
+ * The homes, stalls and tables between the shops (street.py): two models, each holding every lot of a row where it
+ * stands around `middle`, so a row is one draw. They stand or fall with one shop.
+ */
+export const STREET_SETS = {
+  homes: { district: 'tavern', middle: { x: 82, z: 98 }, lots: [{ x: 82, z: 103 }, { x: 90, z: 102 }, { x: 74.5, z: 91 }] },
+  stalls: { district: 'market', middle: { x: 95, z: 89 }, lots: [{ x: 90.5, z: 89 }, { x: 95.5, z: 89 }, { x: 99.5, z: 89 }] },
+} as const satisfies Record<string, { district: TownBuildingId; middle: Spot; lots: readonly Spot[] }>;
+export type StreetSetId = keyof typeof STREET_SETS;
+export const STREET_URL = '/assets/3d/elaris-town/street.glb';
+type Spot = { readonly x: number; readonly z: number };
+
+const shapes = new Map<ShopModelId | 'street', THREE.Group>();
 let surface: THREE.MeshStandardMaterial | null = null;
 let sheet: Promise<void> | null = null;
-const loading = new Map<ShopModelId, Promise<void>>();
+const loading = new Map<ShopModelId | 'street', Promise<void>>();
+const thinned = new Map<string, THREE.BufferGeometry>();
 
 function loadSheet(): Promise<void> {
   sheet ??= (async () => {
@@ -50,10 +63,13 @@ function loadSheet(): Promise<void> {
 
 /** One area's shops. Never rejects: a shop whose files are missing keeps its kit-built walls. */
 export async function loadShopModels(area = '0,0'): Promise<void> {
-  await Promise.all((Object.keys(SHOP_MODELS) as ShopModelId[]).filter((id) => SHOP_MODELS[id].area === area).map((id) => {
+  const files: (readonly [ShopModelId | 'street', string])[] = (Object.keys(SHOP_MODELS) as ShopModelId[])
+    .filter((id) => SHOP_MODELS[id].area === area).map((id) => [id, SHOP_MODELS[id].url]);
+  if (area === '0,0') files.push(['street', STREET_URL]);
+  await Promise.all(files.map(([id, url]) => {
     let job = loading.get(id);
     if (!job) {
-      job = Promise.all([new GLTFLoader().loadAsync(SHOP_MODELS[id].url), loadSheet()])
+      job = Promise.all([new GLTFLoader().loadAsync(url), loadSheet()])
         .then(([model]) => { shapes.set(id, model.scene); })
         .catch((error: unknown) => {
           console.warn(`The Blender ${id} did not load; using the kit-built one.`, error);
@@ -86,6 +102,8 @@ function shine(material: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial
 /** Free the GPU copies; they upload again if a new renderer draws them. */
 export function disposeShopModels(): void {
   for (const scene of shapes.values()) scene.traverse((child) => { if (child instanceof THREE.Mesh) child.geometry.dispose(); });
+  for (const geometry of thinned.values()) geometry.dispose();
+  thinned.clear();
   surface?.map?.dispose(); surface?.normalMap?.dispose(); surface?.dispose();
 }
 
@@ -96,12 +114,58 @@ export function shopModelId(building: TownBuildingDefinition): ShopModelId {
 
 /** Whether this building has a Blender model to wait for. */
 export function hasShopModel(building: TownBuildingDefinition): boolean {
-  return shopModelId(building) in SHOP_MODELS
-    // `?shopModels=0` shows the kit-built shop, to compare them in a dev build.
-    && !(import.meta.env.DEV && typeof location !== 'undefined' && location.search.includes('shopModels=0'));
+  return shopModelId(building) in SHOP_MODELS && shopModelsShown();
 }
 
 export const isShopModelReady = (building: TownBuildingDefinition): boolean => shapes.has(shopModelId(building));
+
+const shopModelsShown = (): boolean =>
+  // `?shopModels=0` shows the kit-built town, to compare them in a dev build.
+  !(import.meta.env.DEV && typeof location !== 'undefined' && location.search.includes('shopModels=0'));
+
+function sharedMesh(name: string, shape: THREE.Mesh, material: THREE.Material, geometry = shape.geometry): THREE.Mesh {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.scale.copy(shape.scale); // positions are stored as fractions of the model's size
+  mesh.name = name; mesh.castShadow = mesh.receiveShadow = true;
+  mesh.userData.sharedModelGeometry = mesh.userData.sharedModelTextures = true;
+  return mesh;
+}
+
+/** One part without the lots a player built over in an old save: the same points, fewer triangles. */
+function withoutLots(set: StreetSetId, shape: THREE.Mesh, gone: readonly number[]): THREE.BufferGeometry {
+  const key = `${shape.name}:${gone.join()}`, made = thinned.get(key);
+  if (made) return made;
+  const { lots, middle } = STREET_SETS[set], from = shape.geometry, index = from.index!, at = from.attributes.position!, kept: number[] = [];
+  for (let i = 0; i < index.count; i += 3) {
+    const corners = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    const x = middle.x + corners.reduce((sum, c) => sum + at.getX(c), 0) / 3 * shape.scale.x;
+    const z = middle.z + corners.reduce((sum, c) => sum + at.getZ(c), 0) / 3 * shape.scale.z;
+    const far = lots.map((lot) => (lot.x - x) ** 2 + (lot.z - z) ** 2);
+    if (!gone.includes(far.indexOf(Math.min(...far)))) kept.push(...corners);
+  }
+  const geometry = new THREE.BufferGeometry();
+  for (const [name, attribute] of Object.entries(from.attributes)) geometry.setAttribute(name, attribute);
+  geometry.setIndex(kept);
+  thinned.set(key, geometry);
+  return geometry;
+}
+
+/** One row of street things in place, leaving out the lots at `gone`, or null before it has loaded. */
+export function streetModel(set: StreetSetId, ruined: boolean, gone: readonly number[] = [], source: THREE.Group | undefined = shapes.get('street'),
+  from: THREE.MeshStandardMaterial | null = surface): THREE.LOD | null {
+  if (!source || !from || !shopModelsShown()) return null;
+  const material = shine(from.clone()), root = new THREE.LOD(), { middle } = STREET_SETS[set];
+  // The shops' own settings, so both use one shader; nothing cuts or fades a row.
+  material.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e4)];
+  material.transparent = true; material.forceSinglePass = true;
+  for (const [name, distance] of [[ruined ? `${set}-ruin` : set, 0], [ruined ? `${set}-ruin-far` : `${set}-far`, FAR_TILES]] as const) {
+    const shape = source.getObjectByName(name) as THREE.Mesh;
+    root.addLevel(sharedMesh(`street.${name}`, shape, material, gone.length ? withoutLots(set, shape, gone) : shape.geometry), distance, distance ? .06 : 0);
+  }
+  root.name = `elaris.street.${set}`;
+  root.position.set(middle.x, 0, middle.z);
+  return root;
+}
 
 /** The shop in one state of its life, with its street front toward +z, or null before it has loaded. */
 export function shopModel(id: ShopModelId, state: ShopState, source: THREE.Group | undefined = shapes.get(id),
@@ -113,11 +177,7 @@ export function shopModel(id: ShopModelId, state: ShopState, source: THREE.Group
   const part = (name: ShopPart): THREE.Mesh => {
     const shape = source.getObjectByName(name) as THREE.Mesh | undefined;
     if (!shape) throw new Error(`${id} model has no ${name} part`);
-    const mesh = new THREE.Mesh(shape.geometry, material);
-    mesh.scale.copy(shape.scale); // positions are stored as fractions of the model's size
-    mesh.name = `${id}.${name}`; mesh.castShadow = mesh.receiveShadow = true;
-    mesh.userData.sharedModelGeometry = mesh.userData.sharedModelTextures = true;
-    return mesh;
+    return sharedMesh(`${id}.${name}`, shape, material);
   };
   const detail = new THREE.LOD(), near = new THREE.Group();
   near.add(part(state === 'ruined' ? 'ruin' : 'whole'));

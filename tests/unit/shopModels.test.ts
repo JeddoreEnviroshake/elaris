@@ -3,10 +3,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DOORWAY_HALF_WIDTH, townBuildingShell } from '../../src/content/interiors';
+import { ELARIS_LOTS } from '../../src/content/elarisLots';
 import { TOWN_BUILDINGS } from '../../src/content/townBuildings';
 import { elarisEntranceFrame } from '../../src/three/elarisTownArt';
 import { settlementWallHeight } from '../../src/three/quaterniusArt';
-import { GLOW_ROWS, hasShopModel, SHOP_MODELS, SHOP_PARTS, shopModel, shopModelId, type ShopModelId, type ShopState } from '../../src/three/shopModels';
+import { GLOW_ROWS, hasShopModel, SHOP_MODELS, SHOP_PARTS, shopModel, shopModelId, STREET_SETS, STREET_URL, streetModel, type ShopModelId, type ShopState, type StreetSetId } from '../../src/three/shopModels';
 
 /** What each shop may cost. `kit` is what the kit-built one drew, whole: the model must never need more (but see the Arena). */
 const LIMITS: Record<ShopModelId, { kit: number; triangles: Record<ShopState, number>; bytes: number }> = {
@@ -20,6 +21,60 @@ const LIMITS: Record<ShopModelId, { kit: number; triangles: Record<ShopState, nu
   church: { kit: 14_461, triangles: { whole: 8_200, ruined: 4_000, rebuilt: 8_700 }, bytes: 800_000 },
 };
 
+async function readModel(path: string): Promise<THREE.Group> {
+  const file = readFileSync(path), jsonLength = file.readUInt32LE(12), json = JSON.parse(file.subarray(20, 20 + jsonLength).toString());
+  expect(json.images).toBeUndefined();
+  json.buffers[0].uri = `data:application/octet-stream;base64,${file.subarray(28 + jsonLength).toString('base64')}`;
+  return (await new GLTFLoader().parseAsync(JSON.stringify(json), '')).scene;
+}
+
+describe('the Blender street set', () => {
+  const surface = new THREE.MeshStandardMaterial({ vertexColors: true }), ids = Object.keys(STREET_SETS) as StreetSetId[];
+  const triangles = (mesh: THREE.Object3D) => (mesh as THREE.Mesh).geometry.index!.count / 3;
+  let scene: THREE.Group;
+  beforeAll(async () => { scene = await readModel(`public${STREET_URL}`); });
+  const levels = (id: StreetSetId, ruined: boolean, gone?: number[]) => streetModel(id, ruined, gone, scene, surface)!.levels.map((level) => level.object as THREE.Mesh);
+
+  it('costs no more than the plain homes and stalls did, and little from afar', () => {
+    // The plain six drew 6,816 triangles standing.
+    expect(ids.reduce((sum, id) => sum + triangles(levels(id, false)[0]!), 0)).toBeLessThan(6_816);
+    expect(ids.reduce((sum, id) => sum + triangles(levels(id, true)[0]!), 0)).toBeLessThan(2_200);
+    for (const id of ids) for (const ruined of [false, true]) expect(triangles(levels(id, ruined)[1]!)).toBeLessThan(700);
+    expect(statSync(`public${STREET_URL}`).size).toBeLessThan(600_000);
+  });
+
+  it('stands on lots the game keeps solid, and only eaves and awnings reach past them', () => {
+    for (const id of ids) {
+      const { lots, middle } = STREET_SETS[id], solid = lots.map((spot) => ELARIS_LOTS.find((lot) => lot.x === spot.x && lot.z === spot.z)!);
+      expect(solid.every(Boolean)).toBe(true);
+      for (const ruined of [false, true]) for (const mesh of levels(id, ruined)) {
+        const at = mesh.geometry.attributes.position!;
+        for (let i = 0; i < at.count; i++) {
+          const [x, y, z] = [middle.x + at.getX(i) * mesh.scale.x, at.getY(i) * mesh.scale.y, middle.z + at.getZ(i) * mesh.scale.z];
+          const past = Math.min(...solid.map((lot) => Math.max(Math.abs(x - lot.x) - lot.w / 2, Math.abs(z - lot.z) - lot.d / 2)));
+          expect(past).toBeLessThan(y < 1.85 ? .42 : .75);
+          expect(y).toBeGreaterThan(-.45);
+        }
+      }
+    }
+  });
+
+  it('glows while its shop is open and is dark in ruins', () => {
+    const glowing = (mesh: THREE.Mesh) => { const uv = mesh.geometry.attributes.uv!; return Array.from({ length: uv.count }, (_, i) => uv.getY(i)).some((v) => v > GLOW_ROWS[0] && v < GLOW_ROWS[1]); };
+    for (const id of ids) expect([glowing(levels(id, false)[0]!), glowing(levels(id, true)[0]!)]).toEqual([true, false]);
+  });
+
+  it('leaves out a lot a player built on, and keeps the others', () => {
+    for (const id of ids) {
+      const all = triangles(levels(id, false)[0]!), without = STREET_SETS[id].lots.map((_, i) => triangles(levels(id, false, [i])[0]!));
+      expect(without.every((count) => count > 0 && count < all)).toBe(true);
+      expect(without.reduce((sum, count) => sum + all - count, 0)).toBe(all);
+    }
+  });
+
+  it('waits for its file', () => expect(streetModel('homes', false)).toBeNull());
+});
+
 describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) => {
   const building = TOWN_BUILDINGS.find((candidate) => shopModelId(candidate) === id)!;
   const surface = new THREE.MeshStandardMaterial({ vertexColors: true });
@@ -30,10 +85,7 @@ describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) 
   const cost = (root: THREE.Object3D) => meshes(root).reduce((sum, mesh) => sum + mesh.geometry.index!.count / 3, 0);
 
   beforeAll(async () => {
-    const file = readFileSync(path), jsonLength = file.readUInt32LE(12), json = JSON.parse(file.subarray(20, 20 + jsonLength).toString());
-    expect(json.images).toBeUndefined();
-    json.buffers[0].uri = `data:application/octet-stream;base64,${file.subarray(28 + jsonLength).toString('base64')}`;
-    ({ scene } = await new GLTFLoader().parseAsync(JSON.stringify(json), ''));
+    scene = await readModel(path);
   });
 
   it('has every part, painted, and no pictures of its own', () => {

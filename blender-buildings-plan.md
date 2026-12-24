@@ -3,8 +3,8 @@
 Asked for on December 23, 2026, after the user saw the new Elaris Market and
 said "Love it. Write up the plan to do all buildings like this, one at a time."
 
-**State:** Step 0, the Market, Tavern, Weaponsmith, Church, Magic Shop,
-Armoury and Arena are built and committed, not deployed. Next: the street set. Claude makes the look
+**State:** Step 0 and all of Part 1, Elaris, are built and committed, not deployed.
+Next: the Elaris deploy and phone test, then Verdant Reach. Claude makes the look
 for these buildings; other visuals still go to ChatGPT.
 
 ## What the player gets
@@ -50,7 +50,7 @@ as a ruin.
 | done | Magic Shop | 9 (was 48) | 9,839 (was 14,895) | yes | Crooked tower in a bent witch's hat, crystal in brass rings, moon window, round windows, glowing foundation runes |
 | done | Armoury | 9 (was 42) | 8,581 (was 10,573) | yes | Squat buttressed strong-house with battlements, turret wearing a giant knight's helm, town shield over crossed halberds, suit of armour in a niche |
 | done | Arena | 5 (was 10 to 13) | 5,054 (was 2,790) | yes | Stone and board ring round raked sand, striped tents over the corner benches (red against blue), a gate under a giant horned skull |
-| 7 | The street set: two cottages, two terraces, two stalls | not measured | not measured | partly | Small homes and stalls in the same materials, as one shared model |
+| done | The street set: two cottages, two terraces, two stalls | 4 (was none of its own) | 6,789 (was 6,816) | yes | Baker's thatched cottage with a lit bread oven, fisher's house under blue slate, greengrocer's stall, trader's wagon, a parasol table and a vine-covered one |
 
 The Tavern goes first because it is closest to the Market, so it shows how fast
 the kit really is. The Weaponsmith and Arena have their own building code, so
@@ -154,6 +154,9 @@ once Elaris is finished, because half a town in each style would look odd.
   when Mara returns; `shop-edges` checks it (`CASES=relight`).
 - **Arena (settled):** it has its own route, `buildModelledArena`; without its file
   the old ring stands instead. Hollowmarch's arena still uses `buildArena`.
+- **Street set (settled):** the old homes and stalls were part of the mesh that
+  holds the lamps and benches, so they cost no draws of their own. The new ones
+  add 4, with no measurable time. They follow the Tavern and the Market.
 - **Towers (settled):** the half-built cut follows the label height in
   `Elaris3DRenderer.ts` (Church 11, Elaris Magic Shop 11.6). Both were checked
   half-built and in third person.

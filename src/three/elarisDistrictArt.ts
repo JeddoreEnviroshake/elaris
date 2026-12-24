@@ -1,15 +1,31 @@
 import { buildFountain, courtBench } from './fountainCourt';
 import * as THREE from 'three';
-import { ELARIS_LOTS, FOUNTAIN } from '../content/elarisLots';
+import { ELARIS_LOTS, FOUNTAIN, type ElarisLot } from '../content/elarisLots';
 import { townBuildingsInArea, type TownBuildingId } from '../content/townBuildings';
 import { hasElarisFallen, isElarisCoreRebuilt, isTownBuildingStanding } from '../simulation/elarisFall';
 import { lotAvailable } from '../simulation/elarisLots';
 import type { GameState } from '../simulation/state';
 import { Sculpt } from './characterSculpt';
+import { STREET_SETS, streetModel, type StreetSetId } from './shopModels';
 import { finishTownMesh, townArt } from './townFinishes';
 
 const wood = 0x593729, oak = 0xa3673d, limestone = 0xc9b99c, slate = 0x59616b;
 const brass = 0xd89a43, leaves = 0x477244;
+
+/** The Blender homes, stalls and tables; returns the lots they fill. Without their file the plain ones below stand instead. */
+function addStreetModels(root: THREE.Group, state: GameState, living: ReadonlySet<TownBuildingId>): ReadonlySet<ElarisLot> {
+  const filled = new Set<ElarisLot>();
+  for (const id of Object.keys(STREET_SETS) as StreetSetId[]) {
+    const { district, lots } = STREET_SETS[id];
+    const own = lots.map(({ x, z }) => ELARIS_LOTS.find(lot => lot.x === x && lot.z === z)!);
+    const gone = own.flatMap((lot, i) => lotAvailable(state, lot) ? [] : [i]);
+    const model = streetModel(id, !living.has(district), gone);
+    if (!model) continue;
+    if (gone.length < own.length) root.add(model);
+    for (const lot of own) filled.add(lot);
+  }
+  return filled;
+}
 
 /** Merged street furniture and lanterns, without additional light sources or frame updates. */
 export function addDistrictArt(root: THREE.Group, state: GameState): void {
@@ -150,8 +166,9 @@ export function* addDistrictArtSteps(root: THREE.Group, state: GameState): Gener
     pot(x,1.05,z,.09,.14,.26,slate);
     art.ellipsoid([x,1.2,z],[.16,.14,.16],0xe39a49);
   }
+  const modelled = addStreetModels(root, state, living);
   for (const lot of ELARIS_LOTS) {
-    if (!lotAvailable(state,lot)) continue;
+    if (modelled.has(lot) || !lotAvailable(state,lot)) continue;
     const {x,z} = lot;
     if (lot.kind === 'terrace') {
       if (living.has(lot.district)) terrace(x,z);

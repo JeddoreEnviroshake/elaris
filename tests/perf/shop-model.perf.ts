@@ -20,6 +20,7 @@ const VIEWS: Record<string, [number, number, number, number][]> = {
   'magic-shop': [[104.2, 87.0, 24, 14], [99.0, 86.6, 0, 14], [93.4, 85.8, 324, 14], [97.4, 81.4, 346, 14], [106.0, 65.0, 146, 14], [100.0, 78.4, 0, 14]],
   armoury: [[94.6, 82.0, 24, 12], [89.4, 81.6, 0, 12], [84.0, 80.8, 324, 12], [87.6, 78.6, 346, 10], [96.4, 61.4, 146, 12], [89.4, 73.2, 0, 12]],
   arena: [[76.8, 91.4, 158, 4], [72.0, 94.4, 180, 14], [66.2, 94.6, 222, 10], [72.0, 99.3, 180, 6], [82.4, 109.6, 52, 6], [76.4, 102.6, 122, 8]],
+  street: [[93, 84.6, 180, 6], [88.2, 86.6, 222, 10], [97.6, 86.6, 212, 16], [86, 97.6, 180, 6], [79.2, 99.4, 222, 2], [77.2, 88.6, 128, 14]],
   tavern: [[74.6, 83.4, 148, 12], [69.0, 82.6, 180, 11], [65.4, 84.0, 212, 12], [71.4, 86.4, 158, 8], [74.6, 97.0, 42, 10], [70.6, 90.6, 62, 5]],
 };
 
@@ -29,10 +30,11 @@ async function place(page: Page, state: string, kind: string): Promise<void> {
     const { civicBuilding, civicBuildingTotalLays } = await import('/src/content/civicBuild.ts' as string);
     const url = new URL(location.href); url.searchParams.set('shopModels', kind === 'old' ? '0' : '1'); history.replaceState(null, '', url);
     world.state.player.level = state === 'whole' ? 1 : 8;
-    world.state.civic.lays[shop] = state === 'rebuilt' ? civicBuildingTotalLays(civicBuilding(shop)) : 0;
+    // The homes and stalls stand or fall with the Tavern and the Market.
+    for (const id of shop === 'street' ? ['tavern', 'market'] : [shop]) world.state.civic.lays[id] = state === 'rebuilt' ? civicBuildingTotalLays(civicBuilding(id)) : 0;
     renderer.rebuildWorld();
   }, { shop: SHOP, state, kind });
-  await page.waitForFunction((shop) => { const ready = (globalThis as any).__renderer3d.scene.getObjectByName(`town.${shop}`)?.userData; return ready?.quaterniusReady || ready?.entranceForgeReady || (shop === 'arena' && ready?.visualStyle); }, SHOP, { timeout: 30_000 });
+  await page.waitForFunction((shop) => { if (shop === 'street') return !!(globalThis as any).__renderer3d.scene.getObjectByName('elaris.districts'); const ready = (globalThis as any).__renderer3d.scene.getObjectByName(`town.${shop}`)?.userData; return ready?.quaterniusReady || ready?.entranceForgeReady || (shop === 'arena' && ready?.visualStyle); }, SHOP, { timeout: 30_000 });
   await page.waitForTimeout(1_200);
 }
 
@@ -85,16 +87,18 @@ test(`the ${SHOP} in the town`, async ({ page }, info) => {
     await stand(page, VIEWS[SHOP]![1]!);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     const result = await page.evaluate(async (shop) => {
-      const renderer = (globalThis as any).__renderer3d, root = renderer.scene.getObjectByName(`town.${shop}`), three = renderer.renderer;
+      const renderer = (globalThis as any).__renderer3d, three = renderer.renderer, roots: any[] = [];
+      // The street set shares its old mesh with the lamps and benches, so both are weighed with them.
+      renderer.scene.traverse((o: any) => { if (shop === 'street' ? /^elaris\.(districts|lanterns|street\.\w+)$/.test(o.name) : o.name === `town.${shop}`) roots.push(o); });
       let objects = 0, triangles = 0; const materials = new Set(), textures = new Set();
-      root.traverse((o: any) => { objects++; if (!o.isMesh || !o.visible) return; const m = o.material; materials.add(m); for (const v of Object.values(m) as any[]) if (v?.isTexture) textures.add(v);
+      for (const root of roots) root.traverse((o: any) => { objects++; if (!o.isMesh || !o.visible) return; const m = o.material; materials.add(m); for (const v of Object.values(m) as any[]) if (v?.isTexture) textures.add(v);
         triangles += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1); });
       const finish = renderer.finish, own = Object.hasOwn(finish, 'render'), render = finish.render; let times: number[] = [], calls = 0;
       finish.render = function (...args: unknown[]) { three.info.autoReset = false; three.info.reset(); const t = performance.now(); render.apply(this, args); times.push(performance.now() - t); calls = Math.max(calls, three.info.render.calls); three.info.autoReset = true; };
-      const sample = async (shown: boolean) => { root.visible = shown; for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame); times = []; calls = 0; for (let i = 0; i < 45; i++) await new Promise(requestAnimationFrame); return { times, calls }; };
+      const sample = async (shown: boolean) => { for (const root of roots) root.visible = shown; for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame); times = []; calls = 0; for (let i = 0; i < 45; i++) await new Promise(requestAnimationFrame); return { times, calls }; };
       const on: number[] = [], off: number[] = [], gaps: number[] = [], middle = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1]!; let callsOn = 0, callsOff = 0;
       for (let round = 0; round < 6; round++) for (const shown of round % 2 ? [true, false] : [false, true]) { const s = await sample(shown); gaps[round] = (gaps[round] ?? 0) + (shown ? 1 : -1) * middle(s.times); if (shown) { on.push(...s.times); callsOn = s.calls; } else { off.push(...s.times); callsOff = s.calls; } }
-      root.visible = true; if (own) finish.render = render; else delete finish.render;
+      for (const root of roots) root.visible = true; if (own) finish.render = render; else delete finish.render;
       return { objects, triangles, materials: materials.size, textures: textures.size, draws: callsOn - callsOff, on, off, gaps };
     }, SHOP);
     console.log(info.project.name, state, kind, 'objects', result.objects, 'materials', result.materials, 'maps', result.textures, 'triangles', result.triangles, 'draws', result.draws,
