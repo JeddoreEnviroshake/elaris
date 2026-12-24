@@ -3,8 +3,8 @@
 Asked for on December 23, 2026, after the user saw the new Elaris Market and
 said "Love it. Write up the plan to do all buildings like this, one at a time."
 
-**State:** Step 0 and all of Part 1, Elaris, are built and committed, not deployed.
-Next: the Elaris deploy and phone test, then Verdant Reach. Claude makes the look
+**State:** Step 0 and all of Part 1, Elaris, are built and live (December 23, 2026).
+Next: the user's phone test, then Verdant Reach. Claude makes the look
 for these buildings; other visuals still go to ChatGPT.
 
 ## What the player gets

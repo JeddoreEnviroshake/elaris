@@ -1,16 +1,25 @@
 # Elaris development checkpoint
 
-## Blender street set — December 23, 2026 (committed, not deployed)
+## Deploy: the Blender town — December 23, 2026 (deployed as `index-C_xn6ksB.js`, commit 7b9724a)
 
-Building 7 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the street set". **Waiting on the user's look at the pictures.** It finishes Elaris.
+Deployed at the user's request to https://elaris-abb6d.web.app. SHA-256 `f312203e0cf69545f08f9203e1259d9677ee83835f5fe6d78849e9cf588098c5`; the live entry, bundle, sw.js and all 10 town files match the build. **Waiting on the user's phone test.**
+
+- **What went live:** everything committed since `index-BL5OiXv7.js` (88a806c): all of Elaris's buildings and the shader freeze fix. Save version stays 167, and no save code changed.
+- **Not live:** built from a clean copy of the commit, so the uncommitted work in the folder stayed out (balance, raids, touch controls, and save version 168).
+- **Checks on that build:** 2,800 unit tests and 19 town browser tests passed. On the live site a new world opened without errors at desktop and phone size, 4.5 and 4.8 s after "Create world" on this computer. The town adds 2.1 MB to the download. A real phone's first load has not been timed.
+- **Not pushed to GitHub.**
+
+## Blender street set — December 23, 2026 (deployed as `index-C_xn6ksB.js`, commit 7b9724a)
+
+Building 7 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the street set". The user saw the pictures and said "Deploy Elaris". It finishes Elaris.
 
 - **Look:** a baker's cottage under wavy golden thatch with a lit bread oven, a fisher's house under blue slate with fish and nets drying on its walls, a greengrocer's stall, a trader's wagon that opens into a shop, the Tavern's cask table under a parasol, and a table under a vine for the Market. Each has its own ruin. Source: `assets-src/blender/street.py`.
 - **How it is drawn:** one file, two models: the homes and the Tavern's table stand or fall with the Tavern, the stalls and the vine table with the Market (`STREET_SETS` and `streetModel` in `shopModels.ts`, placed by `elarisDistrictArt.ts`). A lot that an old save's player building stands on is left out. If the file is missing the plain ones stand instead. Lots, collision and saves are unchanged.
 - **Cost, old to new:** triangles whole 6,816 to 6,789, ruined 168 to 1,962. The old ones shared the lamps' mesh, so the new ones add 4 draws to a frame of about 200 to 340. Old and new were swapped in one scene every few frames, whole and ruined, two views, desktop and phone size, at 4x CPU slowdown: .14 ms more on average, give or take .17, so no measurable difference.
 - **Checks:** 2,804 unit tests, typecheck and build pass, and all 19 `town-entrance`, `civicBuild`, `interior-polish`, `world-style` and `practice-dummy` browser tests (the last with the temporary dev-server config). Rebuilt, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
-- **Next:** the user's look, then a deploy and phone test of the whole town, including first-load time. After that, Verdant Reach.
+- **Next:** the user's phone test of the whole town, including first-load time. After that, Verdant Reach.
 
-## Blender Arena — December 23, 2026 (committed, not deployed)
+## Blender Arena — December 23, 2026 (deployed as `index-C_xn6ksB.js`, commit 7b9724a)
 
 Building 6 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Arena". The user went on to the street set. It is the last of Elaris's seven service buildings.
 
@@ -19,7 +28,7 @@ Building 6 of [blender-buildings-plan.md](../blender-buildings-plan.md), after t
 - **Cost, old to new:** draws measured by hiding it: whole 10 to 13, now 5 or 6; ruined 6 to 5. Triangles: whole 2,790 to 5,054, ruined 978 to 2,377; the plan allows an arena more if it is no slower. Median added per frame at 4x CPU slowdown: whole, desktop about 1 ms, now none measurable; phone size about .8, now none; ruined .4 both (one run). The computer was busy during the early runs, so `shop-model.perf.ts` now also prints the added time round by round.
 - **Checks:** 2,799 unit tests, typecheck and build pass, and all 18 `town-entrance`, `civicBuild`, `interior-polish`, `world-style` and `practice-dummy` browser tests. `practice-dummy` needs the dev server, and the project config sends it to the built game, where it can only time out; it was run with a temporary config. Half-built, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
 
-## Blender Armoury — December 23, 2026 (committed, not deployed)
+## Blender Armoury — December 23, 2026 (deployed as `index-C_xn6ksB.js`, commit 7b9724a)
 
 Building 5 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Armoury". The user went on to the Arena.
 
@@ -28,7 +37,7 @@ Building 5 of [blender-buildings-plan.md](../blender-buildings-plan.md), after t
 - **Freeze fixed on the way:** three's `compile()` ignores each material's clipping planes and uses the count left by the last draw. Town buildings are clipped so they can rise, so their shaders were prepared wrong and built again on first sight. The old Armoury partly hid this. `src/three/clippedCompile.ts` now prepares each group with its own count, in every precompile path. Longest freeze after jumping to area -3,0 on this desktop: 1.9 to 2.5 s (.8 to 1.1 s with the old Armoury), now .28 s. Use `compileClipped`, never `renderer.compileAsync`.
 - **Checks:** 2,789 unit tests, typecheck and build pass, and all 15 `town-entrance`, `civicBuild`, `interior-polish` and `world-style` browser tests. Half-built, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
 
-## Blender Magic Shop — December 23, 2026 (committed, not deployed)
+## Blender Magic Shop — December 23, 2026 (deployed as `index-C_xn6ksB.js`, commit 7b9724a)
 
 Building 4 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start Magic Shop". The user went on to the Armoury.
 
@@ -38,7 +47,7 @@ Building 4 of [blender-buildings-plan.md](../blender-buildings-plan.md), after t
 - **Checks:** 2,777 unit tests, typecheck and build pass. `town-entrance` (now also visits this shop), `civicBuild`, `interior-polish` and `world-style` browser tests pass. After them only a few glass shards in the ruin were removed; its model tests and pictures were run again. Half-built, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
 - **Stale browser tests:** repaired by another session on the local branch `claude/sharp-maxwell-320c41` (commit a9e8b45, tests only), not merged here. It will conflict with the Church commit in `world-polish.spec.ts`; keep both changes. That session also found that E acts on the world while a story card is open, and reports it fixed on the same branch (commit 092859a, changes `WorldScene.ts`; not checked or merged here).
 
-## Blender Church — December 23, 2026 (committed, not deployed)
+## Blender Church — December 23, 2026 (deployed as `index-C_xn6ksB.js`, commit 7b9724a)
 
 Building 3 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Church". The user went on to the Magic Shop.
 
@@ -48,7 +57,7 @@ Building 3 of [blender-buildings-plan.md](../blender-buildings-plan.md), after t
 - **Cost, old to new:** measured by hiding it: whole 48 draws, now 9 to 11; ruined 12 to 6. Triangles: whole 14,461 to 8,781, ruined 2,270 to 4,042. Materials: whole 24 to 5. Its share of a frame at 4x CPU slowdown, two runs each: whole, desktop 2.4 and 3.3 ms, now .2 and 1.2; phone size 1.7 and 1.5 ms, now .3 and too little to measure. Ruined, one run each: desktop .1 to .5 ms, phone size .7 both. First timings were thrown away because another session's browser tests were running; time only on a quiet computer.
 - **Checks:** 2,767 unit tests, typecheck and build pass. `town-entrance`, `civicBuild`, `interior-polish` and `world-style` browser tests pass. Half-built, distant, third person, night, performance graphics and a missing file were checked by eye. Not tested on a real phone.
 
-## Blender Weaponsmith — December 23, 2026 (committed, not deployed)
+## Blender Weaponsmith — December 23, 2026 (deployed as `index-C_xn6ksB.js`, commit 7b9724a)
 
 Building 2 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Weaponsmith". The user went on to the Church.
 
@@ -59,7 +68,7 @@ Building 2 of [blender-buildings-plan.md](../blender-buildings-plan.md), after t
 - **Checks:** 2,757 unit tests, typecheck and build pass. `town-entrance`, `civicBuild`, `interior-polish` and `world-style` browser tests pass. `tests/perf/shop-edges.perf.ts` is new: awkward cases as pictures, and `CASES=relight` checks the forge lights itself when Mara returns. Not tested on a real phone.
 - **Stale browser tests, not caused by this:** 20 failures in `restoration`, `npc-consequences` and `first-person-polish` stop at the same places in a copy without the Weaponsmith (mostly old button text "Rebuild Elaris" and the removed "First person" button). `woodland-slice` waits for that same button, and `homestead-art` fails as noted below. So no browser test follows Mara's whole chapter at the moment.
 
-## Blender Tavern, and the kit made ready — December 23, 2026 (committed, not deployed)
+## Blender Tavern, and the kit made ready — December 23, 2026 (deployed as `index-C_xn6ksB.js`, commit 7b9724a)
 
 Building 1 of [blender-buildings-plan.md](../blender-buildings-plan.md), after the user said "Start the Tavern". The user went on to the Weaponsmith.
 
@@ -70,9 +79,9 @@ Building 1 of [blender-buildings-plan.md](../blender-buildings-plan.md), after t
 - **Checks:** 2,747 unit tests and the build pass. `town-entrance`, `civicBuild`, `interior-polish` and `world-style` browser tests pass, after teaching three specs that the Tavern is a model (`world-polish` still cannot run). `homestead-art` fails in all three tests for older reasons: the removed "First person" button and a saved-game fixture without `ceilingLevel`. Half-built, distant, third person, performance graphics and missing files were checked by eye. Not tested on a real phone.
 - **Watch:** falling pieces can land on the invisible boxes that keep a room clear and hang in the air; filter them with `grounded()`. Anything that hangs should start above the height its bracket is cut at while half-built.
 
-## Blender Market, the trial shop — December 23, 2026 (committed, not deployed)
+## Blender Market, the trial shop — December 23, 2026 (deployed as `index-C_xn6ksB.js`, commit 7b9724a)
 
-The user asked how Blender could most improve the game, then said "Build one shop". The user saw the pictures ("Love it") and asked for a plan to do every building this way, one at a time: [blender-buildings-plan.md](../blender-buildings-plan.md). It is not live yet.
+The user asked how Blender could most improve the game, then said "Build one shop". The user saw the pictures ("Love it") and asked for a plan to do every building this way, one at a time: [blender-buildings-plan.md](../blender-buildings-plan.md).
 
 - **Source:** `assets-src/blender/market.py` on the new `town_kit.py` (shapes, baked shade, export), `town_fall.py` (the collapse, run as real falling bodies) and `town-sheet.py` (the shared picture). Output in `public/assets/3d/elaris-town/`: `market.glb` (1.04 MB, 0.29 MB zipped) and two sheets (0.45 MB) that every later shop reuses.
 - **How it draws:** a whole building is one mesh on one material. Paint, shade and dirt are vertex colours over the shared sheet, so it stays sharp up close. `src/three/shopModels.ts` loads it; `buildStyledSettlement` uses it for the Elaris Market only. If a file is missing the kit-built shop comes back. `?shopModels=0` shows the old one in development.
