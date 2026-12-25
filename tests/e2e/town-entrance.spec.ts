@@ -20,6 +20,12 @@ test('Elaris streets and service entrances stay readable in both camera views', 
   page.on('console', message => { if (/\[3d\] Unable|Shader Error/.test(message.text())) errors.push(message.text()); });
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page); await waitForDebugHandles(page);
+  // A cold load used to keep the fallback stalls until a rebuild or area change.
+  expect(await page.evaluate(() => {
+    const root = (globalThis as unknown as Debug).__renderer3d.worldRoot;
+    return ['elaris.street.stalls', 'elaris.street.homes', 'elaris.districts']
+      .map(name => root.getObjectsByProperty('name', name).length);
+  })).toEqual([1, 1, 1]);
   const ids = ['weaponsmith', 'church', 'market', 'magic-shop', 'armoury', 'tavern', 'arena'];
   await expect.poll(() => page.evaluate(ids => {
     const root = (globalThis as unknown as Debug).__renderer3d.worldRoot;

@@ -1,7 +1,7 @@
 import { Townsfolk } from './townsfolk';
 import { buildGreatPurifier } from './greatPurifierArt';
 import { fountainTime } from './fountainCourt';
-import { addDistrictArtSteps } from './elarisDistrictArt';
+import { addDistrictArt, addDistrictArtSteps } from './elarisDistrictArt';
 import { buildVerticalIndex, floorAt, isStairs, JUMP_VELOCITY, stairFacingFromPlayer, STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
 import { areaFrame } from './areaFrame';
 import { compileClipped } from './clippedCompile';
@@ -116,7 +116,7 @@ import { regionalIdentityForArea } from '../content/regions';
 import { buildableById } from '../content/buildingParts';
 import { buildSupplyCart } from './supplyCart';
 import { disposePropModels, loadPropModels } from './propModels';
-import { disposeShopModels, hasShopModel, isShopModelReady, loadShopModels, shopModel, shopModelId } from './shopModels';
+import { disposeShopModels, hasShopModel, isShopModelReady, isStreetModelReady, loadShopModels, shopModel, shopModelId } from './shopModels';
 import { isSupplyRunCart } from '../simulation/supplyRuns';
 import { TILE_SIZE, WORLD_PX, WORLD_TILES } from '../config/platform';
 import { describeArea, previewAreaActivation } from '../simulation/areas';
@@ -547,6 +547,9 @@ function civicRiseHeight(height: number, stagesDone: number): number {
 
 class WorldSlot {
   townsfolk?: Townsfolk;
+  /** The Blender loader is independent of the legacy model library. Include
+   * the final attachment, clipping and fallback work in shader preparation. */
+  readonly settlementReady: Promise<void>[] = [];
   pendingCompiles = 0;
   retired = false;
   /** The slot's only scene child; holds the world, entity and construction roots. */
@@ -1149,8 +1152,9 @@ export class Elaris3DRenderer {
   /** Upload shared maps and compile hidden rooms while the loading menu covers
    * the world, so approaching the forge does not pay their first-use cost. */
   async prepare(): Promise<void> {
-    await Promise.all([this.models.whenReady(), loadRaiderModels(), loadCreatureBodies(), loadPropModels(), loadShopModels()]);
-    if (this.disposed) return;
+    const slot = this.world;
+    await Promise.all([this.models.whenReady(), loadRaiderModels(), loadCreatureBodies(), loadPropModels(), ...slot.settlementReady]);
+    if (this.disposed || slot.retired || slot !== this.world) return;
     this.adoptCreatureBodies();
     const textures = new Set<THREE.Texture>();
     this.scene.traverse(child => {
@@ -1167,7 +1171,6 @@ export class Elaris3DRenderer {
     // templates now, behind the cover: later ones are cheap copies whose
     // programs already exist.
     const warm = this.warmStreamedArt();
-    const slot = this.world;
     slot.pendingCompiles++;
     this.scene.add(warm);
     this.dressWholeScene();
@@ -2049,7 +2052,7 @@ export class Elaris3DRenderer {
     slot.preparing = true;
     const revision = this.worldRevision;
     try {
-      await this.models.whenReady();
+      await Promise.all([this.models.whenReady(), ...slot.settlementReady]);
       if (this.disposed || slot !== this.spare || revision !== this.worldRevision) return;
       // One piece of the world at a time, within the frame budget: setting up
       // a whole area's programs at once blocked a frame for ~45 ms.
@@ -2303,7 +2306,16 @@ export class Elaris3DRenderer {
       // The permanent sanctuary and travel network survive the fall.
       this.buildSanctuaryBeacon();
       yield;
-      yield* addDistrictArtSteps(this.worldRoot, state);
+      // The plain cottages and stalls are merged into the permanent street
+      // furniture. Deciding before street.glb arrives leaves them there for
+      // an entire visit. Keep the incremental path for a warm border build.
+      if (isStreetModelReady()) yield* addDistrictArtSteps(this.worldRoot, state);
+      else {
+        const slot = this.world;
+        slot.settlementReady.push(loadShopModels(state.currentArea.key).then(() => {
+          if (!slot.retired && !this.disposed) addDistrictArt(slot.root, state);
+        }));
+      }
       yield;
       this.world.townsfolk = new Townsfolk(this.worldRoot, state);
       yield;
@@ -3060,12 +3072,12 @@ export class Elaris3DRenderer {
     const assembly = this.entrance && building.id === 'weaponsmith'
       ? this.entrance.buildForge(group, building, ruined, isTownBuildingMended(this.state, building))
       : buildStyledSettlement(this.worldArt!, group, building, ruined, isTownBuildingMended(this.state, building));
-    void assembly.then((materials) => {
-      if (revision !== this.worldRevision || !group.parent) return;
+    slot.settlementReady.push(assembly.then((materials) => {
+      if (slot.retired || revision !== this.worldRevision || !group.parent) return;
       finishTownShell(group);
       this.registerOccluder(group, building.footprint.tilesWide * .43, materials, .24, 'world', slot);
       for (const material of materials) material.clippingPlanes = [cut];
-    });
+    }));
     const label = this.createWorldLabel(townBuildingStatusLabel(this.state, building));
     label.position.set(0, labelHeight, 0);
     group.add(label);
@@ -3195,9 +3207,10 @@ export class Elaris3DRenderer {
     group.add(label);
     let signed = rising; // a site under construction has no sign yet
     const sign = (): void => { if (!signed) { signed = true; addElarisEntranceArt(group, building, ruined, slot.worldArt!); } };
-    void loadShopModels(building.areaKey).then(() => {
-      if (revision !== this.worldRevision || !group.parent) return;
-      const shop = shopModel(shopModelId(building), ruined ? 'ruined' : isTownBuildingMended(this.state, building) ? 'rebuilt' : 'whole');
+    const mended = isTownBuildingMended(this.state, building);
+    slot.settlementReady.push(loadShopModels(building.areaKey).then(() => {
+      if (slot.retired || revision !== this.worldRevision || !group.parent) return;
+      const shop = shopModel(shopModelId(building), ruined ? 'ruined' : mended ? 'rebuilt' : 'whole');
       if (shop) {
         shop.root.rotation.y = elarisEntranceFrame(building).rotation;
         group.add(shop.root);
@@ -3206,7 +3219,7 @@ export class Elaris3DRenderer {
       } else this.addKitArena(group, building, ruined || rising);
       sign();
       group.userData.quaterniusReady = true;
-    });
+    }));
     group.userData.visualStyle = 'quaternius';
     yield;
     // The sign hangs on the gate, so it waits to know there is one.

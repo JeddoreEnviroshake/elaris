@@ -118,6 +118,7 @@ export function hasShopModel(building: TownBuildingDefinition): boolean {
 }
 
 export const isShopModelReady = (building: TownBuildingDefinition): boolean => shapes.has(shopModelId(building));
+export const isStreetModelReady = (): boolean => shapes.has('street');
 
 const shopModelsShown = (): boolean =>
   // `?shopModels=0` shows the kit-built town, to compare them in a dev build.
