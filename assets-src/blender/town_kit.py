@@ -472,6 +472,24 @@ def _pack_repeat_uv(j, prim, views):
     uv.update(componentType=5122, normalized=True)
 
 
+def _compact_paint(j, prim, views):
+    """Save four bytes per point for long beams that need full UVs. Keep
+    Blender's linear 16-bit paint if dark tones would lose too much detail."""
+    import numpy as np
+    attr = j['accessors'][prim['attributes']['COLOR_0']]
+    if attr['componentType'] != 5123 or attr['type'] != 'VEC4' or not attr.get('normalized'):
+        return
+    linear = np.frombuffer(views[attr['bufferView']], '<u2').reshape(-1, 4) / 65535.
+    small = np.rint(linear * 255).astype('u1')
+    def srgb(x):
+        return np.where(x < .0031308, 12.92*x, 1.055*x**(1/2.4) - .055)
+    error = 255 * np.abs(srgb(linear[:, :3]) - srgb(small[:, :3] / 255.))
+    if error.max() > 5 or np.percentile(error, 99) > 2 or np.any(linear[:, 3] != 1):
+        return
+    views[attr['bufferView']] = small.tobytes()
+    attr.update(componentType=5121)
+
+
 def _weld(j, prim, views):
     """Blender splits points along hard normals. After packing, some corners
     match again. Share them only when every byte of every attribute matches."""
@@ -502,6 +520,8 @@ def pack(path):
     for node in j['nodes']:
         for prim in j['meshes'][node['mesh']]['primitives']:
             _pack_repeat_uv(j, prim, views)
+            if j['accessors'][prim['attributes']['TEXCOORD_0']]['componentType'] == 5126:
+                _compact_paint(j, prim, views)
             at, way = (j['accessors'][prim['attributes'][key]] for key in ('POSITION', 'NORMAL')); p, q = (np.frombuffer(views[a['bufferView']], '<f4').reshape(-1, 3) for a in (at, way))
             size = float(np.abs(p).max()); whole = np.zeros((len(p), 4), '<i2'); whole[:, :3] = np.round(p / size * 32767); small = np.zeros((len(q), 4), 'i1'); small[:, :3] = np.round(q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-6) * 127)
             node['scale'] = [size] * 3; views[at['bufferView']], views[way['bufferView']] = whole.tobytes(), small.tobytes(); j['bufferViews'][at['bufferView']]['byteStride'], j['bufferViews'][way['bufferView']]['byteStride'] = 8, 4

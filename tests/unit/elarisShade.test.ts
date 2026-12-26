@@ -7,6 +7,7 @@ import { createInitialState } from '../../src/simulation/state';
 import { syncElarisShade } from '../../src/three/elarisShade';
 import { STREET_SETS } from '../../src/three/shopModels';
 import { STREET_SHADE } from '../../src/three/streetShade';
+import { MARKET_SHADE } from '../../src/three/marketShade';
 import { woodlandSurfaceTexture } from '../../src/three/woodlandSurface';
 import { ContactShadows } from '../../src/three/sceneFinish';
 import { createGroveTree } from '../../src/three/groveTree';
@@ -84,6 +85,31 @@ describe('Elaris woodland finish', () => {
     expect(data.filter((_, i) => i % 4 === 0)).toEqual(road);
     texture.dispose();
     shadows.mesh.geometry.dispose(); (shadows.mesh.material as THREE.Material).dispose(); shadows.mesh.dispose();
+  });
+
+  it('grounds the Market tables on the entrance side and clears them throughout reconstruction', () => {
+    const state = createInitialState(42);
+    state.resourceNodes = [];
+    const texture = woodlandSurfaceTexture('0,0'), data = texture.image.data as Uint8Array;
+    const { width, height, whole, ruin } = MARKET_SHADE;
+    expect(whole.length).toBe(width * height);
+    expect(ruin.length).toBe(width * height);
+    const sample = () => {
+      syncElarisShade(texture, state, '');
+      // Centre of a half-tile sample, at the front edge of the bread table.
+      return data[(183 * 320 + 158) * 4 + 1]!;
+    };
+    const intact = sample();
+    state.restoration.fallenAtTick = 1;
+    const fallen = sample();
+    expect(intact).toBeGreaterThan(fallen);
+    expect(fallen).toBe(parseInt(ruin[3 * width + 5]!, 16) * 17);
+    const total = civicBuildingTotalLays(CIVIC_BUILDINGS.find(b => b.id === 'market')!);
+    state.civic.lays.market = total - 1;
+    expect(sample()).toBe(fallen);
+    state.civic.lays.market = total;
+    expect(sample()).toBe(intact);
+    texture.dispose();
   });
 
   it('returns the forge shadow only when its own civic rebuild completes', () => {

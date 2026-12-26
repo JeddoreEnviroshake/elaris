@@ -6,18 +6,27 @@ import { townBuildingsInArea } from '../content/townBuildings';
 import { hasElarisFallen, isElarisProtectionRebuilt, isTownBuildingStanding } from '../simulation/elarisFall';
 import { lotAvailable } from '../simulation/elarisLots';
 import type { GameState } from '../simulation/state';
+import { MARKET_SHADE } from './marketShade';
 import { STREET_SETS, type StreetSetId } from './shopModels';
 import { STREET_SHADE } from './streetShade';
 import { artNoise } from './visualNoise';
 
 const lastPaint = new WeakMap<THREE.DataTexture, string>();
 const buildings = townBuildingsInArea('0,0');
+const unpack = (code: string) => Uint8Array.from(code, v => parseInt(v, 16) * 17);
+const fronts = [MARKET_SHADE].map(({ id, width, height, offset, whole, ruin }) => {
+  const index = buildings.findIndex(b => b.id === id);
+  const f = buildings[index]!.footprint;
+  return {
+    index, width, height, whole: unpack(whole), ruin: unpack(ruin),
+    x: f.tileX + f.tilesWide / 2, z: f.tileY + f.tilesHigh / 2 + offset,
+  };
+});
 const plots = (Object.keys(STREET_SETS) as StreetSetId[]).flatMap(set => {
   const index = buildings.findIndex(b => b.id === STREET_SETS[set].district);
   return STREET_SHADE[set].map(({ x, z, whole, ruin }) => ({
     lot: ELARIS_LOTS.find(l => l.x === x && l.z === z)!, index,
-    whole: Uint8Array.from(whole, v => parseInt(v, 16) * 17),
-    ruin: Uint8Array.from(ruin, v => parseInt(v, 16) * 17),
+    whole: unpack(whole), ruin: unpack(ruin),
   }));
 });
 
@@ -43,20 +52,21 @@ export function syncElarisShade(texture: THREE.DataTexture, state: GameState, re
     else data[i] = data[i+2]!;
   }
   const scale = width / WORLD_TILES;
-  // The six little Blender bakes are centred on the lots. Blend by maximum
-  // like the other foundations so overlapping shade never compounds.
-  plots.forEach(({ lot, index, whole, ruin }, p) => {
-    if (occupied & (1 << p)) return;
-    const mask = standing[index] ? whole : ruin;
-    const x = lot.x - 3, z = lot.z - 3;
-    for (let j = Math.ceil(z * scale - .5); j + .5 < (z + 6) * scale; j++) {
-      const row = Math.floor(((j + .5) / scale - z) * 2) * 12;
-      for (let i = Math.ceil(x * scale - .5); i + .5 < (x + 6) * scale; i++) {
+  // Each Blender sample covers half a tile. At a shopfront fade out the
+  // generic foundation first, or the solid rectangle hides the gaps between
+  // the legs. The outermost samples meet the original mask at full strength.
+  function contact(cx: number, cz: number, w: number, h: number, mask: Uint8Array, front = false): void {
+    const x = cx - w/4, z = cz - h/4;
+    for (let j = Math.ceil(z * scale - .5); j + .5 < (cz + h/4) * scale; j++) {
+      const row = Math.floor(((j + .5) / scale - z) * 2);
+      for (let i = Math.ceil(x * scale - .5); i + .5 < (cx + w/4) * scale; i++) {
         const k = (j * width + i) * 4 + 1;
-        data[k] = Math.max(data[k]!, mask[row + Math.floor(((i + .5) / scale - x) * 2)]!);
+        const col = Math.floor(((i + .5) / scale - x) * 2);
+        const keep = front ? 1 - .35 * Math.min(2, row, col, h-1-row, w-1-col) : 1;
+        data[k] = Math.max(Math.round(data[k]! * keep), mask[row * w + col]!);
       }
     }
-  });
+  }
   // Rounded rectangles for buildings and rails, ellipses for trees and rocks.
   function stamp(x: number, z: number, rx: number, rz: number, strength: number,
     halfWidth = 0, halfDepth = 0, mottled = false): void {
@@ -79,6 +89,10 @@ export function syncElarisShade(texture: THREE.DataTexture, state: GameState, re
     if (!standing[index]) return;
     stamp(f.tileX + f.tilesWide / 2 + .82, f.tileY + f.tilesHigh / 2 + .62,
       1.35, 1.25, .83, f.tilesWide / 2, f.tilesHigh / 2);
+  });
+  for (const f of fronts) contact(f.x, f.z, f.width, f.height, standing[f.index] ? f.whole : f.ruin, true);
+  plots.forEach(({ lot, index, whole, ruin }, p) => {
+    if (!(occupied & (1 << p))) contact(lot.x, lot.z, 12, 12, standing[index] ? whole : ruin);
   });
   TOWN_PERIMETER_SEGMENTS.forEach(({ start, end, kind }, i) => {
     if (kind !== 'fence' || (breached && i % 3 === 0)) return;

@@ -98,7 +98,6 @@ def gable(b, z, s, front):
         for k in (-1, 1):
             b.beam((k * 2.7, H + .1, .05), (k * .55, roof_y(.55) - .16, .05), .15, .14, up=(0, 0, 1), ends=False, skip=('-u',))
             b.beam((k * 1.35, H + .1, .055), (k * 1.35, roof_y(1.35) - .1, .055), .13, .13, up=(0, 0, 1), ends=False, skip=('-u',))
-            for i in range(-4, 5): pass
         for i in range(11): x = -X + .1 + i * (W - .2) / 10; b.box((x, H - .16, .11), (.12, .15, .20), 'oak', skip=())
         if not front: return
         # The loft door, its hoist and the sack that is always on its way up.
@@ -152,30 +151,125 @@ def lantern_roof(b, y):
         b.turned((0, y + 1.55, s * .40), [(0, 0), (.10, .012), (.155, .05)], 'brass', 8, caps=False); b.turned((0, y + 1.60, s * .40), [(.150, 0), (0, -.03)], 'brass', 8, caps=False)
 
 def awning(b, x, w, colours, torn=False):
-    """Striped cloth over a shop window, sagging between its poles, with a scalloped hem."""
-    n = 8; rows = []; top, out = 2.72, 1.02; zs = (0, .28, .58, .84, 1.0)
-    for r, t in enumerate(zs): rows.append([(x - w / 2 + w * i / n, top - .46 * t - .075 * math.sin(math.pi * t) * (1 + .3 * math.sin(i * 1.9)) + .012 * math.sin(i * 2.6), .10 + out * t) for i in range(n + 1)])
-    b.cloth(rows, colours); hem = rows[-1]
+    """Hemp canvas drawn taut at the ends and hemmed along the front."""
+    n = 8
+    top, out = 2.72, 1.02
+    def point(i, t):
+        slack = math.sin(math.pi * i / n)
+        height = top - .46*t - .074 * t * slack
+        height -= .082 * math.sin(math.pi*t) * (1 + .30*math.sin(i*1.9))
+        return (x - w/2 + w*i/n, height + .017*math.sin(i*2.6), .10 + out*t)
+    rows = [[point(i, t) for i in range(n+1)] for t in (0, .28, .58, .84, 1)]
+    b.cloth(rows, colours)
     for i in range(n):
-        a, c = Vector(hem[i]), Vector(hem[i + 1]); mid = (a + c) / 2; paint = colours[i % len(colours)]; pts = [a, mid + Vector((0, 0, .0)), c, c + Vector((0, -.12, .015)), mid + Vector((0, -.215, .035)), a + Vector((0, -.12, .015))]
-        uvs = [b.uv('cloth', p.x, .9 - (a.y - p.y) * 2) for p in pts]
-        b.face(pts, uvs, paint, out=(0, 0, 1)); b.face(pts, uvs, tuple(v * .7 for v in paint), out=(0, 0, -1))
-    b.beam((x - w / 2 - .05, top - .475, .10 + out - .01), (x + w / 2 + .05, top - .475, .10 + out - .01), .055, .055, 'oak2', chamfer=0)
+        a, c = Vector(rows[-1][i]), Vector(rows[-1][i+1])
+        mid = (a+c)/2
+        edge = mid + Vector((.008*math.sin(i*3), -.207 + .022*math.sin(i*2.76+x), .043))
+        hem = [a, c, c + Vector((0, -.108, .012)), edge, a + Vector((0, -.108, .012))]
+        b.paint_point(edge, (1.18, 1.10, .91))
+        b.paint_point(a, (.73, .68, .67))
+        paint = colours[i % len(colours)]
+        for way in (1, -1):
+            b.face(hem, [b.uv('cloth', p.x, .91 - (a.y-p.y)*3.4) for p in hem],
+                   paint if way > 0 else tuple(v*.67 for v in paint), out=(0, 0, way))
+        # A rolled seam along each scallop, thinning in the middle.
+        for foot in (hem[2], hem[4]):
+            low = Vector((0, -.012, 0))
+            pts = [foot, edge, edge + low, foot + low]
+            b.face(pts, [b.uv('cloth', p.x, .18) for p in pts],
+                   tuple(v * .66 for v in paint), out=(0, 0, 1))
+    for i in range(2):
+        p, q = rows[-1][i*4], rows[-1][i*4+4]
+        b.beam((p[0]-.032, p[1]-.023, p[2]-.027), (q[0]+.032, q[1]-.023, q[2]-.027),
+               .05, .052, 'oak2', HONEY, chamfer=0)
     b.beam((x - w / 2 - .05, top + .02, .11), (x + w / 2 + .05, top + .02, .11), .08, .09, 'oak2')
     for s in (-1, 1): e = x + s * (w / 2 - .02); b.beam((e, 1.62, .07), (e, top - .50, .10 + out - .03), .05, .05, 'iron', chamfer=0, ends=False)
 
 
+def loaf(b, at, k, yaw):
+    """An oval country loaf with pale flour breaks cut through the crust."""
+    with b.frame(at, (0, yaw, 0)):
+        crust = tint(0xd78a3d, 1 + b.j(.10))
+        def ring(y, scale, tone, rise):
+            result = []
+            for i in range(8):
+                angle = (i + .5) * math.tau / 8
+                c, s = math.cos(angle), math.sin(angle)
+                point = (c * scale * .104 * k, y * k, s * scale * .173 * k)
+                b.paint_point(point, tuple(v * tone * (1 + .09*c) for v in crust), (c, rise, s * .60))
+                result.append(point)
+            return result
+        bottom, crown = ring(-.046, 1, .47, -.72), ring(.054, .94, 1.18, .55)
+        tip = (0, .097 * k, 0)
+        b.paint_point(tip, tint(0xe8a053), (0, 1, 0))
+        for i in range(8):
+            j = (i + 1) % 8
+            for points in ([bottom[i], bottom[j], crown[j], crown[i]], [crown[i], crown[j], tip]):
+                b.face(points, [b.uv('skin', 1 + p[0], .34 + p[1] * 4) for p in points],
+                       smooth=True, out=('from', (0, 0, 0)))
+        for z in (-.082, 0, .082):
+            y = .101 - abs(z) * .254
+            marks = [(-.070, y - .030, z - .022), (0, y, z - .016),
+                     (.070, y - .024, z + .025), (.003, y, z + .016)]
+            b.face([(a*k, c*k, d*k) for a, c, d in marks],
+                   [b.uv('skin', a, .45+d) for a, _, d in marks], tint(0xffdfa0), out=(0, 1, 0))
+
+
+def preserve(b, at, k, colour):
+    """A dark earthenware jam pot with its cover gathered under the rim."""
+    with b.frame(at, (0, b.j(.42), 0)):
+        b.turned((0, 0, 0), [(.068*k, 0), (.093*k, .112*k), (.070*k, .145*k)],
+                 'skin', 7, colour, caps=False)
+        b.turned((0, .107*k, 0), [(.099*k, 0), (.077*k, .048*k), (0, .054*k)],
+                 'cloth', 7, CREAM, caps=False)
+        b.turned((0, .137*k, 0), [(.089*k, 0), (.083*k, .014*k)], 'cloth', 7, RED, caps=False)
+
+
+def goods_crate(b, at, width, crop):
+    """Rest the front board on the table and tilt the back toward the window."""
+    from harvest import bulb
+    tilt = .19
+    with b.frame(at, (tilt, 0, 0)):
+        crate(b, (0, 0, 0), (width, .136, .46))
+        if crop is LOAF:
+            for i in range(3):
+                loaf(b, ((i-1)*.209, .114, b.j(.025)), 1 + b.j(.06), b.j(.17))
+        elif crop is PLUM:
+            for i, colour in enumerate((0x6a3241, 0x873f2f, 0x513145)):
+                preserve(b, ((i-1)*.209, .064, -.086 + b.j(.014)), 1 + b.j(.09), tint(colour))
+            for i in range(5):
+                bulb(b, ((i-2)*.121, .105, .103 + b.j(.026)), .067, b.rng.choice(PLUM), 'plum')
+        elif crop is CABBAGE:
+            for x, z, k in ((-.139, .062, 1), (.138, .042, 1.04), (.004, -.108, .82)):
+                bulb(b, (x, .137, z), .136 * k, b.rng.choice(crop), 'cabbage')
+        else:
+            for i in range(6):
+                k = .090 * (1 + b.j(.08))
+                position = ((i % 3 - 1)*.19 + b.j(.015), .065 + .53 * k, .097 * (1 if i<3 else -1) + b.j(.015))
+                bulb(b, position, k, b.rng.choice(crop), 'apple' if crop is APPLE else 'orange', i in (0, 4))
+
 def counter(b, x, w, goods):
-    """The board let down from the shop window, on trestles, set out with the day's stock."""
-    z, y = .50, .80; b.box((x, y, z), (w, .055, .66), 'plank', PALE, chamfer=0); b.box((x, y - .10, z + .29), (w - .12, .13, .035), 'oak', HONEY)
+    """A polished front rail and tilted boxes on cross-braced trestles."""
+    z, y = .50, .80
+    b.box((x, y, z), (w, .055, .66), 'plank', PALE)
+    b.beam((x-w/2+.03, y-.077, z+.291), (x+w/2-.03, y-.077, z+.291),
+           .055, .127, 'oak2', HONEY, chamfer=.012, segments=3)
     for s in (-1, 1):
-        for k in (-1, 1): b.beam((x + s * (w / 2 - .16), FOOT, z + k * .27), (x + s * (w / 2 - .20), y - .03, z + k * .17), .075, .075, chamfer=0, ends=False)
-        b.beam((x + s * (w / 2 - .17), .26, z - .23), (x + s * (w / 2 - .17), .26, z + .23), .05, .05, chamfer=0, ends=False)
+        for k in (-1, 1):
+            b.beam((x+s*(w/2-.16), FOOT, z+k*.27), (x+s*(w/2-.20), y-.03, z+k*.17),
+                   .075, .075, chamfer=0, ends=False)
+        b.beam((x+s*(w/2-.17), .26, z-.23), (x+s*(w/2-.17), .26, z+.23),
+               .05, .05, chamfer=0, ends=False)
+        b.beam((x+s*(w/2-.17), .45, z+.21), (x+s*(w/2-.42), y-.04, z+.25),
+               .048, .063, 'oak', HONEY, chamfer=0, ends=False)
     n = len(goods)
-    for i, heap in enumerate(goods): crate(b, (x + (i - (n - 1) / 2) * (w - .06) / n, y + .055, z + .04), ((w - .16) / n, .15, .46), (.24, 0, 0), heap, (3, 3), .068)
+    for i, heap in enumerate(goods):
+        cx = x + (i-(n-1)/2)*(w-.06)/n
+        goods_crate(b, (cx, y+.069, z+.028), (w-.16)/n, heap)
 
 def whole():
     b = Build(11)
+    b.ambient_floor = .37
     for at, turn, length, openings in WALLS:
         with b.frame(at, (0, turn, 0)): wall(b, length, openings); frame(b, length, openings, turn == 0)
     corners(b); ceiling(b); gable(b, Z + .03, 1, True); gable(b, -Z - .03, -1, False); roof(b); lantern_roof(b, roof_y(0) - .16)
@@ -314,4 +408,7 @@ def mended():
 only = os.environ.get('ONLY', 'whole,far,ruin,ruin-far,mended').split(',')
 make = {'whole': (whole, 56, 1.5, weather), 'far': (far, 40, 1.8, weather), 'ruin': (ruin, 56, 1.4, burnt), 'ruin-far': (ruin_far, 40, 1.6, burnt), 'mended': (mended, 24, .6, None)}
 built = {name: make[name][0]() for name in make if name in only}
+if 'whole' in built and 'ruin' in built:
+    from street_shade import bake_shop_shade
+    bake_shop_shade('market', built, north=True)
 export('market', [mesh_of(name, b, *make[name][1:]) for name, b in built.items()])
