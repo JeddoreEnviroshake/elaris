@@ -1,22 +1,38 @@
 import type * as THREE from 'three';
 import { TILE_SIZE, WORLD_TILES } from '../config/platform';
+import { ELARIS_LOTS } from '../content/elarisLots';
 import { TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
 import { townBuildingsInArea } from '../content/townBuildings';
 import { hasElarisFallen, isElarisProtectionRebuilt, isTownBuildingStanding } from '../simulation/elarisFall';
+import { lotAvailable } from '../simulation/elarisLots';
 import type { GameState } from '../simulation/state';
+import { STREET_SETS, type StreetSetId } from './shopModels';
+import { STREET_SHADE } from './streetShade';
 import { artNoise } from './visualNoise';
 
 const lastPaint = new WeakMap<THREE.DataTexture, string>();
+const buildings = townBuildingsInArea('0,0');
+const plots = (Object.keys(STREET_SETS) as StreetSetId[]).flatMap(set => {
+  const index = buildings.findIndex(b => b.id === STREET_SETS[set].district);
+  return STREET_SHADE[set].map(({ x, z, whole, ruin }) => ({
+    lot: ELARIS_LOTS.find(l => l.x === x && l.z === z)!, index,
+    whole: Uint8Array.from(whole, v => parseInt(v, 16) * 17),
+    ruin: Uint8Array.from(ruin, v => parseInt(v, 16) * 17),
+  }));
+});
 
 /** Repaint only during entity sync. Green already shades meadow, gravel and paving.
  * Keep the unmodified foundation mask in spare alpha so overlapping shadows
  * can be removed independently without rebuilding roads or allocating a map. */
 export function syncElarisShade(texture: THREE.DataTexture, state: GameState, resources: string): void {
   if (state.currentArea.key !== '0,0') return;
-  const buildings = townBuildingsInArea('0,0');
   const standing = buildings.map(b => isTownBuildingStanding(state, b));
   const breached = hasElarisFallen(state) && !isElarisProtectionRebuilt(state, 'walls');
-  const key = resources + ':' + standing.join(',') + ':' + breached;
+  let occupied = 0;
+  if (state.buildings.length) {
+    for (let i = 0; i < plots.length; i++) if (!lotAvailable(state, plots[i]!.lot)) occupied |= 1 << i;
+  }
+  const key = resources + ':' + standing.join(',') + ':' + breached + ':' + occupied;
   const previous = lastPaint.get(texture);
   if (previous === key) return;
   const { width } = texture.image;
@@ -27,6 +43,20 @@ export function syncElarisShade(texture: THREE.DataTexture, state: GameState, re
     else data[i] = data[i+2]!;
   }
   const scale = width / WORLD_TILES;
+  // The six little Blender bakes are centred on the lots. Blend by maximum
+  // like the other foundations so overlapping shade never compounds.
+  plots.forEach(({ lot, index, whole, ruin }, p) => {
+    if (occupied & (1 << p)) return;
+    const mask = standing[index] ? whole : ruin;
+    const x = lot.x - 3, z = lot.z - 3;
+    for (let j = Math.ceil(z * scale - .5); j + .5 < (z + 6) * scale; j++) {
+      const row = Math.floor(((j + .5) / scale - z) * 2) * 12;
+      for (let i = Math.ceil(x * scale - .5); i + .5 < (x + 6) * scale; i++) {
+        const k = (j * width + i) * 4 + 1;
+        data[k] = Math.max(data[k]!, mask[row + Math.floor(((i + .5) / scale - x) * 2)]!);
+      }
+    }
+  });
   // Rounded rectangles for buildings and rails, ellipses for trees and rocks.
   function stamp(x: number, z: number, rx: number, rz: number, strength: number,
     halfWidth = 0, halfDepth = 0, mottled = false): void {

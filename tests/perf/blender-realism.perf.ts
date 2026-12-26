@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { openApp, waitForDebugHandles } from '../e2e/app';
 
 // Keep the same cameras across Blender revisions. Run each revision with a
@@ -22,11 +22,26 @@ test('street to the forge, frame intervals and appearance', async ({ page }, inf
   const out = `tmp/realism/${pass}/${info.project.name}`;
   mkdirSync(out, { recursive: true });
   const errors: string[] = [];
+  if (process.env.REFERENCE) {
+    await page.route('**/assets/3d/**', async route => {
+      const name = new URL(route.request().url()).pathname.split('/assets/3d/')[1]!;
+      const file = `${process.env.REFERENCE}/${name}`;
+      if (existsSync(file)) await route.fulfill({ path: file });
+      else await route.continue();
+    });
+  }
+  const rate = Number(process.env.THROTTLE ?? 1);
+  if (rate > 1) {
+    const session = await page.context().newCDPSession(page);
+    await session.send('Emulation.setCPUThrottlingRate', { rate });
+  }
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (/Shader Error|VALIDATE_STATUS|WebGL.*INVALID|did not load/.test(m.text())) errors.push(m.text()); });
   await page.addInitScript(() => localStorage.setItem('elaris.testViewMode', 'first-person'));
+  const at = performance.now();
   await openApp(page, 'render=3d&graphics=' + modes[0]);
   await waitForDebugHandles(page);
+  writeFileSync(out + '/start.json', JSON.stringify({ rate, debugReadyMs: Math.round(performance.now() - at) }));
   const result: Record<string, unknown> = {};
   for (const mode of modes) for (const name of names) {
     if (!positions[name]) throw new Error('Unknown view ' + name);

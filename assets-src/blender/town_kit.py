@@ -32,6 +32,16 @@ class Piece:
 class Build:
     def __init__(self, seed=1):
         self.pieces, self.stack, self.rng, self.soot = [Piece('body')], [Matrix.Identity(4)], random.Random(seed), None
+        self.shading, self.ambient_floor = {}, .50
+    def paint_point(self, point, tint, normal=None):
+        """Paint an individual vertex and, optionally, transfer a curved surface normal.
+
+        Only for points fixed in the build. A piece that will be moved needs
+        its final transform before using this. Adds no vertex attributes.
+        """
+        m = self.stack[-1]
+        key = tuple(round(v, 4) for v in m @ Vector(point))
+        self.shading[key] = (tint, B((m.to_3x3() @ Vector(normal)).normalized()) if normal is not None else None)
     # --- placing -----------------------------------------------------------
     def piece(self, name): self.pieces.append(Piece(name)); return self.pieces[-1]
     def body(self): self.pieces.append(self.pieces.pop(next(i for i, p in enumerate(self.pieces) if p.name == 'body')))
@@ -194,7 +204,7 @@ def barrel(b, at, r=.24, h=.66, turn=(0, 0, 0), heap=None):
             b.turned((0, h * .9, 0), [(r * .8, 0), (0, .01)], 'end', 10, caps=False)
             for i in range(6): a = i * math.tau / 5; k = 0 if i == 5 else r * .52; b.fruit((math.cos(a) * k, h + (.05 if i == 5 else .0), math.sin(a) * k), .085, b.rng.choice(heap))
 
-def sack(b, at, r=.19, h=.40, turn=(0, 0, 0)): b.turned(at, [(r * .7, 0), (r, h * .22), (r * .92, h * .6), (r * .30, h * .86), (r * .42, h * .96), (r * .2, h)], 'cloth', 8, tint(0xd9bf90), turn, caps=False)
+def sack(b, at, r=.19, h=.40, turn=(0, 0, 0), sides=8): b.turned(at, [(r * .7, 0), (r, h * .22), (r * .92, h * .6), (r * .30, h * .86), (r * .42, h * .96), (r * .2, h)], 'cloth', sides, tint(0xd9bf90), turn, caps=False)
 
 def quad(b, pts, strip, colour, out, spots=((0, 0), (1, 0), (1, 1), (0, 1)), smooth=False): b.face(pts, [b.uv(strip, u, v) for u, v in spots], colour, smooth, out)
 
@@ -373,6 +383,7 @@ def mesh_of(name, build, rays=56, reach=1.5, grime=None):
         [list(range(s, s + len(f[0]))) for s, f in zip(_starts(faces), faces)] + [[_starts(faces)[-1] + len(faces[-1][0]) + k for k in range(4)]])
     golden = math.pi * (3 - 5 ** .5); dome = [(math.cos(golden * i) * math.sqrt((i + .5) / rays), math.sin(golden * i) * math.sqrt((i + .5) / rays), math.sqrt(1 - (i + .5) / rays)) for i in range(rays)]
     verts, index, polys, corner_uv, corner_colour, shade_at, seen = [], {}, [], [], [], {}, set()
+    normals = {}
     for pts, uvs, colour, soft in faces:
         n = Vector((0, 0, 0))
         for a, b in zip(pts, pts[1:] + pts[:1]): n += a.cross(b)
@@ -392,9 +403,13 @@ def mesh_of(name, build, rays=56, reach=1.5, grime=None):
                     hit = tree.ray_cast(origin, side * x + other * y + n * z, reach)
                     if hit[0] is not None: hidden += (1 - hit[3] / reach) ** .6
                 shade_at[(key, key_n)] = max(0, 1 - hidden / rays)
-            s = shade_at[(key, key_n)]; s = .50 + .50 * min(1, s * 1.22) ** 1.1
+            s = shade_at[(key, key_n)]; s = build.ambient_floor + (1 - build.ambient_floor) * min(1, s * 1.22) ** 1.1
             tone = Vector((s ** .92, s, s ** 1.06))  # shade falls warm, as light bounced off lime and oak does
             if grime: tone = Vector(a * b for a, b in zip(tone, grime(p, n)))
+            if key in build.shading:
+                paint, normal = build.shading[key]
+                tone = Vector(a * b for a, b in zip(tone, paint))
+                if normal is not None: normals[index[slot]] = normal
             corner_colour.append(tuple(max(0, min(1, a * b)) for a, b in zip(colour, tone)) + (1,)); corner_uv.append(uv)
         polys.append(poly)
     data = bpy.data.meshes.new(name); data.from_pydata(verts, [], polys); data.polygons.foreach_set('use_smooth', [True] * len(polys))
@@ -403,6 +418,10 @@ def mesh_of(name, build, rays=56, reach=1.5, grime=None):
     if data.validate(): raise RuntimeError(f'{name} has broken faces')  # exporting them crashes Blender
     data.set_sharp_from_angle(angle=math.radians(52)); o = bpy.data.objects.new(name, data); bpy.context.scene.collection.objects.link(o)
     bpy.context.view_layer.objects.active = o; weigh = o.modifiers.new('weigh', 'WEIGHTED_NORMAL'); weigh.keep_sharp = True; weigh.weight = 80
+    if normals:
+        bpy.ops.object.modifier_apply(modifier=weigh.name)
+        data.normals_split_custom_set([normals.get(loop.vertex_index, cn.vector.copy())
+                                       for loop, cn in zip(data.loops, data.corner_normals)])
     print('PART', name, 'triangles', sum(len(p) - 2 for p in polys), 'points', len(verts)); return o
 
 def _starts(faces):
@@ -421,17 +440,73 @@ def export(name, objects):
         export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_materials='EXPORT')
     pack(out); print('WROTE', out, os.path.getsize(out), 'bytes')
 
+def _pack_repeat_uv(j, prim, views):
+    """Move entire UV islands by full repeats of the shared sheet. Keep the
+    exact topology. A very long unbroken beam can force a part to keep floats.
+    The worst error is under .024 texel (1536 / (2 * 32767)).
+    """
+    import numpy as np
+    uv = j['accessors'][prim['attributes']['TEXCOORD_0']]
+    index = j['accessors'][prim['indices']]
+    points = np.frombuffer(views[uv['bufferView']], '<f4').reshape(-1, 2).copy()
+    faces = np.frombuffer(views[index['bufferView']], {5123: '<u2', 5125: '<u4'}[index['componentType']])
+    parent = list(range(len(points)))
+    def root(i):
+        while i != parent[i]:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for a, b, c in faces.reshape(-1, 3).tolist():
+        parent[root(a)] = parent[root(b)] = root(c)
+    islands = {}
+    for i in range(len(points)):
+        islands.setdefault(root(i), []).append(i)
+    for ids in islands.values():
+        u = points[ids, 0]
+        points[ids, 0] -= round(float((u.min() + u.max()) * .5))
+    if np.abs(points).max() > 1:
+        return
+    packed = np.rint(points * 32767).astype('<i2')
+    assert np.abs(packed / 32767. - points).max() * TALLNESS < .024
+    views[uv['bufferView']] = packed.tobytes()
+    uv.update(componentType=5122, normalized=True)
+
+
+def _weld(j, prim, views):
+    """Blender splits points along hard normals. After packing, some corners
+    match again. Share them only when every byte of every attribute matches."""
+    import numpy as np
+    attrs = [j['accessors'][a] for a in prim['attributes'].values()]
+    count = attrs[0]['count']
+    columns = [np.frombuffer(views[a['bufferView']], 'u1').reshape(count, -1) for a in attrs]
+    rows = np.column_stack(columns)
+    _, first, remap = np.unique(rows.view('V' + str(rows.shape[1])).flatten(), return_index=True, return_inverse=True)
+    if len(first) == count:
+        return
+    order = np.argsort(first)
+    index = j['accessors'][prim['indices']]
+    indices = np.frombuffer(views[index['bufferView']], {5123: '<u2', 5125: '<u4'}[index['componentType']])
+    compact = np.argsort(order)[remap[indices]].astype(indices.dtype)
+    assert np.array_equal(first[order][compact], first[remap[indices]])
+    views[index['bufferView']] = compact.tobytes()
+    for attr, data in zip(attrs, columns):
+        views[attr['bufferView']] = data[first[order]].tobytes()
+        attr['count'] = len(first)
+
+
 def pack(path):
-    """Positions to 16 bits (a third of a millimetre) and normals to 8, which three.js reads as they are."""
+    """Positions and repeatable UVs to 16 bits and normals to 8. Three.js reads them as they are."""
     import numpy as np
     with open(path, 'rb') as f: raw = f.read()
     n = struct.unpack('<I', raw[12:16])[0]; j = json.loads(raw[20:20 + n]); data = raw[28 + n:]; views = [data[v.get('byteOffset', 0):v.get('byteOffset', 0) + v['byteLength']] for v in j['bufferViews']]
     for node in j['nodes']:
         for prim in j['meshes'][node['mesh']]['primitives']:
+            _pack_repeat_uv(j, prim, views)
             at, way = (j['accessors'][prim['attributes'][key]] for key in ('POSITION', 'NORMAL')); p, q = (np.frombuffer(views[a['bufferView']], '<f4').reshape(-1, 3) for a in (at, way))
             size = float(np.abs(p).max()); whole = np.zeros((len(p), 4), '<i2'); whole[:, :3] = np.round(p / size * 32767); small = np.zeros((len(q), 4), 'i1'); small[:, :3] = np.round(q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-6) * 127)
             node['scale'] = [size] * 3; views[at['bufferView']], views[way['bufferView']] = whole.tobytes(), small.tobytes(); j['bufferViews'][at['bufferView']]['byteStride'], j['bufferViews'][way['bufferView']]['byteStride'] = 8, 4
             at.update(componentType=5122, normalized=True, min=whole[:, :3].min(0).tolist(), max=whole[:, :3].max(0).tolist()); way.update(componentType=5120, normalized=True)
+            _weld(j, prim, views)
     out = b''
     for view, piece in zip(j['bufferViews'], views): view['byteOffset'], view['byteLength'] = len(out), len(piece); out += piece + b'\0' * (-len(piece) % 4)
     j['buffers'] = [{'byteLength': len(out)}]; j['extensionsUsed'] = j['extensionsRequired'] = ['KHR_mesh_quantization']; text = json.dumps(j, separators=(',', ':')).encode(); text += b' ' * (-len(text) % 4)

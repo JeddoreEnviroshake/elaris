@@ -1,0 +1,19 @@
+# Elaris graphics checks
+
+These are local results for the [Blender plan](blender-realism-plan.md). Nothing in this log indicates a live deployment.
+
+## How to read the numbers
+
+Chromium runs on the RTX 5080 Laptop GPU. Desktop Quality renders at 1280 × 720, Performance at 960 × 540. The phone check uses a Pixel 7 viewport and a fourfold CPU slowdown on the same GPU. It cannot measure sustained heat or memory pressure on a phone. Frame intervals refer to presented game frames in the browser test. The 95th percentile describes the slowest one in twenty. The over-50 ms count includes 50.1 ms intervals, even when the extra tenth is rounding. The existing targets are 16.7 ms and 33.3 ms respectively.
+
+For a revision of a model, keep its previous GLB under `tmp/realism/base/<library>`. Use `blender-compare` with `MODEL`, `LIBRARY` and optionally `PART` for isolated costs, then `blender-realism` with separate `PASS` names and the same `VIEWS` for in-game frames. Set `REFERENCE=tmp/realism/base` to serve the earlier files. Alternate original, revision, revision, original. Compare the full scene separately from the isolated mesh. Moving creatures and shadow updates can change which objects get drawn. Keep the screenshots and raw JSON under `tmp/realism/` locally. Repeated loader times are warm, excluding network and compilation. GPU queries on short draws are noisy and can be unavailable.
+
+## Elaris street
+
+The baseline displayed the old stalls and houses on the first visit even when the model downloaded. The original reference here is the actual Blender street after fixing that load order in `bf9f374`. A new world, an area return and a missing file are covered in browser tests.
+
+- Street file 538,856 → 475,240 bytes. Near meshes 6,789 → 6,781 triangles. The intact stalls use 5,203 vertices versus 5,063 before, with four fewer bytes per UV pair. Each row remains a single mesh with one material. The masks occupy the existing terrain texture. Six independent plots respect old construction, restoration stages and district ownership.
+- Isolated stalls, 96 pairs of 24 renders. One draw in both versions. Median GPU time 0.0018 ms in both, median batch wall time divided by draws 0.0167 ms in both. Warm median decode 0.7 → 0.6 ms. These small differences are within measurement noise.
+- In game, seed 924273, street, produce, close and cart. Two desktop runs per revision, 84 intervals per view per mode. The p95 range was 16.7–16.8 ms in Quality and 33.4 ms in Performance for both. Worst revised frames were 33.3 and 33.5 ms. Neither revision had intervals over 50 ms. Local comparisons are under `street-a1`, `street-b1`, `street-b2`, `street-a2` and `street`.
+- Inspected Blender renders, both graphics modes, intact, fallen and repaired streets, third person, distance, dark and missing-file cases. The original night fixture cleared a required save field. It now advances an ordinary threat instead. The saved game format and gameplay are unchanged.
+- The throttled phone-sized runs varied. The two revisions each produced 33.3 ms medians in Performance in fresh runs. Some revised p95 readings rose to 50 ms. A second test swapped only the active geometry in the same world every 16 draws, keeping 150 measured intervals per version per view. Median render CPU time in ms was 14.8 → 14.3 in the street, 16.6 → 16.6 at the stall, 13.9 → 13.2 at the cart. The p95 intervals were the same in both versions at 50.1, 66.7 and 50.1 ms respectively. This clears the model comparison, but the slow device target remains open. See `street/phone-viewport/performance-swap.json`.

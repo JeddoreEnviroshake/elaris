@@ -1,5 +1,8 @@
 # Elaris Graphics Improvement Plan
 
+For the Blender town and the next regional builds, see the
+[performance-first realism plan](docs/blender-realism-plan.md).
+
 Updated November 26, 2026. This replaces the original Phaser pixel-art roadmap.
 The primary game is now a Three.js 3D world with first-person and over-the-shoulder
 third-person play. Phaser still hosts the scene and input; overhead survives as an

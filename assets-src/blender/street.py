@@ -262,31 +262,59 @@ def arbour(b, dead=False):
     lantern(b, (.25, 2.02, 0), .24)
 
 # --- Stalls ------------------------------------------------------------------------
+def hem(x, span):
+    """Canvas pulled taut at the two end spars, with slack between them."""
+    t = 1 - (x / span) ** 2
+    return -.081 * t + .018 * math.sin(x * 7) * t
+
+
 def scallops(b, x0, x1, n, y, z, paints, drop=.24):
+    def edge(x):
+        return y + hem(x, abs(x0))
     for i in range(n):
-        a, c = x0 + (x1 - x0) * i / n, x0 + (x1 - x0) * (i + 1) / n; pts = [(a, y, z), (a, y - drop * .6, z), ((a + c) / 2, y - drop, z), (c, y - drop * .6, z), (c, y, z)]
-        for way in (1, -1): b.face([(p[0], p[1], p[2] + .005 * way) for p in pts], [b.uv('cloth', p[0], .5 + p[1] - y) for p in pts], dull(paints[(i + 1) % len(paints)], 1 if way > 0 else .7), out=(0, 0, way))
+        a, c = x0 + (x1 - x0) * i / n, x0 + (x1 - x0) * (i + 1) / n
+        m = (a + c) * .5
+        length = drop * (.98 + .09 * math.cos(i * 1.45))
+        pts = [(a, edge(a), z), (a, edge(a) - drop * .57, z + .025),
+               (m + .019, edge(m) - length, z + .062 + .022 * math.sin(i * 4)),
+               (c, edge(c) - drop * .57, z + .025), (c, edge(c), z)]
+        for way in (1, -1):
+            b.face([(x, v, w + .005 * way) for x, v, w in pts],
+                   [b.uv('cloth', x, .87 - (y - v) * 2.1) for x, v, _ in pts],
+                   dull(paints[(i + 1) % len(paints)], 1 if way > 0 else .7), out=(0, 0, way))
 
 def grocer(b):
     """Everything ripe this week, heaped on a sloping counter under a striped awning."""
     for sx in (-1, 1):
-        for sz, top in ((-.82, 2.72), (.86, 2.42)): b.beam((sx * 1.36, FOOT, sz), (sx * 1.36, top, sz), .11, .11, 'oak2', PALE, chamfer=.02, up=(0, 0, 1), ends=False)
+        for sz, top in ((-.82, 2.72), (.86, 2.42)):
+            b.beam((sx * 1.36, FOOT, sz), (sx * 1.36, top, sz), .11, .11, 'oak2', PALE,
+                   chamfer=.02 if sz > 0 else 0, up=(0, 0, 1), ends=False)
         bar(b, (sx * 1.36, 2.66, -.95), (sx * 1.36, 2.38, 1.0), .08); quad(b, [(sx * 1.40, FOOT, .90), (sx * 1.40, FOOT, -.10), (sx * 1.40, 1.13, -.10), (sx * 1.40, .74, .90)], 'plank', HONEY, (sx, 0, 0), ((0, 0), (1, 0), (1, 1), (0, .75)))
     b.panel((-1.40, FOOT, .90), (2.8, 0, 0), (0, .88, 0), 'plank', HONEY, (0, 0, 1), cell=1.0); b.panel((1.40, FOOT, -.10), (-2.8, 0, 0), (0, 1.26, 0), 'plank', DARK, (0, 0, -1), cell=1.5)
     with b.frame((0, .935, .40), (.372, 0, 0)):
-        b.panel((-1.42, .0, .56), (2.84, 0, 0), (0, 0, -1.12), 'plank', DARK, (0, 1, 0), cell=1.0)
+        from harvest import display, bulb
+        b.panel((-1.42, .0, .56), (2.84, 0, 0), (0, 0, -1.12), 'plank', dull(DARK, .54), (0, 1, 0), cell=.68)
         for z in (-.54, 0, .56): b.box((0, .055, z), (2.88, .13, .035), 'plank', PALE, skip=('-y',))
         for i in range(5): b.box((-1.42 + i * .71, .05, .01), (.035, .11, 1.08), 'plank', PALE, skip=('-y', '-z', '+z'))
-        goods = [(PLUM, .080, 3, 2, 1), (CABBAGE, .165, 2, 1, .85), (APPLE, .098, 3, 2, 1), ([tint(0xe8812e), tint(0xd96f24)], .185, 2, 1, .74), (ORANGE, .092, 3, 2, 1), ([tint(0xf0cf5a)], .098, 3, 2, .8), (PEAR, .095, 3, 2, 1.25), ([tint(0xc8402f), tint(0xe0603a)], .105, 3, 2, .84)]
-        for k, (colours, r, nx, nz, squash) in enumerate(goods):
-            cx, cz = -1.065 + (k % 4) * .71, .28 if k < 4 else -.27
-            for i in range(nx):
-                for j in range(nz): orb(b, (cx + (i - (nx - 1) / 2) * .62 / nx + b.j(.012), .055 + r * .45 + b.j(.01), cz + (j - (nz - 1) / 2) * .46 / nz + b.j(.012)), r * (1.24 if nx == 3 else 1.12) * (1 + b.j(.08)), vary(b, b.rng.choice(colours), .12), squash)
-    n = 7; xs = [1.56 - 3.12 * i / n for i in range(n + 1)]; b.cloth([[(x, y, z) for x in xs] for y, z in ((2.80, -1.06), (2.80, -.30), (2.66, .50), (2.38, 1.20))], [RED, CREAM]); scallops(b, 1.56, -1.56, n, 2.385, 1.20, [RED, CREAM][::-1][::1]); scallops(b, 1.56, -1.56, n, 2.80, -1.06, [CREAM, RED], .16)
-    for x, z in ((-1.10, .92), (-.92, .92), (1.12, .92)):  # onions and garlic on strings
-        bar(b, (x, 1.70, z), (x, 2.36, z), .02, HONEY, strip='cloth'); [orb(b, (x + b.j(.03), 1.74 + i * .13, z + b.j(.02)), .068, vary(b, tint(0xf0e2cc) if x == -.92 else tint(0xc98a4c)), .9) for i in range(3)]
+        display(b)
+    n = 7
+    xs = [1.56 - 3.12 * i / n for i in range(n + 1)]
+    b.cloth([[(x, y + hem(x, 1.56), z) for x in xs]
+             for y, z in ((2.80, -1.06), (2.80, -.30), (2.66, .50), (2.38, 1.20))], [RED, CREAM])
+    scallops(b, 1.56, -1.56, n, 2.385, 1.20, [CREAM, RED])
+    scallops(b, 1.56, -1.56, n, 2.80, -1.06, [CREAM, RED], .16)
+    for x, count, garlic in ((-1.10, 3, False), (-.91, 3, True), (1.12, 2, False)):
+        first = 1.67 + (3 - count) * .12 - (.08 if garlic else 0)
+        bar(b, (x, first, .92), (x, 2.40, .92), .018, HONEY, strip='cloth')
+        for i in range(count):
+            bulb(b, (x + .026 * (-1) ** i, first + i * .126, .92 + b.j(.02)),
+                 .068 if garlic else .079, vary(b, tint(0xf0e2cc if garlic else 0xd98d42)),
+                 'garlic' if garlic else 'onion', tilt=.24)
     bar(b, (.62, 2.0, .92), (.62, 2.40, .92), .02, strip='iron', colour=WHITE); b.turned((.62, 1.80, .92), [(.03, 0), (.15, .06), (.16, .08)], 'brass', 8, caps=False); [bar(b, (.62 + dx, 1.87, .92 + dz), (.62, 2.06, .92), .012, strip='brass', colour=WHITE) for dx, dz in ((-.14, 0), (.14, 0), (0, .14))]
-    sack(b, (-.95, SOIL, -.48), .22, .52); sack(b, (-.50, SOIL, -.56), .20, .44); b.box((.75, .22, -.50), (.62, .60, .46), 'plank', PALE, skip=('-y',)); orb(b, (.75, .62, -.50), .20, tint(0xe8812e), .74)
+    sack(b, (-.95, SOIL, -.48), .22, .52, sides=6)
+    sack(b, (-.50, SOIL, -.56), .20, .44, sides=6)
+    b.box((.75, .22, -.50), (.62, .60, .46), 'plank', PALE, skip=('-y',))
+    bulb(b, (.75, .61, -.50), .19, tint(0xe8812e), 'squash')
 
 def wheel(b, at, r=.52, turn=(math.pi / 2, 0, 0), colour=PALE):
     with b.frame(at, turn):
@@ -294,6 +322,34 @@ def wheel(b, at, r=.52, turn=(math.pi / 2, 0, 0), colour=PALE):
         for i in range(8): a = math.tau * i / 8; b.beam((math.cos(a) * .07, 0, math.sin(a) * .07), (math.cos(a) * (r - .06), 0, math.sin(a) * (r - .06)), .055, .045, 'oak', HONEY if colour is PALE else colour, chamfer=0, ends=False)
 
 HOOP = [(-.70, .92), (-.76, 1.62), (-.52, 2.28), (.0, 2.62), (.50, 2.44), (.74, 2.10)]
+def pottery(b, x, glaze, height, width, belly):
+    """Slip-trailed decoration on a turned clay body. Share each ring's normals,
+    and paint a dark mouth so the shelf never shows through the jug."""
+    with b.frame((x, 1.066, .85 + b.j(.045)), (0, b.j(.52), 0)):
+        n = 7
+        def ring(rad, level, ny, colour):
+            points = []
+            for i in range(n):
+                c, s = math.cos(i * math.tau / n), math.sin(i * math.tau / n)
+                p = (rad * width * c, level * height, rad * width * s)
+                b.paint_point(p, colour, (c, ny, s))
+                points.append(p)
+            return points
+        foot = ring(.064, 0, -.58, (.54, .47, .40))
+        bottom = ring(.135, belly, -.18, WHITE)
+        top = ring(.131, belly + .085, .24, WHITE)
+        neck = ring(.057, .83, .6, (.76, .69, .64))
+        lip = ring(.079, 1., .36, (1.18, 1.08, .91))
+        for a, d, paint in ((foot, bottom, glaze), (bottom, top, CREAM),
+                            (top, neck, glaze), (neck, lip, glaze)):
+            for i in range(n):
+                j = (i + 1) % n
+                pts = [a[i], a[j], d[j], d[i]]
+                b.face(pts, [b.uv('skin', .4 + point[0], .07 + .86 * point[1] / height) for point in pts],
+                       paint, True, ('from', (0, height * .33, 0)) if a != neck else (a[i][0], -.04, a[i][2]))
+        b.face(lip, [b.uv('skin', x, .5 + z) for x, y, z in lip], dull(glaze, .14), out=(0, 1, 0))
+
+
 def trader(b):
     """A wagon that opens into a shop: pots along the counter, cloth on the rail, a lamp for late buyers."""
     b.box((0, .72, -.05), (2.72, .16, 1.30), 'plank', HONEY); upright(b, -1.36, 1.36, .80, 1.12, -.70, TEAL, out=-1); upright(b, -1.36, 1.36, .80, 1.12, -.66, dull(TEAL, .7), out=1)
@@ -303,16 +359,31 @@ def trader(b):
     for z in (-.42, .34): b.beam((1.30, .66, z), (1.50, .10, z), .07, .08, 'oak', PALE, chamfer=0)
     b.box((0, 1.04, .82), (2.80, .06, .46), 'plank', PALE); upright(b, -1.36, 1.36, .78, 1.02, .62, TEAL)
     for x in (-1.2, 0, 1.2): b.beam((x, .74, .60), (x, 1.0, .96), .05, .06, 'oak', PALE, chamfer=0, ends=False)
-    n = 7; xs = [1.42 - 2.84 * i / n for i in range(n + 1)]; b.cloth([[(x, y, z) for x in xs] for z, y in HOOP], [TEAL, CREAM]); b.cloth([[(x, 2.10, .74) for x in xs], [(x * 1.03, 2.16, 1.34) for x in xs]], [TEAL, CREAM]); scallops(b, 1.463, -1.463, n, 2.16, 1.34, [CREAM, TEAL], .22)
+    n = 7
+    xs = [1.42 - 2.84 * i / n for i in range(n + 1)]
+    b.cloth([[(x, y + hem(x, 1.42) * .65, z) for x in xs] for z, y in HOOP], [TEAL, CREAM])
+    b.cloth([[(x, 2.10 + hem(x, 1.42) * .65, .74) for x in xs],
+             [(x * 1.03, 2.16 + hem(x, 1.42), 1.34) for x in xs]], [TEAL, CREAM])
+    scallops(b, 1.463, -1.463, n, 2.16, 1.34, [CREAM, TEAL], .22)
     for x in (-1.40, 1.40):
         for (z0, y0), (z1, y1) in zip([(-.68, .74)] + HOOP, HOOP): b.beam((x, y0, z0), (x, y1, z1), .055, .055, 'oak', HONEY, chamfer=0, ends=False)
         bar(b, (x, 1.06, .98), (x * 1.02, 2.14, 1.30), .045, HONEY); bar(b, (x, .80, .62), (x, 2.12, .73), .07)
     pots = [(-1.12, CLAY, .30, .8), (-.72, tint(0x4f8fa0), .22, 1.), (-.34, tint(0xe6c27a), .34, .72), (.10, CLAY, .20, 1.1), (.46, tint(0x7da06a), .28, .85)]
-    for x, colour, h, k in pots: b.turned((x, 1.07, .84), [(.07 * k, 0), (.135 * k, h * .42), (.06 * k, h * .82), (.085 * k, h)], 'skin', 7, vary(b, colour), caps=False); b.turned((x, 1.07, .84), [(.137 * k, h * .38), (.137 * k, h * .48)], 'skin', 7, CREAM, caps=False)
+    for i, (x, colour, h, k) in enumerate(pots):
+        pottery(b, x, vary(b, colour), h, k, (.21, .39, .28, .55, .26)[i])
     rolls = [tint(0xc64f46), tint(0xe6b04a), tint(0x4b7fae), tint(0x7c5596), tint(0x5a9a68), tint(0xe08a58)]
-    for i in range(6): b.turned((-1.15 + (i % 5 if i < 5 else 1.5) * .40, .92 if i < 5 else 1.12, -.36), [(.10, -.0), (.10, .52)], 'cloth', 7, vary(b, rolls[i]), (math.pi / 2 - .05, 0, 0))
-    for i, (x, w, a) in enumerate(((.78, .36, 0), (1.16, .34, 3))):  # lengths of cloth over the counter's edge
-        for k in range(3): c = rolls[(a + k * 2) % 6]; quad(b, [(x - w / 2 + w * k / 3, .62 + .06 * i, 1.065), (x - w / 2 + w * (k + 1) / 3, .62 + .06 * i, 1.065), (x - w / 2 + w * (k + 1) / 3, 1.085, 1.06), (x - w / 2 + w * k / 3, 1.085, 1.06)], 'cloth', c, (0, 0, 1)); quad(b, [(x - w / 2 + w * k / 3, 1.085, 1.06), (x - w / 2 + w * (k + 1) / 3, 1.085, 1.06), (x - w / 2 + w * (k + 1) / 3, 1.085, .66), (x - w / 2 + w * k / 3, 1.085, .66)], 'cloth', c, (0, 1, 0))
+    for i in range(6):
+        b.turned((-1.15 + (i % 5 if i < 5 else 1.5) * .40, .92 if i < 5 else 1.12, -.36),
+                 [(.10, -.0), (.10, .52)], 'cloth', 5, vary(b, rolls[i]), (math.pi / 2 - .05, 0, 0))
+    # Hang the weft over the lip of the cart, preserving all three stripes.
+    for i, (x, w, a) in enumerate(((.78, .36, 0), (1.16, .34, 3))):
+        edge = [(x - w/2 + w*k/3, .62 + .065*i + .032*math.sin(k*3+i), 1.09 + .026*math.sin(k*2+i)) for k in range(4)]
+        for k in range(3):
+            c = rolls[(a + k * 2) % 6]
+            l, r = edge[k], edge[k+1]
+            quad(b, [l, r, (r[0], 1.085, 1.06), (l[0], 1.085, 1.06)], 'cloth', c, (0, 0, 1))
+            quad(b, [(l[0], 1.085, 1.06), (r[0], 1.085, 1.06),
+                     (r[0], 1.085, .66), (l[0], 1.085, .66)], 'cloth', c, (0, 1, 0))
     for s, a in ((-1, 1), (1, 3)):  # a rug hung at each end
         for k in range(4): z0, z1 = -.42 + k * .21, -.21 + k * .21; c = rolls[(a + k % 2 * 2) % 6]; [quad(b, [(s * (1.46 + .004 * way), 1.10, z0), (s * (1.46 + .004 * way), 1.10, z1), (s * (1.45 + .004 * way), 2.06, z1), (s * (1.45 + .004 * way), 2.06, z0)], 'cloth', dull(c, 1 if way > 0 else .7), (s * way, 0, 0)) for way in (1, -1)]
         bar(b, (s * 1.45, 2.08, -.52), (s * 1.45, 2.08, .50), .04, HONEY, ends=True)
@@ -442,6 +513,7 @@ def whole_homes():
     return b
 def whole_stalls():
     b = Build(62)
+    b.ambient_floor = .33
     for place, make in ((GROCER, grocer), (TRADER, trader), (ARBOUR, arbour)):
         with lot(b, STALLS, place): make(b)
     return b
@@ -450,4 +522,9 @@ only = os.environ.get('ONLY')
 char = lambda p, n: burnt(p, n, .8, 4.2)
 make = {'homes': (whole_homes, 56, 1.3, weather), 'homes-far': (far_homes, 40, 1.6, weather), 'homes-ruin': (ruin_homes, 56, 1.2, char), 'homes-ruin-far': (lambda: ruin_homes(True), 40, 1.4, char),
         'stalls': (whole_stalls, 56, 1.1, weather), 'stalls-far': (far_stalls, 40, 1.4, weather), 'stalls-ruin': (ruin_stalls, 56, 1.1, char), 'stalls-ruin-far': (lambda: ruin_stalls(True), 40, 1.3, char)}
-export('street', [mesh_of(name, row[0](), *row[1:]) for name, row in make.items() if not only or name in only.split(',')])
+if not only:
+    from street_shade import bake_street_shade
+    bake_street_shade([('homes', HOMES, (BAKER, FISHER, TAVERN), whole_homes(), ruin_homes()),
+                       ('stalls', STALLS, (GROCER, TRADER, ARBOUR), whole_stalls(), ruin_stalls())])
+if '--shade-only' not in sys.argv:
+    export('street', [mesh_of(name, row[0](), *row[1:]) for name, row in make.items() if not only or name in only.split(',')])

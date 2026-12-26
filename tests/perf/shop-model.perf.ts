@@ -9,6 +9,7 @@ import { openApp, waitForDebugHandles } from '../e2e/app';
  * MODE=cost (default) counts and times it. KINDS=old,new and STATES pick a subset.
  */
 const SHOP = process.env.SHOP ?? 'market';
+const OUT = process.env.PASS ? `tmp/realism/${process.env.PASS}` : `tmp/${SHOP}`;
 const MODE = process.env.MODE ?? 'cost';
 const KINDS = (process.env.KINDS ?? 'old,new').split(',');
 const STATES = (process.env.STATES ?? 'whole,ruined,rebuilt').split(',');
@@ -56,7 +57,7 @@ test(`the ${SHOP} in the town`, async ({ page }, info) => {
   await openApp(page, 'render=3d');
   await waitForDebugHandles(page);
   await page.evaluate(async () => { const { graphicsSettings } = await import('/src/three/graphicsSettings.ts' as string); graphicsSettings.set('quality'); });
-  mkdirSync(`tmp/${SHOP}`, { recursive: true });
+  mkdirSync(OUT, { recursive: true });
   const cdp = await page.context().newCDPSession(page);
   const quantile = (values: number[], q: number) => +[...values].sort((a, b) => a - b)[Math.floor(values.length * q)]!.toFixed(1);
   for (const state of STATES) for (const kind of KINDS) {
@@ -81,7 +82,7 @@ test(`the ${SHOP} in the town`, async ({ page }, info) => {
         for (const [i, source] of images.entries()) { const image = new Image(); image.src = source; await image.decode(); canvas.getContext('2d')!.drawImage(image, i % 2 * 800, Math.floor(i / 2) * 500); }
         return canvas.toDataURL('image/png');
       }, shots);
-      writeFileSync(`tmp/${SHOP}/${state}-${kind}.png`, Buffer.from(sheet.split(',')[1]!, 'base64'));
+      writeFileSync(`${OUT}/${state}-${kind}.png`, Buffer.from(sheet.split(',')[1]!, 'base64'));
       continue;
     }
     await stand(page, VIEWS[SHOP]![1]!);

@@ -10,6 +10,7 @@ import { openApp, waitForDebugHandles } from '../e2e/app';
  * the game itself when Mara comes home. SHOP picks the shop and CASES a subset.
  */
 const SHOP = process.env.SHOP ?? 'market';
+const OUT = process.env.PASS ? `tmp/realism/${process.env.PASS}` : `tmp/${SHOP}`;
 type Stand = readonly [x: number, z: number, yaw: number, pitch: number];
 /** Player tile, yaw (0 north, 90 west, 180 south) and pitch: the street, straight on, indoors, and its best detail. */
 const SPOTS: Record<string, { street: Stand; front: Stand; indoors: Stand; detail: Stand }> = {
@@ -27,17 +28,26 @@ const CASES = (process.env.CASES ?? `${SHOP === 'street' ? '' : 'rising,'}far,th
 for (const name of CASES) test(`${SHOP} ${name}`, async ({ page }) => {
   const errors: string[] = [];
   page.on('console', (message) => { if (/Shader Error|VALIDATE_STATUS|WebGL.*INVALID/.test(message.text())) errors.push(message.text()); });
+  page.on('pageerror', error => errors.push(error.message));
   if (name === 'missing') await page.route(`**/${SHOP}.glb`, (route) => route.abort());
   await page.addInitScript(() => localStorage.setItem('elaris.testViewMode', 'first-person'));
   await openApp(page, 'render=3d');
   await waitForDebugHandles(page);
+  if (SHOP === 'street') {
+    const loaded = await page.evaluate(() => {
+      const root = (globalThis as any).__renderer3d.worldRoot;
+      return ['elaris.districts', 'elaris.street.homes', 'elaris.street.stalls']
+        .map(n => root.getObjectsByProperty('name', n).length);
+    });
+    expect(loaded).toEqual(name === 'missing' ? [1, 0, 0] : [1, 1, 1]);
+  }
   const { street, front, indoors, detail } = SPOTS[SHOP]!;
   const shots: { at: Stand; level: number; laid?: number; home?: boolean }[] = name === 'rising' ? [1, 2, 3].map((laid) => ({ at: street, level: 8, laid }))
     : name === 'third' ? [{ at: front, level: 1 }, { at: indoors, level: 1 }]
       : name === 'night' ? [{ at: street, level: 1 }, { at: detail, level: 1 }, { at: front, level: 1 }]
         : name === 'relight' ? [false, true].map((home) => ({ at: street, level: 8, laid: 4, home }))
           : [{ at: street, level: 1 }, { at: street, level: 8 }];
-  mkdirSync(`tmp/${SHOP}`, { recursive: true });
+  mkdirSync(OUT, { recursive: true });
   for (const [i, shot] of shots.entries()) {
     const picture = await page.evaluate(async ({ shot, name, shop }) => {
       const g = globalThis as any, renderer = g.__renderer3d, world = g.__game.scene.getScene('world'), state = world.state;
@@ -50,7 +60,7 @@ for (const name of CASES) test(`${SHOP} ${name}`, async ({ page }) => {
       if (shot.laid) state.civic.lays[shop] = Math.round(civicBuildingTotalLays(civicBuilding(shop)) * shot.laid / 4);
       if (name === 'night') {
         const { startDangerPhaseNow, survivalSchedule } = await import('/src/simulation/survivalCycle.ts' as string);
-        state.onboarding.firstThreat = null; // a new player's first lesson holds the clock
+        if (state.onboarding.firstThreat) state.onboarding.firstThreat.mode = 'ordinary';
         for (let i = 0; i < 6; i++) { // on to a raid's night: the Whiteout is bright
           startDangerPhaseNow(state); const now = survivalSchedule(state);
           if (now.phase === 'danger' && now.threat !== 'raid') state.tick += now.dangerDurationTicks; else if (now.phase === 'danger') break;
@@ -81,7 +91,7 @@ for (const name of CASES) test(`${SHOP} ${name}`, async ({ page }) => {
       });
       return { coals, lamps };
     })).toEqual(shot.home ? { coals: 1, lamps: 1 } : { coals: 0, lamps: 0 });
-    writeFileSync(`tmp/${SHOP}/edge-${name}-${i}.png`, Buffer.from(picture.split(',')[1]!, 'base64'));
+    writeFileSync(`${OUT}/edge-${name}-${i}.png`, Buffer.from(picture.split(',')[1]!, 'base64'));
   }
   expect(errors).toEqual([]);
 });

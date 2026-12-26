@@ -5,12 +5,57 @@ import { townBuildingsInArea } from '../../src/content/townBuildings';
 import { TILE_SIZE } from '../../src/config/platform';
 import { createInitialState } from '../../src/simulation/state';
 import { syncElarisShade } from '../../src/three/elarisShade';
+import { STREET_SETS } from '../../src/three/shopModels';
+import { STREET_SHADE } from '../../src/three/streetShade';
 import { woodlandSurfaceTexture } from '../../src/three/woodlandSurface';
 import { ContactShadows } from '../../src/three/sceneFinish';
 import { createGroveTree } from '../../src/three/groveTree';
 import { releaseArt } from '../../src/three/quaterniusArt';
 
 describe('Elaris woodland finish', () => {
+  it('follows the six Blender lots, their own district and legacy player plots', () => {
+    for (const set of ['homes', 'stalls'] as const) {
+      expect(STREET_SHADE[set].map(({ x, z }) => ({ x, z }))).toEqual(STREET_SETS[set].lots);
+      for (const { whole, ruin } of STREET_SHADE[set]) {
+        expect(whole).toMatch(/^[0-9a-f]{144}$/);
+        expect(ruin).toMatch(/^[0-9a-f]{144}$/);
+      }
+    }
+    const state = createInitialState(42);
+    state.resourceNodes = [];
+    const texture = woodlandSurfaceTexture('0,0'), data = texture.image.data as Uint8Array;
+    const sample = (x: number, z: number) => data[(2*z*320+2*x)*4+1]!;
+    const base = sample(90.5, 89);
+    const paint = () => syncElarisShade(texture, state, '');
+    paint();
+    const stall = sample(90.5, 89), cart = sample(95.5, 89), home = sample(82, 103);
+    expect(stall).toBeGreaterThan(base);
+    state.restoration.fallenAtTick = 1;
+    paint();
+    const broken = sample(90.5, 89), fallenHome = sample(82, 103);
+    expect(broken).not.toBe(stall);
+    expect(fallenHome).not.toBe(home);
+    const total = civicBuildingTotalLays(CIVIC_BUILDINGS.find(b => b.id === 'market')!);
+    state.civic.lays.market = total - 1;
+    paint();
+    expect(sample(90.5, 89)).toBe(broken);
+    state.civic.lays.market = total;
+    paint();
+    expect(sample(90.5, 89)).toBe(stall);
+    expect(sample(82, 103)).toBe(fallenHome);
+    state.buildings.push({ id:'old', definitionId:'wood-floor', tileX:90, tileY:89 });
+    paint();
+    expect(sample(90.5, 89)).toBe(base);
+    expect(sample(95.5, 89)).toBe(cart);
+    const version = texture.version;
+    paint();
+    expect(texture.version).toBe(version);
+    state.buildings.pop();
+    paint();
+    expect(sample(90.5, 89)).toBe(stall);
+    texture.dispose();
+  });
+
   it('clears overlapping shade on harvest and restores it on regrowth without changing roads', () => {
     const state = createInitialState(42), shadows = new ContactShadows();
     const texture = woodlandSurfaceTexture('0,0'), data = texture.image.data as Uint8Array;

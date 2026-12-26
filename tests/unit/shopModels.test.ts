@@ -36,11 +36,16 @@ describe('the Blender street set', () => {
   const levels = (id: StreetSetId, ruined: boolean, gone?: number[]) => streetModel(id, ruined, gone, scene, surface)!.levels.map((level) => level.object as THREE.Mesh);
 
   it('costs no more than the plain homes and stalls did, and little from afar', () => {
-    // The plain six drew 6,816 triangles standing.
-    expect(ids.reduce((sum, id) => sum + triangles(levels(id, false)[0]!), 0)).toBeLessThan(6_816);
+    // The plain six drew 6,816 triangles and the first Blender set drew 6,789.
+    expect(ids.reduce((sum, id) => sum + triangles(levels(id, false)[0]!), 0)).toBeLessThanOrEqual(6_789);
     expect(ids.reduce((sum, id) => sum + triangles(levels(id, true)[0]!), 0)).toBeLessThan(2_200);
     for (const id of ids) for (const ruined of [false, true]) expect(triangles(levels(id, ruined)[1]!)).toBeLessThan(700);
-    expect(statSync(`public${STREET_URL}`).size).toBeLessThan(600_000);
+    expect(statSync(`public${STREET_URL}`).size).toBeLessThan(480_000);
+    for (const id of ids) for (const ruined of [false, true]) for (const mesh of levels(id, ruined)) {
+      const uv = mesh.geometry.attributes.uv!;
+      expect(uv.normalized).toBe(true);
+      expect(uv.array.BYTES_PER_ELEMENT).toBe(2);
+    }
   });
 
   it('stands on lots the game keeps solid, and only eaves and awnings reach past them', () => {

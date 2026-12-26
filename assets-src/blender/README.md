@@ -64,6 +64,19 @@ roof with curled corners, round windows, a bent hat (`bend()`) and stones that g
 `armoury.py` has battlements, buttresses, `shield()`, `halberd()` and a `helm()` used at three sizes;
 `arena.py` is an open ring with its own floor, tents (`canopy()`), banners and a `skull()`;
 `street.py` puts six small lots in two models (`homes`, `stalls`), and bends a thatched roof with `bend_last()`.
+
+The street export also regenerates `src/three/streetShade.ts`. Run the full script
+without `ONLY` before saving a change. Use `--shade-only` after the work folder
+to preview the six half-tile ground bakes without exporting a GLB. The masks are
+independent so a player-owned plot can remove exactly its own shade.
+
+`harvest.py` paints the grocer's goods. The cut bases belong in a tray and
+the onions and garlic are closed for viewing from below. `Build.paint_point`
+supports a hand-shaped normal on a fixed vertex. The exporter keeps the town
+sheet's horizontal repeat by moving connected UV islands by whole tiles.
+It leaves UVs as floats if any island in a mesh needs more range. A last weld
+shares only byte-identical attributes. Use the [model comparison checks](../../docs/blender-realism-results.md)
+before accepting a change.
 Review one lot of it with `SPOT=x,z` (its place from the model's middle) and the `lot` or `stall` views.
 Fire baskets (`basket()`) and flat four-cornered faces (`quad()`) are in the kit.
 Stone walls, their window fittings and corner stones are shared: `stone_wall()`,
