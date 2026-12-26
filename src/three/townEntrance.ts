@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { riverLook } from './riverLandscape';
 import { areaFrame } from './areaFrame';
 import { GLOBE_CORNER_RADIUS_TILES, worldHalfSpanTiles } from '../content/snowGlobe';
@@ -209,25 +208,57 @@ export function entranceRoadMaterial(mask?: Uint8Array, surface?: THREE.Texture,
 /** Where assets-src/blender/weaponsmith.py leaves room for the fire: `out` is from the front wall, toward the street. */
 const FORGE_HEARTH = { x: -2.03, y: .60, out: .27, stackTop: 7.7 } as const;
 
-/** Live coals for the street hearth. Unlit colours, so they burn the same by day and by night. */
+/** A low bed of embers under irregular clinker. The splits stay hotter than
+ * the exposed crowns. The existing bellows control the whole mesh at once. */
 export function streetCoals(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> {
-  const heat = [new THREE.Color(.035, .014, .010), new THREE.Color(.60, .10, 0), new THREE.Color(1.3, .58, .01)] as const;
-  const lumps: THREE.BufferGeometry[] = [], colour = new THREE.Color();
-  for (let i = 0; i < 34; i++) {
-    const turn = i * 2.4, reach = Math.sqrt(i / 34), x = Math.cos(turn) * reach * .37, z = Math.sin(turn) * reach * .17;
-    const lump = new THREE.IcosahedronGeometry(.046 + (i * 7 % 5) * .006, 0).rotateX(i * 1.3).rotateY(turn).translate(x, .16 - reach * .08 + (i * 3 % 4) * .008, z);
-    const at = lump.getAttribute('position'), paint = new Float32Array(at.count * 3);
-    for (let v = 0; v < at.count; v++) {
-      // Hottest deep in the heap, crusted with ash on top and out at its edge.
-      const warmth = Math.max(0, 1.2 - reach * .8 - Math.max(0, at.getY(v) - .14) * 9 + (i * 5 % 7) * .05 - (i % 4 === 0 ? .45 : 0));
-      if (warmth < .5) colour.lerpColors(heat[0], heat[1], warmth * 2); else colour.lerpColors(heat[1], heat[2], Math.min(1, warmth * 2 - 1));
-      colour.toArray(paint, v * 3);
-    }
-    lump.setAttribute('color', new THREE.BufferAttribute(paint, 3));
-    lumps.push(lump);
+  const points: number[] = [], colours: number[] = [], faces: number[] = [];
+  const vertex = (x: number, y: number, z: number, heat: number, ash = 0): number => {
+    points.push(x, y, z);
+    colours.push(.028 + heat * 1.48 + ash * .16, .012 + heat * heat * .54 + ash * .14,
+      .009 + heat ** 5 * .088 + ash * .126);
+    return points.length / 3 - 1;
+  };
+  // Stagger the ridges of a shallow mound so seams still glow between chunks.
+  const bed = vertex(0, .148, 0, 1.2);
+  const steps = 15;
+  for (let i = 0; i < steps; i++) {
+    const a = i * Math.PI * 2 / steps;
+    const x = Math.cos(a), z = -Math.sin(a);
+    const outer = vertex(.406 * x, .004, .188 * z, .025);
+    const inner = vertex(.291 * x, .083 + .008 * Math.sin(7 * i), .127 * z, .74 + (i % 3) * .145);
+    const next = 1 + 2 * ((i + 1) % steps);
+    faces.push(outer, next, next + 1, outer, next + 1, inner, bed, inner, next + 1);
   }
-  const mesh = new THREE.Mesh(mergeGeometries(lumps), new THREE.MeshBasicMaterial({ vertexColors: true }));
-  for (const lump of lumps) lump.dispose();
+  for (let i = 0; i < 33; i++) {
+    const a = i * 2.4, r = Math.sqrt((i + .4) / 33);
+    const x = .366 * r * Math.cos(a), z = .15 * r * Math.sin(a);
+    const y = .139 - .076 * r + .009 * Math.sin(13 * i);
+    const heat = 1.25 - .68 * r * r + .14 * Math.cos(5 * i);
+    const span = .058 + (i * 3 % 7) * .004;
+    const rise = .065 + .021 * Math.sin(7 * i);
+    const crust = (i % 3 === 1 ? .022 : .155) * heat;
+    const sides = i % 3 === 0 ? 6 : 5;
+    const tip = vertex(x + .018 * Math.sin(a), y + rise, z + .012 * Math.cos(a), crust, (i % 5) * .064);
+    for (let j = 0; j < sides; j++) {
+      const turn = a + j * Math.PI * 2 / sides, k = i * 17 + j * 13;
+      const width = span * (1 + .17 * Math.sin(k * 5));
+      const dx = width * Math.cos(turn), dz = -.68 * width * Math.sin(turn);
+      // On the rim the base sits on the grate, with no floating hot lip.
+      const edge = THREE.MathUtils.smoothstep(Math.hypot((x+dx)/.40, (z+dz)/.18), .66, 1);
+      vertex(x + dx, (y - .017) * (1 - edge), z + dz, heat * (1 - .96 * edge));
+      vertex(x + dx * .76, y + rise * (.67 + .18 * Math.cos(k)), z + dz * .73,
+        k % 5 === 0 ? heat * .99 : crust + .045, k % 4 === 1 ? .26 : .02);
+      const low = tip + 1 + 2 * j, next = tip + 1 + 2 * ((j + 1) % sides);
+      faces.push(low, next, next + 1, low, next + 1, low + 1, tip, low + 1, next + 1);
+    }
+  }
+  // Basic lighting needs just position and colour. Neighbours share their
+  // edges, including the colour gradient from the molten base to the crust.
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  geometry.setIndex(faces);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true }));
   mesh.name = 'forge.street-coals';
   return mesh;
 }
