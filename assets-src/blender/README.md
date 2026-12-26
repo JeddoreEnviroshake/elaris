@@ -10,6 +10,14 @@ blender --background --factory-startup --python-exit-code 1 --python assets-src/
 The folder after `--` receives the `.blend` and maps for inspection. Add
 `--reuse-maps` when only the motion changed; shape or colour changes need a bake.
 
+The shared exporter runs `actor_packing.py` for both wildlife and raiders. Both
+detail levels use signed 8-bit normals, unsigned 16-bit UVs within the sheet
+and four 16-bit weights totalling 65,535 per vertex. Positions, bone indices
+and animation tracks retain Blender's precision. Run the creatureBodies and
+raiderModels unit tests after export. For a visual check, use
+`tests/perf/blender-compare.perf.ts` with the previous file and repeat with
+`PART=<kind>-far` for the distant mesh.
+
 ## Adding a kind
 
 1. Write `<kind>.py`. Use the pivots, size and facing (+z) the simulation expects:

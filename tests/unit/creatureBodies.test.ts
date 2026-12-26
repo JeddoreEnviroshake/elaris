@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { checkPackedActor } from './packedActor';
 import type { SpeciesId } from '../../src/simulation/state';
 import { createCreatureRig, createSaddle, mountSeatOffset, type CreatureMotion } from '../../src/three/characterRigs';
 import { creatureStride } from '../../src/three/creatureAnimation';
@@ -55,6 +56,7 @@ describe.each(species)('the Blender %s', (id) => {
   const apart = (a: THREE.Quaternion[], b: THREE.Quaternion[]) => Math.max(...a.map((q, i) => q.angleTo(b[i]!)));
 
   it('costs less than the sculpt it replaced', () => {
+    checkPackedActor(template.scene, id);
     const triangles = (name: string) => {
       const mesh = json.meshes[json.nodes.find((node: { name: string }) => node.name === name).mesh];
       expect(mesh.primitives).toHaveLength(1);

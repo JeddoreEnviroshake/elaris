@@ -6,6 +6,8 @@ Everything is in game axes: x right, y up, +z the way it faces, one unit per
 tile. `B()` turns that into Blender's z-up space.
 """
 import bpy, bmesh, math, os, sys
+from pathlib import Path
+from actor_packing import pack_actor
 from mathutils import Vector, Quaternion, Euler
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -499,4 +501,6 @@ def export(folder='elaris-constructs'):
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=True, export_yup=True, export_image_format='WEBP',
         export_image_quality=88, export_animation_mode='ACTIONS', export_force_sampling=True, export_optimize_animation_size=True,
         export_skins=True, export_influence_nb=4, export_tangents=False, export_cameras=False, export_lights=False)
+    path = Path(out)
+    path.write_bytes(pack_actor(path.read_bytes()))
     print('WROTE', out, os.path.getsize(out), 'bytes')

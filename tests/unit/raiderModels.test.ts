@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { checkPackedActor } from './packedActor';
 import { RAIDER_BODY } from '../../src/content/raiders';
 import { HOLLOW_SHARD_HEIGHT } from '../../src/simulation/hollowShards';
 import type { RaiderKindId } from '../../src/simulation/state';
@@ -62,6 +63,7 @@ describe.each(kinds)('the Blender %s', (kindId) => {
   const apart = (a: THREE.Quaternion[], b: THREE.Quaternion[]) => Math.max(...a.map((q, i) => q.angleTo(b[i]!)));
 
   it('stays inside the cost of the rig it replaced', () => {
+    checkPackedActor(template.scene, kindId);
     const triangles = (name: string) => {
       const mesh = json.meshes[json.nodes.find((node: { name: string }) => node.name === name).mesh];
       expect(mesh.primitives).toHaveLength(1);
