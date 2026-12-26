@@ -6,24 +6,24 @@ export const CRAFT = { wood:0x806347, light:0xa78b61, dark:0x403e32, iron:0x6171
 
 /** Small carved details are vertex painted into one surface per response to light. */
 export class CraftGeometry {
-  readonly body=new Sculpt('compact');
-  readonly fittings=new Sculpt('compact');
-  private bodyCount=0;
-  private fittingCount=0;
+  constructor(readonly body = new Sculpt('compact'), readonly fittings = new Sculpt('compact')) {}
+
+  /** Collect stationary pieces that share the same light and shadow rules. */
+  placed(root: THREE.Object3D): CraftGeometry {
+    root.updateMatrix();
+    return new CraftGeometry(this.body.placed(root.matrix), this.fittings.placed(root.matrix));
+  }
 
   box(at:Point,size:Point,color=CRAFT.wood,rotation:Point=[0,0,0],metal=false):void {
     this.add(new THREE.BoxGeometry(...size),color,at,[1,1,1],rotation,metal);
   }
   add(geometry:THREE.BufferGeometry,color:number,at:Point=[0,0,0],scale:Point=[1,1,1],rotation:Point=[0,0,0],metal=false):void {
-    if(metal)this.fittingCount++;else this.bodyCount++;
     (metal?this.fittings:this.body).add(geometry,color,at,scale,rotation);
   }
   sphere(at:Point,size:Point,color:number,metal=false):void {
-    if(metal)this.fittingCount++;else this.bodyCount++;
     (metal?this.fittings:this.body).ellipsoid(at,size,color);
   }
   tube(points:readonly Point[],radius:number,color:number,metal=false):void {
-    if(metal)this.fittingCount++;else this.bodyCount++;
     (metal?this.fittings:this.body).tube(points,points.map(()=>radius),color,8,5);
   }
   ring(at:Point,radius:number,tube:number,color=CRAFT.brass,rotation:Point=[Math.PI/2,0,0]):void {
@@ -52,8 +52,8 @@ export class CraftGeometry {
   }
   finish(root:THREE.Group,name:string):THREE.Mesh[] {
     const meshes:THREE.Mesh[]=[];
-    if(this.bodyCount)meshes.push(this.body.finish(root,`${name}.carved`,.94));
-    if(this.fittingCount) {
+    if(!this.body.empty)meshes.push(this.body.finish(root,`${name}.carved`,.94));
+    if(!this.fittings.empty) {
       const mesh=this.fittings.finish(root,`${name}.fittings`,.54);
       (mesh.material as THREE.MeshStandardMaterial).metalness=.28;meshes.push(mesh);
     }

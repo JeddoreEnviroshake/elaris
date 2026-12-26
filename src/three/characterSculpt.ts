@@ -11,12 +11,23 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 /** Original, vertex-painted character surfaces, merged once per moving joint. */
 export class Sculpt {
-  private readonly parts: THREE.BufferGeometry[] = [];
-  constructor(private readonly detail:SculptDetail='full') {}
+  constructor(private readonly detail:SculptDetail='full', private readonly placement?: THREE.Matrix4,
+    private readonly parts: THREE.BufferGeometry[] = []) {}
+
+  get empty(): boolean { return !this.parts.length; }
+
+  /** Paint in piece coordinates, then bake its fixed placement into the same
+   * vertex pass as the primitive. Only the owner finishes the combined mesh. */
+  placed(matrix: THREE.Matrix4): Sculpt {
+    return new Sculpt(this.detail, this.placement ? this.placement.clone().multiply(matrix) : matrix, this.parts);
+  }
 
   add(geometry: THREE.BufferGeometry, pigment: Pigment, position: Point = [0,0,0],
     scale: Point = [1,1,1], rotation: Point = [0,0,0]): this {
-    const source = geometry.index ? geometry.toNonIndexed() : geometry;
+    // Placed furniture is painted once per shared vertex. Preserve normal
+    // seams. Older joint builders expect one entry per triangle corner.
+    const indexed = this.placement && geometry.hasAttribute('normal');
+    const source = geometry.index && !indexed ? geometry.toNonIndexed() : geometry;
     if (source !== geometry) geometry.dispose();
     if (!source.getAttribute('normal')) source.computeVertexNormals();
     const vertices = source.getAttribute('position'), normals = source.getAttribute('normal');
@@ -47,8 +58,9 @@ export class Sculpt {
     }
     source.setAttribute('color',new THREE.BufferAttribute(colors,3));
     if (!uv) source.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(vertices.count*2),2));
-    source.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...position),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)),new THREE.Vector3(...scale)));
+    const transform = new THREE.Matrix4().compose(new THREE.Vector3(...position),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)),new THREE.Vector3(...scale));
+    source.applyMatrix4(this.placement ? transform.premultiply(this.placement) : transform);
     this.parts.push(source);
     return this;
   }
@@ -130,6 +142,15 @@ export class Sculpt {
 
   finishGeometry(): THREE.BufferGeometry {
     if(!this.parts.length)throw new Error(`Empty character surface: ${name}`);
+    // A batch may mix indexed primitives and handcrafted triangle soup.
+    // Give only the latter trivial indices, keeping the original face order.
+    if (this.parts.some(part => part.index)) {
+      for (const part of this.parts) {
+        if (part.index) continue;
+        const count = part.getAttribute('position').count;
+        part.setIndex(Array.from({ length: count }, (_, i) => i));
+      }
+    }
     const geometry=mergeGeometries(this.parts,false)!;
     for(const part of this.parts)part.dispose();this.parts.length=0;
     geometry.computeBoundingSphere();

@@ -6,8 +6,8 @@ import { Sculpt, surface, type Point } from './characterSculpt';
 export interface FurnitureMotion { readonly object:THREE.Object3D; readonly kind:'float'|'rune'|'flame'|'banner'; readonly baseY:number; readonly phase:number }
 
 /** Original furniture, built to the authoritative collider and merged per motion group. */
-export function buildCraftedFurniture(root:THREE.Group,prefab:InteriorPropPrefab,colors:{accent:number;glow:number}, hearthLit = true):FurnitureMotion[] {
-  const s=new CraftGeometry(),motions:FurnitureMotion[]=[],size=INTERIOR_PROP_FOOTPRINTS[prefab];
+export function buildCraftedFurniture(root:THREE.Group,prefab:InteriorPropPrefab,colors:{accent:number;glow:number}, hearthLit = true, fixed?: CraftGeometry):FurnitureMotion[] {
+  const s=fixed?.placed(root) ?? new CraftGeometry(),motions:FurnitureMotion[]=[],size=INTERIOR_PROP_FOOTPRINTS[prefab];
   const box=s.box.bind(s),iron=(at:Point,dimensions:Point,color=C.iron)=>s.box(at,dimensions,color,[0,0,0],true);
   const animate=(object:THREE.Object3D,kind:FurnitureMotion['kind'],phase=0):void=>{
     motions.push({object,kind,baseY:object.position.y,phase});
@@ -283,6 +283,7 @@ export function buildCraftedFurniture(root:THREE.Group,prefab:InteriorPropPrefab
       cloth.leaf([0,-.37,.04],[0,.42,.04],.12,C.cream,.015);cloth.finish(group,'banner.woven');animate(group,'banner',2);break;
     }
   }
-  s.finish(root,`furniture.${prefab}`);root.userData.visualStyle='woodland-crafted';root.userData.craftedPrefab=prefab;
+  if (!fixed) s.finish(root,`furniture.${prefab}`);
+  root.userData.visualStyle='woodland-crafted';root.userData.craftedPrefab=prefab;
   return motions;
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { VisibleGroup } from './visibleGroup';
 import { MotionTracker, turnTowards } from './animationMotion';
 import { buildCraftedFurniture } from './craftedFurniture';
+import { CraftGeometry } from './craftGeometry';
 import { buildInteriorCraft, finishInteriorFloor } from './interiorCraft';
 import { creatureStride } from './creatureAnimation';
 import type { ModelLibrary } from './modelLibrary';
@@ -295,6 +296,9 @@ export class TownRoom {
     if (this.interior.elementalSigils) this.addElementalSigils();
     yield;
 
+    // Furnishings share their room's visibility and shadows. Moving pieces
+    // keep their own transforms. Open training rings retain per-prop culling.
+    const furniture = this.shell.kind === 'room' ? new CraftGeometry() : undefined;
     let props = 0;
     for (const prop of this.interior.props) {
       if (++props % 4 === 0) yield;
@@ -305,8 +309,8 @@ export class TownRoom {
       // Scale fits furniture to the room's floor plan; a smaller table is not a lower one.
       propRoot.scale.set(prop.scale ?? 1, 1, prop.scale ?? 1);
       this.animatedObjects.push(...buildCraftedFurniture(propRoot, prop.prefab, { accent: accentColor, glow: glowColor },
-        prop.prefab !== 'forge' || this.interior.ambience.effects.includes('forge-sparks')));
-      this.root.add(propRoot);
+        prop.prefab !== 'forge' || this.interior.ambience.effects.includes('forge-sparks'), furniture));
+      if (propRoot.children.length) this.root.add(propRoot);
       if (prop.prefab === 'animal-pen' && this.interior.ambience.effects.includes('animal-idles')) {
         const rig = createCreatureRig('tuftle');
         rig.root.scale.setScalar(0.62);
@@ -315,6 +319,7 @@ export class TownRoom {
         this.creatures.push({ rig, phase: prop.x, baseX: prop.x, baseZ: prop.y });
       }
     }
+    furniture?.finish(this.root, 'room-furniture');
     for (const spawn of this.interior.npcSpawns) {
       yield;
       this.addNpc(spawn.npcId, spawn.activity, spawn.x, spawn.y, spawn.facing, spawn.ghost);
