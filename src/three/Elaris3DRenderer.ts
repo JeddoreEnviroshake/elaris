@@ -2228,7 +2228,7 @@ export class Elaris3DRenderer {
     // Elaris is already at its frame budget, so its neighbours draw as silhouettes.
     // `?noNeighbourScenery` (dev only) switches this off for perf A/B runs.
     if (!(import.meta.env.DEV && new URLSearchParams(location.search).has('noNeighbourScenery'))) {
-      this.continuationScenery = new ContinuationScenery(this.models, this.regionalTrees);
+      this.continuationScenery = new ContinuationScenery(this.models, this.regionalTrees, this.world.terrainVisibility);
       this.worldRoot.add(this.continuationScenery.root);
       yield* this.continuationScenery.buildSteps(this.state, {
         lightweight: this.performanceMode || this.state.currentArea.theme === 'elaris',
@@ -5250,8 +5250,8 @@ export class Elaris3DRenderer {
       this.compactCrowd,
       this.performanceMode, reducedMotion, !!insideRoom);
     this.contactShadows.update(this.state, this.workerRoot.children, pose, this.creatureRigs.values(), this.world.townsfolk?.instances, this.raiderVisuals.values());
-    this.world.terrainVisibility.update(camera, this.world.origin);
-    this.shownNeighbour?.terrainVisibility.update(camera, this.shownNeighbour.origin);
+    this.world.terrainVisibility.update(camera, this.world.origin, this.performanceMode);
+    this.shownNeighbour?.terrainVisibility.update(camera, this.shownNeighbour.origin, this.performanceMode);
     this.finish.render();
     this.dressDrawnStragglers();
     // Pointer raycasts between renders must see the full gameplay surface.

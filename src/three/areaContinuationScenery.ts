@@ -7,6 +7,9 @@ import { coordinateHash } from '../simulation/biomes';
 import { isTownBuildingMended, isTownBuildingStanding } from '../simulation/elarisFall';
 import type { AreaDescriptor, GameState, ResourceNodeState } from '../simulation/state';
 import { continuationRegions } from './areaContinuation';
+import { HEIGHT_RANGE } from './terrainRelief';
+import type { TerrainVisibility } from './terrainVisibility';
+import { VisibleGroup } from './visibleGroup';
 import type { ModelLibrary, ModelPlacement } from './modelLibrary';
 import { QuaterniusArt, buildStyledSettlement } from './quaterniusArt';
 import type { RegionalTrees } from './regionalTrees';
@@ -55,7 +58,7 @@ export class ContinuationScenery {
   private readonly art: QuaterniusArt;
   private static readonly previews = new Map<string, readonly ResourceNodeState[]>();
 
-  constructor(models: ModelLibrary, private readonly trees: RegionalTrees) {
+  constructor(models: ModelLibrary, private readonly trees: RegionalTrees, private readonly visibility?: TerrainVisibility) {
     this.root.name = 'landscape.continuation-scenery';
     this.art = new QuaterniusArt(models, this.root);
   }
@@ -71,12 +74,21 @@ export class ContinuationScenery {
       yield;
       const { area, dx, dy, minX, minY, maxX, maxY } = region;
       const originX = dx * 160, originZ = dy * 160;
-      const group = new THREE.Group();
-      group.name = `continuation-scenery.${area.key}`;
-      // Which side this stand-in fills; hidden while the real neighbour is drawn there.
-      group.userData.continuation = { dx: region.dx, dy: region.dy };
-      group.position.set(originX, 0, originZ);
-      this.root.add(group);
+      // The crossing owns the outer switch. A camera turn must never show a
+      // stand-in over a real neighbour, or clear the crossing's hidden flag.
+      const side = new VisibleGroup(), group = new VisibleGroup();
+      side.name = `continuation-scenery.${area.key}`;
+      side.userData.continuation = { dx, dy };
+      side.position.set(originX, 0, originZ);
+      side.add(group);
+      this.root.add(side);
+      // Objects are selected by their centres. Extend beyond the footprint of
+      // the largest shell in each direction, including future async arrivals.
+      const margin = 16;
+      this.visibility?.registerScenery(group, new THREE.Box3(
+        new THREE.Vector3(originX + minX - margin, -margin, originZ + minY - margin),
+        new THREE.Vector3(originX + maxX + margin, HEIGHT_RANGE + margin, originZ + maxY + margin),
+      ));
       // Distance in tiles from this neighbour's tile to the border the player stands behind.
       const depth = (x: number, y: number) => Math.max(
         dx < 0 ? 160 - x : dx > 0 ? x : 0,

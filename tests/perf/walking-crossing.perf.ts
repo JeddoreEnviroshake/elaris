@@ -112,7 +112,9 @@ test('walking crossings swap a world built ahead', async ({ page }, testInfo) =>
       return { revision: g.__renderer3d.worldRevision as number, swapMs: snapshot.areaSwap.latestMs as number,
         drawn: g.__renderer3d.areaKey as string };
     });
-    rows.push(`| ${from} → ${to} | ${approach.max.toFixed(0)} | ${approach.over33} | ${crossing.max.toFixed(0)} | ${crossing.over50} | ${after.swapMs.toFixed(1)} | ${crossing.coverSeen} | ${after.revision - before} |`);
+    // An immediate return uses the retained world and has no build samples.
+    const buildMax = approach.count ? approach.max.toFixed(0) : 'already ready';
+    rows.push(`| ${from} → ${to} | ${buildMax} | ${approach.over33} | ${crossing.max.toFixed(0)} | ${crossing.over50} | ${after.swapMs.toFixed(1)} | ${crossing.coverSeen} | ${after.revision - before} |`);
     expect(after.drawn).toBe(to);
     expect(crossing.coverSeen).toBe(false);
     expect(after.revision).toBe(before);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VisibleGroup } from './visibleGroup';
 import { MotionTracker, turnTowards } from './animationMotion';
 import { buildCraftedFurniture } from './craftedFurniture';
 import { buildInteriorCraft, finishInteriorFloor } from './interiorCraft';
@@ -80,7 +81,7 @@ const ROOM_DOORWAY_VIEW_RADIUS = 3.5;
  * rooms never changes the scene's light count or recompiles a shader.
  */
 export class TownRoom {
-  readonly root = new THREE.Group();
+  readonly root = new VisibleGroup();
   readonly shell: TownBuildingShell;
   readonly interior: InteriorDefinition | null;
   private readonly art: QuaterniusArt;

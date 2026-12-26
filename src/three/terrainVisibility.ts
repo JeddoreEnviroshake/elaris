@@ -7,6 +7,7 @@ import { HEIGHT_RANGE } from './terrainRelief';
 export class TerrainVisibility {
   private readonly grids: THREE.Mesh<THREE.PlaneGeometry>[] = [];
   private readonly overlays: { mesh: THREE.InstancedMesh; bounds: THREE.Box3 }[] = [];
+  private readonly scenery: { root: THREE.Group; bounds: THREE.Box3 }[] = [];
   private readonly projection = new THREE.Matrix4();
   private readonly frustum = new THREE.Frustum();
 
@@ -24,11 +25,18 @@ export class TerrainVisibility {
     });
   }
 
-  update(camera: THREE.Camera, origin: THREE.Vector2): void {
+  /** These boxes include trees, eaves, fences and shader relief, in slot coordinates. */
+  registerScenery(root: THREE.Group, bounds: THREE.Box3): void {
+    this.scenery.push({ root, bounds });
+  }
+
+  update(camera: THREE.Camera, origin: THREE.Vector2, performanceMode = false): void {
     this.projection.makeTranslation(origin.x, 0, origin.y)
       .premultiply(camera.matrixWorldInverse).premultiply(camera.projectionMatrix);
     this.frustum.setFromProjectionMatrix(this.projection);
     // Parent visibility is owned by the stand-in / real neighbour handoff.
+    // In Quality the sun also needs casters outside the main camera.
+    for (const { root, bounds } of this.scenery) root.visible = !performanceMode || this.frustum.intersectsBox(bounds);
     for (const { mesh, bounds } of this.overlays) mesh.visible = this.frustum.intersectsBox(bounds);
     for (const mesh of this.grids) {
       const geometry = mesh.geometry;

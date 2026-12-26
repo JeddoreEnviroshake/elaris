@@ -1,6 +1,36 @@
 import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { TerrainVisibility } from '../../src/three/terrainVisibility';
+import { VisibleGroup } from '../../src/three/visibleGroup';
+
+it('culls only off-screen scenery and preserves area handoff and shadow casters', () => {
+  const visibility = new TerrainVisibility();
+  const side = new VisibleGroup(), trees = new VisibleGroup();
+  side.add(trees);
+  const box = new THREE.Box3(new THREE.Vector3(161, -10, -5), new THREE.Vector3(220, 20, 5));
+  visibility.registerScenery(trees, box);
+  const origin = new THREE.Vector2(0, 0);
+  const camera = new THREE.PerspectiveCamera(60, 1, .1, 120);
+  camera.position.set(125, 2, 0);
+  camera.lookAt(0, 2, 0);
+  camera.updateMatrixWorld();
+  visibility.update(camera, origin, true);
+  expect(trees.visible).toBe(false);
+  visibility.update(camera, origin, false);
+  expect(trees.visible).toBe(true);
+  side.visible = false;
+  camera.lookAt(180, 2, 0);
+  camera.updateMatrixWorld();
+  visibility.update(camera, origin, true);
+  expect(trees.visible).toBe(true);
+  expect(side.visible).toBe(false);
+  side.visible = true;
+  visibility.update(camera, origin.set(160, 0), true);
+  expect(trees.visible).toBe(false);
+  expect(side.visible).toBe(true);
+  visibility.update(camera, origin.set(0, 0), true);
+  expect(trees.visible).toBe(true);
+});
 
 it('retains every potentially visible terrain row across camera turns, pitches and slot translations', () => {
   const grid = new THREE.Mesh(new THREE.PlaneGeometry(80, 160, 80, 160).rotateX(-Math.PI / 2));

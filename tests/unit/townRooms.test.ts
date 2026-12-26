@@ -23,6 +23,28 @@ function frame(x: number, z: number, overrides: Partial<Parameters<TownRoom['upd
 describe('walk-in town rooms', () => {
   const models = new ModelLibrary();
 
+  it('skips hidden furniture transforms and updates on the first frame after an area shift', () => {
+    const shop = TOWN_BUILDINGS.find(b => b.areaKey === '0,0' && b.id === 'market')!;
+    const room = new TownRoom(models, shop, false, true);
+    const area = new THREE.Group(), table = new THREE.Group();
+    area.add(room.root);
+    room.root.add(table);
+    table.position.x = 1;
+    area.updateMatrixWorld(true);
+    const update = vi.spyOn(table, 'updateMatrixWorld');
+    room.update(frame(0, 0));
+    area.position.x = -160;
+    area.updateMatrixWorld(true);
+    expect(update).not.toHaveBeenCalled();
+    expect(table.getWorldPosition(new THREE.Vector3()).x).toBe(shop.footprint.tileX + 1 - 160);
+    table.position.x = 2;
+    room.update(frame(room.centre.x, room.centre.z, { firstPerson: true }));
+    area.updateMatrixWorld();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(table.matrixWorld.elements[12]).toBe(shop.footprint.tileX + 2 - 160);
+    room.retire();
+  });
+
   it('furnishes every placement in the world at its own footprint, with no lights of its own', () => {
     for (const building of TOWN_BUILDINGS) {
       const room = new TownRoom(models, building, false);
