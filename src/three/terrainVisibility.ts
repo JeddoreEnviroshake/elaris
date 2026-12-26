@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { HEIGHT_RANGE } from './terrainRelief';
+import { VisibleGroup } from './visibleGroup';
 
-/** Slot-local, rigid terrain only. The terrain planes run west to east in
+/** Visibility in slot-local coordinates. The terrain planes run west to east in
  * rows from north to south. Clip whole rows without rebuilding any buffers
  * or changing the triangles, normals or border samples that remain. */
 export class TerrainVisibility {
@@ -10,6 +11,33 @@ export class TerrainVisibility {
   private readonly scenery: { root: THREE.Group; bounds: THREE.Box3 }[] = [];
   private readonly projection = new THREE.Matrix4();
   private readonly frustum = new THREE.Frustum();
+  private readonly wildlifeBounds = new THREE.Sphere();
+  private readonly hiddenWildlife: THREE.Group[] = [];
+
+  /** After update(), the frustum is in this slot's coordinates. Reject the
+   * whole Blender rig before Three walks its bones. Only in Performance,
+   * where a creature outside the view cannot cast a directional shadow. */
+  hideOffscreenWildlife(rigs: Iterable<{ root: THREE.Group }>): void {
+    const sphere = this.wildlifeBounds;
+    for (const { root } of rigs) {
+      if (!root.visible || !(root instanceof VisibleGroup)) continue;
+      // Enclose both LOD spheres (bakedModel.ts), the nameplate and the
+      // vertical offset applied in the shader. Allow for scaled bosses.
+      const height = root.userData.modelHeight as number | undefined;
+      if (height === undefined) continue;
+      const scale = Math.max(1, Math.abs(root.scale.x), Math.abs(root.scale.y), Math.abs(root.scale.z));
+      sphere.center.copy(root.position);
+      sphere.radius = (HEIGHT_RANGE + Math.max(5, height * 1.5)) * scale;
+      if (this.frustum.intersectsSphere(sphere)) continue;
+      this.hiddenWildlife.push(root);
+      root.visible = false;
+    }
+  }
+
+  restoreWildlife(): void {
+    for (const root of this.hiddenWildlife) root.visible = true;
+    this.hiddenWildlife.length = 0;
+  }
 
   register(root: THREE.Object3D): void {
     root.traverse(mesh => {

@@ -4,6 +4,7 @@ import { cycle, ease, envelope } from './animationMotion';
 import { BakedModels, bakedBody, bakedTemplate, type BakedTemplate } from './bakedModel';
 import type { CreatureMotion, CreatureRig } from './characterRigs';
 import { registerRaiderDetail } from './hollowArt';
+import { VisibleGroup } from './visibleGroup';
 
 /**
  * Creatures modelled, baked and animated in Blender. The sculpted rig in
@@ -56,7 +57,7 @@ export function createCreatureBody(species: SpeciesId, source: BakedTemplate<Cre
     heights.set(source, height = geometry.boundingBox!.max.y);
   }
   const spec = CREATURE_BODIES[species]!;
-  const root = new THREE.Group();
+  const root = new VisibleGroup();
   root.name = `${species}-rig`;
   root.userData.modelHeight = height;
   const { body, near, far, joints, hold, pose } = bakedBody(species, source, spec.glow ?? 0, Math.max(1.2, height));

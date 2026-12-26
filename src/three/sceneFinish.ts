@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import type { GameState, RaiderKindId, ResourceNodeState } from '../simulation/state';
+import type { GameState, RaiderKindId, ResourceNodeState, SpeciesId } from '../simulation/state';
 import { RAIDER_BODY } from '../content/raiders';
 import { TILE_SIZE } from '../config/platform';
 import { compileClipped } from './clippedCompile';
@@ -109,67 +109,112 @@ export class SceneFinish {
   dispose(): void { this.performanceScene.clear(); this.output.dispose(); this.composer.dispose(); }
 }
 
+// Match the weight-bearing body, excluding antlers, tails and extended wings.
+const BODY_SHADOW: Record<SpeciesId, number> = {
+  'glade-stag': 2.1, 'bulwark-boar': 2.15, snarlfox: 1.65, masonmole: 1.55,
+  tuftle: 1.25, craghopper: 1.3, quillfinch: .95, mistmoth: 1.1, slingtail: 1.15,
+};
+
 /** Soft, inexpensive grounding for the whole roster in one instanced draw. */
 export class ContactShadows {
-  readonly mesh: THREE.InstancedMesh;
-  private readonly transform = new THREE.Object3D();
+  readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+  // Centre and footprint are all a horizontal shadow needs. Avoid composing
+  // and uploading a full transform for every moving character every frame.
+  private readonly footprints = new THREE.InstancedBufferAttribute(new Float32Array(1024 * 4), 4);
   private index = 0;
   private resourceCount = 0;
   private resourceSignature = '';
   private resourcesDirty = true;
 
   constructor() {
-    this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),
-      new THREE.ShaderMaterial({
-        transparent:true,depthWrite:false,
-        vertexShader:'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}',
-        fragmentShader:`varying vec2 vUv; void main(){float d=length((vUv-.5)*2.);
-          float a=exp(-d*d*4.5)*(1.-smoothstep(.65,1.,d))*.29;
-          gl_FragColor=vec4(.055,.07,.045,a);}`,
-      }),1024);
+    const quad = new THREE.PlaneGeometry(1, 1);
+    const geometry = new THREE.InstancedBufferGeometry();
+    geometry.setIndex(quad.index);
+    geometry.setAttribute('position', quad.getAttribute('position'));
+    geometry.setAttribute('footprint', this.footprints.setUsage(THREE.DynamicDrawUsage));
+    geometry.instanceCount = 0;
+    this.mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      // TerrainRelief bends each corner at project_vertex, just like the
+      // feet and roots above it. A flat quad disappears inside a hill.
+      vertexShader: `attribute vec4 footprint;
+        varying vec2 offset;
+        void main() {
+          offset = position.xy * 2.;
+          vec2 axis = footprint.zw;
+          vec2 point = footprint.xy + axis * position.x + vec2(axis.y, -axis.x) * (.64 * position.y);
+          vec3 transformed = vec3(point.x, .014, point.y);
+          #include <project_vertex>
+        }`,
+      fragmentShader: `varying vec2 offset;
+        void main() {
+          float shade = max(0., 1. - dot(offset, offset));
+          shade *= shade;
+          gl_FragColor = vec4(.055, .07, .045, .32 * shade * shade);
+        }`,
+    }));
     this.mesh.name='world.contact-shadows';this.mesh.frustumCulled=false;this.mesh.renderOrder=1;
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   }
 
-  /** Stationary resource matrices change only when a node moves, dies or regrows. */
+  /** Stationary footprints change only when a node moves, dies or regrows. */
   syncResources(nodes: readonly ResourceNodeState[]): string {
     const signature = nodes.filter(node => node.hp > 0).map(node => `${node.id}:${node.kind}:${node.x}:${node.y}`).join('|');
     if (signature === this.resourceSignature) return signature;
     this.resourceSignature = signature;
     this.index=0;
     for(const node of nodes) if(node.hp>0 && this.index < 960) this.add(node.x/TILE_SIZE,node.y/TILE_SIZE,
-      node.kind==='tree'?1.35:node.kind==='stone'||node.kind==='metal'?1.25:.65,node.kind==='tree'?.8:.55);
+      node.kind==='tree'?1.35:node.kind==='stone'||node.kind==='metal'?1.15:.65);
     this.resourceCount = this.index; this.resourcesDirty = true;
     return signature;
   }
 
   update(state: GameState, actors: readonly THREE.Object3D[] = [], playerPosition: Pick<GameState['player'], 'x' | 'y'> = state.player,
     wildlife?: Iterable<{ root: THREE.Object3D }>, pedestrians?: THREE.InstancedMesh,
-    raiders?: Iterable<{ rig: { root: THREE.Object3D; kindId: RaiderKindId } }>): void {
+    raiders?: Iterable<{ rig: { root: THREE.Object3D; kindId: RaiderKindId } }>,
+    mount?: SpeciesId | null, facing?: THREE.Quaternion): void {
     this.index=this.resourceCount;
-    this.add(playerPosition.x/TILE_SIZE,playerPosition.y/TILE_SIZE,.7,.46);
-    if (wildlife) for (const { root } of wildlife) this.add(root.position.x,root.position.z,.95,.65);
-    else for(const creature of state.wildCreatures) this.add(creature.x/TILE_SIZE,creature.y/TILE_SIZE,.95,.65);
-    for(const actor of actors) this.add(actor.position.x,actor.position.z,.8,.55);
-    if (pedestrians) {
+    const x = playerPosition.x / TILE_SIZE, z = playerPosition.y / TILE_SIZE;
+    if (mount && facing) this.animal(x, z, mount, facing);
+    else this.add(x, z, .7);
+    if (wildlife) {
+      for (const { root } of wildlife) this.actor(root);
+    } else {
+      for (const creature of state.wildCreatures) this.add(creature.x/TILE_SIZE, creature.y/TILE_SIZE, BODY_SHADOW[creature.speciesId]);
+    }
+    for (const actor of actors) this.actor(actor);
+    if (pedestrians?.visible) {
       const matrices = pedestrians.instanceMatrix.array;
-      for (let i=0; i<pedestrians.count; i++) this.add(matrices[i*16+12]!,matrices[i*16+14]!,.8,.52);
+      for (let i=0; i<pedestrians.count; i++) this.add(matrices[i*16+12]!,matrices[i*16+14]!,.8);
     }
     // The sculpted Hollow bring their own; the Blender raiders share this draw.
     if (raiders) for (const { rig: { root, kindId } } of raiders) if (root.visible && !root.userData.hollow) {
       const { radius } = RAIDER_BODY[kindId];
-      this.add(root.position.x,root.position.z,radius*3.4,radius*2.8);
+      this.add(root.position.x,root.position.z,radius*3.6);
     }
-    this.mesh.count=this.index;
-    this.mesh.instanceMatrix.clearUpdateRanges();
+    this.mesh.geometry.instanceCount = this.index;
+    this.footprints.clearUpdateRanges();
     const start = this.resourcesDirty ? 0 : this.resourceCount;
-    this.mesh.instanceMatrix.addUpdateRange(start * 16, (this.index - start) * 16);
-    this.mesh.instanceMatrix.needsUpdate=true; this.resourcesDirty=false;
+    this.footprints.addUpdateRange(start * 4, (this.index - start) * 4);
+    this.footprints.needsUpdate = true;
+    this.resourcesDirty = false;
   }
 
-  private add(x:number,z:number,width:number,depth:number): void {
-    if(this.index>=1024)return;
-    this.transform.position.set(x,.014,z);this.transform.scale.set(width,1,depth);this.transform.updateMatrix();
-    this.mesh.setMatrixAt(this.index++,this.transform.matrix);
+  private actor(root: THREE.Object3D): void {
+    if (!root.visible) return;
+    const species = root.userData.speciesId as SpeciesId | undefined;
+    if (species) this.animal(root.position.x, root.position.z, species, root.quaternion);
+    else this.add(root.position.x, root.position.z, .8);
+  }
+
+  private animal(x: number, z: number, species: SpeciesId, rotation: THREE.Quaternion): void {
+    // Yaw-only roots already have a unit quaternion. Its Z axis gives us
+    // the long axis of the ellipse without trigonometry or a matrix.
+    const length = BODY_SHADOW[species];
+    this.add(x, z, length * 2 * rotation.y * rotation.w, length * (1 - 2 * rotation.y * rotation.y));
+  }
+
+  private add(x: number, z: number, axisX: number, axisZ = 0): void {
+    if (this.index >= this.footprints.count) return;
+    this.footprints.setXYZW(this.index++, x, z, axisX, axisZ);
   }
 }

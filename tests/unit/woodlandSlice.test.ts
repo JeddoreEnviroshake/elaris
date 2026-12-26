@@ -228,27 +228,49 @@ describe('woodland slice presentation', () => {
     expect(rig.root.getObjectByName('expressive-eyes')).toBeDefined(); releaseArt(rig.root);
   });
 
-  it('uploads stationary shadow matrices only after resource changes and follows the rendered wildlife pose', () => {
+  it('uploads four floats per moving shadow and follows the rendered wildlife pose on hills', () => {
     const state = createInitialState(42), shadows = new ContactShadows();
     shadows.syncResources(state.resourceNodes); shadows.update(state);
-    const dynamicOffset = state.resourceNodes.filter(n => n.hp > 0).length * 16;
-    const stationary = shadows.mesh.instanceMatrix.array.slice(0, dynamicOffset);
+    const footprints = shadows.mesh.geometry.getAttribute('footprint') as THREE.InstancedBufferAttribute;
+    const dynamicOffset = state.resourceNodes.filter(n => n.hp > 0).length * 4;
+    const stationary = footprints.array.slice(0, dynamicOffset);
+    expect(footprints.itemSize).toBe(4);
+    expect(footprints.array.byteLength).toBe(16_384);
     const wildlife = new THREE.Group(); wildlife.position.set(4, 0, 6);
+    wildlife.userData.speciesId = 'glade-stag';
     shadows.update(state, [], { x: state.player.x + 3, y: state.player.y }, [{ root: wildlife }]);
-    expect(shadows.mesh.instanceMatrix.array.slice(0, dynamicOffset)).toEqual(stationary);
-    expect(shadows.mesh.instanceMatrix.updateRanges[0]?.start).toBe(dynamicOffset);
-    const matrix = new THREE.Matrix4(); shadows.mesh.getMatrixAt(dynamicOffset / 16 + 1, matrix);
-    expect(matrix.elements[12]).toBe(4); expect(matrix.elements[14]).toBe(6);
+    expect(footprints.array.slice(0, dynamicOffset)).toEqual(stationary);
+    expect(footprints.updateRanges).toEqual([{ start: dynamicOffset, count: 8 }]);
+    expect(footprints.getX(dynamicOffset / 4 + 1)).toBe(4);
+    expect(footprints.getY(dynamicOffset / 4 + 1)).toBe(6);
+    const first = dynamicOffset / 4;
+    expect(footprints.getZ(first + 1)).toBe(0);
+    const stagLength = footprints.getW(first + 1);
+    wildlife.rotation.y = Math.PI / 2;
+    shadows.update(state, [wildlife], state.player, [], undefined, undefined, 'glade-stag', wildlife.quaternion);
+    // A ridden stag replaces the player shadow. A companion turns with its rig.
+    expect(shadows.mesh.geometry.instanceCount).toBe(first + 2);
+    expect(stagLength).toBeGreaterThan(1.8);
+    for (const i of [first, first + 1]) {
+      expect(footprints.getZ(i)).toBeCloseTo(stagLength);
+      expect(footprints.getW(i)).toBeCloseTo(0);
+    }
     // Blender raiders share the draw; the sculpted Hollow carry their own patch.
-    const before = shadows.mesh.count, sculpted = new THREE.Group(), hidden = new THREE.Group();
+    const before = shadows.mesh.geometry.instanceCount, sculpted = new THREE.Group(), hidden = new THREE.Group();
     sculpted.userData.hollow = true; hidden.visible = false;
-    shadows.update(state, [], state.player, [{ root: wildlife }], undefined,
+    shadows.update(state, [hidden], state.player, [{ root: wildlife }, { root: hidden }], undefined,
       [wildlife, sculpted, hidden].map(root => ({ rig: { root, kindId: 'scavenger' as const } })));
-    expect(shadows.mesh.count).toBe(before + 1);
+    expect(shadows.mesh.geometry.instanceCount).toBe(before + 1);
     state.resourceNodes.find(n => n.hp > 0)!.hp = 0;
     shadows.syncResources(state.resourceNodes); shadows.update(state);
-    expect(shadows.mesh.instanceMatrix.updateRanges[0]?.start).toBe(0);
-    shadows.mesh.geometry.dispose(); (shadows.mesh.material as THREE.Material).dispose(); shadows.mesh.dispose();
+    expect(footprints.updateRanges[0]?.start).toBe(0);
+    const relief = new TerrainRelief();
+    relief.dress(shadows.mesh);
+    const material = shadows.mesh.material;
+    const shader = {vertexShader: material.vertexShader, fragmentShader: material.fragmentShader, uniforms: {}} as Parameters<THREE.Material['onBeforeCompile']>[0];
+    material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    expect(shader.vertexShader).toContain('reliefAt(reliefPosition.xz)');
+    shadows.mesh.geometry.dispose(); material.dispose(); relief.dispose();
   });
 
   it('reuses streamed planting when backtracking and bounds its retained cells', async () => {

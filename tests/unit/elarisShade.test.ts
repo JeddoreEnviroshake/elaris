@@ -85,7 +85,7 @@ describe('Elaris woodland finish', () => {
     expect(sample(40)).toBe(full);
     expect(data.filter((_, i) => i % 4 === 0)).toEqual(road);
     texture.dispose();
-    shadows.mesh.geometry.dispose(); (shadows.mesh.material as THREE.Material).dispose(); shadows.mesh.dispose();
+    shadows.mesh.geometry.dispose(); shadows.mesh.material.dispose();
   });
 
   it('grounds the Market tables on the entrance side and clears them throughout reconstruction', () => {

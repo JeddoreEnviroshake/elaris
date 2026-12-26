@@ -5258,10 +5258,24 @@ export class Elaris3DRenderer {
     this.world.townsfolk?.update(time, camera, player, this.state,
       this.compactCrowd,
       this.performanceMode, reducedMotion, !!insideRoom);
-    this.contactShadows.update(this.state, this.workerRoot.children, pose, this.creatureRigs.values(), this.world.townsfolk?.instances, this.raiderVisuals.values());
+    this.contactShadows.update(this.state, this.workerRoot.children, pose, this.creatureRigs.values(),
+      this.world.townsfolk?.instances, this.raiderVisuals.values(), this.mountSpecies, this.playerRoot.quaternion);
+    const neighbour = this.shownNeighbour;
     this.world.terrainVisibility.update(camera, this.world.origin, this.performanceMode);
-    this.shownNeighbour?.terrainVisibility.update(camera, this.shownNeighbour.origin, this.performanceMode);
-    this.finish.render();
+    neighbour?.terrainVisibility.update(camera, neighbour.origin, this.performanceMode);
+    // Cull for this draw only. Targeting and animation still see every rig.
+    try {
+      if (this.performanceMode) {
+        this.world.terrainVisibility.hideOffscreenWildlife(this.creatureRigs.values());
+        neighbour?.terrainVisibility.hideOffscreenWildlife(neighbour.creatureRigs.values());
+      }
+      this.finish.render();
+    } finally {
+      if (this.performanceMode) {
+        this.world.terrainVisibility.restoreWildlife();
+        neighbour?.terrainVisibility.restoreWildlife();
+      }
+    }
     this.dressDrawnStragglers();
     // Pointer raycasts between renders must see the full gameplay surface.
     this.reliefGround?.geometry.setDrawRange(0, Infinity);

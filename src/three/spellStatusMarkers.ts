@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { SpellStatusKind } from '../simulation/spellStatus';
+import { VisibleGroup } from './visibleGroup';
 
 /**
  * What a spell status looks like on an enemy (spell-modifiers-plan.md, Phase 2):
@@ -48,13 +49,15 @@ interface Marker {
 }
 
 export class SpellStatusMarkers {
-  readonly root = new THREE.Group();
+  readonly root = new VisibleGroup();
+  private active = 0;
   private readonly markers: Marker[] = [];
   private readonly ringMaterials = new Map<ShownStatus, THREE.MeshBasicMaterial>();
   private readonly iconMaterials = new Map<ShownStatus, THREE.SpriteMaterial>();
 
   constructor() {
     this.root.name = 'spell-status-markers';
+    this.root.visible = false;
     const ringGeometry = new THREE.RingGeometry(0.34, 0.46, 24);
     ringGeometry.rotateX(-Math.PI / 2);
     for (const status of Object.keys(STATUS_COLORS) as ShownStatus[]) {
@@ -84,6 +87,7 @@ export class SpellStatusMarkers {
 
   /** Place markers for this frame's bodies; anything unused hides. */
   update(bodies: readonly StatusBody[], timeMs: number, reducedMotion: boolean): void {
+    if (!bodies.length && !this.active) return;
     let used = 0;
     const pulse = reducedMotion ? 0.55 : 0.45 + 0.2 * Math.sin(timeMs / 180);
     for (const body of bodies) {
@@ -105,11 +109,13 @@ export class SpellStatusMarkers {
         icon.center.set(0.5 - (index - (count - 1) / 2) * 1.1, 0.5);
       });
     }
-    for (let index = used; index < this.markers.length; index++) {
+    for (let index = used; index < this.active; index++) {
       const marker = this.markers[index]!;
       marker.ring.visible = false;
       for (const icon of marker.icons) icon.visible = false;
     }
+    this.active = used;
+    this.root.visible = used > 0;
   }
 
   dispose(): void {

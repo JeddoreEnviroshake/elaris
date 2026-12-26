@@ -3,6 +3,38 @@ import * as THREE from 'three';
 import { TerrainVisibility } from '../../src/three/terrainVisibility';
 import { VisibleGroup } from '../../src/three/visibleGroup';
 
+it('skips offscreen bones for one draw, preserving hidden rigs and refreshing on camera turns', () => {
+  const visibility = new TerrainVisibility();
+  const camera = new THREE.PerspectiveCamera(60, 1, .1, 120);
+  const origin = new THREE.Vector2(160, 0);
+  camera.position.set(160, 2, 0);
+  camera.updateMatrixWorld();
+  const root = new VisibleGroup(), bone = new THREE.Bone(), hidden = new VisibleGroup();
+  root.add(bone);
+  root.userData.modelHeight = 2.7;
+  root.position.z = 30;
+  hidden.visible = false;
+  const rigs = [{ root }, { root: hidden }];
+  visibility.update(camera, origin, true);
+  visibility.hideOffscreenWildlife(rigs);
+  root.updateMatrixWorld();
+  expect(root.visible).toBe(false);
+  expect(bone.matrixWorld.elements[14]).toBe(0);
+  visibility.restoreWildlife();
+  expect(root.visible).toBe(true);
+  expect(hidden.visible).toBe(false);
+
+  root.position.z = 38;
+  camera.lookAt(160, 2, 50);
+  camera.updateMatrixWorld();
+  visibility.update(camera, origin, true);
+  visibility.hideOffscreenWildlife(rigs);
+  root.updateMatrixWorld();
+  expect(root.visible).toBe(true);
+  expect(bone.matrixWorld.elements[14]).toBe(38);
+  visibility.restoreWildlife();
+});
+
 it('culls only off-screen scenery and preserves area handoff and shadow casters', () => {
   const visibility = new TerrainVisibility();
   const side = new VisibleGroup(), trees = new VisibleGroup();
