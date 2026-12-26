@@ -5,6 +5,7 @@ import { TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
 import { townBuildingsInArea } from '../content/townBuildings';
 import { hasElarisFallen, isElarisProtectionRebuilt, isTownBuildingStanding } from '../simulation/elarisFall';
 import { lotAvailable } from '../simulation/elarisLots';
+import { ELARIS_PUBLIC_WORKBENCH_SIZE, ELARIS_PUBLIC_WORKBENCH_TILE } from '../simulation/elarisWorkbench';
 import type { GameState } from '../simulation/state';
 import { MARKET_SHADE } from './marketShade';
 import { STREET_SETS, type StreetSetId } from './shopModels';
@@ -92,6 +93,10 @@ export function syncElarisShade(texture: THREE.DataTexture, state: GameState, re
       1.35, 1.25, .83, f.tilesWide / 2, f.tilesHigh / 2);
   });
   for (const f of fronts) contact(f.x, f.z, f.width, f.height, standing[f.index] ? f.whole : f.ruin, true);
+  // The public bench and its short contact shadow survive the fall.
+  stamp(ELARIS_PUBLIC_WORKBENCH_TILE.tileX + ELARIS_PUBLIC_WORKBENCH_SIZE.tilesWide / 2,
+    ELARIS_PUBLIC_WORKBENCH_TILE.tileY + ELARIS_PUBLIC_WORKBENCH_SIZE.tilesHigh / 2,
+    .43, .38, .92, .39, .18);
   plots.forEach(({ lot, index, whole, ruin }, p) => {
     if (!(occupied & (1 << p))) contact(lot.x, lot.z, 12, 12, standing[index] ? whole : ruin);
   });

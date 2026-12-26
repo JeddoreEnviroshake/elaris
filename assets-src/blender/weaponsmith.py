@@ -8,6 +8,7 @@ hearth here is cold. Parts as in market.py.
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from town_kit import *
+from smith_bench import public_bench
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 W, D, H = 6.1, 4.9, 3.188          # shell width and depth, wall height
@@ -471,12 +472,13 @@ def mended():
     pennants(b, top, (X + .30, roof_y(EX) + .02, EZ + .12), 9, flags, .45); pennants(b, top, (STACK_X + .54, 4.62, Z + .55), 4, flags[3:] + flags[:3], .16)
     return b
 
-only = os.environ.get('ONLY', 'whole,far,ruin,ruin-far,mended').split(',')
+only = os.environ.get('ONLY', 'whole,far,ruin,ruin-far,mended,bench').split(',')
 def sooted(p, n):
     """Soot gathers over the street hearth and at the mouth of the stack."""
     k = weather(p, n); near = max(0, 1 - math.hypot(p.x - STACK_X, (p.y - 2.2) * .55, p.z - Z - .3) / 1.1); s = 1 - .42 * near; return tuple(v * s for v in k)
 char = lambda p, n: burnt(p, n, 1.6, 6.5)
 make = {'whole': (whole, 56, 1.5, sooted), 'far': (far, 40, 1.8, sooted), 'ruin': (ruin, 56, 1.4, char), 'ruin-far': (ruin_far, 40, 1.6, char), 'mended': (mended, 24, .6, None)}
+make['bench'] = (public_bench, 96, .54, None)
 built = {name: make[name][0]() for name in make if name in only}
 if 'whole' in built and 'ruin' in built:
     from street_shade import bake_shop_shade

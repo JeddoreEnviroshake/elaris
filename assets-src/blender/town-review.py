@@ -21,6 +21,8 @@ cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); s.collection.obj
 s.render.engine = 'CYCLES'; s.cycles.samples = 20; s.cycles.use_denoising = True; s.cycles.max_bounces = 3; s.render.resolution_x, s.render.resolution_y = 960, 600; s.view_settings.view_transform = 'AgX'
 views = {'front': ((.6, 1.7, 8.6), (.2, 2.3, 0)), 'corner': ((-7.2, 1.7, 6.4), (0, 2.1, 0)), 'close': ((-1.0, 1.6, 4.7), (-3.0, 1.4, 2.4)), 'back': ((6.8, 3.4, -6.2), (0, 1.9, 0)), 'inside': ((2.6, 1.6, -1.7), (-1.2, 1.5, 2.0)), 'above': ((-5.5, 8.5, 7.5), (0, 1.2, 0)), 'square': ((-7.6, 1.7, 9.6), (0, 3.1, 0)), 'west': ((8.2, 1.7, 5.4), (0, 3.2, 0)),
          'tall': ((-5.5, 1.7, 12.5), (.3, 4.6, 0)), 'tallback': ((9.5, 2.5, -10), (0, 4.4, 0)), 'wide': ((3.4, 1.8, 11.4), (0, 1.9, 0)), 'wideback': ((-8.5, 3.6, -9.0), (0, 1.4, 0)), 'over': ((-8, 9, 10), (0, .6, 0)), 'sand': ((.5, 1.7, 3.2), (-.6, 1.5, -3)), 'sandgate': ((-1.0, 1.7, -3.0), (.6, 2.2, 4)), 'lot': ((-2.6, 1.7, 5.6), (0, 1.7, 0)), 'lotside': ((4.6, 1.9, 3.6), (0, 1.7, 0)), 'lotback': ((-4.4, 2.6, -4.6), (0, 1.5, 0)), 'stall': ((-1.7, 1.7, 3.6), (0, 1.3, 0)), 'stallside': ((3.0, 1.8, 2.8), (0, 1.3, 0)), 'stallback': ((-2.4, 2.0, -3.4), (0, 1.2, 0)), 'gate': ((1.6, 1.7, 7.6), (.4, 2.4, 3.8)), 'up': ((1.2, 1.6, 1.4), (.1, 4.6, -.4)), 'tower': ((5.2, 6.2, 8.2), (1.8, 6.2, 0))}
+views.update(bench=((.55, .84, 1.68), (0, .52, 0)), tools=((-1, 1.74, .83), (-.04, .73, 0)),
+             horn=((1.38, 1.21, -.68), (0, .53, 0)))
 spot = [float(v) for v in os.environ['SPOT'].split(',')] if 'SPOT' in os.environ else None  # one lot of a shared model, x and z from its middle, facing north
 for part in parts:
     for o in s.objects:

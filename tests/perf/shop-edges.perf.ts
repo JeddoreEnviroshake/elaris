@@ -83,6 +83,14 @@ for (const name of CASES) test(`${SHOP} ${name}`, async ({ page }) => {
         };
       });
     }, { shot, name, shop: SHOP });
+    if (SHOP === 'weaponsmith') expect(await page.evaluate(() => {
+      const bench = (globalThis as any).__renderer3d.worldRoot.getObjectByName('town.public-workbench');
+      let draws = 0, triangles = 0;
+      bench.traverse((o: any) => {
+        if (o.isMesh) { draws++; triangles += (o.geometry.index?.count ?? o.geometry.getAttribute('position').count) / 3; }
+      });
+      return [bench.position.x, bench.position.z, bench.children.length, draws, triangles];
+    })).toEqual([74, 80.5, 1, ...(name === 'missing' ? [2, 298] : [1, 296])]);
     if (shot.home !== undefined) expect(await page.evaluate(() => {
       let coals = 0, lamps = -1;
       (globalThis as any).__renderer3d.scene.getObjectByName('town.weaponsmith').traverse((o: any) => {

@@ -7,13 +7,13 @@ import { ELARIS_LOTS } from '../../src/content/elarisLots';
 import { TOWN_BUILDINGS } from '../../src/content/townBuildings';
 import { elarisEntranceFrame } from '../../src/three/elarisTownArt';
 import { settlementWallHeight } from '../../src/three/quaterniusArt';
-import { GLOW_ROWS, hasShopModel, SHOP_MODELS, SHOP_PARTS, shopModel, shopModelId, STREET_SETS, STREET_URL, streetModel, type ShopModelId, type ShopState, type StreetSetId } from '../../src/three/shopModels';
+import { GLOW_ROWS, hasShopModel, publicBenchModel, SHOP_MODELS, SHOP_PARTS, shopModel, shopModelId, STREET_SETS, STREET_URL, streetModel, type ShopModelId, type ShopState, type StreetSetId } from '../../src/three/shopModels';
 
 /** What each shop may cost. `kit` is what the kit-built one drew, whole: the model must never need more (but see the Arena). */
 const LIMITS: Record<ShopModelId, { kit: number; triangles: Record<ShopState, number>; bytes: number }> = {
   market: { kit: 10_757, triangles: { whole: 9_034, ruined: 3_755, rebuilt: 9_416 }, bytes: 680_000 },
   tavern: { kit: 11_875, triangles: { whole: 9_100, ruined: 4_100, rebuilt: 9_500 }, bytes: 800_000 },
-  weaponsmith: { kit: 11_000, triangles: { whole: 6_546, ruined: 3_949, rebuilt: 6_844 }, bytes: 570_000 },
+  weaponsmith: { kit: 11_000, triangles: { whole: 6_546, ruined: 3_949, rebuilt: 6_844 }, bytes: 580_000 },
   'magic-shop': { kit: 14_895, triangles: { whole: 9_350, ruined: 4_050, rebuilt: 9_800 }, bytes: 850_000 },
   armoury: { kit: 10_573, triangles: { whole: 8_100, ruined: 3_900, rebuilt: 8_400 }, bytes: 700_000 },
   // The open ring was only posts and sand: the plan lets it cost more, up to 6,000, if it measures no slower.
@@ -78,6 +78,26 @@ describe('the Blender street set', () => {
   });
 
   it('waits for its file', () => expect(streetModel('homes', false)).toBeNull());
+});
+
+it('keeps the forge bench independent and within its two-tile space and original cost', async () => {
+  const source = await readModel(`public${SHOP_MODELS.weaponsmith.url}`);
+  const surface = new THREE.MeshStandardMaterial({ vertexColors: true });
+  const bench = publicBenchModel(source, surface)!;
+  expect(bench.geometry.index!.count / 3).toBeLessThanOrEqual(298);
+  expect(bench.children).toHaveLength(0);
+  expect(Array.isArray(bench.material)).toBe(false);
+  expect(bench.userData.sharedModelGeometry && bench.userData.sharedModelTextures).toBe(true);
+  const box = new THREE.Box3().setFromObject(bench);
+  expect(box.min.y).toBeLessThan(0);
+  expect(box.max.y).toBeCloseTo(1.05, 2);
+  expect(new THREE.Box3(new THREE.Vector3(-1, -.1, -.5), new THREE.Vector3(1, 1.06, .5)).containsBox(box)).toBe(true);
+  expect(publicBenchModel(new THREE.Group(), surface)).toBeNull();
+  for (const state of ['whole', 'ruined', 'rebuilt'] as const) {
+    const forge = shopModel('weaponsmith', state, source, surface)!;
+    expect(forge.root.getObjectByName(bench.name)).toBeUndefined();
+    expect(forge.material).not.toBe(bench.material);
+  }
 });
 
 describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) => {

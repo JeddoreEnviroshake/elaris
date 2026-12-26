@@ -85,6 +85,10 @@ Review one lot with `SPOT=x,z` (its place from the model's middle) and the `lot`
 The Market and forge regenerate `src/three/marketShade.ts` and
 `src/three/weaponsmithShade.ts` from both the standing and ruined meshes.
 Keep each pair of contact masks together with the matching GLB.
+The smithy's `bench` is an independent part with its own ground-level origin.
+`smith_bench.py` supplies it. Use `VIEWS=bench,tools,horn` in the review
+script with the `weaponsmith bench` arguments. Leave it in a full export so
+it stays available when the smithy falls.
 Fire baskets (`basket()`) and flat four-cornered faces (`quad()`) are in the kit.
 Stone walls, their window fittings and corner stones are shared: `stone_wall()`,
 `fittings()` and `quoins()` in the kit.

@@ -138,7 +138,12 @@ class Build:
                 run += step
             if caps and closed:
                 for (r, y), way in ((profile[0], -1), (profile[-1], 1)):
-                    if r > 1e-4: self.face([(math.cos(math.tau * i / count) * r, y, math.sin(math.tau * i / count) * r) for i in range(count)], [self.uv(strip, u + (r if strip == 'plank' else .1) * math.cos(math.tau * i / count), .5 + (min(.48, r * 1.5) if strip == 'plank' else .4) * math.sin(math.tau * i / count)) for i in range(count)], colour, out=(0, way, 0))
+                    if r > 1e-4:
+                        angles = [start + math.tau * i / count for i in range(count)]
+                        pts = [(math.cos(a)*r, y, math.sin(a)*r) for a in angles]
+                        du, dv = (r, min(.48, r * 1.5)) if strip == 'plank' else (.1, .4)
+                        self.face(pts, [self.uv(strip, u + du*math.cos(a), .5 + dv*math.sin(a))
+                                        for a in angles], colour, out=(0, way, 0))
     def fruit(self, at, r, colour):
         """Twenty triangles, rounded by its normals."""
         g = (1 + 5 ** .5) / 2; pts = [Vector(p).normalized() * r for p in ((-1, g, 0), (1, g, 0), (-1, -g, 0), (1, -g, 0), (0, -1, g), (0, 1, g), (0, -1, -g), (0, 1, -g), (g, 0, -1), (g, 0, 1), (-g, 0, -1), (-g, 0, 1))]

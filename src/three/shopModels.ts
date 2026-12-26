@@ -151,14 +151,27 @@ function withoutLots(set: StreetSetId, shape: THREE.Mesh, gone: readonly number[
   return geometry;
 }
 
+function streetSurface(from: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const material = shine(from.clone());
+  // Share the shop shader without clipping the independent street props.
+  material.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e4)];
+  material.transparent = true; material.forceSinglePass = true;
+  return material;
+}
+
+/** Packed alongside the smithy, independent of its damage and restoration. */
+export function publicBenchModel(source: THREE.Group | undefined = shapes.get('weaponsmith'),
+  from: THREE.MeshStandardMaterial | null = surface): THREE.Mesh | null {
+  const shape = source?.getObjectByName('bench');
+  if (!(shape instanceof THREE.Mesh) || !from || !shopModelsShown()) return null;
+  return sharedMesh('weaponsmith.bench', shape, streetSurface(from));
+}
+
 /** One row of street things in place, leaving out the lots at `gone`, or null before it has loaded. */
 export function streetModel(set: StreetSetId, ruined: boolean, gone: readonly number[] = [], source: THREE.Group | undefined = shapes.get('street'),
   from: THREE.MeshStandardMaterial | null = surface): THREE.LOD | null {
   if (!source || !from || !shopModelsShown()) return null;
-  const material = shine(from.clone()), root = new THREE.LOD(), { middle } = STREET_SETS[set];
-  // The shops' own settings, so both use one shader; nothing cuts or fades a row.
-  material.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e4)];
-  material.transparent = true; material.forceSinglePass = true;
+  const material = streetSurface(from), root = new THREE.LOD(), { middle } = STREET_SETS[set];
   for (const [name, distance] of [[ruined ? `${set}-ruin` : set, 0], [ruined ? `${set}-ruin-far` : `${set}-far`, FAR_TILES]] as const) {
     const shape = source.getObjectByName(name) as THREE.Mesh;
     root.addLevel(sharedMesh(`street.${name}`, shape, material, gone.length ? withoutLots(set, shape, gone) : shape.geometry), distance, distance ? .06 : 0);

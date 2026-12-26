@@ -116,7 +116,7 @@ import { regionalIdentityForArea } from '../content/regions';
 import { buildableById } from '../content/buildingParts';
 import { buildSupplyCart } from './supplyCart';
 import { disposePropModels, loadPropModels } from './propModels';
-import { disposeShopModels, hasShopModel, isShopModelReady, isStreetModelReady, loadShopModels, shopModel, shopModelId } from './shopModels';
+import { disposeShopModels, hasShopModel, isShopModelReady, isStreetModelReady, loadShopModels, publicBenchModel, shopModel, shopModelId } from './shopModels';
 import { isSupplyRunCart } from '../simulation/supplyRuns';
 import { TILE_SIZE, WORLD_PX, WORLD_TILES } from '../config/platform';
 import { describeArea, previewAreaActivation } from '../simulation/areas';
@@ -2164,13 +2164,13 @@ export class Elaris3DRenderer {
    * slot's roots and samples the slot's relief. Restored afterwards, so the
    * drawn area is untouched between slices.
    */
-  private inSlot(slot: WorldSlot, work: () => void): void {
+  private inSlot<T>(slot: WorldSlot, work: () => T): T {
     const state = this.state, world = this.world, sampling = this.terrainRelief.sampling, origin = areaFrame.origin;
     this.state = slot.view ?? this.liveState;
     this.world = slot;
     this.terrainRelief.sampling = slot.reliefData ?? this.terrainRelief.data;
     areaFrame.origin = slot.origin;
-    try { work(); } finally {
+    try { return work(); } finally {
       this.state = state; this.world = world; this.terrainRelief.sampling = sampling; areaFrame.origin = origin;
     }
   }
@@ -2993,9 +2993,7 @@ export class Elaris3DRenderer {
     });
     void this.worldArt?.batch(this.worldRoot, 'entrance.railing', fullFences, 0.92, undefined, true, undefined, true);
 
-    // The town's public workbench, drawn from the same model a player-built one
-    // uses. It survives the fall as scenery — a bench you can walk up to and
-    // fail to use teaches the loss better than an empty patch of ground.
+    // Independent of the forge. It survives the fall as an unusable bench.
     const bench = new THREE.Group();
     bench.name = 'town.public-workbench';
     bench.position.set(
@@ -3003,8 +3001,19 @@ export class Elaris3DRenderer {
       0,
       ELARIS_PUBLIC_WORKBENCH_TILE.tileY + ELARIS_PUBLIC_WORKBENCH_SIZE.tilesHigh / 2,
     );
-    this.addModel(bench, 'survival.workbench-anvil', { x: 0, y: 0, z: 0 }, 0, 1.05);
     this.worldRoot.add(bench);
+    const slot = this.world;
+    slot.settlementReady.push(loadShopModels().then(async () => {
+      if (this.disposed || slot.retired || !bench.parent) return;
+      const model = publicBenchModel();
+      if (model) {
+        bench.add(model);
+        slot.modelCount++;
+      } else {
+        // This can also resolve while preparing Elaris across a border.
+        await this.inSlot(slot, () => this.addModel(bench, 'survival.workbench-anvil', { x: 0, y: 0, z: 0 }, 0, 1.05));
+      }
+    }));
 
     // The public Storage Box in front of the Market (tutorial-plan.md Phase 4):
     // the ordinary Storage Box model; each player's contents are their own.
