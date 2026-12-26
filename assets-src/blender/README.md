@@ -73,16 +73,18 @@ independent so a player-owned plot can remove exactly its own shade.
 `harvest.py` paints the grocer's goods. The cut bases belong in a tray and
 the onions and garlic are closed for viewing from below. `Build.paint_point`
 supports a hand-shaped normal on a fixed vertex. The exporter keeps the town
-sheet's horizontal repeat by moving connected UV islands by whole tiles.
-It leaves UVs as floats if any island in a mesh needs more range. In that case
+sheet's horizontal repeat by moving connected UV islands by whole repeats.
+Long strips can split at an existing triangle edge. All three corners of
+each triangle move together. If a single face cannot fit or too many
+corners would need a copy, the UVs stay floats. In that case
 it tries 8-bit linear paint, retaining 16-bit paint for transparency and for
 errors over five sRGB levels at worst or two at the 99th percentile.
-A last weld
-shares only byte-identical attributes. Use the [model comparison checks](../../docs/blender-realism-results.md)
+A last weld shares only byte-identical attributes. Use the [model comparison checks](../../docs/blender-realism-results.md)
 before accepting a change.
 Review one lot with `SPOT=x,z` (its place from the model's middle) and the `lot` or `stall` views.
-The Market regenerates `src/three/marketShade.ts` from both the standing and
-ruined meshes. Keep the contact masks together with the matching GLB.
+The Market and forge regenerate `src/three/marketShade.ts` and
+`src/three/weaponsmithShade.ts` from both the standing and ruined meshes.
+Keep each pair of contact masks together with the matching GLB.
 Fire baskets (`basket()`) and flat four-cornered faces (`quad()`) are in the kit.
 Stone walls, their window fittings and corner stones are shared: `stone_wall()`,
 `fittings()` and `quoins()` in the kit.

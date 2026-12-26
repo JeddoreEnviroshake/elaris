@@ -10,11 +10,12 @@ import { MARKET_SHADE } from './marketShade';
 import { STREET_SETS, type StreetSetId } from './shopModels';
 import { STREET_SHADE } from './streetShade';
 import { artNoise } from './visualNoise';
+import { WEAPONSMITH_SHADE } from './weaponsmithShade';
 
 const lastPaint = new WeakMap<THREE.DataTexture, string>();
 const buildings = townBuildingsInArea('0,0');
 const unpack = (code: string) => Uint8Array.from(code, v => parseInt(v, 16) * 17);
-const fronts = [MARKET_SHADE].map(({ id, width, height, offset, whole, ruin }) => {
+const fronts = [MARKET_SHADE, WEAPONSMITH_SHADE].map(({ id, width, height, offset, whole, ruin }) => {
   const index = buildings.findIndex(b => b.id === id);
   const f = buildings[index]!.footprint;
   return {

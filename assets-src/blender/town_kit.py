@@ -436,13 +436,24 @@ def export(name, objects):
     if WORK: os.makedirs(WORK, exist_ok=True); bpy.ops.wm.save_as_mainfile(filepath=os.path.join(WORK, name + '.blend'))
     bpy.ops.object.select_all(action='DESELECT')
     for o in objects: o.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=True, export_yup=True, export_apply=True, export_animations=False, export_skins=False, export_tangents=False, export_cameras=False, export_lights=False,
-        export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_materials='EXPORT')
-    pack(out); print('WROTE', out, os.path.getsize(out), 'bytes')
+    # Never serve an intermediate, unpacked GLB if validation fails.
+    # Stage beside the destination so the file inherits the same Windows
+    # access rules as the other public assets, even under another account.
+    fd, staged = tempfile.mkstemp(dir=os.path.dirname(out), prefix='.' + name + '-', suffix='.glb')
+    os.close(fd)
+    try:
+        bpy.ops.export_scene.gltf(filepath=staged, export_format='GLB', use_selection=True, export_yup=True, export_apply=True, export_animations=False, export_skins=False, export_tangents=False, export_cameras=False, export_lights=False,
+            export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_materials='EXPORT')
+        pack(staged)
+        os.replace(staged, out)
+    finally:
+        if os.path.exists(staged):
+            os.unlink(staged)
+    print('WROTE', out, os.path.getsize(out), 'bytes')
 
 def _pack_repeat_uv(j, prim, views):
-    """Move entire UV islands by full repeats of the shared sheet. Keep the
-    exact topology. A very long unbroken beam can force a part to keep floats.
+    """Move UV islands by whole repeats of the sheet. If a strip runs too
+    far, allow a seam at an existing edge. Each triangle moves as one unit.
     The worst error is under .024 texel (1536 / (2 * 32767)).
     """
     import numpy as np
@@ -461,9 +472,54 @@ def _pack_repeat_uv(j, prim, views):
     islands = {}
     for i in range(len(points)):
         islands.setdefault(root(i), []).append(i)
+    long = np.zeros(len(points), dtype=bool)
     for ids in islands.values():
         u = points[ids, 0]
-        points[ids, 0] -= round(float((u.min() + u.max()) * .5))
+        step = round(float((u.min() + u.max()) * .5))
+        if u.min() - step < -1 or u.max() - step > 1:
+            long[ids] = True
+        else:
+            points[ids, 0] -= step
+    if long.any():
+        # Only split shared points that actually require two different shifts.
+        updated, shifts, copies = faces.copy(), {}, []
+        for t in np.flatnonzero(long[faces[::3]]):
+            tri = faces[t*3:t*3+3]
+            u = points[tri, 0]
+            step = round(float((u.min() + u.max()) * .5))
+            if u.min() - step < -1 or u.max() - step > 1:
+                return
+            for k, i in enumerate(tri.tolist()):
+                shifts.setdefault(i, {})
+                if step not in shifts[i]:
+                    if shifts[i]:
+                        shifts[i][step] = len(points) + len(copies)
+                        copies.append(i)
+                    else:
+                        shifts[i][step] = i
+                target = shifts[i][step]
+                if target >= np.iinfo(faces.dtype).max:
+                    return
+                updated[t*3+k] = target
+        # An extra packed vertex costs at most 24 bytes. Keep most of the
+        # four-byte saving even on a mesh with many long strips.
+        if len(copies) * 12 > len(points):
+            return
+        source = np.r_[np.arange(len(points)), np.array(copies, dtype=int)]
+        points = points[source]
+        for choices in shifts.values():
+            for step, target in choices.items():
+                points[target, 0] -= step
+        if np.abs(points).max() > 1:
+            return
+        assert np.array_equal(source[updated], faces)
+        for a in prim['attributes'].values():
+            attr = j['accessors'][a]
+            slot = attr['bufferView']
+            columns = np.frombuffer(views[slot], 'u1').reshape(attr['count'], -1)
+            views[slot] = columns[source].tobytes()
+            attr['count'] = len(source)
+        views[index['bufferView']] = updated.tobytes()
     if np.abs(points).max() > 1:
         return
     packed = np.rint(points * 32767).astype('<i2')

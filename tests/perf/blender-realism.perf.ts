@@ -14,6 +14,8 @@ const positions: Record<string, [number, number, number, number]> = {
   tavi: [82.2, 94.5, 189, -4], produceInside: [82.0, 94.9, 92, -13],
   forge: [75.7, 85.6, 0, 12], steel: [77.1, 82.25, 358, -2],
   hearth: [73.1, 81.4, 354, -4], counter: [82, 96.3, 8, 4],
+  anvil: [74.73, 82.4, 20, -21], tools: [72.6, 81.6, 310, -19],
+  embers: [73.05, 81.45, 346, -24],
   grove: [53, 84.8, 5, 4], approach: [54, 85, -90, 5],
 };
 const names = process.env.VIEWS?.split(',') ?? Object.keys(positions);

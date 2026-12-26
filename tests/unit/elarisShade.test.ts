@@ -8,6 +8,7 @@ import { syncElarisShade } from '../../src/three/elarisShade';
 import { STREET_SETS } from '../../src/three/shopModels';
 import { STREET_SHADE } from '../../src/three/streetShade';
 import { MARKET_SHADE } from '../../src/three/marketShade';
+import { WEAPONSMITH_SHADE } from '../../src/three/weaponsmithShade';
 import { woodlandSurfaceTexture } from '../../src/three/woodlandSurface';
 import { ContactShadows } from '../../src/three/sceneFinish';
 import { createGroveTree } from '../../src/three/groveTree';
@@ -117,13 +118,21 @@ describe('Elaris woodland finish', () => {
     state.resourceNodes = [];
     const texture = woodlandSurfaceTexture('0,0'), data = texture.image.data as Uint8Array;
     const f = townBuildingsInArea('0,0').find(b => b.id === 'weaponsmith')!.footprint;
+    const { width, height, whole, ruin } = WEAPONSMITH_SHADE;
+    expect(whole.length).toBe(width * height);
+    expect(ruin.length).toBe(width * height);
+    // At the foot of the rack on the south wall. A north-facing mask
+    // or an unbroken foundation here gives the wrong shade.
+    const rack = () => data[(159 * 320 + 155) * 4 + 1]!;
     const sample = () => {
       syncElarisShade(texture, state, '');
       return data[((2*f.tileY + f.tilesHigh)*320 + 2*(f.tileX + f.tilesWide) + 1)*4 + 1]!;
     };
     const intact = sample();
+    expect(rack()).toBe(parseInt(whole[3 * width + 16]!, 16) * 17);
     state.restoration.fallenAtTick = 1;
     const ruined = sample();
+    expect(rack()).toBe(parseInt(ruin[3 * width + 16]!, 16) * 17);
     expect(ruined).toBeLessThan(intact);
     const total = civicBuildingTotalLays(CIVIC_BUILDINGS.find(b => b.id === 'weaponsmith')!);
     state.civic.lays.weaponsmith = total - 1;

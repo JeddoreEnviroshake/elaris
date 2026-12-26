@@ -13,7 +13,7 @@ import { GLOW_ROWS, hasShopModel, SHOP_MODELS, SHOP_PARTS, shopModel, shopModelI
 const LIMITS: Record<ShopModelId, { kit: number; triangles: Record<ShopState, number>; bytes: number }> = {
   market: { kit: 10_757, triangles: { whole: 9_034, ruined: 3_755, rebuilt: 9_416 }, bytes: 680_000 },
   tavern: { kit: 11_875, triangles: { whole: 9_100, ruined: 4_100, rebuilt: 9_500 }, bytes: 800_000 },
-  weaponsmith: { kit: 11_000, triangles: { whole: 6_800, ruined: 4_100, rebuilt: 7_100 }, bytes: 700_000 },
+  weaponsmith: { kit: 11_000, triangles: { whole: 6_546, ruined: 3_949, rebuilt: 6_844 }, bytes: 570_000 },
   'magic-shop': { kit: 14_895, triangles: { whole: 9_350, ruined: 4_050, rebuilt: 9_800 }, bytes: 850_000 },
   armoury: { kit: 10_573, triangles: { whole: 8_100, ruined: 3_900, rebuilt: 8_400 }, bytes: 700_000 },
   // The open ring was only posts and sand: the plan lets it cost more, up to 6,000, if it measures no slower.
@@ -95,6 +95,13 @@ describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) 
 
   it('has every part, painted, and no pictures of its own', () => {
     for (const name of SHOP_PARTS) expect(Object.keys((scene.getObjectByName(name) as THREE.Mesh).geometry.attributes).sort()).toEqual(['color', 'normal', 'position', 'uv']);
+    if (id === 'weaponsmith') {
+      for (const name of ['whole', 'ruin']) {
+        const uv = (scene.getObjectByName(name) as THREE.Mesh).geometry.attributes.uv!;
+        expect(uv.normalized).toBe(true);
+        expect(uv.array.BYTES_PER_ELEMENT).toBe(2);
+      }
+    }
     expect(statSync(path).size).toBeLessThan(limits.bytes);
   });
 

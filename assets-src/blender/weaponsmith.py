@@ -63,6 +63,24 @@ def tower(b, y0, y1, back, colour, front=True, rear=None):
         if rear is not None and high > rear: b.face([(-w0, low, back), (w0, low, back), (w1, high, back), (-w1, high, back)], [b.uv('stone', u + 2 + x, v(y)) for x, y in ((-w0, low), (w0, low), (w1, high), (-w1, high))], paint, out=(0, 0, -1))
         for s in (-1, 1): b.face([(s * w0, low, back), (s * w0, low, z0), (s * w1, high, z1), (s * w1, high, back)], [b.uv('stone', u + 1 + s * .3 + z, v(y)) for z, y in ((back, low), (z0, low), (z1, high), (back, high))], paint, out=(s, .1, 0))
 
+def coal(b, at, r, colour):
+    """Chipped clinker, with a low bed and an off-axis crown. Keep the same
+    two random draws per lump so the surrounding masonry stays registered."""
+    spin, tilt = b.j(math.pi), b.j(.32)
+    with b.frame(at, (tilt, spin, 0)):
+        ring = []
+        for i in range(5):
+            a = i * math.tau / 5
+            ring.append((math.cos(a) * r * 1.08, .07 * r * (-1)**i, math.sin(a) * r))
+        tips = [(-.26*r, .84*r, .15*r), (.33*r, -.85*r, .16*r)]
+        for point in ring + tips:
+            b.paint_point(point, WHITE, point)
+        for i, p in enumerate(ring):
+            q = ring[(i+1) % 5]
+            for tip in tips:
+                b.face([p, q, tip], [b.uv('skin', 2+x, .5 + y*2) for x, y, z in (p, q, tip)],
+                       colour, True, out=('from', (0, 0, 0)))
+
 def hearth(b, colour, plain=False, back=OUT - .1):
     """The fire's mouth in the foot of the stack, its bed at the height of a smith's hands."""
     tower(b, FOOT, 1.66, back, colour, front=False, rear=FOOT if back < -.1 else None); top = 1.66
@@ -76,7 +94,12 @@ def hearth(b, colour, plain=False, back=OUT - .1):
     for i in range(n): t = -1 + 2 * (i + .5) / n; b.stone((t * .60, ARCH + .10 - .10 * t * t, OUTER + .03), (1.24 / n, .27, .14), (0, 0, -t * .20), PALE_STONE, .006, i % 3)
     for s in (-1, 1): b.stone((s * (MOUTH + .11), .97, OUTER + .015), (.21, .60, .09), colour=PALE_STONE, rough=.006, course=1)
     b.box((0, .24, OUTER + .01), (.42, .30, .04), 'iron', skip=('-z',)); b.beam((-.10, .24, OUTER + .05), (.10, .24, OUTER + .05), .03, .03, 'brass', chamfer=0)  # the ash door
-    for i in range(12): b.fruit((-.36 + (i % 4) * .24 + b.j(.05), HEARTH + .05 + b.j(.02) + (.06 if 4 <= i < 8 else 0), .16 + (i // 4) * .13 + b.j(.03)), .085 + b.j(.015), tint(b.rng.choice((0x3a3432, 0x2c2827, 0x4a413c))))
+    for i in range(12):
+        p = (-.36 + (i % 4) * .24 + b.j(.05), HEARTH + .05 + b.j(.02) + (.06 if 4 <= i < 8 else 0),
+             .16 + (i // 4) * .13 + b.j(.03))
+        r, tone = .085 + b.j(.015), tint(b.rng.choice((0x3a3432, 0x2c2827, 0x4a413c)))
+        if back < -.1: b.fruit(p, r, tone)
+        else: coal(b, p, r, tone)
 
 def hood(b, bent=0., paint=COPPER):
     """A copper hood drawing the smoke in."""
@@ -87,6 +110,20 @@ def hood(b, bent=0., paint=COPPER):
     b.beam((-.72, 1.53, z + .33), (.72, 1.53, z + .33), .05, .08, 'iron', chamfer=0)
     for s in (-1, 1): b.beam((s * .71, 1.53, z - .02), (s * .71, 1.53, z + .33), .05, .08, 'iron', chamfer=0)
     b.panel((-.68, 1.54, z - .02), (1.36, 0, 0), (0, 0, .33), 'iron', BLACK, (0, -1, 0), cell=2)
+
+    if not bent:
+        # Hammered metal darkens under the overhang. Seams converge at the flue.
+        for y, w, depth in rows:
+            for side in (-1, 1):
+                b.paint_point((side*w, y, depth), tint(0xab9e91 if y < 1.62 else 0xe8c3aa))
+        for s in (-1, 1):
+            path = [(s*.4, 1.56, z+.33)] + [(s*w*.55, y, depth+.010) for y, w, depth in rows[1:]]
+            for p, q in zip(path, path[1:]):
+                b.beam(p, q, .022, .023, 'brass', tint(0xeeb788), chamfer=0,
+                       up=(0, 0, 1), ends=False, skip=('-u',))
+        for x in (-.635, -.385, -.138, .138, .385, .635):
+            b.turned((x, 1.53, z + .352), [(.021, 0), (0, .014)], 'brass', 6,
+                     turn=(math.pi/2, 0, 0), caps=False)
 
 def stack(b, top=STACK_TOP, colour=STONE, ragged=False):
     with b.frame((STACK_X, 0, Z)):
@@ -180,11 +217,66 @@ def flue(b):
     b.turned((x, roof_y(x) + .95, z), [(.30, .10), (.0, .30)], 'iron', 8, RUST); [b.beam((x + dx, roof_y(x) + .9, z), (x + dx, roof_y(x) + 1.06, z), .03, .03, 'iron', chamfer=0, ends=False) for dx in (-.15, .15)]
 
 # --- What a smith leaves about -----------------------------------------------
-def sword(b, at, long=.86, turn=(0, 0, 0), colour=STEEL):
-    """Point down, the grip at the top."""
+def lost_sword(b, at, long=.86, turn=(0, 0, 0), colour=STEEL):
+    """The simpler, corroded sword lying among fallen stones."""
     with b.frame(at, turn):
         b.box((0, long / 2 + .06, 0), (.085, long - .12, .018), 'skin', colour); b.face([(-.042, .12, 0), (.042, .12, 0), (0, 0, 0)], [b.uv('skin', 0, .5)] * 3, colour, out=(0, 0, 1))
         b.box((0, long + .02, 0), (.27, .045, .05), 'brass'); b.beam((0, long + .04, 0), (0, long + .22, 0), .04, .04, 'oak2', DARK, chamfer=0, ends=False); b.fruit((0, long + .25, 0), .038, tint(0xd9b25a))
+
+def sword(b, at, style, long):
+    """A shallow diamond grind with a separate bright cutting bevel. The long
+    axis follows the grain of the sheet, so the grind runs from heel to tip."""
+    wide, belly, point, sweep, grip, roll = (
+        (.054, .87, .145, -.032, 0x9c4530, -.09),
+        (.039, .62, .225,  .021, 0x433a39,  .11),
+        (.048, 1.13, .16, -.019, 0x506272, -.12),
+        (.050, .74, .195, .000, 0x733a2a,  .06),
+    )[style]
+    with b.frame(at, (-.135, roll, (.015, -.012, -.009, .016)[style])):
+        section = [(-1, 0), (-.76, .011), (0, .021), (.76, .011),
+                   (1, 0), (.72, -.012), (0, -.02), (-.72, -.012)]
+        steel = (0xf5f6f5, 0x8d9fad, 0xcad7db, 0xf9faf7,
+                 0xe4ebf1, 0xa5aeb5, 0x81919c, 0xd7e1e4)
+        def ring(y, k):
+            return [(x * wide * k, y, z * k) for x, z in section]
+        lower, upper = ring(point, belly), ring(long + .004, 1.)
+        for j, paint in enumerate(steel):
+            k = (j + 1) % len(steel)
+            def facet(pts):
+                b.face(pts, [b.uv('skin', style * .95 + y, .5 + x * 7) for x, y, z in pts],
+                       tint(paint), out=('from', (0, long / 2, 0)))
+            facet([lower[j], lower[k], upper[k], upper[j]])
+            facet([(0, 0, 0), lower[k], lower[j]])
+        # Flared quillons stay clear of the neighbouring grip.
+        with b.frame((0, long + .015, 0)):
+            side = [(.034, -.025), (.102, sweep - .017), (.113, sweep + .017), (.032, .024)]
+            plate(b, side + [(-x, y) for x, y in reversed(side)], .055, WHITE, 'brass')
+            b.turned((0, 0, 0), [(.027, .021), (.021, .18)], 'oak2', 6,
+                     tint(grip), caps=False, smooth=False)
+            b.turned((0, 0, 0), [(.033, .018), (.032, .049)], 'brass', 6, caps=False)
+            cap = (.043, .037, .039, .046)[style]
+            b.turned((0, 0, 0), [(.019, .158), (cap, .194), (.026, .22), (0, .227)],
+                     'brass', 6, caps=False, smooth=False)
+
+def axe(b):
+    """An ash haft, narrow poll and a flared beard with a honed bit."""
+    with b.frame((2.715, .1, .523), (-.12, -.055, .008)):
+        b.beam((0, 0, 0), (0, 1.103, 0), .045, .045, 'oak', HONEY, chamfer=.008)
+        with b.frame((0, .90, 0)):
+            plate(b, [(-.093, -.059), (.025, -.067), (.115, -.142), (.153, -.023),
+                      (.132, .135), (.035, .084), (-.093, .065)], .060, tint(0x92a2ad), 'skin')
+            inner, edge = [(.115, -.142), (.153, -.023), (.132, .135)], [(.141, -.166), (.189, -.023), (.161, .15)]
+            for s in (-1, 1):
+                for i in (0, 1):
+                    a, c = inner[i:i+2]
+                    p, q = edge[i:i+2]
+                    b.face([(*a, s*.030), (*c, s*.030), (*q, 0), (*p, 0)],
+                           [b.uv('skin', 1+y, .3 + x) for x, y in (a, c, q, p)], WHITE, out=(0, 0, s))
+                a, p = inner[(s+1)], edge[(s+1)]
+                b.face([(*a, -.030), (*a, .030), (*p, 0)], [b.uv('skin', .5, .5)]*3, STEEL, out=(0, s, 0))
+            b.box((0, .009, 0), (.075, .185, .082), 'iron', skip=('-y',))
+            b.turned((0, .009, .04), [(.019, 0), (0, .009)], 'brass', 6,
+                     turn=(math.pi/2, 0, 0), caps=False)
 
 def hammer(b, at, k=1., turn=(0, 0, 0)):
     with b.frame(at, turn): b.beam((0, 0, 0), (0, .44 * k, 0), .036 * k, .036 * k, 'oak', HONEY, chamfer=0); b.box((0, .46 * k, 0), (.24 * k, .10 * k, .10 * k), 'iron')
@@ -206,8 +298,9 @@ def rack(b):
     """Finished blades for sale, under the window."""
     for x in (1.60, 2.84): b.beam((x, SOIL, .46), (x, .98, .30), .08, .09, chamfer=.012, ends=False); b.beam((x, SOIL, .22), (x, .80, .32), .06, .07, chamfer=0, ends=False)
     b.beam((1.52, .86, .37), (2.92, .86, .37), .07, .10, 'oak', HONEY); b.beam((1.52, .10, .50), (2.92, .10, .50), .12, .07, 'oak', HONEY)
-    for i, x in enumerate((1.76, 2.00, 2.24, 2.48)): sword(b, (x, .12, .50), (.84, .92, .80, .88)[i], (-.12, 0, b.j(.03)))
-    with b.frame((2.72, .10, .50), (-.12, 0, 0)): b.beam((0, 0, 0), (0, 1.12, 0), .04, .04, 'oak', HONEY, chamfer=0); plate_at = [(-.02, .78), (.02, .78), (.17, .70), (.20, .90), (.17, 1.08), (.02, 1.00), (-.10, .98), (-.10, .82)]; plate(b, plate_at, .03, STEEL, 'skin')
+    for i, x in enumerate((1.75, 1.99, 2.23, 2.47)):
+        sword(b, (x, .126, .535), i, (.842, .971, .797, .912)[i])
+    axe(b)
 
 def grindstone(b, at, turn):
     with b.frame(at, turn):
@@ -233,14 +326,22 @@ def dressing(b):
     with b.frame((-X, 0, 0), (0, -math.pi / 2, 0)):  # the coal bunker, west
         for x in (-1.62, -.12): b.box((x, .26, .42), (.06, .70, .72), 'plank', DARK, skip=('-y',))
         b.box((-.87, .20, .78), (1.52, .54, .05), 'plank', DARK, skip=('-y',))
-        for i in range(18): b.fruit((-1.44 + (i % 6) * .23 + b.j(.05), .36 + (.12 if 6 <= i < 12 else 0) + b.j(.04), .20 + (i // 6) * .22 + b.j(.04)), .15 + b.j(.03), tint(b.rng.choice((0x34302f, 0x282524, 0x413b39))))
+        for i in range(18): coal(b, (-1.44 + (i % 6) * .23 + b.j(.05), .36 + (.12 if 6 <= i < 12 else 0) + b.j(.04), .20 + (i // 6) * .22 + b.j(.04)), .15 + b.j(.03), tint(b.rng.choice((0x34302f, 0x282524, 0x413b39))))
     with b.frame((0, 0, -Z), (0, math.pi, 0)):
         for r, n in enumerate((6, 5, 4)):
-            for i in range(n): b.turned((-.75 + (i - n / 2) * .205 + b.j(.01), SOIL + .10 + r * .175, .12), [(.10, 0), (.10, .52 + b.j(.04))], 'oak2', 6, turn=(math.pi / 2, b.j(1), 0))
+            for i in range(n):
+                # Only the cut ends facing the lane are exposed.
+                off = -.75 + (i - n / 2) * .205 + b.j(.01)
+                length, spin = .52 + b.j(.04), b.j(1)
+                with b.frame((off, SOIL + .10 + r * .175, .12), (math.pi / 2, 0, 0)), b.frame(turn=(0, spin, 0)):
+                    b.turned((0, 0, 0), [(.10, 0), (.10, length)], 'oak2', 6, caps=False)
+                    rim = [(.1*math.cos(j*math.pi/3), length, .1*math.sin(j*math.pi/3)) for j in range(6)]
+                    b.face(rim, [b.uv('end', .07 + x*.63, .5 + z*4.6) for x, _, z in rim], HONEY, out=(0, 1, 0))
         crate(b, (2.35, SOIL, .42), (.62, .44, .46)); barrel(b, (.45, SOIL, .40), .26, .70)
 
 def whole():
     b = Build(71)
+    b.ambient_floor = .39
     for at, turn, length, openings in WALLS:
         with b.frame(at, (0, turn, 0)): stone_wall(b, length, openings, H, colour=STONE, lining=tint(0xe2cdb2)); fittings(b, openings, 'iron')
     quoins(b, X, Z); roof(b); trusses(b); smoke_vent(b); flue(b)
@@ -340,7 +441,7 @@ def ruin():
     drop(lambda: barrel(b, (2.35, .6, -1.0), .26, .66, (1.2, .5, .2)), 'cask'); drop(lambda: barrel(b, (-X - .55, .5, 1.75), .25, .62, (.3, .4, 1.4)), 'cask')
     drop(lambda: [b.box((2.35, 1.1, .2), (.50, .16, .22), 'iron'), b.box((2.35, .94, .2), (.22, .20, .18), 'iron'), b.box((2.35, .80, .2), (.44, .10, .28), 'iron')], 'anvil')
     drop(lambda: b.turned((X + .62, .8, 1.75), [(.37, -.065), (.39, -.045), (.39, .045), (.37, .065)], 'ashlar', 14, ASH, (.5, .2, .2)), 'grindstone')
-    drop(lambda: sword(b, (2.9, .9, Z + .75), .8, (1.3, .5, .2), tint(0x7d6f68)), 'sword')
+    drop(lambda: lost_sword(b, (2.9, .9, Z + .75), .8, (1.3, .5, .2), tint(0x7d6f68)), 'sword')
     # The way in, the middle of the room, the town's bench and the place the fallen sign lies stay clear.
     clear = [((0, -.1, 0), (W, .2, D)), ((0, 1.5, .1), (3.5, 3, 2.5)), ((DOOR, 1.5, 2.2), (2.0, 3, 2.7)), ((2.25, .6, Z + .5), (1.95, 1.2, .8)), ((-1.5, .7, Z + 1.05), (2.4, 1.4, 1.3))]
     settle(pieces, solid, SOIL, clear)
@@ -377,4 +478,7 @@ def sooted(p, n):
 char = lambda p, n: burnt(p, n, 1.6, 6.5)
 make = {'whole': (whole, 56, 1.5, sooted), 'far': (far, 40, 1.8, sooted), 'ruin': (ruin, 56, 1.4, char), 'ruin-far': (ruin_far, 40, 1.6, char), 'mended': (mended, 24, .6, None)}
 built = {name: make[name][0]() for name in make if name in only}
+if 'whole' in built and 'ruin' in built:
+    from street_shade import bake_shop_shade
+    bake_shop_shade('weaponsmith', built, north=False)
 export('weaponsmith', [mesh_of(name, b, *make[name][1:]) for name, b in built.items()])
