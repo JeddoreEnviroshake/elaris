@@ -2,7 +2,7 @@ import { inCivicCourtyard } from '../content/elarisLots';
 import { inWaystoneClearing } from '../content/townDefences';
 import { hollowLandscape } from './hollowStage';
 import * as THREE from 'three';
-import { shareMaterial } from './sharedMaterials';
+import { disposeSharedMaterial, shareMaterial } from './sharedMaterials';
 import { isRoadPosition } from '../content/roads';
 import { terrainAt } from '../simulation/landscape';
 import type { GameState } from '../simulation/state';
@@ -103,12 +103,7 @@ function bladeGeometry(state:GameState, grove:boolean) {
   return geometry;
 }
 
-const coverMaterials = new Map<string, THREE.MeshStandardMaterial>();
-
-export function buildGroundCover(parent:THREE.Group,state:GameState,placements:readonly THREE.Vector3[],name:string):void {
-  if (!placements.length) return;
-  const grove = name === 'grove.wind-swept-understory';
-  const meadow = forestLook && (hollowLandscape || state.currentArea.key !== '1,0');
+function coverTemplate(state: GameState, grove: boolean, meadow: boolean) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1,
     emissive: 0x547547, emissiveIntensity: .08 });
   const geometry = meadow ? meadowGrass(material) : bladeGeometry(state,grove);
@@ -121,11 +116,26 @@ export function buildGroundCover(parent:THREE.Group,state:GameState,placements:r
     material.emissive.setHex(tip);
     material.emissiveIntensity = .19;
   }
-  geometry.computeBoundingSphere();geometry.boundingSphere!.radius+=.22;
+  // The cutout already sampled the same map at the same UV. Use it for
+  // transmitted light too, including in the Lambert performance proxy.
+  if (meadow) material.emissiveMap = null;
+  geometry.computeBoundingSphere();
+  geometry.boundingSphere!.radius += .22;
   material.onBeforeCompile = shader => {
     shader.uniforms.uUnderstoryTime = breezeTime;
     shader.uniforms.uBrush = surfaceMotion.grass;
     shader.uniforms.uGrassTrail = surfaceMotion.trail;
+    if (meadow) {
+      // Sheltered bases, warmer tips. Interpolate on the existing strips.
+      shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+        #ifdef USE_INSTANCING_COLOR
+          vColor.rgb *= mix(vec3(.51, .61, .48), vec3(1.30, 1.15, .94), uv.y);
+        #endif`);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+        #ifdef USE_MAP
+          totalEmissiveRadiance *= sampledDiffuseColor.rgb;
+        #endif`);
+    }
     // Both faces represent the same sunlit tuft. Three normally reverses
     // back faces, which would turn the painted sky normals toward the soil.
     if (grove || meadow) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
@@ -143,19 +153,40 @@ export function buildGroundCover(parent:THREE.Group,state:GameState,placements:r
        gl_Position=projectionMatrix*mvPosition;`;
     shader.vertexShader = `uniform float uUnderstoryTime; uniform vec4 uBrush; uniform vec3 uGrassTrail;\n${shader.vertexShader}`.replace('#include <project_vertex>', project);
   };
-  material.customProgramCacheKey = () => grove ? 'grove-understory-v4' : 'woodland-understory-v3';
-  // Every regional cover chunk of a theme draws with one shared material (the
-  // grove's single patch keeps its own: TownEntrance replaces and disposes it).
-  let drawn: THREE.MeshStandardMaterial = material;
-  if (!grove) {
-    const id = `${name}|${meadow}`, existing = coverMaterials.get(id);
-    if (existing) { material.dispose(); drawn = existing; }
-    else coverMaterials.set(id, shareMaterial(material));
+  material.customProgramCacheKey = () => `understory-v5:${grove}:${meadow}`;
+  // Relief can expand geometry bounds later. Keep the original wind envelope
+  // so streamed cells built afterwards get the same bounds as the first one.
+  return { material: grove ? material : shareMaterial(material), geometry, bounds: geometry.boundingSphere!.clone() };
+}
+
+const coverTemplates = new Map<string, ReturnType<typeof coverTemplate>>();
+
+export function disposeGroundCover(): void {
+  for (const { geometry, material } of coverTemplates.values()) {
+    geometry.dispose();
+    disposeSharedMaterial(material);
   }
-  const mesh = new THREE.InstancedMesh(geometry, drawn, placements.length), transform = new THREE.Object3D();
+  coverTemplates.clear();
+}
+
+export function buildGroundCover(parent:THREE.Group,state:GameState,placements:readonly THREE.Vector3[],name:string):void {
+  if (!placements.length) return;
+  const grove = name === 'grove.wind-swept-understory';
+  const meadow = forestLook && (hollowLandscape || state.currentArea.key !== '1,0');
+  // The entrance owns and replaces its single grove independently.
+  const key = `${state.currentArea.theme}:${meadow}`;
+  let template = grove ? undefined : coverTemplates.get(key);
+  if (!template) {
+    template = coverTemplate(state, grove, meadow);
+    if (!grove) coverTemplates.set(key, template);
+  }
+  const { geometry, material, bounds } = template;
+  const mesh = new THREE.InstancedMesh(geometry, material, placements.length), transform = new THREE.Object3D();
   mesh.name = name; mesh.receiveShadow = true;
+  mesh.userData.sharedModelGeometry = !grove;
   mesh.userData.sharedModelTextures = meadow;
   const tint = new THREE.Color();
+  const cell = new THREE.Sphere(), tuft = new THREE.Sphere();
   placements.forEach((position, i) => {
     // Tie each plant to its world position, independent of streaming order.
     const x = position.x + state.currentArea.x * 160, z = position.z + state.currentArea.y * 160;
@@ -166,7 +197,9 @@ export function buildGroundCover(parent:THREE.Group,state:GameState,placements:r
     const height = (grove ? .36 : .56) + .56 * growth + .38 * variation;
     transform.scale.set(width, height, width * (.75 + growth * .5));
     transform.updateMatrix(); mesh.setMatrixAt(i, transform.matrix);
+    cell.union(tuft.copy(bounds).applyMatrix4(transform.matrix));
     mesh.setColorAt(i, tint.setHSL(.105 + growth * .14 + variation * .035, .34, .79 + variation * .08 - growth * .14));
   });
-  mesh.computeBoundingSphere(); parent.add(mesh);
+  mesh.boundingSphere = cell;
+  parent.add(mesh);
 }

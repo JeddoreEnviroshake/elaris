@@ -38,6 +38,30 @@ function periodicNoise(random: () => number, period: number): (u: number, v: num
 
 const rgb = (r: number, g: number, b: number, a = 1) => `rgba(${r | 0},${g | 0},${b | 0},${a})`;
 
+/** Each scanline blends two horizontal lattice rows. Reuse their samples
+ * until the next cell instead of looking up four corners per octave per
+ * pixel. Keep double precision here so rounding into the canvas is unchanged. */
+function noiseRows(random: () => number, period: number, size: number) {
+  const noise = periodicNoise(random, period);
+  let top = new Float64Array(size), bottom = new Float64Array(size), cell = -2;
+  const result = new Float64Array(size);
+  const fill = (row: Float64Array, index: number) => {
+    for (let x = 0; x < size; x++) row[x] = noise(x / size, index / period);
+  };
+  return (y: number) => {
+    const v = y / size * period, index = Math.floor(v);
+    if (index !== cell) {
+      if (index === cell + 1) [top, bottom] = [bottom, top];
+      else fill(top, index);
+      fill(bottom, index + 1);
+      cell = index;
+    }
+    const f = v - index, weight = f * f * (3 - 2 * f);
+    for (let x = 0; x < size; x++) result[x] = top[x]! + (bottom[x]! - top[x]!) * weight;
+    return result;
+  };
+}
+
 /** Paint the turf onto a square canvas of `size` pixels (power of two). */
 export function paintMeadow(canvas: HTMLCanvasElement, size = 1024, seed = 0x4d454144): void {
   canvas.width = canvas.height = size;
@@ -47,12 +71,12 @@ export function paintMeadow(canvas: HTMLCanvasElement, size = 1024, seed = 0x4d4
   const unit = size / 1024;
 
   // 1. Ground: mottled sage-olive from three octaves of wrapping noise.
-  const broad = periodicNoise(random, 6), mid = periodicNoise(random, 18), fine = periodicNoise(random, 64);
+  const broad = noiseRows(random, 6, size), mid = noiseRows(random, 18, size), fine = noiseRows(random, 64, size);
   const image = context.createImageData(size, size);
   for (let y = 0; y < size; y++) {
+    const a = broad(y), b = mid(y), c = fine(y);
     for (let x = 0; x < size; x++) {
-      const u = x / size, v = y / size;
-      const n = broad(u, v) * 0.5 + mid(u, v) * 0.32 + fine(u, v) * 0.18;
+      const n = a[x]! * 0.5 + b[x]! * 0.32 + c[x]! * 0.18;
       const shade = 0.88 + n * 0.3;
       const i = (y * size + x) * 4;
       image.data[i] = 94 * shade; image.data[i + 1] = 120 * shade; image.data[i + 2] = 45 * shade; image.data[i + 3] = 255;

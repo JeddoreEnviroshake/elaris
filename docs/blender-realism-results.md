@@ -73,3 +73,30 @@ At the grocer, 496 of 2,241 scene objects were inside five invisible rooms. Skip
 - The 96 pooled spell markers sleep between effects. In Performance, skip the transforms of off-camera Blender wildlife during the draw and restore visibility immediately. Normal gameplay, animation and Quality shadow casters keep their existing behavior. In the same four camera positions with naturally populated wildlife, culling alone matched the uncropped render pixel for pixel. The comparison with the old shadows and marker traversal included 3–5 off-camera rigs per view. Throttled median matrix time fell from 2.2 to 2.0 ms and median render CPU from 12.8 to 12.2 ms. Gaps over 50 ms fell from 156 to 139 of 240. Some frames were very slow on this run, with p95 above 130 ms in both versions. See `tmp/realism/visibility`.
 - Repeated the staged three-animal route with both changes against the previous shadow shader and full traversal. On the 4× CPU viewport median render CPU was 14.4 to 14.0 ms, with 186 to 167 gaps above 50 ms out of 240. Frame median 66.7 and p95 100 ms for both. Two of four views had slower median CPU times, including 14.3 to 15.4 ms in the last meadow. The busy machine and changing frame times make this inconclusive for FPS. The viewport remains over target. See `tmp/realism/finalcrowd`.
 - Batch checks on December 26, 2026 passed with 2,813 active unit tests, 18 skipped, typecheck and production build. All 17 actor files in the build matched and were listed in the service worker. Vite still warns of chunks above 500 KB. No live deployment, real-phone test or network startup timing.
+
+## Regional terrain, grass and ground lighting
+
+### Building the ground
+
+The road painter skips segments outside the distance field. Broad regional trade roads carry two uneven wheel tracks in the existing green channel. The tracks fade before borders. Across 49 cells at two resolutions, all 98 masks kept the same outlines and water data. Changes were confined to increased wear inside the track corridor, with Elaris unchanged. Collision and quest state are independent of these masks.
+
+| Cell | Mask width | Previous median | New median |
+| --- | ---: | ---: | ---: |
+| Elaris (0,0) | 320 | 47.5 ms | 3.9 ms |
+| Verdant Reach (1,0) | 320 | 12.9 ms | 2.6 ms |
+| West (-3,0) | 320 | 12.85 ms | 2.5 ms |
+| Southeast (1,1) | 160 | 1.75 ms | 0.4 ms |
+
+These are six alternating Chromium measurements per version of mask generation alone. They measure setup work. On a desktop walk from Verdant Reach into Elaris and back, world swaps took 1.0 and 0.6 ms. The worst frame was 17 ms while building ahead, crossing and releasing the old world. Neither crossing showed a travel cover or rebuilt the world.
+
+The Elaris meadow painter reuses noise rows. At 64, 256 and 1024 pixels, the three test canvases matched byte for byte. The 1024 median across four paints per version went from 193.4 to 141.7 ms. The first pair went from 103.7 to 146.1 ms, so cold startup remains uncertain. Other regions skip this colour map entirely. All six Performance views matched exactly. Three of six Quality views matched exactly and the largest difference was three pixels out of 921,600. Repeating the same render also showed occasional single-pixel differences.
+
+### Drawing the world
+
+- Grass now bends apart from a tighter base, with shaded roots and warmer tips. The cutout and transmitted light reuse one texture sample. Each of the two regional scenes checked used one grass geometry for 25 cells, previously 25. Culling, transforms and colours remain per cell. The separate entrance grove retains its own resources. The textured tuft still uses 12 triangles.
+- Terrain projection reads three texels per vertex instead of four. A WebGL check of 4,096 points on steep alternating heights, diagonals, borders and clamped edges gave a maximum reported difference of one millionth of a tile from CPU placement. Clipping matched the full framebuffer in town, at the lake and in the north.
+- Contact shading deepens the underside of low ledges and eases up on vertical faces with height. It leaves upward-facing ground lit. These changes add no lights, draw calls or render passes.
+- Compared grass in four views and ground lighting in five, separately, with 60 desktop intervals per version per view. Both comparisons had 16.7–16.8 ms frame p95 and no gaps above 50 ms. Grass median GPU time moved in both directions. Lighting median GPU time fell in all five views, but GPU p95 rose in two. These short measurements establish no sustained FPS gain.
+- With 4× CPU slowdown and a phone viewport, the grass comparison had 17 gaps above 50 ms out of 120 on each side. Lighting had 17 before and 12 after out of 150. This simulation still exceeds the 33.3 ms target. No physical phone test.
+
+Local comparisons are in `tmp/realism/index.html` under Meadow grass, Trade roads and Ground lighting. Raw checks are in `roads-quality.log`, `paint-quality.log`, `sprays/`, `light/`, `terrain-visibility.log` and `land-cross.log` in that directory. The batch passed 2,869 unit tests with 18 skipped, typecheck and the production build. Vite still warns about chunks above 500 kB.

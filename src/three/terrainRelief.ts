@@ -308,13 +308,17 @@ export class TerrainRelief {
       shader.uniforms.uTerrainRelief = this.uniform;
       shader.vertexShader = `uniform sampler2D uTerrainRelief;
         ${GROUND_CONTACT_VARYING}
-        float reliefTexel(vec2 c) { return texture2D(uTerrainRelief,(c+.5)/${SIZE}.).r; }
-        // Same triangles as the ground mesh and TerrainRelief.heightAt, so
-        // whatever is planted on the ground meets it exactly.
+        // Each ground triangle uses both ends of the diagonal and just
+        // one opposite corner. Read those three heights without filtering.
         float reliefAt(vec2 p) {
           vec2 u=clamp(p+${BORDER}.,0.,${SIZE - 1}.), c=min(floor(u),vec2(${SIZE - 2}.)), f=u-c;
-          float h00=reliefTexel(c), h10=reliefTexel(c+vec2(1.,0.)), h01=reliefTexel(c+vec2(0.,1.)), h11=reliefTexel(c+vec2(1.));
-          float h=f.x+f.y<=1. ? h00+f.x*(h10-h00)+f.y*(h01-h00) : h11+(1.-f.x)*(h01-h11)+(1.-f.y)*(h10-h11);
+          ivec2 cell=ivec2(c);
+          bool upper=f.x+f.y>1.;
+          float corner=texelFetch(uTerrainRelief,cell+ivec2(upper ? 1 : 0),0).r;
+          float h10=texelFetch(uTerrainRelief,cell+ivec2(1,0),0).r;
+          float h01=texelFetch(uTerrainRelief,cell+ivec2(0,1),0).r;
+          vec2 weights=upper ? 1.-f.yx : f;
+          float h=corner+weights.x*(h10-corner)+weights.y*(h01-corner);
           return h*${HEIGHT_RANGE}.;
         }
         ${shader.vertexShader}`;
@@ -350,7 +354,7 @@ ${shader.fragmentShader}`
           'mvPosition += viewMatrix * vec4(0.,reliefAt(modelMatrix[3].xz),0.,0.);\ngl_Position = projectionMatrix * mvPosition;');
       }
     };
-    material.customProgramCacheKey = () => `${key}:terrain-relief-v3`;
+    material.customProgramCacheKey = () => `${key}:terrain-relief-v4`;
     material.needsUpdate = true;
   }
 

@@ -23,16 +23,35 @@ export function drain<T>(steps: Generator<void, T>): T {
 export function* woodlandSurfaceDataSteps(areaKey: string, resolution = WORLD_TILES * 2): Generator<void, Uint8Array> {
   const data = new Uint8Array(resolution * resolution * 4);
   const roads = roadsForArea(areaKey), buildings = townBuildingsInArea(areaKey);
+  // The distance field saturates two tiles outside the road. Reject entire
+  // rows and spans before projecting samples onto a lane or measuring a cap.
+  const lanes = roads.segments.map(({ start, end, width }) => {
+    const dx = end.x - start.x, dz = end.y - start.y, reach = width / 2 + 2;
+    return { start, dx, dz, length: dx * dx + dz * dz, half: width / 2,
+      left: Math.min(start.x, end.x) - reach, right: Math.max(start.x, end.x) + reach,
+      top: Math.min(start.y, end.y) - reach, bottom: Math.max(start.y, end.y) + reach };
+  });
+  const active: typeof lanes = [];
+  const tradeRoad = areaKey !== '0,0' && roads.segments.some(({ start, end, width }) =>
+    width === 4 && start.x === 0 && end.x === WORLD_TILES && start.y === 85 && end.y === 85);
   // One row per step at the default resolution: 51-row bands ran 33–44 ms at phone speed, three rows 8–10 ms.
   const band = Math.max(1, Math.floor(320 / resolution));
   for (let row = 0; row < resolution; row++) for (let col = 0; col < resolution; col++) {
     if (col === 0 && row % band === band - 1) yield;
     const x = (col + .5) * WORLD_TILES / resolution, z = (row + .5) * WORLD_TILES / resolution;
-    let distance = roads.square ? roads.square.radius - Math.hypot(x - roads.square.x, z - roads.square.y) : -100;
-    for (const { start, end, width } of roads.segments) {
-      const dx = end.x - start.x, dz = end.y - start.y, length = dx * dx + dz * dz;
+    if (col === 0) {
+      active.length = 0;
+      for (const lane of lanes) if (z >= lane.top && z <= lane.bottom) active.push(lane);
+    }
+    let distance = -2;
+    if (roads.square && Math.abs(z - roads.square.y) <= roads.square.radius + 2) {
+      distance = roads.square.radius - Math.hypot(x - roads.square.x, z - roads.square.y);
+    }
+    for (const lane of active) {
+      if (x < lane.left || x > lane.right) continue;
+      const { start, dx, dz, length, half } = lane;
       const t = length ? THREE.MathUtils.clamp(((x - start.x) * dx + (z - start.y) * dz) / length, 0, 1) : 0;
-      distance = Math.max(distance, width / 2 - Math.hypot(x - start.x - dx * t, z - start.y - dz * t));
+      distance = Math.max(distance, half - Math.hypot(x - start.x - dx * t, z - start.y - dz * t));
     }
     let foundation = 0;
     for (const { footprint: f } of buildings) {
@@ -57,6 +76,15 @@ export function* woodlandSurfaceDataSteps(areaKey: string, resolution = WORLD_TI
       const wear = Math.max(0, 1 - Math.abs(track - .75) / .53);
       const fade = Math.min(1, (x - 4) / 6, (57 - x) / 4);
       foundation = Math.max(foundation, wear * fade * (.44 + .30 * artNoise(72, col, row)));
+    }
+    // Two shallow wheel paths on regional through-roads. The same axle
+    // spacing wanders as a pair. Leave the verges and border blends intact.
+    if (tradeRoad && Math.abs(z - 85) < 1.65 && x > 3 && x < WORLD_TILES - 3) {
+      const drift = .15 * Math.sin(x * .23) + .07 * Math.sin(x * .51);
+      const track = Math.abs(Math.abs(z - 85 - drift) - .78);
+      const wear = 1 - THREE.MathUtils.smoothstep(track, .05, .62);
+      const fade = Math.min(1, (x - 3) / 6, (WORLD_TILES - 3 - x) / 6);
+      foundation = Math.max(foundation, wear * fade * (.28 + .12 * Math.sin(x * .34) + .11 * artNoise(72, col, row)));
     }
     const index = (row * resolution + col) * 4;
     data[index] = Math.round(THREE.MathUtils.clamp(.5 + distance / 4, 0, 1) * 255);

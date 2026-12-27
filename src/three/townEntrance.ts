@@ -81,7 +81,9 @@ export function meadowMaterial(color: number, surface?: THREE.Texture,theme:Area
   const profile=REGIONAL_ART[theme];
   const pigment=(hex:number):string=>`vec3(${new THREE.Color(hex).toArray().map(n=>n.toFixed(6)).join(',')})`;
   const regional=theme!=='elaris';
-  const material = new THREE.MeshStandardMaterial({ color:new THREE.Color(color).lerp(new THREE.Color(0xffffff),.72), map:theme==='mountain'?null:groundTexture(), roughness:1 });
+  // Regional palettes replace the base colour outright below. Only Elaris
+  // needs the painted canvas. The road, river and turf masks stay separate.
+  const material = new THREE.MeshStandardMaterial({ color:new THREE.Color(color).lerp(new THREE.Color(0xffffff),.72), map:regional?null:groundTexture(), roughness:1 });
   material.onBeforeCompile = (shader) => {
     if (surface) shader.uniforms.uWoodlandSurface = { value: surface };
     shader.uniforms.uGroundOrigin = { value: origin };
@@ -112,10 +114,10 @@ export function meadowMaterial(color: number, surface?: THREE.Texture,theme:Area
                          .153*vMeadowGlobal.y-.074*vMeadowGlobal.x);
       float broad = meadowNoise(grain);
       float fine = meadowNoise(vMeadowGlobal * 3.);
-      diffuseColor.rgb *= mix(vec3(.43,.68,.69), vec3(1.19,1.14,.83), broad);
-      diffuseColor.rgb *= .95 + fine * .1;
       ${regional?`diffuseColor.rgb=mix(${pigment(profile.ground[0])},${pigment(profile.ground[1])},broad*.94+fine*.06);
-        diffuseColor.rgb*=.85+fine*.26;`:''}
+        diffuseColor.rgb*=.85+fine*.26;`:`
+        diffuseColor.rgb *= mix(vec3(.43,.68,.69), vec3(1.19,1.14,.83), broad);
+        diffuseColor.rgb *= .95 + fine * .1;`}
       float fleck = smoothstep(.76,.94,fine)*(.25+.75*broad);
       diffuseColor.rgb=mix(diffuseColor.rgb,${pigment(profile.soil)},fleck*.42);
       ${theme==='mountain'?`float ledge=abs(sin(vMeadowGlobal.y*.63+meadowNoise(vMeadowGlobal*.18)*3.));
@@ -145,7 +147,7 @@ export function meadowMaterial(color: number, surface?: THREE.Texture,theme:Area
       float grove=${regional?'0.':'(1.-smoothstep(48.,57.,vMeadow.x))*smoothstep(65.,71.,vMeadow.y)*(1.-smoothstep(96.,104.,vMeadow.y))'};
       vec3 turf=mix(vec3(.50,.73,.64),vec3(1.18,1.06,.62),smoothstep(.28,.73,broad+fine*.16));
       diffuseColor.rgb*=mix(vec3(1.),turf,grove*(1.-verge)*.76);` : ''}`);
-    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+    if (!regional) shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
       THREE.ShaderChunk.map_fragment.replaceAll('vMapUv','vMeadowGlobal * .115').replace('diffuseColor *= sampledDiffuseColor;',
         'float turfLight=dot(sampledDiffuseColor.rgb,vec3(.2126,.7152,.0722)); sampledDiffuseColor.rgb=mix(vec3(turfLight),sampledDiffuseColor.rgb,.49); sampledDiffuseColor.rgb=mix(vec3(.16,.225,.145),sampledDiffuseColor.rgb,.46); diffuseColor *= sampledDiffuseColor;'));
   };

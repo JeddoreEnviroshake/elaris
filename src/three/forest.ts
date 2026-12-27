@@ -69,9 +69,12 @@ function sprays(isFern: boolean) {
   for (let i=0;i<(isFern?11:3);i++) {
     const a=i*2.4, dx=Math.cos(a), dz=Math.sin(a);
     const length=isFern ? .35+.09*Math.cos(i*4) : .43+.05*Math.cos(i*4);
-    const width=isFern ? .078 : .39;
     for(let j=0;j<=2;j++){
-      const t=j/2, r=isFern ? length*t*(1-i*.054) : .06*t*t;
+      // Pull the roots together and let the three sprays lean apart. Most
+      // of the grass texture's top corners are transparent. Taper the
+      // existing strips, keeping the whole atlas and the bend at half height.
+      const width=isFern ? .078 : j===0 ? .30 : j===1 ? .39 : .25;
+      const t=j/2, r=isFern ? length*t*(1-i*.054) : (.09 + .048*i)*t*t;
       const h=isFern ? length*(t*(1.16+i*.085)-t*t*.91) : length*t;
       const k=vertices.length/3;
       for (const s of [-1,1]) {

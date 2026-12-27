@@ -1,6 +1,16 @@
 import { expect, test } from '@playwright/test';
 import { openApp, waitForDebugHandles } from '../e2e/app';
 
+test('GPU terrain heights agree with CPU placement on slopes and seams', async ({ page }) => {
+  await page.route('**/__heights.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto('/__heights.html');
+  const result = await page.evaluate(async () =>
+    (await import('/tests/perf/terrainHeightProbe.ts' as string)).probeTerrainHeights());
+  console.log('Terrain sample errors', result);
+  expect(result.drawn).toBe(result.total);
+  expect(result.maxMillionths).toBeLessThan(10);
+});
+
 // Render twice in the same JS task so time, wind, lighting and actors stay fixed.
 test('terrain clipping preserves the framebuffer at borders and in town', async ({ page }, info) => {
   await openApp(page, 'graphics=performance', 90000);

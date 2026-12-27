@@ -117,17 +117,16 @@ export function snapSunToTexels(sun: THREE.DirectionalLight, focus: THREE.Vector
 
 /**
  * Ground-contact shading: the sky reaches less of a wall, trunk or leg the
- * closer it is to the ground, so walls darken toward their footing. Only
- * surfaces that face sideways darken; floors, roads and the ground keep their
- * light. It rides the terrain-relief patch, which already knows each vertex's
- * height above local ground, so it costs one varying and a few instructions.
+ * closer it is to the ground. Keep light on upward faces, but shade the
+ * undersides of low ledges and roots. The rigid view matrix already gives
+ * us a unit up vector. Height comes from the terrain-relief patch.
  */
 export const GROUND_CONTACT_VARYING = 'varying float vGroundContactHeight;';
 export const GROUND_CONTACT_FRAGMENT = `#include <aomap_fragment>
   {
-    float contactUp = abs( dot( normal, normalize( viewMatrix[ 1 ].xyz ) ) );
-    float contactShade = mix( 0.42, 1.0, smoothstep( 0.0, 1.1, max( vGroundContactHeight, 0.0 ) ) );
-    contactShade = mix( contactShade, 1.0, smoothstep( 0.55, 0.9, contactUp ) );
-    reflectedLight.indirectDiffuse *= contactShade;
-    reflectedLight.directDiffuse *= mix( 1.0, contactShade, 0.4 );
+    float contactUp = dot( normal, viewMatrix[ 1 ].xyz );
+    float proximity = saturate( 1.0 - vGroundContactHeight * .80 );
+    float occlusion = proximity * proximity * ( 1.0 - smoothstep( .38, .90, contactUp ) );
+    reflectedLight.indirectDiffuse *= 1.0 - .68 * occlusion;
+    reflectedLight.directDiffuse *= 1.0 - .22 * occlusion;
   }`;

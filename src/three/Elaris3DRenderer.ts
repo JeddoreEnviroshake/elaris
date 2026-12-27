@@ -261,7 +261,7 @@ import { FirstPersonHands, firstPersonHandsFrame } from './firstPersonHands';
 import { DurationWindow, type DurationStats } from '../platform/durationWindow';
 import { dampBanks, softenStreet, woodlandSurfaceTextureSteps } from './woodlandSurface';
 import { syncElarisShade } from './elarisShade';
-import { updateUnderstory } from './woodlandUnderstory';
+import { disposeGroundCover, updateUnderstory } from './woodlandUnderstory';
 import { surfaceMotion } from './surfaceMotion';
 import { photoSkyLighting, woodlandLighting } from './woodlandLighting';
 import { createGroveTree } from './groveTree';
@@ -1362,6 +1362,7 @@ export class Elaris3DRenderer {
     this.shadowWarmTarget?.dispose();
     disposePaintedGround();
     disposeRouteSurfaces();
+    disposeGroundCover();
     disposeForest();
     disposeWildlife();
     disposeHollowArt();

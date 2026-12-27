@@ -1,12 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { batchArchitecture } from '../../src/three/architectureBatch';
 import { woodlandSurfaceData } from '../../src/three/woodlandSurface';
 import { templeShore, templeShorePatches } from '../../src/three/templeShore';
 import { WoodlandSky } from '../../src/three/woodlandSky';
 import { TerrainRelief } from '../../src/three/terrainRelief';
+import { meadowMaterial } from '../../src/three/townEntrance';
 import { ELARIS_WATER_TEMPLE as lake, elarisAuthoredWaterAt } from '../../src/content/elarisWaters';
-import { buildGroundCover, understoryPlacements } from '../../src/three/woodlandUnderstory';
+import { buildGroundCover, disposeGroundCover, understoryPlacements } from '../../src/three/woodlandUnderstory';
 import { createInitialState } from '../../src/simulation/state';
 import { townBuildingsInArea } from '../../src/content/townBuildings';
 import { isRoadPosition } from '../../src/content/roads';
@@ -17,6 +18,21 @@ import { ContactShadows } from '../../src/three/sceneFinish';
 import type { ModelLibrary } from '../../src/three/modelLibrary';
 
 describe('woodland slice presentation', () => {
+  afterEach(disposeGroundCover);
+
+  it('uses the regional palette without a painted canvas and retains the surface mask', () => {
+    const mask = new THREE.Texture();
+    for (const theme of ['forest', 'mountain', 'meadow', 'thicket', 'marsh'] as const) {
+      const material = meadowMaterial(0xffffff, mask, theme);
+      expect(material.map).toBeNull();
+      const shader = { ...THREE.ShaderLib.standard, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      expect(shader.uniforms.uWoodlandSurface?.value).toBe(mask);
+      material.dispose();
+    }
+    mask.dispose();
+  });
+
   it('projects grass onto the relief before applying wind and player contact', () => {
     const group = new THREE.Group(), relief = new TerrainRelief();
     buildGroundCover(group, createInitialState(42), [new THREE.Vector3(5,-.075,9)], 'test');
@@ -75,9 +91,7 @@ describe('woodland slice presentation', () => {
       const matrix = new THREE.Matrix4(), color = new THREE.Color();
       mesh.getMatrixAt(points.length - 1, matrix);
       mesh.getColorAt(points.length - 1, color);
-      mesh.dispose();
-      mesh.geometry.dispose();
-      (mesh.material as THREE.Material).dispose();
+      releaseArt(group);
       return { matrix, color };
     };
     expect(sample([plant])).toEqual(sample([new THREE.Vector3(), plant]));
@@ -201,6 +215,50 @@ describe('woodland slice presentation', () => {
     expect(sample(40, 89)).toBe(0);
     expect(sample(82, 84)).toBe(255);
     expect(isRoadPosition('0,0', 40, 85)).toBe(true);
+  });
+
+  it('keeps regional wheel wear inside the road and away from the area seam', () => {
+    const data = woodlandSurfaceData('1,0', 320);
+    const shade = (x: number, z: number) => data[(Math.floor(z * 2) * 320 + Math.floor(x * 2)) * 4 + 1]!;
+    for (const x of [15, 29, 40]) {
+      expect(shade(x, 84.25)).toBeGreaterThan(shade(x, 84.75));
+      expect(shade(x, 85.75)).toBeGreaterThan(shade(x, 85.25));
+      expect(shade(x, 83.25)).toBe(0);
+      expect(shade(x, 86.75)).toBe(0);
+    }
+    expect(shade(0, 84.25)).toBe(0);
+    expect(shade(159, 85.75)).toBe(0);
+  });
+
+  it('shares the tuft across cells without inheriting inflated bounds or disposing a neighbour', () => {
+    const state = createInitialState(42), relief = new TerrainRelief();
+    const build = () => {
+      const root = new THREE.Group();
+      buildGroundCover(root, state, [new THREE.Vector3(9, 0, 5), new THREE.Vector3(8, 0, 4)], 'regional.ground-cover.elaris');
+      return root.children[0] as THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    };
+    const a = build();
+    relief.dress(a);
+    const b = build();
+    expect(b.geometry).toBe(a.geometry);
+    expect(b.material).toBe(a.material);
+    expect(b.material.emissiveMap).toBeNull();
+    expect(b.boundingSphere).toEqual(a.boundingSphere);
+    expect(b.instanceMatrix).not.toBe(a.instanceMatrix);
+    let releases = 0;
+    let cellReleases = 0;
+    a.addEventListener('dispose', () => { cellReleases++; });
+    b.addEventListener('dispose', () => { cellReleases++; });
+    a.geometry.addEventListener('dispose', () => { releases++; });
+    a.material.addEventListener('dispose', () => { releases++; });
+    releaseArt(a);
+    expect(cellReleases).toBe(1);
+    releaseArt(b);
+    expect(cellReleases).toBe(2);
+    expect(releases).toBe(0);
+    disposeGroundCover();
+    expect(releases).toBe(2);
+    relief.dispose();
   });
 
   it('authors stable undergrowth clear of roads, water and saved structure footprints', () => {
