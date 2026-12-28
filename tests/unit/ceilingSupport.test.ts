@@ -218,7 +218,7 @@ describe('ceilings supported by walls', () => {
       state.unlockedItemIds = state.unlockedItemIds.filter(id => !id.endsWith('-pillar'));
       const envelope = { meta: { saveVersion: 160, worldGenVersion: 13, contentVersion: 126, appVersion: 'test', savedAt: 1 }, state };
       const loaded = migrateToCurrent(JSON.parse(JSON.stringify(envelope))).save;
-      expect(loaded.state.pendingBlueprintGrantIds).toEqual(expected);
+      expect(loaded.state.pendingBlueprintGrantIds.filter(id => id.endsWith('-pillar'))).toEqual(expected);
     }
   });
 

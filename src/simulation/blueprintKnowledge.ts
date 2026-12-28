@@ -98,12 +98,16 @@ export function knowsBlueprint(state: GameState, id: string): boolean {
 
 /**
  * Record a blueprint as permanently known. Idempotent, and the only way the
- * known set ever grows — core grants and workbench registration both land here.
+ * known set ever grows — core grants, lessons and workbench registration all land here.
  * Returns whether this call was the one that taught it.
  */
 export function learnBlueprint(state: GameState, id: string): boolean {
   if (knowsBlueprint(state, id)) return false;
   state.unlockedItemIds.push(id);
+  // An earned blueprint still waiting to be claimed is answered by learning it
+  // any other way. Leaving it queued would offer a claim that teaches nothing.
+  const waiting = state.pendingBlueprintGrantIds.indexOf(id);
+  if (waiting >= 0) state.pendingBlueprintGrantIds.splice(waiting, 1);
   // A spell scroll's spell is unlocked by the caller (registerCarriedBlueprint,
   // storm caches): magicStatus cannot be imported here without a load cycle.
   return true;

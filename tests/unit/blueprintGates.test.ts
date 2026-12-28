@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   BLUEPRINT_GATES,
   FACILITY_BLUEPRINT_IDS,
+  MATERIAL_SETS,
   blueprintsGrantedAtLevel,
   blueprintsGrantedUpToLevel,
 } from '../../src/content/blueprintGates';
+import { blueprintQuality } from '../../src/content/blueprintQuality';
+import { BUILDABLES } from '../../src/content/buildingParts';
 import { BLUEPRINT_ITEM_IDS, knowsBlueprint } from '../../src/simulation/blueprintKnowledge';
 import {
   claimAllBlueprintGrants,
@@ -26,39 +29,44 @@ describe('blueprint level gates', () => {
       'wooden-sword', 'field-cache', 'workbench', 'bow', 'arrow', 'practice-dummy',
     ]);
     expect(blueprintsGrantedAtLevel(5)).toEqual([]);
-    expect(blueprintsGrantedAtLevel(7)).toEqual(['bed', 'taming-snare']);
+    expect(blueprintsGrantedAtLevel(7)).toEqual(['bed', 'taming-snare', 'stone-pick']);
+    expect(blueprintsGrantedAtLevel(8)).toEqual(['furnace']);
+    expect(blueprintsGrantedAtLevel(10)).toEqual(['wood-bridge']);
+    expect(blueprintsGrantedAtLevel(15)).toEqual(['stone-bridge', 'stone-axe', 'stone-sickle', 'stone-sword']);
+    expect(blueprintsGrantedAtLevel(20)).toEqual(['iron-axe', 'iron-pick', 'iron-sickle', 'iron-sword']);
     // Levels with no gate are silent rather than an error.
-    expect(blueprintsGrantedAtLevel(6)).toEqual([]);
+    expect(blueprintsGrantedAtLevel(9)).toEqual([]);
     expect(blueprintsGrantedAtLevel(99)).toEqual([]);
   });
 
-  it('sweeps a material tier without re-granting what an earlier level named', () => {
-    const thatch = blueprintsGrantedAtLevel(3);
-    expect(thatch).toContain('thatch-fence');
-    // Named at level 1, so the level-3 sweep must not hand them over again.
-    expect(thatch).not.toContain('thatch-floor');
-    expect(thatch).not.toContain('thatch-wall');
-    expect(thatch).not.toContain('thatch-door');
-
-    const wood = blueprintsGrantedAtLevel(10);
-    expect(wood).toContain('wood-wall');
-    expect(wood).toContain('wood-bridge');
-    // Named at level 1 and level 4 respectively.
-    expect(wood).not.toContain('wooden-axe');
-    expect(wood).not.toContain('wooden-sword');
-
-    expect(blueprintsGrantedAtLevel(15)).toContain('stone-pick');
-    expect(blueprintsGrantedAtLevel(20)).toContain('iron-sword');
-    expect(blueprintsGrantedAtLevel(20)).toContain('metal-gate');
+  it('grants each complete construction set at its own level, from the list the lessons use', () => {
+    const edges = ['floor', 'wall', 'door', 'ceiling', 'ground', 'fence', 'gate'];
+    const ids = (material: string, parts = edges) => parts.map((part) => `${material}-${part}`);
+    expect(blueprintsGrantedAtLevel(3)).toEqual(ids('thatch', ['ground', 'fence', 'gate']));
+    expect(blueprintsGrantedAtLevel(6)).toEqual(ids('wood'));
+    expect(blueprintsGrantedAtLevel(12)).toEqual([...ids('stone'), 'stone-pillar']);
+    expect(blueprintsGrantedAtLevel(18)).toEqual(ids('metal'));
+    for (const set of MATERIAL_SETS) expect(blueprintsGrantedAtLevel(set.freeLevel)).toBe(set.parts);
   });
 
-  it('leaves the facilities to be found rather than sweeping them into a tier', () => {
-    // stone-yard begins with "stone-" but is a facility, so the level-15 sweep
-    // must step over it the way it does every other facility.
+  it('grants every construction part and pillar somewhere', () => {
+    const granted = new Set<string>(blueprintsGrantedUpToLevel(99));
+    // Water and the room marker are placed by other means and have no blueprint claim.
+    const parts = BUILDABLES.filter((def) => def.footprintKind !== 'facility'
+      && !['water', 'environment-marker'].includes(def.id)).map((def) => def.id);
+    expect(parts.filter((id) => !granted.has(id))).toEqual([]);
+  });
+
+  it('keeps the ceilings and the Stone Pillar findable, at their own quality', () => {
+    expect(blueprintQuality('stone-ceiling')).toBe('rare');
+    expect(blueprintQuality('stone-pillar')).toBe('rare');
+    expect(blueprintQuality('metal-ceiling')).toBe('epic');
+  });
+
+  it('leaves the facilities to be found unless a gate names them', () => {
     expect(blueprintsGrantedAtLevel(15)).not.toContain('stone-yard');
-    // A facility only ever reaches a gate by being named in it — the Storage
-    // Box, Workbench, Bed and Air Purifier are. No sweep may ever add one, so
-    // a facility added later joins the found pool by default.
+    // A facility only ever reaches a gate by being named in it, so a facility
+    // added later joins the found pool by default.
     const named = new Set<string>(BLUEPRINT_GATES.flatMap((gate) => gate.items));
     const gated = new Set<string>(blueprintsGrantedUpToLevel(99));
     for (const id of FACILITY_BLUEPRINT_IDS) {

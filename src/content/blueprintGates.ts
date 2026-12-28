@@ -1,10 +1,7 @@
-import {
-  BLUEPRINT_ITEM_IDS, VARIANT_BLUEPRINT_IDS, type BlueprintItemId,
-} from '../simulation/blueprintKnowledge';
+import type { ResourceId } from '../simulation/state';
+import type { BlueprintItemId } from '../simulation/blueprintKnowledge';
 
 import { BUILDABLES } from './buildingParts';
-
-const VARIANT_BLUEPRINT_ID_SET: ReadonlySet<string> = new Set(VARIANT_BLUEPRINT_IDS);
 
 /**
  * Which blueprints a character is handed for reaching a level.
@@ -14,32 +11,66 @@ const VARIANT_BLUEPRINT_ID_SET: ReadonlySet<string> = new Set(VARIANT_BLUEPRINT_
  * supplementary — found in the field, dropped by raiders, bought, or traded —
  * and can be lost with the bag that carried it.
  *
- * Grants are resolved item-first, sweep-second. A level names exact ids, and a
- * sweep then picks up whatever is left in a material tier, so the Bed and the
- * Storage Box can arrive early by name without the level-10 wood sweep handing
- * them over a second time.
+ * Every gate names exact ids. The three construction sets are written once, in
+ * MATERIAL_SETS, and shared by the level grant and the Workbench lesson, so the
+ * two can never teach different parts.
  */
 
 export interface BlueprintGate {
   readonly level: number;
   /** Named blueprints, granted exactly at this level. */
   readonly items: readonly BlueprintItemId[];
-  /**
-   * Id prefixes swept up at this level: every blueprint starting with one of
-   * these that no earlier gate already named. Keeps "all stone items" from
-   * having to list twelve ids that the build catalog already knows.
-   */
-  readonly sweeps?: readonly string[];
+}
+
+export type MaterialSetId = 'wood' | 'stone' | 'metal';
+
+/**
+ * One construction material: the parts it teaches, the level that grants them
+ * free, and the salvage a Workbench takes to teach them sooner
+ * (docs/building-materials-and-hollow-hunts.md).
+ */
+export interface MaterialSet {
+  readonly id: MaterialSetId;
+  readonly label: string;
+  readonly parts: readonly BlueprintItemId[];
+  /** The level that queues every missing part as a free claim. */
+  readonly freeLevel: number;
+  readonly lesson: {
+    readonly level: number;
+    readonly resource: Extract<ResourceId, 'scrap-iron' | 'lens' | 'clockwork'>;
+    /** Price of the whole set. Known parts bring it down. */
+    readonly amount: number;
+  };
+}
+
+export const MATERIAL_SETS: readonly MaterialSet[] = [
+  {
+    id: 'wood', label: 'Wood construction', freeLevel: 6,
+    lesson: { level: 4, resource: 'scrap-iron', amount: 4 },
+    parts: ['wood-floor', 'wood-wall', 'wood-door', 'wood-ceiling', 'wood-ground', 'wood-fence', 'wood-gate'],
+  },
+  {
+    id: 'stone', label: 'Stone construction', freeLevel: 12,
+    lesson: { level: 8, resource: 'lens', amount: 2 },
+    parts: ['stone-floor', 'stone-wall', 'stone-door', 'stone-ceiling', 'stone-ground', 'stone-fence', 'stone-gate', 'stone-pillar'],
+  },
+  {
+    id: 'metal', label: 'Metal construction', freeLevel: 18,
+    lesson: { level: 14, resource: 'clockwork', amount: 2 },
+    parts: ['metal-floor', 'metal-wall', 'metal-door', 'metal-ceiling', 'metal-ground', 'metal-fence', 'metal-gate'],
+  },
+];
+
+export function materialSet(id: MaterialSetId): MaterialSet {
+  return MATERIAL_SETS.find((set) => set.id === id)!;
 }
 
 /**
  * Every facility, by id.
  *
- * Facilities are not needed to progress, so they are earned the same way the
- * Magic and Utility recipes are: quests, raiders during a danger phase, and
- * field finds. A material sweep must therefore step over them — `stone-yard`
- * begins with `stone-` and would otherwise be swallowed by the level-15 gate
- * despite never having been meant as a stone building part.
+ * Most facilities are not needed to progress, so they are earned the same way
+ * the Magic and Utility recipes are: quests, raiders during a danger phase, and
+ * field finds. A facility joins a gate only by being named in one.
  *
  * Derived rather than listed so a new facility joins the found pool by
  * existing, without anyone having to remember this file.
@@ -64,53 +95,34 @@ export const BLUEPRINT_GATES: readonly BlueprintGate[] = [
   // The first real gate is survival gear rather than more reach: danger phases
   // start early, and these are the only two answers to poison fog.
   { level: 2, items: ['cloth-mask', 'air-purifier'] },
-  { level: 3, items: [], sweeps: ['thatch-'] },
+  { level: 3, items: ['thatch-ground', 'thatch-fence', 'thatch-gate'] },
   // The Workbench is named rather than left to be found because it is where
-  // blueprints are registered. Everything else you build to run a homestead is
-  // supplementary — see FACILITY_BLUEPRINT_IDS below.
+  // blueprints are registered and lessons are taken.
   // The Practice Dummy arrives with the first weapons, so every build can be tried before a fight.
   { level: 4, items: ['wooden-sword', 'field-cache', 'workbench', 'bow', 'arrow', 'practice-dummy'] },
-  { level: 7, items: ['bed', 'taming-snare'] },
-  { level: 10, items: [], sweeps: ['wood-', 'wooden-'] },
-  { level: 15, items: [], sweeps: ['stone-'] },
-  { level: 20, items: [], sweeps: ['metal-', 'iron-'] },
+  { level: 6, items: materialSet('wood').parts },
+  // The Stone Pick opens metal deposits one level before the Furnace that
+  // smelts them, so iron never waits on a lucky find.
+  { level: 7, items: ['bed', 'taming-snare', 'stone-pick'] },
+  { level: 8, items: ['furnace'] },
+  { level: 10, items: ['wood-bridge'] },
+  { level: 12, items: materialSet('stone').parts },
+  { level: 15, items: ['stone-bridge', 'stone-axe', 'stone-sickle', 'stone-sword'] },
+  { level: 18, items: materialSet('metal').parts },
+  { level: 20, items: ['iron-axe', 'iron-pick', 'iron-sickle', 'iron-sword'] },
 ];
 
 /** Every id any gate hands out, so callers can tell core from supplementary. */
 export const CORE_BLUEPRINT_IDS: ReadonlySet<string> = new Set(
-  BLUEPRINT_GATES.flatMap((gate) => blueprintsGrantedAtLevel(gate.level)),
+  BLUEPRINT_GATES.flatMap((gate) => gate.items),
 );
 
-/**
- * The blueprints earned by reaching exactly `level`. Sweeps exclude anything a
- * lower gate already named, so no id is ever granted by two different levels.
- */
+/** The blueprints earned by reaching exactly `level`. No id sits in two gates. */
 export function blueprintsGrantedAtLevel(level: number): readonly BlueprintItemId[] {
-  const gate = BLUEPRINT_GATES.find((candidate) => candidate.level === level);
-  if (!gate) return [];
-  const claimedEarlier = new Set<string>(
-    BLUEPRINT_GATES
-      .filter((candidate) => candidate.level < level)
-      .flatMap((candidate) => candidate.items),
-  );
-  const swept = (gate.sweeps ?? []).flatMap((prefix) => BLUEPRINT_ITEM_IDS.filter(
-    (id) => id.startsWith(prefix)
-      && !claimedEarlier.has(id)
-      && !FACILITY_BLUEPRINT_IDS.has(id)
-      // Variants are found, never granted. Without this the level-15 "all
-      // stone" sweep would hand over nothing, but a future `reinforced-` style
-      // prefix would silently make a Legendary tool a level reward.
-      && !VARIANT_BLUEPRINT_ID_SET.has(id),
-  ));
-  return [...new Set([...gate.items, ...swept])];
+  return BLUEPRINT_GATES.find((gate) => gate.level === level)?.items ?? [];
 }
 
 /** Everything a character of this level should know, for grants and migration. */
 export function blueprintsGrantedUpToLevel(level: number): readonly BlueprintItemId[] {
-  const granted = new Set<BlueprintItemId>();
-  for (const gate of BLUEPRINT_GATES) {
-    if (gate.level > level) continue;
-    for (const id of blueprintsGrantedAtLevel(gate.level)) granted.add(id);
-  }
-  return [...granted];
+  return BLUEPRINT_GATES.filter((gate) => gate.level <= level).flatMap((gate) => gate.items);
 }

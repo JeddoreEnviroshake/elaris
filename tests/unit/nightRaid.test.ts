@@ -167,7 +167,9 @@ describe('pursuit and permanent Elaris rebuilding', () => {
     const result = migrateToCurrent(portable(state, 106));
     expect(result.migrated).toBe(true); expect(result.save.state.raidEmergences).toEqual([]);
     expect(result.save.state.restoration).toEqual(before.restoration);
-    expect(result.save.state.buildings).toEqual(before.buildings); expect(result.save.state.raiders).toEqual(before.raiders);
+    expect(result.save.state.buildings).toEqual(before.buildings); 
+    // Save 170 names the wave as the source of its hunt bundle and changes nothing else.
+    expect(result.save.state.raiders).toEqual(before.raiders.map((raider) => ({ ...raider, encounter: 'wave' })));
   });
 });
 

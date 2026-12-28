@@ -288,7 +288,10 @@ export const CORNERSTONE_REWARDS = {
   /** Kael's trial, the first one reported each day. */
   trialDaily: 1,
 } as const;
-/** Raiders defeated per Elarium. */
+/**
+ * Kills per Elarium under the shared rule the Spitter hunts replaced
+ * (content/hollowHunts.ts). Only a save already partway there still counts.
+ */
 export const CORNERSTONE_RAIDER_KILLS = 25;
 
 export interface CivicProgressState {
@@ -301,7 +304,7 @@ export interface CivicProgressState {
   /** The day `laysToday` counts, and how many lays were made in it. */
   day: number;
   laysToday: number;
-  /** Raiders defeated toward the next Elarium. */
+  /** Kills toward the one Elarium an older save is still owed; 0 once settled, and in every new world. */
   raiderKills: number;
   /** Elarium pledged at each district's charter stone (the charter vote). */
   charterPledges: Record<CharterDistrictId, number>;

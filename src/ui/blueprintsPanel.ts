@@ -13,6 +13,7 @@ import {
 import { div, paletteSection, uiButton } from './controls';
 import { stockedCostText } from './costs';
 import { setUiIcon } from './icons';
+import { MaterialLessonCards, type MaterialLessonActions } from './materialLessonCards';
 import type { InventoryPanel } from './inventoryPanel';
 import { MenuSearchBar } from './menuSearch';
 
@@ -71,6 +72,9 @@ export class BlueprintsPanel {
   private readonly search: MenuSearchBar;
   /** Lets the scene save and toast when blueprints are collected. */
   onClaimed: ((revealed: readonly string[]) => void) | null = null;
+  /** What a lesson card's buttons do; the scene fills these in. */
+  lessonActions: MaterialLessonActions = {};
+  private readonly lessons: MaterialLessonCards;
 
   constructor(private readonly state: GameState) {
     this.panel = document.createElement('section');
@@ -132,6 +136,9 @@ export class BlueprintsPanel {
     ]);
     header.append(this.points, this.search.element, this.claimBanner, this.revealNote, this.detail);
     this.panel.appendChild(header);
+    this.lessons = new MaterialLessonCards(this.state, () => this.lessonActions);
+    this.lessons.element.dataset.menuSearchHelp = '';
+    this.panel.appendChild(this.lessons.element);
 
     for (const group of blueprintGroups()) {
       const heading = paletteSection(group.label);
@@ -198,6 +205,7 @@ export class BlueprintsPanel {
     if (!this.shown) return;
     const known = BLUEPRINTS.filter((entry) => isBlueprintUnlocked(this.state, entry)).length;
     this.points.textContent = `${known}/${BLUEPRINTS.length} blueprints known`;
+    this.lessons.refresh();
 
     const pending = this.state.pendingBlueprintGrantIds.length;
     this.claimBanner.style.display = pending > 0 ? 'block' : 'none';

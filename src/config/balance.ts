@@ -756,9 +756,8 @@ export const CRAFTABLE_TOOL_DEFINITIONS: readonly ToolDefinition[] = TOOL_DEFINI
   (definition) => definition.shopService === undefined,
 );
 
-/** Furnace queue/output bounds and the one processing recipe in this slice. */
+/** Base Furnace queue bound and the one processing recipe in this slice. A finished ingot keeps its queue slot. */
 export const FURNACE_QUEUE_CAPACITY = 4;
-export const FURNACE_OUTPUT_CAPACITY = 1;
 export const IRON_SMELT_WORK_MS = 5_000;
 export const IRON_SMELT_INPUTS = { 'iron-ore': 2, wood: 1 } as const;
 

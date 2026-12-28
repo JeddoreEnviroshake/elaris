@@ -19,7 +19,7 @@ export function launchHollowShard(state: GameState, raider: RaiderState, damage:
     id: state.nextEntityId++, fromX: raider.x, fromY: raider.y,
     toX: raider.x + Math.round(length ? dx * reach / length : 0),
     toY: raider.y + Math.round(length ? dy * reach / length : reach),
-    firedAtTick: state.tick, damage,
+    firedAtTick: state.tick, damage, ...(raider.encounter === 'regional' ? { field: true as const } : {}),
   });
 }
 

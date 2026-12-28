@@ -8,6 +8,7 @@ import {
 } from '../simulation/sites';
 import type { GameState } from '../simulation/state';
 import type { CompassTarget } from './compass';
+import { huntGuardLabel } from './huntGuide';
 import { restorationWaypoints } from '../simulation/restoration';
 import { lyraMissionTarget } from '../simulation/npcQuestLocations';
 import { LYRA_SHOP_REBUILD, LYRA_SHOP_RETURN, LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
@@ -34,8 +35,10 @@ export interface SiteView {
   readonly discovered: boolean;
   readonly searchedCount: number;
   readonly containerCount: number;
-  /** "Ready", "Searched 2/4" or "Refills next cycle". */
+  /** The chests: "Ready", "Searched 2/4" or "Refills next cycle". */
   readonly status: string;
+  /** The region's Hollow: "Breaker here" or "Breaker down, back next cycle". Null where none is posted. */
+  readonly guard: string | null;
   readonly containers: readonly SiteContainerView[];
 }
 
@@ -54,6 +57,7 @@ function viewFor(state: GameState, site: SiteDefinition): SiteView {
     searchedCount: searched.length,
     containerCount: site.containers.length,
     status: siteStatusLabel(state, searched.length, site.containers.length),
+    guard: huntGuardLabel(state, site),
     containers: site.containers.map((container) => ({ ...container, searched: searched.includes(container.index) })),
   };
 }
@@ -94,7 +98,7 @@ const MARKET_DOOR_TILE = { x: 81, y: 92 } as const;
 export function compassTargets(state: GameState): CompassTarget[] {
   const targets: CompassTarget[] = siteViewsForArea(state)
     .filter((view) => view.discovered)
-    .map((view) => ({ id: view.id, kind: 'site' as const, label: `${view.label} · ${view.status}`, x: view.x, y: view.y }));
+    .map((view) => ({ id: view.id, kind: 'site' as const, label: [view.label, view.status, view.guard].filter(Boolean).join(' · '), x: view.x, y: view.y }));
   for (const [index, quest] of restorationWaypoints(state).entries()) targets.push({ id: `resident-chapter-${index}`, kind: 'quest', label: quest.label, x: (quest.tileX + .5) * TILE_SIZE, y: (quest.tileY + .5) * TILE_SIZE });
   const lyraStep = state.elementalTemples.lyraStep;
   const lyraStepId = LYRA_TEMPLE_STEPS[lyraStep]?.id;

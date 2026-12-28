@@ -1,7 +1,7 @@
 import type { QuestGuide } from '../content/quests';
 import { drawMapRelief, drawPlayerArrow } from './mapArt';
 import { drawWildernessContours } from './geographyMap';
-import { WORLD_PX, WORLD_TILES } from '../config/platform';
+import { TILE_SIZE, WORLD_PX, WORLD_TILES } from '../config/platform';
 import { FROSTMERE, basinPlatforms, joinedPlatforms } from '../content/frostmere';
 import type { GameState, ResourceNodeState } from '../simulation/state';
 import { areaDisplayName } from '../simulation/elarisFall';
@@ -22,7 +22,9 @@ import { isNearWaystone, waystoneOriginView, waystoneDestinations, type Waystone
 import type { TeleportSpot } from '../simulation/teleporter';
 import { ELARIS_WAYSTONE_TILE } from '../content/townDefences';
 import { siteViewsForArea } from '../presentation/siteViews';
-import { drawSiteMarker } from './mapMarkers';
+import { drawHuntMarker, drawSiteMarker } from './mapMarkers';
+import { trackedHuntSpot } from '../presentation/huntGuide';
+import { trackedHunt } from './huntTrack';
 
 const MAP_SIZE = 112;
 /** Outer width of the woodland mini map: canvas + 8px padding + 1px border. */
@@ -537,11 +539,14 @@ export class WorldNavigator {
 
   /** Discovered field sites in this region, each with its refill state. */
   private drawSites(): void {
+    const hunt = trackedHuntSpot(this.state, trackedHunt());
+    const huntId = hunt?.tile ? `${hunt.tile.x},${hunt.tile.y}` : '';
     for (const view of siteViewsForArea(this.state)) {
       if (!view.discovered) continue;
       const x = Math.round(view.x / WORLD_PX * MAP_SIZE);
       const y = Math.round(view.y / WORLD_PX * MAP_SIZE);
       drawSiteMarker(this.context, x, y, 4, view.color, view.searchedCount >= view.containerCount);
+      if (huntId === `${Math.floor(view.x / TILE_SIZE)},${Math.floor(view.y / TILE_SIZE)}`) drawHuntMarker(this.context, x, y, 7);
       this.context.fillStyle = '#f5ecd6';
       this.context.font = '700 7px system-ui, sans-serif';
       this.context.textAlign = 'center';

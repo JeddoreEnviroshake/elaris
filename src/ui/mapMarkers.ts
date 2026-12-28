@@ -28,6 +28,20 @@ export function drawSiteMarker(
   ctx.stroke();
 }
 
+/** A tracked Hollow hunt on the compass and both maps: the hostile coral. */
+export const HUNT_COLOR = '#ff8a6b';
+
+/** The tracked hunt's region or ruin: a coral ring with a dot, open in the middle so the marker under it stays readable. */
+export function drawHuntMarker(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number): void {
+  for (const [color, width] of [['#3a1a12', 4.5], [HUNT_COLOR, 2.5]] as const) {
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+}
+
 export const BEACON_COLOR = '#8fd9ff';
 export const BEACON_GLOW = 'rgba(143, 217, 255, 0.35)';
 export const PASSAGE_COLOR = '#b0eed1';

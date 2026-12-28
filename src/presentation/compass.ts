@@ -8,8 +8,8 @@
  * the heading or the player's position changes, which is the comfort rule.
  */
 
-/** `tracked` is the pinned (or Up next) quest: drawn larger, captioned, never dropped. */
-export type CompassTargetKind = 'site' | 'cache' | 'bed' | 'quest' | 'tracked';
+/** `tracked` is the pinned (or Up next) quest and `hunt` the tracked Hollow: drawn larger, captioned, never dropped. */
+export type CompassTargetKind = 'site' | 'cache' | 'bed' | 'quest' | 'tracked' | 'hunt';
 
 export interface CompassTarget {
   readonly id: string;
@@ -81,9 +81,9 @@ export function compassPips(
     const offset = stripOffset(bearing, heading, halfSpan);
     const distanceTiles = Math.round(Math.hypot(dx, dy) / tileSize);
     if (offset === null) {
-      // The tracked quest never leaves the strip: behind you it waits at the
-      // edge you would turn towards, so the way to it is always shown.
-      if (target.kind !== 'tracked') continue;
+      // What the player tracks never leaves the strip: behind you it waits at
+      // the edge you would turn towards, so the way to it is always shown.
+      if (target.kind !== 'tracked' && target.kind !== 'hunt') continue;
       const right = relativeBearing(bearing, heading) > 0;
       pips.push({ id: target.id, kind: target.kind, label: target.label, offset: right ? 1 : -1, distanceTiles, behind: right ? 'right' : 'left' });
       continue;

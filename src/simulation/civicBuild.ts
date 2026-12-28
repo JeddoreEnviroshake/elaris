@@ -1,8 +1,9 @@
 import {
   CIVIC_BUILDINGS, CIVIC_CURE_DAYS, CIVIC_LAYS_PER_DAY, CIVIC_LAYS_PER_STAGE, CIVIC_MATERIAL_AMOUNTS,
-  CIVIC_REACH_TILES, CORNERSTONE_RAIDER_KILLS, CORNERSTONES_PER_LAY, civicBuilding, civicBuildingTotalLays,
+  CIVIC_REACH_TILES, CORNERSTONES_PER_LAY, civicBuilding, civicBuildingTotalLays,
   type CivicBuildingDefinition, type CivicBuildingId, type CivicStageDefinition,
 } from '../content/civicBuild';
+import { hollowHunt, huntPlaces } from '../content/hollowHunts';
 import { BAG_ITEM_LABELS } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
 import { TOWN_BUILDINGS, type TileFootprint } from '../content/townBuildings';
@@ -175,7 +176,7 @@ export function civicLayBlockedReason(state: GameState, id: CivicBuildingId): st
 }
 
 /** Where Elarium comes from, in one line (all counters, see CORNERSTONE_REWARDS). */
-export const ELARIUM_SOURCES_TEXT = `Earn Elarium from commissions, strongboxes, temples, finished questlines, Kael’s daily trial and every ${CORNERSTONE_RAIDER_KILLS} Hollow defeated.`;
+export const ELARIUM_SOURCES_TEXT = `Earn Elarium from commissions, strongboxes, temples, finished questlines, Kael’s daily trial and every second Spitter. Spitters guard the ruins of ${huntPlaces(hollowHunt('spitter'))}.`;
 
 /**
  * The one next thing a player does for an unfinished civic building, written
@@ -300,18 +301,6 @@ export function legacyCharterOrder(state: GameState): CharterDistrictId[] {
 export function grantCornerstone(state: GameState, amount: number): void {
   if (amount <= 0) return;
   if (!tryAddResource(state, 'cornerstone', amount)) addGroundDrop(state, 'cornerstone', amount, state.player.x, state.player.y);
-}
-
-/**
- * Count a raider defeat; every CORNERSTONE_RAIDER_KILLS of them drops one
- * Elarium where the raider fell, like the rest of its loot.
- */
-export function recordCivicRaiderKill(state: GameState, x: number, y: number): boolean {
-  state.civic.raiderKills += 1;
-  if (state.civic.raiderKills < CORNERSTONE_RAIDER_KILLS) return false;
-  state.civic.raiderKills -= CORNERSTONE_RAIDER_KILLS;
-  addGroundDrop(state, 'cornerstone', 1, x, y);
-  return true;
 }
 
 /**

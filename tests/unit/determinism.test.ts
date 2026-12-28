@@ -175,6 +175,7 @@ function reorderedCopy(state: GameState): GameState {
     ruinsArrival: structuredClone(state.ruinsArrival),
     keeper: structuredClone(state.keeper),
     siteProgress: structuredClone(state.siteProgress),
+    hollowHunts: structuredClone(state.hollowHunts),
     supplyRuns: { completed: 0, route: 0, active: null, readyAtTick: 0, lastAreaKey: null },
     commissions: structuredClone(state.commissions),
     coins: state.coins,

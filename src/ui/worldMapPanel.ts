@@ -27,7 +27,10 @@ import { hasDiscoveredRegionalLandmark, regionalContractView, regionalMasteryVie
 import { waystoneDestinations, waystoneOriginView, type WaystoneTravelResult } from '../simulation/waystones';
 import { areaDisplayName, hasElarisFallen } from '../simulation/elarisFall';
 import { deathCacheView, type DeathCacheView } from '../simulation/deathCache';
-import { BEACON_COLOR, PASSAGE_COLOR, drawBeaconMarker, drawPassageMarker, drawSiteMarker } from './mapMarkers';
+import { BEACON_COLOR, HUNT_COLOR, PASSAGE_COLOR, drawBeaconMarker, drawHuntMarker, drawPassageMarker, drawSiteMarker } from './mapMarkers';
+import { trackedHunt } from './huntTrack';
+import { huntAdvice, type TrackedHunt } from '../presentation/huntGuide';
+import { hollowHunt, hollowHuntInArea } from '../content/hollowHunts';
 import { commissionSiteTargets, discoveredSitesByArea, type SiteView } from '../presentation/siteViews';
 import { DUNGEONS } from '../content/dungeons';
 import { drawUndergroundMap, undergroundMapFor } from './undergroundMap';
@@ -65,6 +68,7 @@ export class WorldMapPanel {
   private readonly waystonePanel = document.createElement('div');
   private readonly journeyButton = document.createElement('button');
   private readonly cacheButton = document.createElement('button');
+  private readonly huntButton = document.createElement('button');
   private readonly teleportButton = document.createElement('button');
   private readonly teleportMarker = document.createElement('div');
   private readonly teleportPrompt = document.createElement('div');
@@ -137,6 +141,7 @@ export class WorldMapPanel {
       control('Locate me', () => this.locatePlayer()),
       tool(this.journeyButton, '✦ Quest', () => this.selectRegion(this.journeyKey, true)),
       tool(this.cacheButton, 'Cache', () => this.selectRegion(this.cacheKey, true)),
+      tool(this.huntButton, 'Hunt', () => this.selectRegion(trackedHunt()?.areaKey ?? '', true)),
       control('Waystones', () => this.togglePanel(this.waystonePanel)),
       tool(this.teleportButton, 'Teleport', () => this.setTeleporting(!this.teleporting)),
       control('Key', () => this.togglePanel(this.legend)),
@@ -207,6 +212,7 @@ export class WorldMapPanel {
       ['➤', 'You', '#fff4bd'],
       ['▰', 'Bed', '#d9b36c'],
       ['▲', 'Your cache', BEACON_COLOR],
+      ['◎', 'Tracked hunt', HUNT_COLOR],
       ['∩', 'Cave entrance', PASSAGE_COLOR],
       ['∩', 'Dungeon entrance', PASSAGE_COLOR],
       ['▧', 'Uncharted', '#cfbd94'],
@@ -597,6 +603,8 @@ export class WorldMapPanel {
     const beds = this.bedMarkers();
     for (const bed of beds) this.drawBed(bed);
     for (const target of commissionSiteTargets(this.state)) this.drawCommissionTarget(target);
+    const hunt = trackedHunt();
+    if (hunt) this.drawTrackedHunt(hunt);
     for (const commission of this.state.commissions.active) {
       if (commission.type === 'cull' && commission.progress < commission.target) this.drawQuestDestination(commission.areaKey);
     }
@@ -640,6 +648,8 @@ export class WorldMapPanel {
     this.cacheKey = cache ? `${cache.cache.areaX},${cache.cache.areaY}` : '';
     this.cacheButton.hidden = !this.cells.has(this.cacheKey);
     this.cacheButton.textContent = `▲ ${cache?.label ?? ''}`;
+    this.huntButton.hidden = !hunt;
+    this.huntButton.textContent = hunt ? `◎ ${hollowHunt(hunt.kindId).name}` : '';
     if (!this.waystonePanel.hidden) this.refreshWaystonePanel();
     for (const [key, cell] of this.cells) {
       const [x, y] = key.split(',').map(Number);
@@ -659,6 +669,8 @@ export class WorldMapPanel {
     if (target) lines.push(`✦ ${target.title}`, target.locationLabel ?? target.objective);
     const here = cache && this.cacheKey === this.selected ? cache : null;
     if (here) lines.push(`▲ Your cache · ${here.itemCount} items · X ${here.tileX} Y ${here.tileY} · ${here.label} left`);
+    const guards = hollowHuntInArea(this.selected);
+    if (guards && hunt?.areaKey === this.selected) lines.push(`◎ Tracking ${guards.name}s. ${huntAdvice(this.state, guards)}`);
     if (!discovered.has(this.selected)) lines.push('Travel here to reveal the land.');
     else {
       const region = REGIONAL_IDENTITIES.find(r => r.areaKey === this.selected);
@@ -682,6 +694,9 @@ export class WorldMapPanel {
           if (done || isDistrictOpen(this.state, district.id)) lines.push(`${district.name} district ${done}/${buildings.length}`);
         }
       }
+      if (guards) lines.push(`${guards.name}s guard the ruins here`);
+      for (const view of discoveredSitesByArea(this.state).get(this.selected) ?? [])
+        lines.push(`◆ ${view.label} · Chests: ${view.status}${view.guard ? ` · ${view.guard}` : ''}`);
       for (const bed of beds) {
         if (bed.areaX === x && bed.areaY === y) lines.push(`▰ Bed · X ${bed.tileX} Y ${bed.tileY}`);
       }
@@ -925,6 +940,19 @@ export class WorldMapPanel {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillText(target.label, x, y + 11);
+  }
+
+  /** The tracked hunt's region, ringed wider than a quest so both read on one cell. */
+  private drawTrackedHunt(hunt: TrackedHunt): void {
+    const [areaX, areaY] = hunt.areaKey.split(',').map(Number);
+    const x = this.areaLeft(areaX!) + CELL_WIDTH / 2;
+    const y = this.areaTop(areaY!) + CELL_HEIGHT / 2;
+    drawHuntMarker(this.context, x, y, 19);
+    this.context.fillStyle = '#7a2d18';
+    this.context.font = '800 9px system-ui, sans-serif';
+    this.context.textAlign = 'center';
+    this.context.textBaseline = 'bottom';
+    this.context.fillText(hollowHunt(hunt.kindId).name, x, y - 22);
   }
 
   private drawQuestDestination(areaKey: string): void {

@@ -13,7 +13,7 @@ import { areaSpellDefinition } from '../simulation/spellAreas';
 import { lightningDamage } from '../simulation/playerArrows';
 import { CodexPanel } from './codexPanel';
 import { hasStartedTaming } from '../simulation/codex';
-import { ARROWS_CRAFT_COST, ARROWS_PER_CRAFT, CRAFTABLE_TOOL_DEFINITIONS, IRON_SMELT_INPUTS, CLOTH_MASK_CRAFT_COST, CLOTH_MASK_PROTECTION_SECONDS, RECALL_FLARE_CRAFT_COST, REINFORCED_SNARE_CRAFT_COST, REINFORCED_SNARES_PER_CRAFT, TAMING_SNARE_CRAFT_COST, gameToolDefinition, isHandcraftTool, INVENTORY_SLOTS, toolDefinition } from '../config/balance';
+import { bagItemLabel, ARROWS_CRAFT_COST, ARROWS_PER_CRAFT, CRAFTABLE_TOOL_DEFINITIONS, IRON_SMELT_INPUTS, CLOTH_MASK_CRAFT_COST, CLOTH_MASK_PROTECTION_SECONDS, RECALL_FLARE_CRAFT_COST, REINFORCED_SNARE_CRAFT_COST, REINFORCED_SNARES_PER_CRAFT, TAMING_SNARE_CRAFT_COST, gameToolDefinition, isHandcraftTool, INVENTORY_SLOTS, toolDefinition } from '../config/balance';
 import { CREATURE_DEFINITIONS, MAX_ACTIVE_FOLLOWERS, creatureDefinition } from '../content/creatures';
 import { creatureWorkPassive, type CreatureWorkPassiveDefinition } from '../content/creatureWorkPassives';
 import { producerForSpecies } from '../content/producers';
@@ -44,6 +44,11 @@ import {
 import type { AttributeId, BasicResourceId, BuildingDefinitionId, BuildingState, CompanionAbilityId, CreatureRole, GameState, GroundDropState, ResourceId, ResourceNodeState, ToolDefinitionId, ToolInstance, WildCreatureState } from '../simulation/state';
 import { buildableById, type ResourceAmounts } from '../content/buildingParts';
 import { canAffordCost, stockedCostText, useCostLabel } from './costs';
+import { hollowHuntFor } from '../content/hollowHunts';
+import { huntAdvice } from '../presentation/huntGuide';
+import { tutorialRunning } from '../simulation/tutorial';
+import { HuntTrackRow } from './huntTrackRow';
+import { MaterialLessonCards, type MaterialLessonActions } from './materialLessonCards';
 import { RAIL_BOTTOMS, div, paletteCard, paletteSection, railButton, uiButton, wireDisclosure } from './controls';
 import { MenuSearchBar } from './menuSearch';
 import { ProgressionGuide } from './progressionGuide';
@@ -256,7 +261,7 @@ function assignmentDescriptionLines(
   ];
 }
 
-export interface GameplayHudActions {
+export interface GameplayHudActions extends MaterialLessonActions {
   onAction: () => void;
   onMagicAttack?: () => void;
   /** Hop in place or on the move; Space on a keyboard. */
@@ -397,6 +402,8 @@ export class GameplayHud {
   private readonly facilityDraftButton: HTMLButtonElement;
   /** Carried blueprints, each marked New or Already known, with Register. */
   private readonly facilityHeldBlueprints: HTMLDivElement;
+  private readonly facilityLessons: MaterialLessonCards;
+  private readonly facilityUpgradeHunt: HuntTrackRow;
   private readonly facilityRowboatButton: HTMLButtonElement;
   private readonly facilityFurnace: HTMLDivElement;
   private readonly facilityDefence: HTMLDivElement;
@@ -1046,7 +1053,10 @@ export class GameplayHud {
     // is the one place a found blueprint becomes yours.
     this.facilityHeldBlueprints = div({ display: 'none', marginBottom: '10px' });
     this.facilityHeldBlueprints.dataset.facilityHeldBlueprints = '';
-    this.facilityRecipes.appendChild(this.facilityHeldBlueprints);
+    this.facilityLessons = new MaterialLessonCards(this.state, () => this.actions);
+    this.facilityUpgradeHunt = new HuntTrackRow(this.state, (message) => this.actions.onTrackedHunt?.(message));
+    this.facilityUpgradeHunt.element.style.marginTop = '6px';
+    this.facilityRecipes.append(this.facilityHeldBlueprints, this.facilityLessons.element);
     this.facilityRecipesEmpty = div({ marginTop: '8px', fontSize: '12px', opacity: '0.72', display: 'none' });
     this.facilityRecipesEmpty.dataset.facilityRecipesEmpty = '';
     this.facilityRecipesEmpty.textContent = 'No blueprints for this station yet — level up or find one in the field.';
@@ -2073,6 +2083,7 @@ export class GameplayHud {
       this.facilityRowboatButton.setAttribute('aria-label', 'Craft Rowboat');
     }
     this.refreshHeldBlueprints(workbenchOpen);
+    this.facilityLessons.refresh(workbenchOpen);
     this.facilityDraftButton.style.display = workbenchOpen ? 'block' : 'none';
     if (workbenchOpen) {
       const held = this.state.inventory['draft-parchment'];
@@ -2226,13 +2237,13 @@ export class GameplayHud {
     const queue = furnace?.furnace?.queue ?? [];
     const completed = queue.reduce((sum, item) => sum + item.completedOutput, 0);
     const active = queue.find((item) => item.completedOutput === 0);
+    // A finished ingot holds its slot, so the queue count includes the ready ones.
+    const slots = furnace ? ` · queue ${queue.length}/${furnaceQueueCapacity(furnace)}` : '';
     status.textContent = !furnace
       ? 'Place an unlocked Furnace inside a valid indoor room.'
-      : active?.blocked
-        ? `Output full · ${completed} ready · collect to resume`
-        : active
-          ? `${completed} ready · ${active.remainingWorkMs} ms remaining · queue ${queue.length}/${furnace ? furnaceQueueCapacity(furnace) : 4}`
-          : completed > 0 ? `${completed} iron ingot ready` : 'Queue empty';
+      : active
+        ? `${completed} ready · next in ${Math.ceil(active.remainingWorkMs / 1_000)} s${slots}`
+        : completed > 0 ? `${completed} iron ingot${completed === 1 ? '' : 's'} ready${slots}` : `Queue empty${slots}`;
     // Priced like a recipe card: the inputs were invisible before, so a full
     // bag of nothing looked like a furnace that simply refused to work.
     smeltButton.textContent = `Smelt iron ingot (${this.costLabel(IRON_SMELT_INPUTS)})`;
@@ -2834,6 +2845,12 @@ export class GameplayHud {
       const next = div({ fontSize: '11px', opacity: '0.72', marginTop: '3px' });
       next.textContent = `Next: ${effects[level]}`;
       children.push(paletteCard(button), next);
+      // The first missing part a regional Hollow carries, and where that is.
+      const short = Object.entries(cost).find(([resource, amount]) => this.state.inventory[resource as ResourceId] < amount
+        && hollowHuntFor(resource as ResourceId) !== null)?.[0] as ResourceId | undefined;
+      const hunt = short && !tutorialRunning(this.state) ? hollowHuntFor(short) : null;
+      this.facilityUpgradeHunt.update(hunt, hunt && short ? `${bagItemLabel(short)}: ${huntAdvice(this.state, hunt)}` : '');
+      children.push(this.facilityUpgradeHunt.element);
     }
     // Tempering is offered at the player's own bench only; the town bench has no level.
     if (building.definitionId === 'workbench' && this.state.buildings.includes(building)) {

@@ -613,6 +613,8 @@ export interface HollowShard {
   toY: number;
   firedAtTick: number;
   damage: number;
+  /** Fired by a Spitter guarding a ruin: it outlives the raid-night sweep. */
+  field?: true;
 }
 
 /** A saved, finite wave entry; no hostile exists until its ground warning finishes. */
@@ -663,6 +665,12 @@ export interface RaiderState {
    * the roamer quota, and a kill counts toward that site's `guardsDefeated`.
    */
   siteId?: string;
+  /**
+   * Which encounter pays this Hollow's hunt reward (simulation/hollowHunts.ts):
+   * a regional site guard, or a live raid wave. Absent on everything else,
+   * bosses and scripted fights included, and those pay no hunt reward.
+   */
+  encounter?: 'regional' | 'wave';
   /** A Hollow Lieutenant sent by an area at top Heat: hunts without a leash, drops a Vault Key. */
   lieutenant?: boolean;
   /** Tick until which a roamer the player hit chases past its leash. Refreshed by every hit. */
@@ -1260,6 +1268,24 @@ export interface SiteProgress {
   searched: number[];
   /** Guards killed this refill. */
   guardsDefeated: number;
+  /** The region's own Hollow is one of them, so it stays gone until the refill. */
+  regionalDefeated?: true;
+}
+
+/** Records behind the regional hunts and their raid-night share (simulation/hollowHunts.ts). */
+export interface HollowHuntState {
+  /** The survival cycle `raidPaid` belongs to; null before any wave has paid. */
+  raidCycle: number | null;
+  /** Kinds whose first wave defeat has paid this cycle, in the order they fell. */
+  raidPaid: RaiderKindId[];
+  /** Rewarded Spitters toward the next Elarium: 0 or 1. */
+  spitters: number;
+  /** Ruins an older save left guarded or half cleared: they keep that roster for this refill. */
+  legacySites?: { restockIndex: number; siteIds: string[] };
+}
+
+export function createHollowHuntState(): HollowHuntState {
+  return { raidCycle: null, raidPaid: [], spitters: 0 };
 }
 
 export interface ActiveSearch {
@@ -1700,6 +1726,8 @@ export interface GameState {
    * behind the current one describes a refill that has already turned over.
    */
   siteProgress: Record<string, SiteProgress>;
+  /** Regional hunt rewards: raid-night cap, Spitter pair and guard hand-over. */
+  hollowHunts: HollowHuntState;
   /** The container search under way, or null. Cancelled by movement or damage. */
   activeSearch: ActiveSearch | null;
   /** Hollow Heat per area key. Sparse; see simulation/regionHeat. */
@@ -1895,6 +1923,7 @@ export function createInitialState(seed: number, suppliedBalance?: GameBalanceSt
     toolDrops: [],
     blueprintProgress: {},
     siteProgress: {},
+    hollowHunts: createHollowHuntState(),
     activeSearch: null,
     regionHeat: {},
     activeRecall: null,

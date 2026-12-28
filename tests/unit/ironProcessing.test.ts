@@ -8,6 +8,8 @@ import {
 import { effectiveToolActionTicks, effectiveToolDamage } from '../../src/simulation/economy';
 import { craftTool, gatherNearest, nearestUsableFacility, repairTool, toolUnlockReason } from '../../src/simulation/gameplayCommands';
 import { ELARIS_LAST_SAFE_LEVEL } from '../../src/simulation/elarisFall';
+import { inventoryCapacity } from '../../src/simulation/characterProgression';
+import { furnaceWorkMs } from '../../src/simulation/facilityLevels';
 import { settleOfflineTime } from '../../src/simulation/offline';
 import {
   advanceFurnaces,
@@ -45,7 +47,7 @@ function equipCrafted(state: GameState, definitionId: ToolDefinitionId): void {
 }
 
 describe('iron ore and Furnace processing', () => {
-  it('progresses in queue order and blocks without losing work when output is full', () => {
+  it('progresses in queue order and keeps smelting while finished ingots wait', () => {
     const state = createInitialState(101);
     const { furnace } = workingStations(state);
     state.inventory['iron-ore'] = 4;
@@ -58,15 +60,80 @@ describe('iron ore and Furnace processing', () => {
     expect(furnace.furnace!.queue[0]!.remainingWorkMs).toBe(1);
     expect(advanceFurnaces(state, 1)).toEqual({ progressed: true, completed: 1 });
     expect(furnace.furnace!.queue[1]).toMatchObject({
-      remainingWorkMs: IRON_SMELT_WORK_MS, completedOutput: 0, blocked: true,
+      remainingWorkMs: IRON_SMELT_WORK_MS, completedOutput: 0, blocked: false,
     });
 
-    const blockedSnapshot = structuredClone(furnace.furnace);
-    expect(advanceFurnaces(state, IRON_SMELT_WORK_MS * 10)).toEqual({ progressed: false, completed: 0 });
-    expect(furnace.furnace).toEqual(blockedSnapshot);
-    expect(collectFurnaceOutput(state, furnace.id)).toMatchObject({ ok: true });
-    expect(state.inventory['iron-ingot']).toBe(1);
     expect(advanceFurnaces(state, IRON_SMELT_WORK_MS)).toEqual({ progressed: true, completed: 1 });
+    // Both ingots wait in their own slots, and nothing is left to work on.
+    expect(furnace.furnace!.queue.map((item) => item.completedOutput)).toEqual([1, 1]);
+    expect(advanceFurnaces(state, IRON_SMELT_WORK_MS * 10)).toEqual({ progressed: false, completed: 0 });
+    expect(collectFurnaceOutput(state, furnace.id)).toMatchObject({ ok: true });
+    expect(state.inventory['iron-ingot']).toBe(2);
+    expect(furnace.furnace!.queue).toEqual([]);
+  });
+
+  it.each([[1, 4], [2, 6], [3, 8]] as const)('finishes a full level %i batch of %i, and its ready ingots hold every slot', (level, capacity) => {
+    const state = createInitialState(110 + level);
+    const { furnace } = workingStations(state);
+    if (level > 1) furnace.level = level;
+    state.inventory['iron-ore'] = 40; state.inventory.wood = 40;
+    expect(enqueueIronSmelt(state, furnace.id, capacity + 1).ok).toBe(false);
+    expect(enqueueIronSmelt(state, furnace.id, capacity)).toMatchObject({ ok: true });
+    const work = furnace.furnace!.queue[0]!.remainingWorkMs;
+    expect(work).toBe(furnaceWorkMs(furnace, IRON_SMELT_WORK_MS));
+    for (let done = 1; done <= capacity; done += 1) expect(advanceFurnaces(state, work).completed).toBe(1);
+    const spent = { ...state.inventory };
+    // Finished output still counts against the queue, so nothing new is paid for.
+    expect(enqueueIronSmelt(state, furnace.id)).toMatchObject({ ok: false, message: `Furnace queue full (${capacity}/${capacity})` });
+    expect(state.inventory).toEqual(spent);
+    expect(collectFurnaceOutput(state, furnace.id)).toMatchObject({ ok: true });
+    expect(state.inventory['iron-ingot']).toBe(capacity);
+    expect(enqueueIronSmelt(state, furnace.id)).toMatchObject({ ok: true });
+  });
+
+  it('finishes the same batch offline as live, one ingot after another', () => {
+    const live = createInitialState(120);
+    const { furnace } = workingStations(live);
+    live.inventory['iron-ore'] = 8; live.inventory.wood = 4;
+    enqueueIronSmelt(live, furnace.id, 4);
+    const away = structuredClone(live);
+    for (let second = 0; second < 12; second += 1) advanceFurnaces(live, 1_000);
+    settleOfflineTime(away, 12_000);
+    const queue = (state: GameState) => state.buildings.find((building) => building.id === furnace.id)!.furnace!.queue;
+    expect(queue(away)).toEqual(queue(live));
+    expect(queue(away).filter((item) => item.completedOutput === 1)).toHaveLength(Math.floor(12_000 / IRON_SMELT_WORK_MS));
+  });
+
+  it('resumes a queue an older save left stopped behind its finished ingot', () => {
+    const state = createInitialState(121);
+    const { furnace } = workingStations(state);
+    const item = { recipe: 'iron-ingot' as const, reservedInputs: { 'iron-ore': 2, wood: 1 } };
+    furnace.furnace!.queue = [
+      { ...item, remainingWorkMs: 0, completedOutput: 1, blocked: false },
+      { ...item, remainingWorkMs: 2_000, completedOutput: 0, blocked: true },
+      { ...item, remainingWorkMs: IRON_SMELT_WORK_MS, completedOutput: 0, blocked: true },
+    ];
+    expect(advanceFurnaces(state, 2_000).completed).toBe(1);
+    expect(furnace.furnace!.queue.map((entry) => entry.blocked)).toEqual([false, false, false]);
+    expect(advanceFurnaces(state, IRON_SMELT_WORK_MS).completed).toBe(1);
+    expect(collectFurnaceOutput(state, furnace.id)).toMatchObject({ ok: true, message: 'Collected 3 iron ingots' });
+  });
+
+  it('keeps every finished ingot when the bag is full', () => {
+    const state = createInitialState(122);
+    const { furnace } = workingStations(state);
+    state.inventory['iron-ore'] = 4; state.inventory.wood = 2;
+    enqueueIronSmelt(state, furnace.id, 2);
+    advanceFurnaces(state, IRON_SMELT_WORK_MS * 2);
+    const capacity = inventoryCapacity(state);
+    for (let index = 0; index < capacity; index += 1) state.tools.push({
+      instanceId: `fill-${index}`, definitionId: 'wooden-axe', durability: 1, maxDurability: 1, powerRank: 0, speedRank: 0, durabilityRank: 0,
+    });
+    expect(collectFurnaceOutput(state, furnace.id)).toEqual({ ok: false, message: 'Inventory full' });
+    expect(furnace.furnace!.queue.map((entry) => entry.completedOutput)).toEqual([1, 1]);
+    state.tools = [];
+    expect(collectFurnaceOutput(state, furnace.id)).toMatchObject({ ok: true });
+    expect(state.inventory['iron-ingot']).toBe(2);
   });
 
   it('validates the whole enqueue transaction before consuming reserved inputs', () => {

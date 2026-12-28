@@ -176,6 +176,13 @@ import { roomUpgradeIds, upgradeBuildingBatch, upgradeBuildingMaterial } from '.
 import { scrapTool, temperTool } from '../simulation/economy';
 import { compassMarks, compassPips } from '../presentation/compass';
 import { compassTargets } from '../presentation/siteViews';
+import { tutorialRunning } from '../simulation/tutorial';
+import { huntAdvice, huntCompassTarget, huntRegion, trackedHuntSpot, withTrackedHunt } from '../presentation/huntGuide';
+import { hollowHunt } from '../content/hollowHunts';
+import { takeHuntRewards } from '../simulation/hollowHunts';
+import { claimMaterialLesson, learnMaterialLesson } from '../simulation/materialLessons';
+import { trackedHunt } from '../ui/huntTrack';
+import type { MaterialLessonActions } from '../ui/materialLessonCards';
 import { trackedCounter, trackedProgressNote, trackedQuestBeamTile, trackedQuestCompassTarget, trackedQuestSpot, withTrackedQuest, type TrackedCounter, type TrackedQuestSpot } from '../presentation/questCompass';
 import { pinQuest, pinnedQuest } from '../ui/questPin';
 import { BOARD_CLOSE, BOARD_PIN_PREFIX, NELL_FINISH, NELL_SPEAKER, STORY_NEXT, STORY_TOAST_MAX_CHARS, nellView, storyPages, storySpeaker, storyView, survivorBoardView, type StorySpeaker } from '../presentation/ruinsArrival';
@@ -308,6 +315,8 @@ const HUD_REFRESH_INTERVAL_MS = 500;
 const AREA_TRANSITION_SPLASH_MS = 1_000;
 /** How long a struck structure's "14/20" health readout stays up. */
 const STRUCTURE_HEALTH_FLASH_MS = 1_100;
+/** Long enough to read what a hunted Hollow dropped. */
+const HUNT_REWARD_FLASH_MS = 3_500;
 /** Never hold the travel cover longer than this waiting for the 3D renderer. */
 const AREA_PRESENTATION_TIMEOUT_MS = 4_000;
 
@@ -373,6 +382,11 @@ export class WorldScene extends Phaser.Scene {
   /** The tracked quest's destination, re-resolved at most every TRACKED_QUEST_REFRESH_MS. */
   private trackedQuest: TrackedQuestSpot | null = null;
   private trackedQuestCounter: TrackedCounter | null = null;
+  private trackedHuntSpot: TrackedQuestSpot | null = null;
+  /** The hunt that last had somewhere to go, so running out is said once. */
+  private openHuntKey = '';
+  /** Scene time until which a drop message must not be talked over. */
+  private huntRewardUntil = 0;
   private trackedQuestResolvedAt = Number.NEGATIVE_INFINITY;
   /** Commissions already announced as ready; null until the first look after load. */
   private readyCommissionKeys: Set<string> | null = null;
@@ -672,7 +686,13 @@ export class WorldScene extends Phaser.Scene {
       },
       onClose: () => { this.intent = NO_MOVE; this.refreshHudNow(); },
     });
+    const lessonActions: MaterialLessonActions = {
+      onLearnLesson: (id, price) => this.performToolCommand(() => learnMaterialLesson(this.state, id, price), true),
+      onClaimMaterialSet: (id) => this.performToolCommand(() => claimMaterialLesson(this.state, id), true),
+      onTrackedHunt: (message) => this.onHuntTracked(message),
+    };
     this.hud = new GameplayHud(parent, this.state, {
+      ...lessonActions,
       onAction: () => this.performInteractAction(),
       onMagicAttack: () => this.performMagicAttack(),
       onJump: () => this.requestJump(),
@@ -887,6 +907,7 @@ export class WorldScene extends Phaser.Scene {
       this.onCriticalChanged();
       this.refreshHudNow();
     };
+    this.blueprintsPanel.lessonActions = lessonActions;
     this.blueprintsPanel.attachToMenu(this.inventoryPanel);
     this.hotbar.attachMagicTab(this.inventoryPanel);
     this.shelterGuide = new ShelterGuide(this.state, {
@@ -947,6 +968,7 @@ export class WorldScene extends Phaser.Scene {
       this.refreshHudNow();
       return result;
     });
+    this.restorationGuide.onTrackedHunt = (message) => this.onHuntTracked(message);
     this.restorationGuide.attachToMenu(this.inventoryPanel);
     this.navigator = new WorldNavigator(
       parent,
@@ -1220,6 +1242,16 @@ export class WorldScene extends Phaser.Scene {
       else if (!spellHits.every(hit => hit.burn)) this.hud.showFeedback(`${magicAbility(spellHits[0]!.spell).label} hit ${new Set(spellHits.map(hit => hit.id)).size}`, true);
       this.syncGroundDrops();
       if (downs) this.onCriticalChanged();
+      this.refreshHudNow();
+    }
+    // What a hunted Hollow left, over the plain "Target down" (docs/building-materials-and-hollow-hunts.md).
+    const huntRewards = takeHuntRewards(this.state);
+    if (huntRewards.length) {
+      for (const reward of huntRewards) this.spawnFloatingText(reward.x, reward.y - TILE_SIZE, reward.message);
+      this.hud.showFeedback(huntRewards.map((reward) => reward.message).join(' · '), true, HUNT_REWARD_FLASH_MS);
+      this.huntRewardUntil = this.time.now + HUNT_REWARD_FLASH_MS;
+      this.syncGroundDrops();
+      this.onCriticalChanged();
       this.refreshHudNow();
     }
     // Reactions (spell-modifiers-plan.md, Phase 4): name what went off, over the hit line.
@@ -1740,8 +1772,28 @@ export class WorldScene extends Phaser.Scene {
       const note = trackedProgressNote(this.trackedQuestCounter, quest);
       if (note) this.hud.showFeedback(note, true);
       this.trackedQuestCounter = trackedCounter(quest);
+      this.resolveTrackedHunt();
     }
     return this.trackedQuest;
+  }
+
+  /** The tracked hunt's place, on the same twice-a-second beat as the quest it stands beside. */
+  private resolveTrackedHunt(): void {
+    const tracked = tutorialRunning(this.state) ? null : trackedHunt();
+    this.trackedHuntSpot = trackedHuntSpot(this.state, tracked);
+    const key = tracked ? `${tracked.kindId}@${tracked.areaKey}` : '';
+    if (this.trackedHuntSpot) { this.openHuntKey = key; return; }
+    if (!tracked || this.openHuntKey !== key) { this.openHuntKey = ''; return; }
+    // Off-map places have no bearing, but the hunt outside is still on.
+    if (huntRegion(this.state, tracked.areaKey).status === 'ready' || this.time.now < this.huntRewardUntil) return;
+    this.openHuntKey = '';
+    this.hud.showFeedback(huntAdvice(this.state, hollowHunt(tracked.kindId)), true, HUNT_REWARD_FLASH_MS);
+  }
+
+  private onHuntTracked(message: string): void {
+    this.hud.showFeedback(message, true, HUNT_REWARD_FLASH_MS);
+    this.trackedQuestResolvedAt = Number.NEGATIVE_INFINITY;
+    this.refreshHudNow();
   }
 
   private static readonly TRACKED_QUEST_REFRESH_MS = 500;
@@ -1754,7 +1806,8 @@ export class WorldScene extends Phaser.Scene {
         // Unrounded, so the strip turns exactly with the view rather than in whole-degree steps.
         const heading = ((-firstPersonView.look.yawDegrees % 360) + 360) % 360;
         const tracked = trackedQuestCompassTarget(this.resolveTrackedQuest(), this.state.currentArea.key, TILE_SIZE, WORLD_TILES);
-        const targets = withTrackedQuest(compassTargets(this.state), tracked, TILE_SIZE);
+        const hunt = huntCompassTarget(this.trackedHuntSpot, this.state.currentArea.key, TILE_SIZE, WORLD_TILES);
+        const targets = withTrackedQuest(withTrackedHunt(compassTargets(this.state), hunt, TILE_SIZE), tracked, TILE_SIZE);
         this.compassStrip.update(true, compassMarks(heading), compassPips(this.state.player, heading, targets, TILE_SIZE));
       } else {
         this.compassStrip.update(false, [], []);

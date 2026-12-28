@@ -2,6 +2,7 @@ import { TICKS_PER_SECOND, gameToolDefinition } from '../config/balance';
 import { DEFAULT_WORLD_SEED, TILE_SIZE, WORLD_TILES } from '../config/platform';
 import { createOpeningChapter } from '../content/onboarding';
 import { enterWorldArea } from './areas';
+import { markRaidBundlePaid } from './hollowHunts';
 import { canRaidEmergeAt, RAID_EMERGENCE_WARNING_TICKS } from './raids';
 import { createInitialState, type GameState, type RaiderKindId } from './state';
 import { dangerPhaseTicks, startDangerPhaseNow, survivalSchedule } from './survivalCycle';
@@ -60,6 +61,8 @@ export function createHollowRaidPlaytest(): GameState {
   startDangerPhaseNow(state);
   const { cycleIndex } = survivalSchedule(state);
   state.raidCycleIndex = cycleIndex;
+  // Practice pays nothing: every kind's share of this night is already spent.
+  for (const { kindId } of roster) markRaidBundlePaid(state, kindId);
   state.raidSettledAreaKeys = [state.currentArea.key];
   state.raidEmergences = roster.map(({ kindId, dx, dy }, index) => {
     const warningAtTick = state.tick + 4 * TICKS_PER_SECOND + index * 14;

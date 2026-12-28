@@ -57,6 +57,7 @@ const QUALITY_BY_ID: Readonly<Partial<Record<BlueprintItemId, BlueprintQuality>>
   // Rare — the stone tier and the homestead facilities that make a base a base.
   'stone-floor': 'rare', 'stone-ground': 'rare', 'stone-wall': 'rare',
   'stone-door': 'rare', 'stone-fence': 'rare', 'stone-gate': 'rare',
+  'stone-ceiling': 'rare', 'stone-pillar': 'rare',
   'stone-axe': 'rare', 'stone-pick': 'rare', 'stone-sickle': 'rare', 'stone-sword': 'rare',
   'stone-bridge': 'rare', 'wood-bridge': 'rare',
   furnace: 'rare', 'farm-counter': 'rare', 'small-pen': 'rare', 'garden-bed': 'rare',
@@ -65,7 +66,7 @@ const QUALITY_BY_ID: Readonly<Partial<Record<BlueprintItemId, BlueprintQuality>>
   // Epic — the metal tier, and the facilities that only matter to a base that
   // has already survived something.
   'metal-floor': 'epic', 'metal-ground': 'epic', 'metal-wall': 'epic',
-  'metal-door': 'epic', 'metal-fence': 'epic', 'metal-gate': 'epic',
+  'metal-door': 'epic', 'metal-fence': 'epic', 'metal-gate': 'epic', 'metal-ceiling': 'epic',
   'iron-axe': 'epic', 'iron-pick': 'epic', 'iron-sickle': 'epic', 'iron-sword': 'epic',
   barn: 'epic', 'stone-yard': 'epic', 'cart-dock': 'epic', 'war-table': 'epic',
   turret: 'epic', 'air-purifier': 'epic', 'reinforced-snare': 'epic',

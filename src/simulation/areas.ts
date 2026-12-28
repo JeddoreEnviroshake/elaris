@@ -361,6 +361,11 @@ export function enterAdjacentArea(state: GameState, direction: Facing): boolean 
       raider.raidWaypoint.x -= dx * WORLD_PX;
       raider.raidWaypoint.y -= dy * WORLD_PX;
     }
+    // A shot aimed on one side of the border still goes where it was aimed.
+    if (raider.encounter === 'regional' && raider.strikeX !== undefined && raider.strikeY !== undefined) {
+      raider.strikeX -= dx * WORLD_PX;
+      raider.strikeY -= dy * WORLD_PX;
+    }
   }
   const descriptor = describeArea(state.seed, destinationX, destinationY);
   const area = state.visitedAreas[descriptor.key] ?? createAreaSnapshot(state, descriptor);

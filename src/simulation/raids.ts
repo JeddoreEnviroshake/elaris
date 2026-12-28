@@ -4,7 +4,7 @@ import { advanceGarrison, bossHealth, nextEvent, siegeRoster } from './siege';
 import { buildingCenterPx } from './buildingGeometry';
 import { equipmentBonuses } from './equipment';
 import { recordCommissionKill } from './commissions';
-import { recordCivicRaiderKill } from './civicBuild';
+import { payHuntReward } from './hollowHunts';
 import { recordTrialRaiderKill } from './townServices';
 import { playerOutOfGroundReach, playerSupport } from './verticalMovement';
 import { silverfallGroundBlocked } from '../content/silverfall';
@@ -48,7 +48,8 @@ import { rollRaiderBlueprint } from './blueprintFinds';
 import { rollRaiderWand } from './wands';
 import { BLUEPRINT_EXTRA_RAIDERS, blueprintWaveBonus, boxHoldsBlueprint, effectiveAggroRangePx } from './blueprintHeat';
 import { createRng } from './rng';
-import { currentSiteProgress, ensureSiteProgress, liveAreaSites } from './sites';
+import { currentSiteProgress, ensureSiteProgress, liveAreaSites, siteRestockIndex, type SiteDefinition } from './sites';
+import { hollowHuntInArea, type HollowHunt } from '../content/hollowHunts';
 import { VAULT_GUARD_LEVEL_BONUS } from '../content/sites';
 import { addHeat, currentHeatTier, heatGuardLevelBonus, heatRoamerBonus } from './regionHeat';
 import { beginDefense, defeatsNeeded, finishDefense, defenseTurretStats, hollowWallDamage, wallDamagePercent } from './homesteadDefense';
@@ -507,6 +508,8 @@ function advanceEmergences(state: GameState): boolean {
     const hp = definition.maxHp * (boss ? bossHealth(active?.event) : 1);
     state.raiders.push({ id: entry.id, kindId: entry.kindId, x: entry.x, y: entry.y, level: entry.level,
       hp, maxHp: hp, targetBuildingId: null,
+      // A crowned boss pays its own trophy, never the night's hunt bundle.
+      ...(boss ? {} : { encounter: 'wave' as const }),
       emergedAtTick: state.tick, nextAttackTick: state.tick + RAID_RISE_TICKS + definition.attackCooldownTicks });
     return false;
   });
@@ -545,7 +548,8 @@ export function advanceRaid(state: GameState): RaidAdvanceResult {
     state.raidCycleIndex = cycleIndex;
     state.raidSettledAreaKeys = [];
     state.raidEmergences = [];
-    state.hollowShards = [];
+    clearRaidShards(state);
+    state.hollowShards ??= [];
     // Only the finished wave is swept. Roamers live in the world, not in the
     // raid, and clearing them here would delete the overworld's only enemies
     // every time a cycle ticked over.
@@ -559,12 +563,15 @@ export function advanceRaid(state: GameState): RaidAdvanceResult {
   const timer = survivalSchedule(state);
   if (timer.phase !== 'danger' || timer.threat !== 'raid') {
     if (state.raidEmergences?.length) { state.raidEmergences = []; changed = true; }
-    if (state.hollowShards?.length) { state.hollowShards = []; changed = true; }
+    if (clearRaidShards(state)) changed = true;
     if (state.raiders.some((raider) => !raider.roaming)) {
       state.raiders = state.raiders.filter((raider) => raider.roaming);
       changed = true;
     }
-    return absentReports ? { changed: true, absentReports } : { changed };
+    // Shots from ruin guards fly by day too.
+    const shards = advanceHollowShards(state);
+    return { changed: changed || shards.changed || absentReports !== undefined,
+      ...(shards.defeat ? { defeat: shards.defeat } : {}), ...(absentReports ? { absentReports } : {}) };
   }
 
   // Give the player time to load turrets and choose how to meet the raid before
@@ -582,18 +589,9 @@ export function advanceRaid(state: GameState): RaidAdvanceResult {
   }
 
   if (advanceEmergences(state)) changed = true;
-  if (state.hollowShards?.length) {
-    const canHit = playerIsHuntable(state);
-    let defeat: PlayerDefeatResult | undefined;
-    state.hollowShards = state.hollowShards.filter(shard => {
-      if (defeat) return false;
-      const outcome = hollowShardStep(state, shard, canHit);
-      if (outcome === 'hit') defeat = hitPlayer(state, shard.damage).defeat;
-      return outcome === 'flying';
-    });
-    changed = true;
-    if (defeat) return { changed, defeat, ...(absentReports ? { absentReports } : {}) };
-  }
+  const shards = advanceHollowShards(state);
+  if (shards.changed) changed = true;
+  if (shards.defeat) return { changed, defeat: shards.defeat, ...(absentReports ? { absentReports } : {}) };
 
   if (advanceGarrison(state)) changed = true;
   if (state.raiders.length === 0) return absentReports ? { changed: true, absentReports } : { changed };
@@ -613,6 +611,29 @@ export function advanceRaid(state: GameState): RaidAdvanceResult {
 interface RaiderAdvance {
   changed: boolean;
   defeat?: PlayerDefeatResult;
+}
+
+/** Drop a finished raid's shots in flight. A ruin guard's shot is not the raid's to clear. */
+function clearRaidShards(state: GameState): boolean {
+  if (!state.hollowShards?.length) return false;
+  const kept = state.hollowShards.filter((shard) => shard.field);
+  const cleared = kept.length !== state.hollowShards.length;
+  if (cleared) state.hollowShards = kept;
+  return cleared;
+}
+
+/** Move every shot in flight by exactly one tick, whoever fired it. */
+function advanceHollowShards(state: GameState): RaiderAdvance {
+  if (!state.hollowShards?.length) return { changed: false };
+  const canHit = playerIsHuntable(state);
+  let defeat: PlayerDefeatResult | undefined;
+  state.hollowShards = state.hollowShards.filter(shard => {
+    if (defeat) return false;
+    const outcome = hollowShardStep(state, shard, canHit);
+    if (outcome === 'hit') defeat = hitPlayer(state, shard.damage).defeat;
+    return outcome === 'flying';
+  });
+  return defeat ? { changed: true, defeat } : { changed: true };
 }
 
 /** Enclosure blocks damage, while wave pursuit can continue toward the refuge. */
@@ -747,7 +768,7 @@ function huntPlayer(
   const canHit = playerIsHuntable(state);
   if (!canHit) {
     // Up on a roof or wall top: a wave raider tears down whatever the player stands on.
-    const support = playerOutOfGroundReach(state) && !isPlayerEnclosed(state) && !playerInsideProtectedElaris(state)
+    const support = !sparesBuildings(raider) && playerOutOfGroundReach(state) && !isPlayerEnclosed(state) && !playerInsideProtectedElaris(state)
       ? raidSupportTarget(state) : null;
     if (support) {
       const center = buildingCenter(support);
@@ -762,8 +783,7 @@ function huntPlayer(
       return { changed: true };
     }
     const blocking = stepRaider(state, raider, definition, approach);
-    raider.targetBuildingId = blocking?.id ?? null;
-    if (blocking) attack(state, raider, definition, blocking);
+    pressBlocked(state, raider, definition, blocking);
     return { changed: true };
   }
   const distanceSq = squaredDistance(raider.x, raider.y, player.x, player.y);
@@ -781,6 +801,10 @@ function huntPlayer(
     // back over the top, and that asymmetry is what cover is for.
     const cover = solidBoundaryBetween(state.buildings, raider.x, raider.y, player.x, player.y);
     if (cover) {
+      if (sparesBuildings(raider)) {
+        raider.targetBuildingId = null;
+        return { changed: false };
+      }
       raider.targetBuildingId = cover.id;
       return { changed: attack(state, raider, definition, cover) };
     }
@@ -803,9 +827,23 @@ function huntPlayer(
     x: approach.x,
     y: approach.y,
   });
-  raider.targetBuildingId = blocking?.id ?? null;
-  if (blocking) attack(state, raider, definition, blocking);
+  pressBlocked(state, raider, definition, blocking);
   return { changed: true };
+}
+
+/**
+ * A Hollow guarding a ruin fights the player and never their home: it was not
+ * sent to break anything, so a wall simply stops it. Only a raid breaks in.
+ */
+function sparesBuildings(raider: RaiderState): boolean {
+  return raider.encounter === 'regional';
+}
+
+/** Walking was blocked by a boundary: a raider hits it, a ruin guard stands off. */
+function pressBlocked(state: GameState, raider: RaiderState, definition: RaiderDefinition, blocking: BuildingState | null): void {
+  const target = sparesBuildings(raider) ? null : blocking;
+  raider.targetBuildingId = target?.id ?? null;
+  if (target) attack(state, raider, definition, target);
 }
 
 /** How long a contact hit's follow-through shows, and the raise before the next one. */
@@ -1448,8 +1486,17 @@ export function advanceRoamers(state: GameState): RaidAdvanceResult {
     const foreignHome = outsideArea(home.x, home.y);
     // Raid nights and sanctuaries still pause their resident population, but
     // must not freeze pursuers carried in from another area.
-    if (!acceptsRoamers && !foreignHome && !archiveBreaker) continue;
-    const leashSq = roamer.siteId ? (definition.construct ? constructLeashSq : guardLeashSq) : roamerLeashSq;
+    if (!acceptsRoamers && !foreignHome && !archiveBreaker) {
+      // A blow aimed before the night began must not land when the pause lifts.
+      if (roamer.encounter === 'regional' && cancelRaiderWindup(roamer)) changed = true;
+      continue;
+    }
+    // A regional guard holds the chase just past its own sight, so one that
+    // notices the player from afar does not give up on the same tick.
+    const leashSq = !roamer.siteId ? roamerLeashSq
+      : definition.construct ? constructLeashSq
+        : roamer.encounter === 'regional' ? Math.max(guardLeashSq, (definition.aggroRangePx + 2 * TILE_SIZE) ** 2)
+          : guardLeashSq;
     const playerDistanceSq = squaredDistance(roamer.x, roamer.y, state.player.x, state.player.y);
     const outsideArchive = archiveBreaker
       && squaredDistance(home.x, home.y, state.player.x, state.player.y) > (8 * TILE_SIZE) ** 2;
@@ -1589,11 +1636,19 @@ function spawnSiteGuardsIfShort(state: GameState): boolean {
   const outlands = state.gameBalance.outlands;
   const minimumDistance = widestRoamerAggroPx(state) + TILE_SIZE * 2;
   const heatLevels = heatGuardLevelBonus(currentHeatTier(state));
+  const hunt = hollowHuntInArea(state.currentArea.key);
+  // Ruins an older save left mid-fight keep that roster until the refill.
+  const legacy = state.hollowHunts.legacySites;
+  if (legacy && legacy.restockIndex !== siteRestockIndex(state)) delete state.hollowHunts.legacySites;
   let changed = false;
   for (const site of liveAreaSites(state)) {
     const vault = site.kind === 'warden-vault';
     const perSite = Math.max(0, Math.floor(vault ? outlands.vaultGuards : outlands.guardsPerSite));
     if (perSite === 0) continue;
+    if (hunt && !vault && !state.hollowHunts.legacySites?.siteIds.includes(site.id)) {
+      if (postRegionalGuards(state, site, hunt, perSite, heatLevels)) changed = true;
+      continue;
+    }
     const wanted = perSite - currentSiteProgress(state, site.id).guardsDefeated;
     let standing = state.raiders.filter((raider) => raider.siteId === site.id).length;
     for (let slot = standing; slot < wanted; slot += 1) {
@@ -1601,35 +1656,126 @@ function spawnSiteGuardsIfShort(state: GameState): boolean {
       if (squaredDistance(post.x, post.y, state.player.x, state.player.y) < minimumDistance * minimumDistance) continue;
       const kinds = vault ? VAULT_GUARD_KINDS : SITE_GUARD_KINDS;
       const kindId = kinds[slot % kinds.length]!;
-      // A level above the ground it stands on: a guarded site is the harder
-      // fight in its area, which is what the loot is paying for. Vaults stand
-      // higher still, and Hollow Heat raises both.
-      const level = Math.min(
-        Math.max(1, Math.floor(state.gameBalance.world.maxEnemyLevel)),
-        spawnLevel(state.currentArea.key, post.x, post.y, state.gameBalance.world) + 1 + (vault ? VAULT_GUARD_LEVEL_BONUS : 0) + heatLevels,
-      );
-      const definition = leveledRaiderDefinition(state, { kindId, level });
-      state.raiders.push({
-        id: `site-guard-${state.nextEntityId}`,
-        kindId,
-        x: post.x,
-        y: post.y,
-        hp: definition.maxHp,
-        maxHp: definition.maxHp,
-        level,
-        targetBuildingId: null,
-        nextAttackTick: state.tick + definition.attackCooldownTicks,
-        roaming: true,
-        homeX: post.x,
-        homeY: post.y,
-        siteId: site.id,
-      });
-      state.nextEntityId += 1;
+      postGuard(state, site, kindId, post, heatLevels + (vault ? VAULT_GUARD_LEVEL_BONUS : 0));
       standing += 1;
       changed = true;
     }
   }
   return changed;
+}
+
+type GuardPost = { readonly x: number; readonly y: number };
+
+/** Stand one guard at a post, a level above the ground it stands on plus any bonus. */
+function postGuard(state: GameState, site: SiteDefinition, kindId: RaiderKindId, post: GuardPost, bonusLevels: number, regional = false): void {
+  // A guarded site is the harder fight in its area, which is what the loot is
+  // paying for. Vaults stand higher still, and Hollow Heat raises both.
+  const level = Math.min(
+    Math.max(1, Math.floor(state.gameBalance.world.maxEnemyLevel)),
+    spawnLevel(state.currentArea.key, post.x, post.y, state.gameBalance.world) + 1 + bonusLevels,
+  );
+  const definition = leveledRaiderDefinition(state, { kindId, level });
+  state.raiders.push({
+    id: `site-guard-${state.nextEntityId}`,
+    kindId,
+    x: post.x,
+    y: post.y,
+    hp: definition.maxHp,
+    maxHp: definition.maxHp,
+    level,
+    targetBuildingId: null,
+    nextAttackTick: state.tick + definition.attackCooldownTicks,
+    roaming: true,
+    homeX: post.x,
+    homeY: post.y,
+    siteId: site.id,
+    ...(regional ? { encounter: 'regional' as const } : {}),
+  });
+  state.nextEntityId += 1;
+}
+
+/** Rings searched after the four authored posts, in tiles from the site's anchor. */
+const FALLBACK_POST_RINGS = [5, 6, 7, 8] as const;
+const FALLBACK_POST_BEARINGS: ReadonlyArray<readonly [number, number]> = [
+  [-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [1, -1], [-1, 1],
+];
+/** Two guards of one site never share a post. */
+const POST_SPACING_PX = 3 * TILE_SIZE;
+
+/**
+ * Where a regional guard may stand, best first: the site's own four posts
+ * starting at `slot`, then wider rings. The same site always gives one order.
+ */
+export function regionalPostCandidates(site: SiteDefinition, slot: number): GuardPost[] {
+  const own = site.guardPosts.map((_, index) => site.guardPosts[(slot + index) % site.guardPosts.length]!);
+  const wider = FALLBACK_POST_RINGS.flatMap((ring) => FALLBACK_POST_BEARINGS.map(([bx, by]) => ({
+    x: (site.anchorTileX + bx * ring) * TILE_SIZE + TILE_SIZE / 2,
+    y: (site.anchorTileY + by * ring) * TILE_SIZE + TILE_SIZE / 2,
+  })));
+  return [...own, ...wider];
+}
+
+/**
+ * The first post this kind can take now: far enough that it has not already
+ * noticed the player, clear of its fellows, and on open ground outside every
+ * building, town and body of water. The cheap tests run first.
+ */
+function openGuardPost(state: GameState, site: SiteDefinition, kindId: RaiderKindId, slot: number, leaving?: RaiderState): GuardPost | null {
+  const clearance = Math.max(widestRoamerAggroPx(state), state.gameBalance.raiders[kindId].aggroRangePx) + TILE_SIZE * 2;
+  const fellows = state.raiders.filter((raider) => raider.siteId === site.id && raider !== leaving);
+  return regionalPostCandidates(site, slot).find((post) =>
+    squaredDistance(post.x, post.y, state.player.x, state.player.y) >= clearance * clearance
+    && fellows.every((guard) => squaredDistance(post.x, post.y, guard.homeX ?? guard.x, guard.homeY ?? guard.y) >= POST_SPACING_PX ** 2)
+    && canRaidEmergeAt(state, post.x, post.y, 0)) ?? null;
+}
+
+/**
+ * Man one ruin in a hunting region: one place is always the region's own
+ * Hollow, the rest are Drifters and Poachers, starting with the other kind at
+ * the next site. The two places are counted apart, so killing either guard
+ * first, leaving halfway or reloading never costs or repeats the regional one.
+ */
+function postRegionalGuards(state: GameState, site: SiteDefinition, hunt: HollowHunt, perSite: number, heatLevels: number): boolean {
+  const progress = currentSiteProgress(state, site.id);
+  const standing = state.raiders.filter((raider) => raider.siteId === site.id);
+  const ordinary = standing.filter((raider) => raider.encounter !== 'regional');
+  const ordinaryFallen = progress.guardsDefeated - (progress.regionalDefeated ? 1 : 0);
+  let count = standing.length;
+  let changed = false;
+  if (!progress.regionalDefeated && ordinary.length === standing.length) {
+    // A roster from before the hunts can fill every place. One of them makes
+    // way, but only while it rests at its post out of the player's sight.
+    const leaving = count >= perSite ? ordinary.find((guard) => restsUnseen(state, guard)) : undefined;
+    if (count < perSite || leaving) {
+      const post = openGuardPost(state, site, hunt.kindId, 0, leaving);
+      if (post) {
+        if (leaving) {
+          state.raiders.splice(state.raiders.indexOf(leaving), 1);
+          ordinary.splice(ordinary.indexOf(leaving), 1);
+          count -= 1;
+        }
+        postGuard(state, site, hunt.kindId, post, heatLevels, true);
+        count += 1;
+        changed = true;
+      }
+    }
+  }
+  for (let place = ordinaryFallen + ordinary.length; place < perSite - 1 && count < perSite; place += 1) {
+    const kindId = SITE_GUARD_KINDS[(site.ordinal + place) % SITE_GUARD_KINDS.length]!;
+    const post = openGuardPost(state, site, kindId, place + 1);
+    if (!post) break;
+    postGuard(state, site, kindId, post, heatLevels);
+    count += 1;
+    changed = true;
+  }
+  return changed;
+}
+
+function restsUnseen(state: GameState, guard: RaiderState): boolean {
+  const clearance = widestRoamerAggroPx(state) + TILE_SIZE * 2;
+  return !guard.chasingPlayer && (guard.provokedUntilTick ?? 0) <= state.tick
+    && squaredDistance(guard.x, guard.y, guard.homeX ?? guard.x, guard.homeY ?? guard.y) <= TILE_SIZE ** 2
+    && squaredDistance(guard.x, guard.y, state.player.x, state.player.y) >= clearance * clearance;
 }
 
 /** The Lieutenant is a Breaker: slow, heavy and hard to ignore. */
@@ -1775,7 +1921,11 @@ export function damageRaider(state: GameState, raider: RaiderState, amount: numb
   }
   state.raiders.splice(index, 1);
   // A fallen guard stays fallen until the site refills.
-  if (raider.siteId) ensureSiteProgress(state, raider.siteId).guardsDefeated += 1;
+  if (raider.siteId) {
+    const progress = ensureSiteProgress(state, raider.siteId);
+    progress.guardsDefeated += 1;
+    if (raider.encounter === 'regional') progress.regionalDefeated = true;
+  }
   // Hollow Heat: killing out here stirs the area; felling a Lieutenant settles it.
   const outlands = state.gameBalance.outlands;
   if (raider.lieutenant) {
@@ -1784,7 +1934,6 @@ export function damageRaider(state: GameState, raider: RaiderState, amount: numb
   } else if (raider.siteId) addHeat(state, outlands.heatPerGuardKill);
   else if (raider.roaming) addHeat(state, outlands.heatPerRoamerKill);
   recordCommissionKill(state, state.currentArea.key);
-  recordCivicRaiderKill(state, raider.x, raider.y);
   recordTrialRaiderKill(state);
   // Loot lands on the ground rather than in the bag: a kill during a fight must
   // never fail because the player was carrying too much to pick it up yet.
@@ -1795,6 +1944,8 @@ export function damageRaider(state: GameState, raider: RaiderState, amount: numb
     const payout = scaleByLevel(amount, raider.level, definition.levelMultiplierBps);
     if (payout > 0) addGroundDrop(state, resource, payout, raider.x, raider.y);
   }
+  // Hunt rewards are fixed amounts, so they stay out of the scaled loot above.
+  payHuntReward(state, raider);
   if (bounty > 0) {
     creditCoins(state, bounty, raider.lieutenant
       ? `Hollow Lieutenant down · +${bounty} coins · it dropped a Vault Key · the area cools`

@@ -1,5 +1,6 @@
 import type { FishId, ResourceId } from '../simulation/state';
 import { FISH_DEFINITIONS, FISH_IDS } from './fish';
+import { hollowHunt, huntCodexNote, huntPlaces } from './hollowHunts';
 import { TOWN_SUPPLY_DEFINITIONS, TOWN_SUPPLY_IDS, type TownSupplyId } from './townSupplies';
 
 /** Field descriptions complement recipe-derived uses in the Codex. */
@@ -25,10 +26,10 @@ export const RESOURCE_FIELD_NOTES: Readonly<Record<ResourceId, string>> = {
   'quillfinch-quill': 'A trophy from a defeated Quillfinch.',
   'mistmoth-scale': 'A trophy from a defeated Mistmoth.',
   'slingtail-stone': 'A trophy from a defeated Slingtail.',
-  'scrap-iron': 'Salvaged at field sites or recovered by scrapping equipment.',
-  clockwork: 'Brass teeth and springs from field sites and defeated Watchers. They come from the old music-box works in the hollow base under the world.',
-  lens: 'Curved glass salvaged at field sites. Each one is a shard of the Pane, broken off when the globe fell.',
-  'arcane-dust': 'Fine arcane salvage from ancient sites.',
+  'scrap-iron': `Salvaged at field sites or recovered by scrapping equipment. ${huntCodexNote('scavenger')}`,
+  clockwork: `Brass teeth and springs from field sites and defeated Watchers. They come from the old music-box works in the hollow base under the world. ${huntCodexNote('breaker')}`,
+  lens: `Curved glass salvaged at field sites. Each one is a shard of the Pane, broken off when the globe fell. ${huntCodexNote('stalker')}`,
+  'arcane-dust': `Fine arcane salvage from ancient sites. ${huntCodexNote('spitter')}`,
   'construct-core': 'Rare salvage from Sentinels, field sites and strongboxes. It is a pinned drum from the music box under the world, still turning.',
   'ancient-alloy': 'Rare metal salvage.',
   'sealed-satchel': 'A sealed field relic. It can’t be opened yet.',
@@ -36,4 +37,5 @@ export const RESOURCE_FIELD_NOTES: Readonly<Record<ResourceId, string>> = {
   'recall-flare': 'Light it from the hotbar and hold your ground beside it until it carries you home. Nearby Hollow see the light.',
   ...Object.fromEntries(FISH_IDS.map((id) => [id, `Caught with a rod. ${FISH_DEFINITIONS[id].hint} Sells to Tavi, or to Bram for more.`])) as Record<FishId, string>,
   ...Object.fromEntries(TOWN_SUPPLY_IDS.map((id) => [id, TOWN_SUPPLY_DEFINITIONS[id].codex])) as Record<TownSupplyId, string>,
+  cornerstone: `${TOWN_SUPPLY_DEFINITIONS.cornerstone.codex} Every second Spitter drops one. Spitters guard the ruins of ${huntPlaces(hollowHunt('spitter'))}.`,
 };

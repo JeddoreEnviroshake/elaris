@@ -18,6 +18,10 @@ import { maraChapterStep, protectionChapterStep, residentChapterStepAt, withinRe
 import type { GameState } from '../simulation/state';
 import type { InventoryPanel } from './inventoryPanel';
 import { div, uiButton } from './controls';
+import { SPITTERS_PER_ELARIUM, hollowHunt } from '../content/hollowHunts';
+import { huntAdvice, huntRegions } from '../presentation/huntGuide';
+import { tutorialRunning } from '../simulation/tutorial';
+import { HuntTrackRow } from './huntTrackRow';
 import { npcIsDead, residentAnger } from '../simulation/npcConsequences';
 import { npcDefinition, type NpcId } from '../content/npcs';
 
@@ -27,8 +31,14 @@ export class RestorationGuide {
   private message = '';
   private selected: 'town' | 'mara' | 'defences' | ResidentId = 'town';
   private lastWorksite = '';
+  /** Shown wherever a stage waits on Elarium the bag does not hold. */
+  private readonly elariumHunt: HuntTrackRow;
+  /** A Track button was pressed; the scene says so. */
+  onTrackedHunt: ((message: string) => void) | null = null;
 
   constructor(private readonly state: GameState, private readonly onAction: (action: RestorationAction) => RestorationResult) {
+    this.elariumHunt = new HuntTrackRow(state, (message) => this.onTrackedHunt?.(message));
+    this.elariumHunt.element.style.margin = '8px 0';
     this.panel.setAttribute('aria-label', 'Rebuilding Elaris');
     this.panel.tabIndex = -1;
   }
@@ -53,6 +63,7 @@ export class RestorationGuide {
     } else if (!worksiteKey && civicKey && this.lastWorksite === '') this.selected = 'town';
     this.lastWorksite = worksiteKey || civicKey;
     const atForge = withinRestorationTarget(state, MARA_OLD_FORGE);
+    this.refreshElariumHunt();
     const signature = JSON.stringify([hasElarisFallen(state), state.restoration, state.npcConsequences, atForge, state.inventory.wood,
       state.inventory.stone, state.inventory.fiber, state.inventory['iron-ore'], !!state.pendingRespawn, this.message, this.selected, state.currentArea.key, worksiteKey,
       RESIDENT_CHAPTERS.map(chapter => { const step = chapter.steps[state.restoration.residents[chapter.id].step]; return step && withinRestorationTarget(state, step.target); }), companionVictoryCount(state),
@@ -142,6 +153,7 @@ export class RestorationGuide {
           : stage === 'hearth' ? forgeStands ? 'The fittings are already secured. Installing them costs no further materials.' : this.civicUnfinishedLine('weaponsmith', 'Mara')
             : 'No bag space or tools are required to recover the roll.';
       this.panel.append(supplies);
+      if (stage !== 'tools' && !forgeStands) this.panel.append(this.elariumHunt.element);
     }
     const status = document.createElement('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     status.textContent = this.message; this.panel.append(status);
@@ -183,6 +195,7 @@ export class RestorationGuide {
           : costs.length
           ? costs.map(([resource, amount]) => `${this.state.inventory[resource as 'wood' | 'stone' | 'fiber' | 'iron-ore']}/${amount} ${resource}`).join(' · ') + '. Spent only when you choose Repair.'
           : 'This action needs no materials or bag space.'; this.panel.append(supplies);
+        if (civicLay || civicWaiting) this.panel.append(this.elariumHunt.element);
       }
       if (step.challenge) {
         const wins = document.createElement('p'); wins.textContent = `Companion lesson: ${companionVictoryCount(this.state) > (progress.challengeWinsAtStart ?? Infinity) ? '1/1' : '0/1'} new victory. Report to Kael when ready.`; this.panel.append(wins);
@@ -190,6 +203,16 @@ export class RestorationGuide {
       const keepsakes = document.createElement('p'); keepsakes.textContent = 'Quest records and keepsakes stay safe through defeat and full bags. Each resident can return independently. Your home, creatures, and stored supplies remain yours.'; this.panel.append(keepsakes);
     }
     const status = document.createElement('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.textContent = this.message; this.panel.append(status);
+  }
+
+  private refreshElariumHunt(): void {
+    const state = this.state;
+    const short = hasElarisFallen(state) && state.inventory.cornerstone < 1 && !tutorialRunning(state);
+    const spitter = hollowHunt('spitter');
+    // The sources line already names both regions, so this adds the count, and the reason when one is empty.
+    const open = huntRegions(state, spitter).every(region => region.status === 'ready');
+    this.elariumHunt.update(short ? spitter : null, `Spitters toward your next Elarium: ${state.hollowHunts.spitters}/${SPITTERS_PER_ELARIUM}.`
+      + (open ? '' : ` ${huntAdvice(state, spitter, 'Commissions, strongboxes, temples and Kael’s daily trial pay Elarium too.')}`));
   }
 
   /** Carried-over-required copy for a building's next stage, or why it cannot take one now. */
@@ -213,7 +236,7 @@ export class RestorationGuide {
     intro.textContent = `Each building rises in four stages. A stage needs its material and one Elarium, then the mortar sets until after the next danger phase. `
       + `${ELARIUM_SOURCES_TEXT} `
       + `In your bag: ${state.inventory.cornerstone} Elarium. Pieces left today: ${civicLaysLeftToday(state)}/${CIVIC_LAYS_PER_DAY}.`;
-    this.panel.append(intro);
+    this.panel.append(intro, this.elariumHunt.element);
     this.renderCharterVote();
     const near = nearbyCivicBuilding(state);
     const list = div({ display: 'grid', gap: '8px' }); list.dataset.civicBuildings = '';
@@ -397,6 +420,7 @@ export class RestorationGuide {
             : waiting ? civicNextAction(state, chapter.civicId)
               : costs.length ? `${stockedCostText(state, step.cost!)}. Spent only when you choose it.` : 'No materials needed.';
         section.append(button, supplies);
+        if (here && civicLay || waiting) section.append(this.elariumHunt.element);
       } else if (step) {
         const talk = document.createElement('p'); talk.style.color = '#a9b5ac';
         talk.textContent = `Speak to ${chapter.leaderName}${npcIsDead(state, chapter.npcId) ? '’s ghost' : ''} in Elaris.`;

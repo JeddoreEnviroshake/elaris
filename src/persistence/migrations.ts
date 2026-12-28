@@ -38,10 +38,12 @@ import { ATTRIBUTE_GAIN_FIELDS, ATTRIBUTE_IDS } from '../simulation/characterPro
 import { CONSUMABLE_BLUEPRINT_IDS, isBlueprintItemId } from '../simulation/blueprintKnowledge';
 import { blueprintsGrantedUpToLevel } from '../content/blueprintGates';
 import { predicateSatisfied } from '../simulation/unlocks';
-import type { AreaThemeId, GameState, ToolDefinitionId } from '../simulation/state';
+import { hollowHuntInArea, isHollowHuntKind, SPITTERS_PER_ELARIUM } from '../content/hollowHunts';
+import { survivalCycleIndex } from '../simulation/survivalCycle';
+import { createHollowHuntState, type AreaThemeId, type GameState, type HollowHuntState, type ToolDefinitionId } from '../simulation/state';
 import { isNpcId } from '../content/npcs';
-import { MAX_FACILITY_LEVEL, isLeveledFacilityId } from '../content/facilityLevels';
-import { storageSlotsForLevel } from '../simulation/facilityLevels';
+import { FURNACE_QUEUE_BY_LEVEL, MAX_FACILITY_LEVEL, isLeveledFacilityId } from '../content/facilityLevels';
+import { furnaceQueueCapacity, storageSlotsForLevel } from '../simulation/facilityLevels';
 import { createRestorationState, MARA_STAGES } from '../content/restoration';
 import { ELARIS_LAST_SAFE_LEVEL } from '../simulation/elarisFall';
 import { RUINS_ARRIVAL_DONE } from '../content/ruinsArrival';
@@ -56,6 +58,7 @@ import { QUEST_CHALLENGE_IDS } from '../content/questChallenges';
 import { TOWN_SUPPLY_IDS } from '../content/townSupplies';
 import {
   CHARTER_DISTRICT_IDS, CHARTER_PLEDGE_TARGET, CIVIC_BUILDINGS, CIVIC_BUILDING_IDS, civicBuildingTotalLays, createCivicProgressState,
+  CORNERSTONE_RAIDER_KILLS,
 } from '../content/civicBuild';
 import { createTownServicesState, KAEL_TRIALS } from '../content/townServices';
 import { legacyCharterOrder, reconcileDistrictGround } from '../simulation/civicBuild';
@@ -98,7 +101,63 @@ import { areaGiantObject, giantObjectClearingKey, giantObjectCovers, type GiantO
  */
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
+/**
+ * Blueprints that became free earlier in save 170 (docs/building-materials-and-hollow-hunts.md),
+ * with the level each is now due at. Frozen here so a later retune never
+ * changes what an old save was owed.
+ */
+const GRANTS_DUE_SINCE_170: ReadonlyArray<readonly [level: number, ids: readonly string[]]> = [
+  [6, ['wood-floor', 'wood-wall', 'wood-door', 'wood-ceiling', 'wood-ground', 'wood-fence', 'wood-gate']],
+  [7, ['stone-pick']],
+  [8, ['furnace']],
+  [12, ['stone-floor', 'stone-wall', 'stone-door', 'stone-ceiling', 'stone-ground', 'stone-fence', 'stone-gate', 'stone-pillar']],
+  [18, ['metal-floor', 'metal-wall', 'metal-door', 'metal-ceiling', 'metal-ground', 'metal-fence', 'metal-gate']],
+];
+
+/**
+ * Hunt records for a save from before the regional Hollow. Every hostile it
+ * holds stays exactly as it was. A ruin that still has guards, or lost some
+ * this refill, keeps that roster until the next one.
+ */
+function hollowHuntsForOlderSave(state: Record<string, unknown>): HollowHuntState {
+  const balance = state['gameBalance'] as GameState['gameBalance'];
+  const cycles = Math.max(1, balance.outlands.restockCycles);
+  const restockIndex = Math.floor(survivalCycleIndex(state['tick'] as number, balance.raid) / cycles);
+  const huntSite = (id: unknown): id is string => typeof id === 'string'
+    && /:site-\d+$/.test(id) && hollowHuntInArea(id.slice(0, id.indexOf(':'))) !== null;
+  const siteIds = new Set<string>();
+  const areas = Object.values(asRecord(state['visitedAreas'])).map((area) => asRecord(area)['raiders']);
+  for (const roster of [state['raiders'], ...areas]) {
+    if (!Array.isArray(roster)) continue;
+    for (const raider of roster) if (huntSite(asRecord(raider)['siteId'])) siteIds.add(asRecord(raider)['siteId'] as string);
+  }
+  for (const [id, record] of Object.entries(asRecord(state['siteProgress']))) {
+    const progress = asRecord(record);
+    if (huntSite(id) && progress['restockIndex'] === restockIndex && Number(progress['guardsDefeated']) > 0) siteIds.add(id);
+  }
+  return { ...createHollowHuntState(), ...(siteIds.size ? { legacySites: { restockIndex, siteIds: [...siteIds].sort() } } : {}) };
+}
+
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Earlier free building sets, Workbench lessons and regional Hollow hunts.
+  169: raw => {
+    const state = asRecord(raw['state']);
+    const known = Array.isArray(state['unlockedItemIds']) ? state['unlockedItemIds'] as string[] : [];
+    const pending = Array.isArray(state['pendingBlueprintGrantIds']) ? [...state['pendingBlueprintGrantIds'] as string[]] : [];
+    const level = Number(asRecord(state['player'])['level']) || 1;
+    for (const [due, ids] of GRANTS_DUE_SINCE_170) for (const id of ids) {
+      if (level >= due && !known.includes(id) && !pending.includes(id)) pending.push(id);
+    }
+    // A raid under way keeps its wave: each Hollow already up can still pay the
+    // night's first bundle, except the crowned boss.
+    const boss = asRecord(asRecord(state['homesteadDefense'])['active'])['bossId'];
+    const raiders = Array.isArray(state['raiders']) ? state['raiders'].map((entry: unknown) => {
+      const raider = asRecord(entry);
+      return raider['roaming'] === true || raider['id'] === boss ? entry : { ...raider, encounter: 'wave' };
+    }) : state['raiders'];
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 170, contentVersion: 132 },
+      state: { ...state, raiders, pendingBlueprintGrantIds: pending, hollowHunts: hollowHuntsForOlderSave(state) } };
+  },
   // Wild creatures, Breakers and Poachers warn before they hit (enemyWindup).
   168: raw => {
     const state = asRecord(raw['state']), balance = structuredClone(asRecord(state['gameBalance']));
@@ -3432,6 +3491,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     throw new SaveValidationError('invalid pendingBlueprintGrantIds');
   }
   validateSiteState(state);
+  validateHollowHunts(state['hollowHunts']);
   validateCommissions(state['commissions']);
   validateSupplyRuns(state['supplyRuns']);
   validateCivic(state['civic']);
@@ -3637,7 +3697,9 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       if (!isRecord(furnace) || building['definitionId'] !== 'furnace' || !Array.isArray(furnace['queue'])) {
         throw new SaveValidationError('invalid building furnace state');
       }
-      if (furnace['queue'].length > 4) throw new SaveValidationError('furnace queue exceeds capacity');
+      // Sized by level, like storage: an upgraded Furnace holds 6 or 8 ingots.
+      const queueCapacity = furnaceQueueCapacity(building as unknown as Pick<BuildingState, 'level'>);
+      if (furnace['queue'].length > queueCapacity) throw new SaveValidationError('furnace queue exceeds capacity');
       for (const rawItem of furnace['queue']) {
         const item = asRecord(rawItem); const inputs = asRecord(item['reservedInputs']);
         if (item['recipe'] !== 'iron-ingot' || typeof item['blocked'] !== 'boolean') throw new SaveValidationError('invalid furnace queue item');
@@ -3831,6 +3893,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       requireNonNegativeInteger(shard, 'firedAtTick');
       if (!['fromX', 'fromY', 'toX', 'toY'].every(key => Number.isSafeInteger(shard[key]))
         || (shard['fromX'] === shard['toX'] && shard['fromY'] === shard['toY'])) throw new SaveValidationError('invalid Hollow shard path');
+      if (shard['field'] !== undefined && shard['field'] !== true) throw new SaveValidationError('invalid Hollow shard source');
       ids.add(shard['id']);
     }
   }
@@ -4340,6 +4403,31 @@ function validateRaider(raider: unknown): void {
   if (raider['siteId'] !== undefined && typeof raider['siteId'] !== 'string') {
     throw new SaveValidationError('invalid raider site');
   }
+  // What pays a hunt reward has to be what it says it is, or a save could farm it.
+  const encounter = raider['encounter'];
+  if (encounter !== undefined && !(encounter === 'wave' ? raider['roaming'] !== true
+    : encounter === 'regional' && raider['roaming'] === true && raider['siteId'] !== undefined && isHollowHuntKind(raider['kindId']))) {
+    throw new SaveValidationError('invalid raider encounter');
+  }
+}
+
+/** Raid-night cap, Spitter pair and the guard hand-over from older saves. */
+function validateHollowHunts(raw: unknown): void {
+  if (!isRecord(raw)) throw new SaveValidationError('missing hollowHunts');
+  const paid = raw['raidPaid'];
+  if (raw['raidCycle'] !== null) requireNonNegativeInteger(raw, 'raidCycle');
+  if (!Array.isArray(paid) || paid.some((kind) => !isHollowHuntKind(kind)) || new Set(paid).size !== paid.length
+    || (raw['raidCycle'] === null && paid.length > 0)) throw new SaveValidationError('invalid hollowHunts raid record');
+  requireNonNegativeInteger(raw, 'spitters');
+  if ((raw['spitters'] as number) >= SPITTERS_PER_ELARIUM) throw new SaveValidationError('invalid hollowHunts Spitter count');
+  const legacy = raw['legacySites'];
+  if (legacy === undefined) return;
+  if (!isRecord(legacy)) throw new SaveValidationError('invalid hollowHunts sites');
+  requireNonNegativeInteger(legacy, 'restockIndex');
+  const siteIds = legacy['siteIds'];
+  if (!Array.isArray(siteIds) || siteIds.some((id) => typeof id !== 'string') || new Set(siteIds).size !== siteIds.length) {
+    throw new SaveValidationError('invalid hollowHunts sites');
+  }
 }
 
 function requireNonNegativeInteger(obj: Record<string, unknown>, key: string): void {
@@ -4444,6 +4532,10 @@ function validateSiteState(state: Record<string, unknown>): void {
       || new Set(searched).size !== searched.length) {
       throw new SaveValidationError('invalid siteProgress searched');
     }
+    const regional = record['regionalDefeated'];
+    if (regional !== undefined && (regional !== true || record['guardsDefeated'] === 0)) {
+      throw new SaveValidationError('invalid siteProgress regional guard');
+    }
   }
   const heat = state['regionHeat'];
   if (!isRecord(heat)) throw new SaveValidationError('missing regionHeat');
@@ -4511,6 +4603,7 @@ function validateCommissions(raw: unknown): void {
 function validateCivic(raw: unknown): void {
   if (!isRecord(raw)) throw new SaveValidationError('missing civic');
   for (const key of ['day', 'laysToday', 'raiderKills']) requireNonNegativeInteger(raw, key);
+  if ((raw['raiderKills'] as number) >= CORNERSTONE_RAIDER_KILLS) throw new SaveValidationError('invalid civic raiderKills');
   const lays = raw['lays'], yourLays = raw['yourLays'], filledOnDay = raw['filledOnDay'];
   if (!isRecord(lays) || !isRecord(yourLays) || !isRecord(filledOnDay)) throw new SaveValidationError('invalid civic records');
   for (const building of CIVIC_BUILDINGS) {
@@ -4900,7 +4993,7 @@ function validateQuestProgress(value: unknown): void {
   requireNonNegativeInteger(progress, 'woodlotWoodHarvested');
   requireNonNegativeInteger(progress, 'storageDeposits');
   requireNonNegativeInteger(progress, 'furnaceQueuePeak');
-  if ((progress['furnaceQueuePeak'] as number) > 4) throw new SaveValidationError('invalid quest Furnace peak');
+  if ((progress['furnaceQueuePeak'] as number) > Math.max(...FURNACE_QUEUE_BY_LEVEL)) throw new SaveValidationError('invalid quest Furnace peak');
   const upgrades = validateCounterRecord(progress['upgradesPurchased'], 'upgradesPurchased');
   if (Object.keys(upgrades).some((key) => !/^(power|speed|durability)-(1|2)$/.test(key))) throw new SaveValidationError('invalid quest upgrade id');
   const roles = asRecord(progress['rolesAssigned']);

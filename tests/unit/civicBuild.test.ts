@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
 import { TICKS_PER_SECOND } from '../../src/config/balance';
 import { TILE_SIZE } from '../../src/config/platform';
-import { CIVIC_BUILDINGS, CIVIC_LAYS_PER_DAY, CORNERSTONE_RAIDER_KILLS, civicBuildingTotalLays } from '../../src/content/civicBuild';
+import { CIVIC_BUILDINGS, CIVIC_LAYS_PER_DAY, civicBuildingTotalLays } from '../../src/content/civicBuild';
 import { createOpeningChapter } from '../../src/content/onboarding';
 import { LYRA_SHOP_REBUILD, LYRA_TEMPLE_STEPS } from '../../src/content/lyraTempleChapter';
 import { townBuildingsInArea } from '../../src/content/townBuildings';
 import { migrateToCurrent, SaveValidationError } from '../../src/persistence/migrations';
 import {
   civicDay, civicLayBlockedReason, civicLaysLeftToday, civicProgress, isCivicBuildingComplete, layCivicPiece,
-  nearbyCivicBuilding, recordCivicRaiderKill,
+  nearbyCivicBuilding,
 } from '../../src/simulation/civicBuild';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
 import { isTownBuildingServing, isTownBuildingStanding, townBuildingStatusLabel } from '../../src/simulation/elarisFall';
@@ -156,12 +156,8 @@ describe('the civic rebuild of Elaris (single player)', () => {
     expect(nearbyCivicBuilding(createInitialState(612))).toBeNull();
   });
 
-  it('pays Elarium on counters: raider kills, strongboxes, and never at the market', () => {
+  it('pays Elarium from strongboxes, and never at the market', () => {
     const state = fallen();
-    for (let kill = 1; kill < CORNERSTONE_RAIDER_KILLS; kill++) expect(recordCivicRaiderKill(state, 100, 100)).toBe(false);
-    expect(recordCivicRaiderKill(state, 100, 100)).toBe(true);
-    expect(state.groundDrops.some(drop => drop.resource === 'cornerstone' && drop.amount === 1)).toBe(true);
-    expect(state.civic.raiderKills).toBe(0);
     enterWorldArea(state, 2, 1);
     const site = areaSites(state.seed, state.currentArea, state.gameBalance.outlands.sitesPerArea)[0];
     if (site) {

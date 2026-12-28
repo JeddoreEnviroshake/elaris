@@ -62,8 +62,8 @@ export default defineConfig({
           'build/elaris-globe-*.webp',
           'build/{rock_face_03,weathered_brown_planks,rocky_terrain_02,forest_ground_04}_*.jpg'],
         // Rollup can join the character rigs into the main 3D game bundle
-        // (currently ~4.3 MB). Cache that entry too so offline installs work.
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        // (currently ~5.3 MB). Cache that entry too so offline installs work.
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         // Keep the previous build serving old clients until the user consents.
         clientsClaim: false,
