@@ -99,7 +99,8 @@ import { civicStagesDone, districtOpensWhen, hasElarisFallen, isCharterVoteOpen,
 import { PROTECTION_CHAPTERS } from '../content/elarisProtections';
 import { paneWritingNow } from '../presentation/paneWriting';
 import { createGlobeKey } from './globeKey';
-import { CHARTER_DISTRICT_IDS, CHARTER_STONES_SITE, CIVIC_BUILDINGS, DISTRICTS, civicBuilding, districtWaystone, protectionCivicBuilding, type CivicBuildingId } from '../content/civicBuild';
+import { StagedProject, civicPhase, townLookSignature } from './townLook';
+import { CHARTER_DISTRICT_IDS, CHARTER_STONES_SITE, DISTRICTS, civicBuilding, districtWaystone, protectionCivicBuilding, type CivicBuildingId } from '../content/civicBuild';
 import { openCharters } from '../simulation/civicBuild';
 import { npcTownInterior } from '../simulation/npcPresence';
 import { npcIsHostile } from '../simulation/npcConsequences';
@@ -533,14 +534,6 @@ interface CivicRiseEntry { id: CivicBuildingId; cut: THREE.Plane; height: number
  * plane, so no new shader variant is ever compiled.
  */
 const CIVIC_RISE_FRACTIONS = [.04, .14, .42, .78, 1] as const;
-/** 'n' not civic or standing before the fall, 'u' ruin, 'r' rising, 'c' complete. */
-function civicPhase(state: GameState, id: CivicBuildingId): 'n' | 'u' | 'r' | 'c' {
-  // A district building is an outline that rises from nothing; it never was a ruin.
-  if (civicBuilding(id).district) return isCivicRebuilt(state, id) ? 'c' : 'r';
-  if (!hasElarisFallen(state)) return 'n';
-  if (isCivicRebuilt(state, id)) return 'c';
-  return civicStagesDone(state, id) > 0 ? 'r' : 'u';
-}
 function civicRiseHeight(height: number, stagesDone: number): number {
   return height * CIVIC_RISE_FRACTIONS[Math.max(0, Math.min(CIVIC_RISE_FRACTIONS.length - 1, stagesDone))]!;
 }
@@ -583,6 +576,8 @@ class WorldSlot {
   readonly townRooms: TownRoomEntry[] = [];
   /** Civic buildings under construction: their cut plane rises with each lay. */
   readonly civicRises: CivicRiseEntry[] = [];
+  /** Town projects that redraw themselves when their stage changes. */
+  readonly stagedProjects: StagedProject[] = [];
   /** Permanent Elaris gates live in the world root, so entity rebuilds do not discard them. */
   readonly townGatePivots = new Map<string, DoorPivot>();
   readonly townGateOpenness = new Map<string, number>();
@@ -1683,6 +1678,16 @@ export class Elaris3DRenderer {
       const target = civicRiseHeight(entry.height, civicStagesDone(this.liveState, entry.id));
       if (entry.cut.constant !== target) entry.cut.constant = target;
     }
+    for (const project of this.world.stagedProjects) project.update(this.liveState, this.disposeRemoved);
+  }
+
+  private readonly disposeRemoved = (object: THREE.Object3D): void => this.disposeObject(object);
+
+  /** Add an object whose stages between ruin and complete are drawn without an area rebuild. */
+  private addStagedProject(root: THREE.Group, lookOf: (state: GameState) => string | number,
+    draw: (root: THREE.Group, state: GameState) => void): void {
+    this.world.stagedProjects.push(new StagedProject(root, this.state, lookOf, draw));
+    this.worldRoot.add(root);
   }
 
   /** The full load: teleports, world loads and restoration changes. */
@@ -1706,17 +1711,7 @@ export class Elaris3DRenderer {
   }
 
   private currentRestorationSignature(): string {
-    return Elaris3DRenderer.restorationSignatureFor(this.liveState);
-  }
-
-  /**
-   * What the town's built shape depends on. Civic buildings contribute only
-   * their phase (ruin, rising, complete): the height between is moved live by
-   * `updateCivicRise`, so laying a middle stage never rebuilds the area.
-   */
-  private static restorationSignatureFor(state: GameState): string {
-    const civic = CIVIC_BUILDINGS.map((building) => civicPhase(state, building.id)).join('');
-    return `${hasElarisFallen(state)}:${JSON.stringify(state.restoration)}:${civic}:${Object.keys(state.npcConsequences.deaths).sort()}`;
+    return townLookSignature(this.liveState);
   }
 
   /**
@@ -1782,6 +1777,8 @@ export class Elaris3DRenderer {
 
   private disposeSlotContents(slot: WorldSlot): void {
     slot.townRooms.length = 0;
+    for (const project of slot.stagedProjects) project.release(this.disposeRemoved);
+    slot.stagedProjects.length = 0;
     this.clearGroup(slot.root);
     this.clearGroup(slot.entityRoot);
     this.clearGroup(slot.raiderRoot);
@@ -2184,7 +2181,7 @@ export class Elaris3DRenderer {
    */
   private *buildWorldSteps(ahead: boolean): Generator<void, void> {
     this.areaKey = this.state.currentArea.key;
-    this.restorationSignature = Elaris3DRenderer.restorationSignatureFor(this.state);
+    this.restorationSignature = townLookSignature(this.state);
     this.worldArt = new QuaterniusArt(this.models, this.worldRoot);
     const palette = this.world.palette = this.areaPalette();
     // The dressed instance owns its visible floor/wall mask, with no hidden meadow or ridge draw.
@@ -2781,21 +2778,26 @@ export class Elaris3DRenderer {
   /**
    * The charter vote (shared-elaris-plan.md, Phase 6): a ring of six standing
    * stones in the Elaris square once Ironwatch is complete. A chartered
-   * district's stone is pale. Baked once per area build; no lights, one shared
-   * geometry and two materials.
+   * district's stone is pale. Redrawn when a charter fills; no lights, one
+   * shared geometry and two materials.
    */
   private buildCharterStones(): void {
-    if (this.state.currentArea.key !== '0,0' || !isCharterVoteOpen(this.state) || openCharters(this.state).length === 0) return;
+    if (this.state.currentArea.key !== '0,0' || !isCharterVoteOpen(this.state)) return;
     const root = new THREE.Group();
     root.name = 'landmark.charter-stones';
     root.position.set(CHARTER_STONES_SITE.x, 0.04, CHARTER_STONES_SITE.y);
+    this.addStagedProject(root, (state) => state.civic.charterOrder.join(), (stones, state) => this.drawCharterStones(stones, state));
+  }
+
+  private drawCharterStones(root: THREE.Group, state: GameState): void {
+    if (openCharters(state).length === 0) return;
     const geometry = new THREE.BoxGeometry(.5, 1.5, .28);
     const open = new THREE.MeshStandardMaterial({ color: 0x8f8a7e, roughness: .92 });
     const chartered = new THREE.MeshStandardMaterial({ color: 0xd8d2bf, roughness: .85 });
     CHARTER_DISTRICT_IDS.forEach((id, index) => {
       // Six stones at 30°, 90°, …: the ring stays between the door roads at x 79 and 84.
       const angle = Math.PI / 6 + index * Math.PI / 3;
-      const stone = new THREE.Mesh(geometry, this.state.civic.charterOrder.includes(id) ? chartered : open);
+      const stone = new THREE.Mesh(geometry, state.civic.charterOrder.includes(id) ? chartered : open);
       stone.position.set(Math.cos(angle) * CHARTER_STONES_SITE.radius, .75, Math.sin(angle) * CHARTER_STONES_SITE.radius);
       stone.rotation.y = -angle + Math.PI / 2;
       stone.castShadow = true; stone.receiveShadow = true;
@@ -2804,7 +2806,6 @@ export class Elaris3DRenderer {
     const label = this.createWorldLabel('Charter stones · Choose the next district');
     label.position.set(0, 3.2, 0);
     root.add(label);
-    this.worldRoot.add(root);
   }
 
   private buildSanctuaryBeacon(): void {
@@ -2858,25 +2859,27 @@ export class Elaris3DRenderer {
    * they are cold, broken footings; once every resident is home their outlines
    * take pieces; complete, they stand lit again. The walls' art is the fence
    * itself, so their site shows only a footing and a sign while being rebuilt.
-   * Baked once per area build (a phase change rebuilds the area); lights come
-   * from the worldLight pool only.
+   * A phase change rebuilds the area; the Purifier alone redraws at each stage
+   * between (StagedProject). Lights come from the worldLight pool only.
    */
   /**
    * The Globe Key (snow-globe-plan.md Phase 6) beside the arena lane: a
    * frozen brass shaft in the ruins, rising stage by stage once Selene's
-   * questline opens it. The ledger's phase key rebuilds the area as it changes.
+   * questline opens it.
    */
   private buildGlobeKey(): void {
     if (this.state.currentArea.key !== '0,0' || !hasElarisFallen(this.state)) return;
     const site = civicBuilding('globe-key').site!;
-    const done = isCivicRebuilt(this.state, 'globe-key');
-    const root = createGlobeKey(done ? 4 : civicStagesDone(this.state, 'globe-key'));
+    const root = new THREE.Group();
     root.name = 'town.globe-key';
     root.position.set(site.tileX + site.tilesWide / 2, 0.02, site.tileY + site.tilesHigh / 2);
-    const label = this.createWorldLabel(done ? 'Globe Key · Wound' : 'Globe Key');
-    label.position.set(0, 4.4, 0);
-    root.add(label);
-    this.worldRoot.add(root);
+    this.addStagedProject(root, (state) => civicStagesDone(state, 'globe-key'), (key, state) => {
+      const done = isCivicRebuilt(state, 'globe-key');
+      key.add(createGlobeKey(done ? 4 : civicStagesDone(state, 'globe-key')));
+      const label = this.createWorldLabel(done ? 'Globe Key · Wound' : 'Globe Key');
+      label.position.set(0, 4.4, 0);
+      key.add(label);
+    });
   }
 
   private buildProtectionProjects(): void {
@@ -2892,13 +2895,20 @@ export class Elaris3DRenderer {
       const root = new THREE.Group();
       root.name = `town.protection.${chapter.id}`;
       root.position.set(site.tileX + site.tilesWide / 2, 0.02, site.tileY + site.tilesHigh / 2);
-      let text: string | null = null;
       if (chapter.id === 'purifier') {
-        const stage = done ? building.stages.length : civicStagesDone(this.state, building.id);
-        buildGreatPurifier(root, stage);
-        if (fallen) text = done ? 'Great Purifier · Clean air'
-          : 'Great Purifier · ' + (!open ? 'cold' : stage === 0 ? 'Rebuild' : 'Rising');
-      } else if (done && chapter.id === 'shield') {
+        this.addStagedProject(root, (state) => civicStagesDone(state, building.id), (purifier, state) => {
+          const stage = done ? building.stages.length : civicStagesDone(state, building.id);
+          buildGreatPurifier(purifier, stage);
+          if (!fallen) return;
+          const label = this.createWorldLabel(done ? 'Great Purifier · Clean air'
+            : 'Great Purifier · ' + (!open ? 'cold' : stage === 0 ? 'Rebuild' : 'Rising'));
+          label.position.set(0, 4.4, 0);
+          purifier.add(label);
+        });
+        continue;
+      }
+      let text: string | null = null;
+      if (done && chapter.id === 'shield') {
         if (townArt) carveWard(root);
         else {
           const base = new THREE.Mesh(new THREE.CylinderGeometry(.75, .95, .5, 8), stone);
