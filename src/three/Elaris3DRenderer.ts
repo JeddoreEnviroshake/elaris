@@ -275,6 +275,7 @@ import { addRegionalLandmarkCraft } from './regionalLandmarks';
 import { Sculpt } from './characterSculpt';
 import { furnaceBurning } from './buildingEffects';
 import { ConstructionArt, placeConstruction } from './constructionArt';
+import { PlantArt, PlantBatches } from './plantBatches';
 import { createConstructionLeaf, createConstructionModel } from './constructionModels';
 import { CraftGeometry, CRAFT } from './craftGeometry';
 import { TempleExterior, TEMPLE_CORNERS } from './templeExteriors';
@@ -552,6 +553,8 @@ class WorldSlot {
   readonly root = new THREE.Group();
   readonly entityRoot = new THREE.Group();
   readonly constructionArt = new ConstructionArt();
+  /** Harvestable plants and berry bushes, drawn together. */
+  readonly plants: PlantBatches;
   areaKey = '';
   restorationSignature = '';
   palette: AreaPalette | null = null;
@@ -626,10 +629,11 @@ class WorldSlot {
   /** The roster `raiderVisuals` was last matched against. */
   raiderRoster: readonly RaiderState[] | null = null;
 
-  constructor() {
+  constructor(plantArt: PlantArt) {
+    this.plants = new PlantBatches(plantArt);
     this.group.name = 'world.slot';
     this.raiderRoot.name = 'world.slot.raiders';
-    this.group.add(this.root, this.entityRoot, this.constructionArt.root, this.constructionArt.effects.root, this.raiderRoot);
+    this.group.add(this.root, this.entityRoot, this.plants.root, this.constructionArt.root, this.constructionArt.effects.root, this.raiderRoot);
   }
 }
 
@@ -707,8 +711,9 @@ export class Elaris3DRenderer {
   private readonly statusMarkers = new SpellStatusMarkers();
   private readonly firstPersonHands = new FirstPersonHands();
   private readonly models = new ModelLibrary();
+  private readonly plantArt = new PlantArt(this.models);
   /** The area being drawn. Build code reaches its parts through the accessors below. */
-  private world = new WorldSlot();
+  private world = new WorldSlot(this.plantArt);
   /** A neighbour's world being built ahead, or the previous area kept for walking back. */
   private spare: WorldSlot | null = null;
   private get worldRoot(): THREE.Group { return this.world.root; }
@@ -1077,7 +1082,7 @@ export class Elaris3DRenderer {
       renderPixelRatio: this.renderer.getPixelRatio(),
       drawCalls: this.finish.stats.drawCalls,
       triangles: this.finish.stats.triangles,
-      visibleModels: this.modelCount,
+      visibleModels: this.modelCount + this.world.plants.models,
       placementActive: presentation?.placement !== null && presentation?.placement !== undefined,
       placementValid: presentation?.placement?.valid ?? null,
       placementTileX: presentation?.placement?.tileX ?? null,
@@ -1152,7 +1157,7 @@ export class Elaris3DRenderer {
    * the world, so approaching the forge does not pay their first-use cost. */
   async prepare(): Promise<void> {
     const slot = this.world;
-    await Promise.all([this.models.whenReady(), loadRaiderModels(), loadCreatureBodies(), loadPropModels(), ...slot.settlementReady]);
+    await Promise.all([this.models.whenReady(), this.plantArt.ready(), loadRaiderModels(), loadCreatureBodies(), loadPropModels(), ...slot.settlementReady]);
     if (this.disposed || slot.retired || slot !== this.world) return;
     this.adoptCreatureBodies();
     const textures = new Set<THREE.Texture>();
@@ -1246,7 +1251,7 @@ export class Elaris3DRenderer {
       for (const { speciesId } of CREATURE_DEFINITIONS) creatures.add(createCreatureRig(speciesId).root);
       if(hollowCreatures)for(const kind of ['scavenger','stalker','breaker','spitter','drifter','poacher','sentinel','watcher'] as const)
         creatures.add(createRaiderRig(kind).root);
-      this.streamWarmup.add(creatures, buildSupplyCart('warm.cart', 0, 0, false));
+      this.streamWarmup.add(creatures, buildSupplyCart('warm.cart', 0, 0, false), this.plantArt.warmup);
       warmSignLettering();
     }
     const theme = this.state.currentArea.theme;
@@ -1265,7 +1270,7 @@ export class Elaris3DRenderer {
 
   /**
    * A small sculpted decoration that every resource node of a kind carries
-   * (berries, ore veins): built once, then each node gets a copy sharing its
+   * (ore veins): built once, then each node gets a copy sharing its
    * geometry and owning its material, as creature rigs and regional trees do.
    */
   private sculptedCopy(root: THREE.Group, key: string, build: (parent: THREE.Group) => THREE.Mesh): void {
@@ -1371,6 +1376,7 @@ export class Elaris3DRenderer {
     disposePropModels();
     disposeShopModels();
     disposeTownFinishes();
+    this.plantArt.dispose();
     this.models.dispose();
     this.regionalTrees.dispose();
     this.renderer.dispose();
@@ -1705,7 +1711,7 @@ export class Elaris3DRenderer {
     this.cancelEntitySync();
     this.retireSpare();
     this.retireSlot(this.world);
-    const slot = this.world = new WorldSlot();
+    const slot = this.world = new WorldSlot(this.plantArt);
     slot.view = this.makeView(slot);
     this.scene.add(slot.group);
     this.inSlot(slot, () => {
@@ -1790,6 +1796,7 @@ export class Elaris3DRenderer {
     slot.raiderVisuals.clear();
     slot.raiderRoster = null;
     slot.constructionArt.dispose();
+    slot.plants.dispose();
     slot.entityVisuals.clear();
     slot.creatureRigs.clear();
   }
@@ -1861,7 +1868,7 @@ export class Elaris3DRenderer {
   }
 
   private startBuildAhead(dx: number, dy: number): WorldSlot {
-    const slot = new WorldSlot();
+    const slot = new WorldSlot(this.plantArt);
     slot.view = this.makeView(slot);
     slot.areaKey = this.previewSlot(slot, dx, dy);
     slot.steps = this.buildWorldSteps(true);
@@ -2059,7 +2066,7 @@ export class Elaris3DRenderer {
       if (this.disposed || slot !== this.spare || revision !== this.worldRevision) return;
       // One piece of the world at a time, within the frame budget: setting up
       // a whole area's programs at once blocked a frame for ~45 ms.
-      const pieces = [...slot.root.children, ...slot.entityRoot.children, slot.constructionArt.root];
+      const pieces = [...slot.root.children, ...slot.entityRoot.children, slot.plants.root, slot.constructionArt.root];
       const compiles: Promise<unknown>[] = [];
       const uploaded = new Set<THREE.Texture>();
       let deadline = performance.now() + BUILD_AHEAD_BUDGET_MS;
@@ -3525,6 +3532,7 @@ export class Elaris3DRenderer {
     this.entrance?.syncUnderstory();
     this.vegetation?.syncStructures();
     this.constructionArt.sync();
+    this.world.plants.sync();
     // Recorded last: a sync cancelled partway leaves the old signature, so it runs again.
     this.entitySignature = signature;
   }
@@ -3557,6 +3565,7 @@ export class Elaris3DRenderer {
       if (ancestor === visual.root) this.occluders.splice(index, 1);
     }
     if (key.startsWith('creature:')) { this.creatureRigs.delete(visual.root.name); this.modelCount--; }
+    if (key.startsWith('resource:')) this.world.plants.remove(visual.root.name);
     if (key.startsWith('building:')) {
       this.doorPivots.delete(visual.root.name);this.constructionArt.remove(visual.root.name);
     }
@@ -3653,6 +3662,10 @@ export class Elaris3DRenderer {
     root.userData.resourceKind = node.kind;
     this.entityRoot.add(root);
 
+    if (node.kind === 'plant' || node.kind === 'berry-bush') {
+      this.world.plants.add(node.id, node.hp > 0 ? node.kind : 'cut', { x: position.x, z: position.z, turn: node.y * 0.01 });
+      return;
+    }
     if (node.hp <= 0) {
       if (node.kind === 'tree') this.addModel(root, 'nature.stump', { x: 0, y: TREE_BASE_Y, z: 0 }, 0, 0.62);
       else this.addDepletedMarker(root, node.kind);
@@ -3683,20 +3696,11 @@ export class Elaris3DRenderer {
         this.addModel(root, 'entrance.rock', { x: 0, y: ROCK_BASE_Y, z: 0 }, node.x * 0.01, 1.2, 0xc17a49);
         this.addOreCrystals(root);
         break;
-      case 'plant':
-        // Berry-bush height, so a harvestable plant stands well clear of the
-        // smaller decorative ferns that share this model.
-        this.addModel(root, 'entrance.fern', { x: 0, y: 0, z: 0 }, node.y * 0.01, 0.88);
-        break;
-      case 'berry-bush':
-        this.addModel(root, 'entrance.bush', { x: 0, y: 0, z: 0 }, node.y * 0.01, 0.88);
-        this.addBerries(root);
-        break;
     }
   }
 
   private addDepletedMarker(root: THREE.Group, kind: ResourceNodeState['kind']): void {
-    const color = kind === 'metal' ? 0x6f554a : kind === 'plant' || kind === 'berry-bush' ? 0x7c7242 : 0x68706e;
+    const color = kind === 'metal' ? 0x6f554a : 0x68706e;
     const marker = new THREE.Mesh(new THREE.DodecahedronGeometry(0.25), new THREE.MeshStandardMaterial({ color, roughness: 1 }));
     marker.scale.y = 0.35;
     marker.position.y = 0.08;
@@ -3721,18 +3725,6 @@ export class Elaris3DRenderer {
       sculpt.add(new THREE.ConeGeometry(.14,height,5),(_p,uv)=>uv.x<.35?0xe2ba78:0xaa7444,[x,.54,z]);
     }
     return sculpt.finish(parent,'ore.amber-veins',.4,0x4a1b0c);
-    });
-  }
-
-  private addBerries(root: THREE.Group): void {
-    this.sculptedCopy(root, 'berries', parent => {
-    const sculpt=new Sculpt('compact');
-    for (const [x, y, z] of [[-0.24, 0.55, 0.3], [0.2, 0.7, 0.15], [0.32, 0.48, -0.22], [-0.18, 0.72, -0.25]] as const) {
-      sculpt.add(new THREE.SphereGeometry(.085,8,6),0xa94d55,[x,y,z]);
-      sculpt.add(new THREE.SphereGeometry(.021,6,4),0xd89c83,[x-.025,y+.04,z+.057]);
-      sculpt.leaf([x,y+.06,z],[x+.065,y+.14,z+.02],.035,0x687e48,.015);
-    }
-    return sculpt.finish(parent,'berries.fruit-and-calyxes',.55);
     });
   }
 
@@ -4865,14 +4857,9 @@ export class Elaris3DRenderer {
     target: InteractionTargetPresentation | null,
     deltaSeconds: number,
   ): void {
-    if (!reducedMotion) {
-      for (const child of this.entityRoot.children) {
-        const kind = child.userData.resourceKind as ResourceNodeState['kind'] | undefined;
-        if (kind === 'plant' || kind === 'berry-bush') {
-          child.rotation.z = Math.sin(time * 0.00075 + child.position.x * 0.7 + child.position.z * 0.4) * 0.025;
-        }
-      }
-    }
+    if (!reducedMotion) this.plantArt.breathe(time);
+    // An area sync can span frames; show what it has added or picked so far.
+    this.world.plants.sync();
     this.creatureShots.begin();
     for (const wild of this.state.wildCreatures) {
       const id=wild.id,rig=this.creatureRigs.get(id);if(!rig)continue;

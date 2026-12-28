@@ -181,6 +181,41 @@ up to 96 ms by the Market, against 1 ms on open ground. It was there before.
   `blender-buildings-plan.md` instead: the Farm was still 65–75 draws after
   Phase 2's test, against a goal of 10.
 
+### Phase 4 as built (2026-12-28)
+
+- Plants, berry bushes, berries and the stubs they leave are drawn in shared
+  batches by the new `src/three/plantBatches.ts`. Ferns and stubs take one batch
+  per area. Bushes take one per 40 × 40 tiles, because each has 1,500 triangles
+  and those behind you should be skipped. An 80-tile cell was no faster.
+- The sway is the same motion, now worked out in the shader, shadows included.
+  Under reduced motion it holds still, as before.
+- Picking, regrowing or streaming in a plant rewrites only its own batch, in
+  under 0.1 ms.
+- Both plant models load and compile behind the first loading cover, so walking
+  into the first bush compiles nothing.
+- **One visible difference:** plants in the neighbouring area now sway too. They
+  used to stand still until you crossed the border.
+
+**Measured** at 4× slowdown, old and new drawn in turn in the same page, with a
+fifth of the plants picked:
+
+| | Draws | Frame drawing time |
+| --- | --- | --- |
+| Quality, Verdant Reach | 266 → 216 | 13.8 → 12.8 ms |
+| Quality, western thicket | 219 → 181 | 17.0 → 15.2 ms |
+| Performance, Verdant Reach | 136 → 119 | 4.5 → 3.8 ms |
+| Performance, western thicket | 111 → 99 | 4.9 → 4.3 ms |
+
+What is left of the plants is about 18 draws in Quality, shadows included. The
+price is 4–7% more triangles, from bushes just out of view in a batch that is
+partly in view.
+
+**The picture:** 128 views, four areas, both modes, at different moments of the
+sway. The changes are rounding: 30–74% of the pixels that nudging the old plants
+by a hundred-thousandth of a tile changes. A sway that runs late and a shadow
+from another moment are both caught. `tests/perf/plant-batches.perf.ts` repeats
+this, and plays picking, regrowing and streaming through the game's own loop.
+
 ## Phase 5: background workers, only if walking still hitches
 
 This is Phase 6 of `stutter-reduction-plan.md`. Do it only if the phone still
