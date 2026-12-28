@@ -4,6 +4,11 @@
  * alongside keyboard/mouse — input modes coexist and are never locked by a
  * one-time device check.
  *
+ * In the game nothing is drawn: the lower-left region is an invisible drag
+ * area, so a thumb still walks but no joystick covers the view (`setPadShown`).
+ * With a mouse the region lets clicks through to the world. The visible pad
+ * described below remains only for the overhead test fixture.
+ *
  * The pad itself is a fixed D-PAD wearing four arrows, in build mode and out:
  * a tapped direction only reads as "north" if the thing you tapped stayed put.
  * A tap on an arrow (or a hold, which repeats) emits one tile of travel via
@@ -79,6 +84,9 @@ export class TouchJoystick {
   private stepped = false;
   private dragging = false;
   private holdTimer: number | null = null;
+  /** The drawn pad: overhead test fixture only. */
+  private padShown = false;
+  private readonly touchFirst = window.matchMedia('(pointer: coarse)');
 
   constructor(
     parent: HTMLElement,
@@ -102,6 +110,7 @@ export class TouchJoystick {
 
     this.base = document.createElement('div');
     this.base.dataset.dpadBase = '';
+    this.base.style.display = 'none';
     Object.assign(this.base.style, {
       position: 'absolute',
       width: `${BASE_RADIUS * 2}px`,
@@ -163,6 +172,21 @@ export class TouchJoystick {
   }
 
   /**
+   * Show or hide the drawn pad. Hidden, the whole zone is an invisible stick
+   * for touch, and passes the mouse through to the world underneath. A phone
+   * always keeps the zone: typing on its on-screen keyboard counts as keyboard
+   * use, and must not cost the player the next walking drag.
+   */
+  setPadShown(shown: boolean, mouseInUse: boolean): void {
+    if (this.activePointerId !== null) return;
+    const pointerEvents = !shown && mouseInUse && !this.touchFirst.matches ? 'none' : 'auto';
+    if (this.zone.style.pointerEvents !== pointerEvents) this.zone.style.pointerEvents = pointerEvents;
+    if (this.padShown === shown) return;
+    this.padShown = shown;
+    this.base.style.display = shown ? 'block' : 'none';
+  }
+
+  /**
    * Tint the pad while a build ghost is out, so it is obvious the arrows are
    * aiming the ghost rather than walking. Any in-flight gesture is dropped so
    * the change never leaves a step repeating into the wrong target.
@@ -196,7 +220,7 @@ export class TouchJoystick {
     const rect = this.base.getBoundingClientRect();
     const offsetX = e.clientX - (rect.left + BASE_RADIUS);
     const offsetY = e.clientY - (rect.top + BASE_RADIUS);
-    this.padPress = Math.hypot(offsetX, offsetY) <= DPAD_HIT_RADIUS;
+    this.padPress = this.padShown && Math.hypot(offsetX, offsetY) <= DPAD_HIT_RADIUS;
     if (this.padPress) {
       this.stepDirection = directionFrom(offsetX, offsetY);
       this.highlight(this.stepDirection);
@@ -248,8 +272,11 @@ export class TouchJoystick {
 
   /** Float the base under a press and make it the analog origin. */
   private beginAnalog(clientX: number, clientY: number): void {
-    this.originX = clamp(clientX, BASE_RADIUS + EDGE_MARGIN_PX, window.innerWidth - BASE_RADIUS - EDGE_MARGIN_PX);
-    this.originY = clamp(clientY, BASE_RADIUS + EDGE_MARGIN_PX, window.innerHeight - BASE_RADIUS - EDGE_MARGIN_PX);
+    // With nothing drawn there is no base to keep on-screen, and shifting the
+    // origin would make a press near the edge walk before the thumb moves.
+    const margin = this.padShown ? BASE_RADIUS + EDGE_MARGIN_PX : 0;
+    this.originX = clamp(clientX, margin, window.innerWidth - margin);
+    this.originY = clamp(clientY, margin, window.innerHeight - margin);
     const rect = this.zone.getBoundingClientRect();
     this.base.style.bottom = 'auto';
     this.base.style.left = `${this.originX - rect.left - BASE_RADIUS}px`;

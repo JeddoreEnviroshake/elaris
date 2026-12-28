@@ -52,7 +52,7 @@ test('Admin exposes raid timing, wave size, and exposure tuning', async ({ page 
 
 test('Admin exposes per-raider, defence, structure, and creature stats', async ({ page }) => {
   await openApp(page);
-  await openAdmin(page, 'Balance', 'Danger & raids');
+  await openAdmin(page, 'Balance', 'The Hollow');
 
   await page.getByText(/^Breaker ·/).click();
   const breaker = page.locator('details', { has: page.getByText(/^Breaker ·/) });
@@ -62,9 +62,11 @@ test('Admin exposes per-raider, defence, structure, and creature stats', async (
     'Aggro range (px, 0 = never)', 'Level Multiplier (bps)',
   ]) await expectWholeNumber(breaker.getByLabel(label));
 
+  await adminCategory(page, 'Danger & raids');
+
   for (const label of [
     'Turret damage', 'Turret cooldown (ticks)', 'Turret range (tiles)', 'Turret arrow capacity',
-    'Turret shots when away', 'Your shot damage', 'Your shot cooldown (ticks)',
+    'Turret shots when away', 'Your shot cooldown (ticks)',
     'Hollow detection range (tiles)',
   ]) await expectWholeNumber(page.getByLabel(label));
 

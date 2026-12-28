@@ -110,6 +110,10 @@ describe('save-backed Admin updates', () => {
     expect(gatherNearest(state)).toMatchObject({ ok: true });
     expect(stone.hp).toBe(stone.maxHp - 8);
 
+    const fraction = createAdminDraft(state);
+    fraction.gameBalance.hands.damageByTarget.raider = 2.5;
+    expect(applyAdminUpdate(state, fraction)).toMatchObject({ ok: false });
+
     const invalid = createAdminDraft(state);
     invalid.coins = 1234;
     invalid.player.hp = invalid.player.maxHp + 1;

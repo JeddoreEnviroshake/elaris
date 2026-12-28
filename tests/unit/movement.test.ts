@@ -595,7 +595,8 @@ describe('step housekeeping', () => {
     provokeCreature(state, creature);
     const hpBefore = state.player.hp;
     const reported: number[] = [];
-    stepMovement(state, NO_MOVE, 16, movement, undefined, undefined, (damage) => reported.push(damage));
+    // Its wind-up, then the hit.
+    for (let tick = 0; tick < 60 && !reported.length; tick++) stepMovement(state, NO_MOVE, FIXED_STEP_MS, movement, undefined, undefined, (damage) => reported.push(damage));
     expect(reported).toEqual([hpBefore - state.player.hp]);
     expect(reported[0]).toBeGreaterThan(0);
   });

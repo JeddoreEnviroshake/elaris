@@ -192,7 +192,8 @@ describe('distinct wave roles', () => {
   });
   it('Breakers retaliate when the player comes within melee range', () => {
     const { state, raider } = fight('breaker'); state.player.x = raider.x + 16;
-    const hp = state.player.hp; advanceRaid(state); expect(state.player.hp).toBeLessThan(hp);
+    const hp = state.player.hp; advanceRaid(state); expect(raider.impactTick).toBeGreaterThan(state.tick);
+    state.tick = raider.impactTick!; advanceRaid(state); expect(state.player.hp).toBeLessThan(hp);
   });
   it('Stalkers detect from farther away and pick a flank rather than the player centre', () => {
     const { state, raider } = fight('stalker');

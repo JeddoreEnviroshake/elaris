@@ -415,7 +415,7 @@ export class WorldScene extends Phaser.Scene {
    * comes through here, so a tap that gathers can still never demolish.
    */
   private readonly onActionShortcut = (): void => {
-    if (this.state.pendingRespawn || this.interiorSession.ownsOverlayInput) return;
+    if (this.state.pendingRespawn || this.interiorSession.ownsOverlayInput || this.ruinsDialogue.isOpen) return;
     if (this.buildMode?.deleteMode && this.buildMenu.isBuildMode && !this.openingPanel.isOpen
       && this.interiorSession.allowsWorldInteraction) {
       if (this.buildMode.upgradeMode) this.upgradeSelectedPart(false);
@@ -1341,6 +1341,7 @@ export class WorldScene extends Phaser.Scene {
     const aiming = this.buildMode.placing || this.buildMode.deleteMode;
     this.hotbar.setSuppressed(this.buildMenu.isBuildMode);
     this.hud.setBuildMode(this.buildMenu.isBuildMode);
+    this.joystick.setPadShown(!firstPersonView.active, usingMouseAndKeyboard());
     this.joystick.setPlacementMode(aiming && !firstPersonView.active);
 
     this.watchForLevelUp();
@@ -1971,7 +1972,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private updateSustainedFire(): void {
     if (!this.actionInputHeld()) { this.heldBarrierId = null; return; }
-    if (!this.interiorSession.allowsWorldInteraction) return;
+    if (!this.interiorSession.allowsWorldInteraction || this.ruinsDialogue.isOpen) return;
     if (this.buildMenu.isBuildMode || this.interiorSession.ownsOverlayInput) return;
     // Repeating before the cooldown clears would replace the hit message with
     // "Not ready yet" on every frame and nothing else.
@@ -2400,7 +2401,8 @@ export class WorldScene extends Phaser.Scene {
 
   /** E, Space, and the Gather button confirm an active placement ghost (Space otherwise jumps). */
   private performInteractAction(): void {
-    if (this.openingPanel.isOpen) return;
+    // A story card is a conversation too: acting behind it would open a second one underneath.
+    if (this.openingPanel.isOpen || this.ruinsDialogue.isOpen) return;
     if (!this.interiorSession.allowsWorldInteraction) return;
     if (this.buildMode.placing) {
       this.buildMode.confirm(!firstPersonView.active);
@@ -2436,7 +2438,7 @@ export class WorldScene extends Phaser.Scene {
    * nearest-target context action.
    */
   private performWorldAction(worldX: number, worldY: number, client?: { x: number; y: number }): void {
-    if (this.openingPanel.isOpen) return;
+    if (this.openingPanel.isOpen || this.ruinsDialogue.isOpen) return;
     if (!this.interiorSession.allowsWorldInteraction) return;
     // Raiders are checked before wild creatures: during a raid they are drawn
     // on top, and a click on one must shoot rather than strike the creature.

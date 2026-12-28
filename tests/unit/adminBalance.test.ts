@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GlobalBalanceService } from '../../src/platform/globalBalance';
+import { TOOL_DEFINITIONS } from '../../src/config/balance';
+import { baseStrikeDamage } from '../../src/simulation/strike';
 import { AdminPanel } from '../../src/ui/adminPanel';
 import { filterAdminFields } from '../../src/ui/adminSearch';
 import { createOrdinaryState } from './helpers/ordinaryWorld';
@@ -96,6 +98,55 @@ describe('Admin Balance tab', { timeout: 60_000 }, () => {
     expect(shown(fireball)).toBe(true);
     expect(shown(field('Cooldown (ticks)', fireball))).toBe(true);
     expect(shown(dialog.querySelector('[data-balance-category="stats"]')!)).toBe(false);
+  });
+
+  it('edits the base damage of every tool, and each bow separately', async () => {
+    const { state, dialog, button, field, type, published } = openBalance();
+    button('Balance').click();
+    button('Tools & combat').click();
+    for (const tool of TOOL_DEFINITIONS) {
+      const card = dialog.querySelector<HTMLElement>(`[data-admin-card="${tool.displayName}"]`)!;
+      const label = tool.kind === 'bow' ? 'Base shot damage' : 'Base damage';
+      expect(field(label, card), tool.displayName).toBeTruthy();
+    }
+
+    const sword = dialog.querySelector<HTMLElement>('[data-admin-card="Iron Sword"]')!;
+    const hollow = field('Hollow (combat)', sword);
+    const base = field('Base damage', hollow);
+    const input = base.querySelector('input')!;
+    expect(input.value).toBe('24');
+    type(input, '40');
+    expect(base.querySelector('.elaris-admin-change span')!.textContent).toBe('24 → 40');
+    // Zero is not a base: the checkbox is what switches a target off.
+    type(input, '0');
+    input.dispatchEvent(new Event('change'));
+    expect(input.value).toBe('1');
+    type(input, '40');
+
+    // Switching on a target the tool could not hit gives it a base to edit.
+    const metal = field('Metal → iron ore', sword);
+    const metalBase = field('Base damage', metal).querySelector('input')!;
+    expect(metalBase.disabled).toBe(true);
+    metal.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+    expect(metalBase.disabled).toBe(false);
+    expect(Number(metalBase.value)).toBeGreaterThan(0);
+    type(metalBase, '7');
+
+    // Each bow is its own value.
+    const shot = (card: string) => field('Base shot damage', dialog.querySelector(`[data-admin-card="${card}"]`)!).querySelector('input')!;
+    type(shot('Ancient Bow'), '33');
+    expect(shot('Bow').value).toBe('18');
+
+    button(/^Review & Publish/).click();
+    button(/^Publish \d+ changes?$/).click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(published).toHaveLength(1);
+    expect(state.gameBalance.tools['iron-sword'].damageByTarget).toMatchObject({ raider: 40, metal: 7 });
+    expect(state.gameBalance.tools['ancient-bow'].shotDamage).toBe(33);
+    expect(state.gameBalance.tools.bow.shotDamage).toBe(18);
+    state.tools.push({ ...structuredClone(state.tools[0] ?? {}), instanceId: 'test-sword', definitionId: 'iron-sword', durability: 100, maxDurability: 100, powerRank: 0 } as typeof state.tools[number]);
+    state.equippedToolId = 'test-sword';
+    expect(baseStrikeDamage(state, 'raider')).toBe(40);
   });
 
   it('Character marks staged edits, and a preset is never shown as a staged change', () => {

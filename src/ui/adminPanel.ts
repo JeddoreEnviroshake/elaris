@@ -1221,17 +1221,18 @@ export class AdminPanel {
 
   private renderToolValues(): void {
     const damageHelp = div({ margin: '12px 0', fontSize: '12px', lineHeight: '1.5' });
-    damageHelp.textContent = 'Damage = (target base + stat and equipment bonuses) × damage multiplier. '
+    damageHelp.textContent = 'Damage = (base damage + stat and equipment bonuses) × damage multiplier. '
+      + 'Base damage is set per target, in whole HP. '
       + 'Use 1 for normal damage, 1.5 for 50% more, 2 for double, or 0.25 for a quarter. '
       + 'Zero disables that target. Damage rounds to whole HP, with a minimum of 1 for an enabled hit. '
-      + 'Bow shots use Your shot damage as their base.';
+      + 'Each bow has one base shot damage for every target. The Magic Staff\'s base damage against the Hollow also strengthens spells.';
     this.sink.appendChild(damageHelp);
     this.sink.append(this.heading('Bare Hands'));
     const hands = this.details('Bare Hands', `Speed ${this.draft.gameBalance.hands.actionTicks} ticks`);
     const handBody = hands.querySelector('[data-body]')!;
     handBody.appendChild(this.numberField('Action ticks (lower is faster)', this.draft.gameBalance.hands.actionTicks, (v) => { this.draft.gameBalance.hands.actionTicks = v; }, 1));
     handBody.appendChild(this.numberField('Range (pixels)', this.draft.gameBalance.hands.rangePx, (v) => { this.draft.gameBalance.hands.rangePx = v; }, 1));
-    for (const kind of STRIKE_TARGETS) handBody.appendChild(this.damageTargetEditor(kind, this.draft.gameBalance.hands));
+    for (const kind of STRIKE_TARGETS) handBody.appendChild(this.damageTargetEditor(kind, this.draft.gameBalance.hands, 'editable'));
     this.sink.appendChild(hands);
 
     // Base tiers first, then one heading per variant grade. Variants all carry
@@ -1271,13 +1272,16 @@ export class AdminPanel {
             1,
           ),
         );
+        if (definition.kind === 'bow') {
+          basics.appendChild(this.numberField('Base shot damage', editable.shotDamage!, (v) => { editable.shotDamage = v; }, 0));
+        }
         body.appendChild(basics);
         body.appendChild(this.subheading('Crafting cost'));
         const costs = this.grid();
         for (const resource of GATHERABLE_RESOURCE_IDS) costs.appendChild(this.numberField(this.pretty(resource), editable.craftCost[resource], (v) => { editable.craftCost[resource] = v; }, 0));
         body.appendChild(costs);
-        body.appendChild(this.subheading('Valid objects, damage multipliers & target wear'));
-        for (const kind of STRIKE_TARGETS) body.appendChild(this.damageTargetEditor(kind, editable, definition.kind === 'bow' ? this.draft.gameBalance.defense.playerShotDamage : undefined));
+        body.appendChild(this.subheading('Valid objects, damage & target wear'));
+        for (const kind of STRIKE_TARGETS) body.appendChild(this.damageTargetEditor(kind, editable, definition.kind === 'bow' ? 'hidden' : 'editable'));
         this.sink.appendChild(details);
       }
     }
@@ -1891,7 +1895,6 @@ export class AdminPanel {
       this.numberField('Turret range (tiles)', defense.turretRangeTiles, (v) => { defense.turretRangeTiles = v; }, 1),
       this.numberField('Turret arrow capacity', defense.turretAmmoCapacity, (v) => { defense.turretAmmoCapacity = v; }, 1),
       this.numberField('Turret shots when away', defense.turretAbsentRoundShots, (v) => { defense.turretAbsentRoundShots = v; }, 0),
-      this.numberField('Your shot damage', defense.playerShotDamage, (v) => { defense.playerShotDamage = v; }, 0),
       this.numberField('Your shot cooldown (ticks)', defense.playerShotCooldownTicks, (v) => { defense.playerShotCooldownTicks = v; }, 1),
       this.numberField('Hollow detection range (tiles)', defense.raiderAggroRangeTiles, (v) => { defense.raiderAggroRangeTiles = v; }, 1),
       this.numberField('Roamer leash (tiles)', defense.roamerLeashTiles, (v) => { defense.roamerLeashTiles = v; }, 1),
@@ -2054,6 +2057,8 @@ export class AdminPanel {
         this.numberField('World speed (px/tick)', editable.speedPxPerTick, (v) => { editable.speedPxPerTick = v; }, 1),
         this.numberField('World attack range (px)', editable.attackRangePx, (v) => { editable.attackRangePx = v; }, 1),
         this.numberField('Attack interval (ticks)', editable.attackIntervalTicks, (v) => { editable.attackIntervalTicks = v; }, 1),
+        this.numberField('Wind-up before a hit (ticks, 0 = instant)', editable.windupTicks, (v) => { editable.windupTicks = v; }, 0),
+        this.numberField('Open after a dodge (ticks)', editable.openTicks, (v) => { editable.openTicks = v; }, 0),
         this.numberField('Aggro range (px, 0 = never)', editable.aggroRangePx, (v) => { editable.aggroRangePx = v; refresh(); }, 0),
         this.numberField('Leash (px)', editable.leashPx, (v) => { editable.leashPx = v; }, 1),
         this.numberField('Kite distance (px)', editable.preferredRangePx, (v) => { editable.preferredRangePx = v; }, 0),
@@ -2066,15 +2071,17 @@ export class AdminPanel {
     }
   }
 
+  /** `baseMode`: tools edit their base per target, bows hide it (one shot damage covers every target), Bolt only shows it. */
   private damageTargetEditor(
     kind: StrikeTarget,
     loadout: { damageByTarget: Record<StrikeTarget, number>; damageMultiplierBpsByTarget: Record<StrikeTarget, number>; wearMultiplierByTarget?: Record<StrikeTarget, number> },
-    shotBase?: number,
+    baseMode: 'shown' | 'editable' | 'hidden' = 'shown',
   ): HTMLElement {
     const base = loadout.damageByTarget[kind];
     // Rendered through the tracked draft, the loadout knows where it lives.
     const at = (loadout as unknown as Record<symbol, DraftPath | undefined>)[PATH];
     const paths = at ? {
+      base: [...at, 'damageByTarget', kind],
       damage: [...at, 'damageMultiplierBpsByTarget', kind],
       ...(loadout.wearMultiplierByTarget ? { wear: [...at, 'wearMultiplierByTarget', kind] } : {}),
     } : {};
@@ -2085,7 +2092,9 @@ export class AdminPanel {
           loadout.damageByTarget[kind] = Math.max(1, ...Object.values(loadout.damageByTarget));
         }
         if (loadout.wearMultiplierByTarget) loadout.wearMultiplierByTarget[kind] = wear;
-      }, !!loadout.wearMultiplierByTarget, shotBase ?? (base || Math.max(1, ...Object.values(loadout.damageByTarget))), paths);
+      }, !!loadout.wearMultiplierByTarget,
+      baseMode === 'hidden' ? undefined : base || Math.max(1, ...Object.values(loadout.damageByTarget)), paths,
+      baseMode === 'editable' ? { get: () => loadout.damageByTarget[kind], set: (value) => { loadout.damageByTarget[kind] = value; } } : undefined);
   }
 
   private targetEditor(
@@ -2094,10 +2103,11 @@ export class AdminPanel {
     initialWear: number,
     set: (damage: number, wear: number) => void,
     showWear = true,
-    baseDamage = 1,
-    paths: { damage?: DraftPath; wear?: DraftPath } = {},
+    baseDamage?: number,
+    paths: { base?: DraftPath; damage?: DraftPath; wear?: DraftPath } = {},
+    base?: { get: () => number; set: (value: number) => void },
   ): HTMLElement {
-    const row = div({ display: 'grid', gridTemplateColumns: 'minmax(145px, 1.2fr) 1fr 1fr', gap: '8px', alignItems: 'end', marginTop: '8px', padding: '9px', borderRadius: '9px', background: 'rgba(255,255,255,0.045)' });
+    const row = div({ display: 'grid', gridTemplateColumns: base ? 'repeat(3, minmax(0, 1fr))' : 'minmax(145px, 1.2fr) 1fr 1fr', gap: '8px', alignItems: 'end', marginTop: '8px', padding: '9px', borderRadius: '9px', background: 'rgba(255,255,255,0.045)' });
     let damage = initialDamage; let wear = initialWear;
     row.dataset[ADMIN_FIELD] = TARGET_LABELS[kind];
     const enabled = this.checkboxField(TARGET_LABELS[kind], damage > 0, (checked) => {
@@ -2106,10 +2116,21 @@ export class AdminPanel {
       damageInput.value = String(damage / 10_000); wearInput.value = String(wear);
       damageInput.disabled = !checked; wearInput.disabled = !checked || !showWear;
       set(damage, wear);
+      // Switching a target on can give it a first base damage.
+      if (base && baseInput) { baseInput.value = String(base.get()); baseInput.disabled = !checked; }
       this.refreshChanges();
     });
+    if (base) enabled.style.gridColumn = '1 / -1';
+    this.lastRead = paths.base;
+    // At least 1 while the target is on: the checkbox is what switches it off.
+    const baseField = base && this.numberField('Base damage', base.get(), (v) => { base.set(Math.max(1, v)); }, 1);
+    const baseInput = baseField?.querySelector('input');
+    if (baseInput) {
+      baseInput.disabled = damage <= 0;
+      baseInput.addEventListener('change', () => { baseInput.value = String(base!.get()); });
+    }
     this.lastRead = paths.damage;
-    const damageField = this.scaledField(`Damage multiplier (base ${baseDamage})`, damage, 10_000, (v) => { damage = v; set(damage, wear); });
+    const damageField = this.scaledField(base || baseDamage === undefined ? 'Damage multiplier' : `Damage multiplier (base ${baseDamage})`, damage, 10_000, (v) => { damage = v; set(damage, wear); });
     const damageInput = damageField.querySelector('input')!;
     this.lastRead = paths.wear;
     const wearField = this.numberField('Wear multiplier', wear, (v) => { wear = v; set(damage, wear); }, 0);
@@ -2117,7 +2138,7 @@ export class AdminPanel {
     damageInput.disabled = damage <= 0;
     wearInput.disabled = damage <= 0 || !showWear;
     if (!showWear) wearField.style.visibility = 'hidden';
-    row.append(enabled, damageField, wearField);
+    row.append(enabled, ...(baseField ? [baseField] : []), damageField, wearField);
     return row;
   }
 

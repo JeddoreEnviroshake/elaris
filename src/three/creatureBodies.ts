@@ -27,6 +27,8 @@ export const CREATURE_BODIES: Partial<Record<SpeciesId, CreatureBodySpec>> = {
 export type CreatureClip = 'idle' | 'walk' | 'run' | 'alert' | 'attack' | 'hit' | 'assist';
 const CLIP: Record<CreatureMotion, CreatureClip> = {
   idle: 'idle', walk: 'walk', run: 'run', alert: 'alert', attack: 'attack', hit: 'hit', assist: 'assist',
+  // A warned attack and the opening after it (creatureTells.ts).
+  windup: 'attack', open: 'hit',
   // Left from the retired battle screen; nothing in the world plays them.
   dodge: 'hit', defeat: 'hit', capture: 'assist',
 };
@@ -34,6 +36,12 @@ const BLEND_MS: Record<CreatureClip, number> = { idle: 260, walk: 180, run: 140,
 /** Used only where no distance was measured, as in the art review. */
 const STRIDE_MS = 800;
 const ACTION_MS = 900;
+/**
+ * An attack about to land: the eyes light up (the glow map covers little else)
+ * and the whole body flushes a hot orange. A stand-in until the art has its own.
+ */
+const TELL_EYES = new THREE.Color(0xff5a26).multiplyScalar(3);
+const TELL_FLUSH = new THREE.Color(3.4, 1.25, .7);
 
 const models = new BakedModels<SpeciesId, CreatureClip>(CREATURE_BODIES, Object.values(CLIP));
 export const creatureTemplate = (species: SpeciesId, gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] }): BakedTemplate<CreatureClip> =>
@@ -60,7 +68,7 @@ export function createCreatureBody(species: SpeciesId, source: BakedTemplate<Cre
   const root = new VisibleGroup();
   root.name = `${species}-rig`;
   root.userData.modelHeight = height;
-  const { body, near, far, joints, hold, pose } = bakedBody(species, source, spec.glow ?? 0, Math.max(1.2, height));
+  const { body, near, far, material, joints, hold, pose } = bakedBody(species, source, spec.glow ?? 0, Math.max(1.2, height));
   // Creatures face -z; every Blender model faces +z.
   body.rotation.y = Math.PI;
   root.add(body);
@@ -68,14 +76,22 @@ export function createCreatureBody(species: SpeciesId, source: BakedTemplate<Cre
 
   const head = joints.head!, eyes = joints.eyes, turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   const seed = species.length * .71;
-  let playing: CreatureClip | null = null, startedAt = 0, glance = 0;
+  let playing: CreatureClip | null = null, startedAt = 0, glance = 0, glowing = 0;
+  const restGlow = material.emissive.clone(), restColor = material.color.clone();
   return {
     root, speciesId: species, joints: joints as unknown as CreatureRig['joints'], near, far,
     animate(timeMs, motion, reducedMotion, frame) {
       root.userData.animationMotion = motion;
       root.position.y = root.rotation.x = root.rotation.z = 0;
-      // Reduced motion keeps every creature in its resting pose.
-      const name = reducedMotion ? 'idle' : CLIP[motion];
+      const tell = frame?.tell ?? 0;
+      if (tell !== glowing) {
+        glowing = tell;
+        material.emissive.copy(restGlow).lerp(TELL_EYES, tell);
+        material.color.copy(restColor).lerp(TELL_FLUSH, tell);
+      }
+      // Reduced motion keeps every creature in its resting pose, except to warn.
+      const resting = reducedMotion && motion !== 'windup' && motion !== 'open';
+      const name = resting ? 'idle' : CLIP[motion];
       if (name !== playing) {
         startedAt = playing === null ? -Infinity : timeMs;
         playing = name;
@@ -85,7 +101,7 @@ export function createCreatureBody(species: SpeciesId, source: BakedTemplate<Cre
       const share = name === 'walk' || name === 'run' ? frame?.phase ?? cycle(timeMs / STRIDE_MS)
         : name === 'idle' || name === 'alert' ? cycle(timeMs / 1000 / duration)
           : Math.min(1, Math.max(0, frame?.progress ?? cycle(elapsed / ACTION_MS)));
-      pose(name, reducedMotion ? 0 : share * duration, reducedMotion || frame?.deltaSeconds === undefined ? 1 : ease(elapsed / BLEND_MS[name]));
+      pose(name, resting ? 0 : share * duration, reducedMotion || frame?.deltaSeconds === undefined ? 1 : ease(elapsed / BLEND_MS[name]));
       if (reducedMotion || (name !== 'idle' && name !== 'alert' && name !== 'walk')) glance = 0;
       else {
         glance += ((frame?.glance ?? 0) * spec.glance * (name === 'walk' ? .55 : 1) - glance) * (1 - Math.exp(-(frame?.deltaSeconds ?? 1 / 60) * 7));

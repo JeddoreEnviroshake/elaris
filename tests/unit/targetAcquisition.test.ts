@@ -305,7 +305,7 @@ describe('fireCreatureShot', () => {
     const state = bareState();
     equip(state, 'bow');
     state.inventory.arrow = 5;
-    state.gameBalance.defense.playerShotDamage = 6;
+    state.gameBalance.tools.bow.shotDamage = 6;
     state.gameBalance.attributeGains.dexterityRangedDamage = 3;
     state.player.attributes.dexterity = 4;
     const stag = addCreature(state, 'glade-stag', 1_080, 1_000, { hp: 60, maxHp: 60 });

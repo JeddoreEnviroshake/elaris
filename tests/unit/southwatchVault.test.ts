@@ -144,6 +144,8 @@ it('has active guards, blocks attacks through pillars, and preserves the one-sho
   const before = state.player.hp;
   expect(advanceWildCreatures(state).changed).toBe(true);
   expect(snarlfox.aggroUntilTick).toBeGreaterThan(state.tick);
+  state.tick = snarlfox.impactTick!;
+  advanceWildCreatures(state);
   expect(state.player.hp).toBeLessThan(before);
 
   const pillarGuard = state.wildCreatures[1]!;

@@ -241,6 +241,7 @@ export const TURRET_AMMO_CAPACITY = 60;
 /** Shots an idle turret can contribute when its base is raided off-screen. */
 export const TURRET_ABSENT_ROUND_SHOTS = 40;
 
+/** Shipped base for every bow; each one is tuned on its own (`tools[bow].shotDamage`). */
 export const PLAYER_SHOT_DAMAGE = 18;
 export const PLAYER_SHOT_COOLDOWN_TICKS = 24;
 export const PLAYER_SHOT_RANGE_TILES = 6;
@@ -629,9 +630,8 @@ const BASE_TOOL_DEFINITIONS: readonly ToolRow[] = [
   { definitionId: 'iron-sword', displayName: 'Iron Sword', kind: 'sword', tier: 'iron', craftCost: { wood: 2, 'iron-ingot': 5 }, maxDurability: 230, damage: 24, actionTicks: 12, wearPerHit: 1, rangePx: INTERACTION_RANGE_PX, baseDamageByTarget: { tree: 10, stone: 8, plant: 12, 'berry-bush': 12, raider: 24, creature: 24, structure: 12 }, wearMultiplierByTarget: { tree: 2, stone: 2, plant: 2, 'berry-bush': 2, raider: 1, creature: 1, structure: 2 }, repairBasisCost: { wood: 2, 'iron-ingot': 5 }, efficiencyAxes: ['break', 'uptime'] },
   // The Bow is a tool like everything else: it takes a bag slot, wears out, and
   // has to be held to be used. Its *shot* damage is deliberately not in this
-  // table — a shot is fired, not swung, and stays `defense.playerShotDamage`,
-  // the Admin dial already labelled "Bow damage" and shared with the arrow
-  // presentation. Its *range*, though, is an ordinary tool Range: how far an
+  // table — a shot is fired, not swung, and is each bow's
+  // own `shotDamage`, edited on its Admin card. Its *range*, though, is an ordinary tool Range: how far an
   // arrow reaches is a property of the bow, so it sits beside every other
   // weapon's reach rather than in a separate defense dial.
   // The raider row here is the desperate close-range bash, kept
@@ -856,6 +856,7 @@ export function createDefaultGameBalance(): GameBalanceState {
       actionTicks: definition.actionTicks,
       wearPerHit: definition.wearPerHit,
       rangePx: definition.rangePx,
+      ...(definition.kind === 'bow' ? { shotDamage: PLAYER_SHOT_DAMAGE } : {}),
       damageByTarget,
       damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number>,
       wearMultiplierByTarget,
@@ -960,7 +961,6 @@ export function createDefaultGameBalance(): GameBalanceState {
       turretRangeTiles: TURRET_RANGE_TILES,
       turretAmmoCapacity: TURRET_AMMO_CAPACITY,
       turretAbsentRoundShots: TURRET_ABSENT_ROUND_SHOTS,
-      playerShotDamage: PLAYER_SHOT_DAMAGE,
       playerShotCooldownTicks: PLAYER_SHOT_COOLDOWN_TICKS,
       raiderAggroRangeTiles: RAIDER_AGGRO_RANGE_TILES,
       roamerLeashTiles: ROAMER_LEASH_TILES,
@@ -984,6 +984,8 @@ export function createDefaultGameBalance(): GameBalanceState {
       speedPxPerTick: definition.encounter.speedPxPerTick,
       attackRangePx: definition.encounter.attackRangePx,
       attackIntervalTicks: definition.encounter.attackIntervalTicks,
+      windupTicks: definition.encounter.windupTicks,
+      openTicks: definition.encounter.openTicks,
       aggroRangePx: definition.encounter.aggroRangePx,
       leashPx: definition.encounter.leashPx,
       preferredRangePx: definition.encounter.preferredRangePx,
@@ -1054,6 +1056,38 @@ export function upgradeSpellDamage(balance: Pick<GameBalanceState, 'lightning' |
   const { 'flame-nova': nova, meteor } = balance.spells.area;
   if (nova.baseDamage === 8) nova.baseDamage = AREA_SPELLS['flame-nova'].baseDamage;
   if (meteor.baseDamage === 20) meteor.baseDamage = AREA_SPELLS.meteor.baseDamage;
+}
+
+/**
+ * Before save 168 every bow shot for one shared `defense.playerShotDamage` and
+ * the plain Bow's target multipliers. Hands both to each bow, so splitting them
+ * changes nothing until Admin retunes one.
+ */
+export function separateBowDamage(tools: GameBalanceState['tools'], sharedDamage: unknown): void {
+  for (const { definitionId, kind } of TOOL_DEFINITIONS) {
+    if (kind !== 'bow') continue;
+    const bow = tools[definitionId];
+    if (typeof sharedDamage !== 'number') { bow.shotDamage ??= PLAYER_SHOT_DAMAGE; continue; }
+    bow.shotDamage = sharedDamage;
+    bow.damageMultiplierBpsByTarget = { ...tools.bow.damageMultiplierBpsByTarget };
+  }
+}
+
+/**
+ * Before save 169 creatures, Breakers and Poachers hit with no warning. Only
+ * missing values are filled, and never as long as a cadence Admin shortened.
+ */
+export function fillAttackWindups(balance: Pick<GameBalanceState, 'creatures' | 'raiders'>): void {
+  for (const { speciesId, encounter } of CREATURE_DEFINITIONS) {
+    const creature = balance.creatures[speciesId];
+    creature.windupTicks ??= Math.min(encounter.windupTicks, creature.attackIntervalTicks - 1);
+    creature.openTicks ??= encounter.openTicks;
+  }
+  for (const kindId of ['breaker', 'poacher'] as const) {
+    const raider = balance.raiders[kindId], shipped = raiderDefinition(kindId);
+    raider.windupTicks ??= Math.min(shipped.windupTicks!, raider.attackCooldownTicks - 1);
+    raider.openTicks ??= shipped.openTicks!;
+  }
 }
 
 export function upgradeDrifterTiming(drifter: GameBalanceState['raiders']['drifter']): void {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../../src/simulation/state';
+import { creatureDefinition } from '../../src/content/creatures';
 import { castSelectedMagic } from '../../src/simulation/magicAbilities';
 import { advanceMagic, isLevitating, magicShieldActive, selectMagicSlot, selectedMagic } from '../../src/simulation/magicStatus';
 import { advancePlayerArrows, playerArrows } from '../../src/simulation/playerArrows';
@@ -71,7 +72,8 @@ describe('selectable magic', () => {
     const hp = state.player.hp;
     for (let tick = 1; tick < 300; tick++) { state.tick = tick; advanceWildCreatures(state); }
     expect(state.player.hp).toBe(hp);
-    state.tick = 300; creature.nextAttackTick = 0; advanceWildCreatures(state);
+    // The player stands still, so the first attack to land after the shield ends hurts.
+    for (let tick = 300; tick < 300 + creatureDefinition('snarlfox').encounter.attackIntervalTicks; tick++) { state.tick = tick; advanceWildCreatures(state); }
     expect(magicShieldActive(state)).toBe(false);
     expect(state.player.hp).toBeLessThan(hp);
   });

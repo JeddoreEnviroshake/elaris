@@ -11,6 +11,7 @@ import type { CreatureDefinition } from '../content/creatures';
 import { coordinateHash } from './biomes';
 import { defensePower } from './characterProgression';
 import { PROVOKED_CHASE_TICKS, blockingBoundary, playerIsHuntable } from './raids';
+import { beginRaiderWindup, cancelRaiderWindup, openRaiderAfterMiss, playerOnStrikeMark, raiderOpen, raiderWindingUp } from './enemyWindup';
 import { solidBoundaryBetween } from './buildingCollision';
 import { beginPlayerDefeat, type PlayerDefeatResult } from './survivalCycle';
 import type { GameState, WildCreatureState } from './state';
@@ -126,8 +127,11 @@ export function advanceWildCreatures(state: GameState): CreatureAdvanceResult {
     }
     // Staggered or eating: it neither moves nor bites. That stillness is what
     // the tame bonus for both is paying for.
-    if (isHeldInPlace(state, creature)) continue;
-    if (isSpellStunned(state, 'creature', creature.id)) continue;
+    // Either one, or a stun, also breaks a wind-up: the hit never lands.
+    if (isHeldInPlace(state, creature) || isSpellStunned(state, 'creature', creature.id)) {
+      if (cancelRaiderWindup(creature)) changed = true;
+      continue;
+    }
     const definition = leveledCreatureDefinition(state, creature);
     const step = advanceCreature(state, creature, definition, huntable);
     if (step.changed) changed = true;
@@ -199,6 +203,13 @@ function advanceCreature(
   const homeDistanceSq = squaredDistance(creature.x, creature.y, creature.homeX, creature.homeY);
   // A creature the player just hit chases them however far away they stood.
   const provoked = (creature.provokedUntilTick ?? 0) > state.tick;
+  // Committed to an attack: it neither steps nor runs until impact, which is
+  // what lets stepping off the mark work. A missed one leaves it standing open.
+  if (raiderWindingUp(creature)) {
+    if (huntable) return resolveWindup(state, creature, definition);
+    cancelRaiderWindup(creature);
+  }
+  if (huntable && raiderOpen(state, creature)) return { changed: false };
   const leashed = !provoked && playerDistanceSq > profile.leashPx * profile.leashPx;
 
   if (huntable && creature.fleeUntilTick > state.tick) {
@@ -337,8 +348,14 @@ function hunt(
     return { changed: true };
   }
 
-  // A kiter that has been closed on backs off toward its preferred distance
-  // before it shoots, which is what makes a Snarlfox a ranged problem rather
+  // The attack comes before the step back: Admin can set a reach shorter than
+  // the preferred distance, and a kiter that backed out of its own reach and
+  // then wound up could never land a hit.
+  const attack = contactAttack(state, creature, definition, false);
+  if (attack.defeat || raiderWindingUp(creature)) return attack;
+
+  // Between attacks, a kiter that has been closed on backs off toward its
+  // preferred distance, which is what makes a Snarlfox a ranged problem rather
   // than a melee one that happens to have a long reach.
   let moved = false;
   if (profile.behavior === 'kite'
@@ -348,8 +365,7 @@ function hunt(
       y: creature.y * 2 - Math.round(player.y),
     });
   }
-
-  return contactAttack(state, creature, definition, moved);
+  return { changed: attack.changed || moved };
 }
 
 /**
@@ -384,9 +400,9 @@ function flee(
 }
 
 /**
- * One contact hit on the player, if the cadence allows it. The single place a
- * creature deals damage, so its cost and its defeat handling cannot drift
- * between hunting and being cornered.
+ * One attack on the player, if the cadence allows it: a wind-up aimed at where
+ * they stand, or a hit at once for a species whose wind-up Admin set to 0.
+ * Shared by hunting and being cornered so the two cannot drift apart.
  *
  * A wall between the two refuses the hit outright. Unlike a raider, a creature
  * has no answer to it — it will not attack what the player built — so a fence
@@ -403,7 +419,46 @@ function contactAttack(
   if (solidBoundaryBetween(state.buildings, creature.x, creature.y, state.player.x, state.player.y)) {
     return { changed: movedThisTick };
   }
+  if (definition.encounter.windupTicks > 0) {
+    beginRaiderWindup(state, creature, definition.encounter.windupTicks);
+    return { changed: true };
+  }
   creature.nextAttackTick = state.tick + definition.encounter.attackIntervalTicks;
+  return hitPlayer(state, creature, definition);
+}
+
+/**
+ * The impact of a wind-up. Reach, walls and shelter are checked here, against
+ * where the player is now: off the mark is a miss, and a miss leaves the
+ * creature open to a counter.
+ */
+function resolveWindup(
+  state: GameState,
+  creature: WildCreatureState,
+  definition: CreatureDefinition,
+): CreatureAdvanceResult {
+  if (state.tick < creature.impactTick!) return { changed: false };
+  const profile = definition.encounter;
+  const player = state.player;
+  const lands = playerOnStrikeMark(state, creature)
+    && squaredDistance(creature.x, creature.y, player.x, player.y) <= profile.attackRangePx * profile.attackRangePx
+    && dungeonPathClear(state.currentArea.key, creature.x, creature.y, player.x, player.y)
+    && !solidBoundaryBetween(state.buildings, creature.x, creature.y, player.x, player.y);
+  if (!lands) {
+    openRaiderAfterMiss(state, creature, profile.openTicks);
+    // The opening, then half an interval more, so a counter is never traded
+    // straight back. The same recovery a raider has.
+    creature.nextAttackTick = state.tick + profile.openTicks + Math.floor(profile.attackIntervalTicks / 2);
+    return { changed: true };
+  }
+  // Counted from the start of the wind-up, so the warning costs no cadence.
+  creature.nextAttackTick = Math.max(state.tick + 1, creature.windupStartTick! + profile.attackIntervalTicks);
+  cancelRaiderWindup(creature);
+  return hitPlayer(state, creature, definition);
+}
+
+/** The single place a wild creature deals damage: armour, shield, and defeat. */
+function hitPlayer(state: GameState, creature: WildCreatureState, definition: CreatureDefinition): CreatureAdvanceResult {
   // The encounter's contact formula, moved intact: armour shaves the hit, but a
   // connected hit always costs at least a point.
   // A blinded creature (Steam) swings at nothing.

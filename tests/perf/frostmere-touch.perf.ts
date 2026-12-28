@@ -14,7 +14,7 @@ test('Frostmere touch crossing and free return', async ({ page }, info) => {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const walk = async (target: number, dir: number) => {
-    const box = (await page.locator('[data-dpad-base]').boundingBox())!;
+    const box = (await page.locator('[data-move-zone]').boundingBox())!;
     const x = box.x + box.width / 2, y = box.y + box.height / 2;
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + dir * 38 }] });

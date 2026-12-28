@@ -179,12 +179,12 @@ describe('wild creature overworld behavior', () => {
       const { state, creature } = worldWith('tuftle', 16);
       provokeCreature(state, creature);
       const before = state.player.hp;
-      // Tuftle attackIntervalTicks is 180, so 200 ticks allows two hits: the
-      // first is free (nextAttackTick starts at 0), the second at +180.
+      // Tuftle attackIntervalTicks is 180 and its wind-up is inside it, so 200
+      // ticks allow one hit; the second wind-up is still running.
       run(state, 200);
       const damagePerHit = before - state.player.hp;
       expect(damagePerHit).toBeGreaterThan(0);
-      expect(creature.nextAttackTick).toBeGreaterThan(state.tick);
+      expect(creature.impactTick).toBeGreaterThan(state.tick);
     });
 
     it('never bites through a wall, which the player may still shoot over', () => {
@@ -223,6 +223,8 @@ describe('wild creature overworld behavior', () => {
       provokeCreature(state, creature);
       state.player.hp = 1;
       state.tick += 1;
+      expect(advanceWildCreatures(state).defeat).toBeUndefined();
+      state.tick = creature.impactTick!;
       const result = advanceWildCreatures(state);
       expect(state.player.hp).toBe(0);
       expect(result.defeat).toBeDefined();
@@ -328,7 +330,8 @@ describe('wild creature overworld behavior', () => {
       const { state, creature } = worldWith('glade-stag', 8);
       provokeCreature(state, creature);
       creature.x = creature.homeX + 400;
-      state.player.x = creature.x - 8;
+      // Close, but out of its reach: in reach it would turn and wind up.
+      state.player.x = creature.x - 60;
       run(state, 1);
       expect(creature.fleeUntilTick).toBeGreaterThan(state.tick);
       state.player.x = creature.x - 225;
@@ -338,12 +341,13 @@ describe('wild creature overworld behavior', () => {
   });
 
   describe('kiting', () => {
-    it('backs a Snarlfox off to its preferred range before shooting', () => {
+    it('backs a Snarlfox off to its preferred range between shots', () => {
       // preferredRangePx 80, attackRangePx 96: at 40px away it is too close.
       const { state, creature } = worldWith('snarlfox', 40);
       provokeCreature(state, creature);
-      run(state, 30);
-      expect(creature.x).toBeGreaterThan(640);
+      // Its first shot, then the retreat before the next one.
+      run(state, creatureDefinition('snarlfox').encounter.attackIntervalTicks - 1);
+      expect(creature.x - state.player.x).toBeGreaterThanOrEqual(80);
     });
   });
 

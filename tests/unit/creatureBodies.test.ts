@@ -135,6 +135,20 @@ describe.each(species)('the Blender %s', (id) => {
     expect(ahead - facing()).toBeGreaterThan(.12);
   });
 
+  it('flushes as a warned attack nears, holds its pose under reduced motion, and cools after', () => {
+    const rig = build(), other = build(), { color, emissive } = rig.near.material as THREE.MeshStandardMaterial;
+    rig.animate(0, 'idle', true); other.animate(0, 'idle', true);
+    const cool = [color.getHex(), emissive.getHex()], rest = pose(rig);
+    rig.animate(100, 'windup', true, { progress: .18, tell: .5 }); const half = color.r;
+    expect(apart(rest, pose(rig))).toBeGreaterThan(.02);
+    rig.animate(200, 'windup', true, { progress: .18, tell: 1 });
+    expect(color.r).toBeGreaterThan(half);
+    expect(emissive.r).toBeGreaterThan(emissive.b);
+    expect((other.near.material as THREE.MeshStandardMaterial).color.getHex()).toBe(cool[0]);
+    rig.animate(300, 'idle', true);
+    expect([color.getHex(), emissive.getHex()]).toEqual(cool);
+  });
+
   it('poses each one on its own, sharing one geometry', () => {
     const a = build(), b = build();
     a.animate(0, 'idle', false); b.animate(0, 'attack', false, { progress: .35 });

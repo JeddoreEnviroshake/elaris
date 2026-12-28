@@ -263,8 +263,10 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
   if (runeError) return runeError;
   if (!positiveInteger(balance.hands.actionTicks)) return 'Bare Hands action ticks must be positive';
   if (!positiveInteger(balance.hands.rangePx)) return 'Bare Hands range must be a positive whole number of pixels';
+  for (const target of STRIKE_TARGETS) {
+    if (!nonNegativeInteger(balance.hands.damageByTarget[target])) return `Bare Hands ${target} damage must be a non-negative whole number`;
+  }
   for (const kind of RESOURCE_NODE_KINDS) {
-    if (!nonNegativeInteger(balance.hands.damageByTarget[kind])) return `Bare Hands ${kind} damage must be non-negative`;
     const object = balance.objects[kind];
     if (!object) return `${kind} object values are missing`;
     if (!positiveInteger(object.maxHp)) return `${kind} Max HP must be positive`;
@@ -378,7 +380,6 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
   for (const [label, value] of [
     ['Turret damage', defense.turretDamage],
     ['Turret absent-round shots', defense.turretAbsentRoundShots],
-    ['Bow damage', defense.playerShotDamage],
     ['Roamers per area', defense.roamersPerArea],
   ] as const) if (!nonNegativeInteger(value)) return `${label} must be a non-negative whole number`;
 
@@ -403,7 +404,9 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
       // and levels that carry no stat change.
       ['aggro range', creature.aggroRangePx], ['preferred range', creature.preferredRangePx],
       ['Level Multiplier', creature.levelMultiplierBps],
+      ['wind-up', creature.windupTicks], ['opening', creature.openTicks],
     ] as const) if (!nonNegativeInteger(value)) return `${definition.displayName} ${label} must be a non-negative whole number`;
+    if (creature.windupTicks >= creature.attackIntervalTicks) return `${definition.displayName} wind-up must be shorter than its attack interval`;
     for (const [label, value] of [
       ['tame ease', creature.tameEaseBps], ['dodge chance', creature.dodgeBps],
     ] as const) {
@@ -502,11 +505,12 @@ export function validateGameBalance(balance: GameBalanceState): string | null {
     if (!positiveInteger(tool.actionTicks)) return `${definition.displayName} action ticks must be positive`;
     if (!positiveInteger(tool.rangePx)) return `${definition.displayName} range must be a positive whole number of pixels`;
     if (!nonNegativeInteger(tool.wearPerHit)) return `${definition.displayName} wear must be non-negative`;
+    if (definition.kind === 'bow' && !nonNegativeInteger(tool.shotDamage ?? -1)) return `${definition.displayName} shot damage must be a non-negative whole number`;
     for (const [resource, amount] of Object.entries(tool.craftCost)) {
       if (!nonNegativeInteger(amount)) return `${definition.displayName} ${resource} cost must be non-negative`;
     }
     for (const target of STRIKE_TARGETS) {
-      if (!nonNegativeInteger(tool.damageByTarget[target])) return `${definition.displayName} ${target} damage must be non-negative`;
+      if (!nonNegativeInteger(tool.damageByTarget[target])) return `${definition.displayName} ${target} damage must be a non-negative whole number`;
       if (!nonNegativeInteger(tool.wearMultiplierByTarget[target])) return `${definition.displayName} ${target} wear multiplier must be non-negative`;
       if (tool.damageByTarget[target] > 0 && tool.wearMultiplierByTarget[target] <= 0) {
         return `${definition.displayName} needs a positive ${target} wear multiplier when that target is enabled`;

@@ -8,7 +8,7 @@ import {
   type DocumentSnapshot,
 } from 'firebase/firestore';
 import { validateGameBalance } from '../simulation/admin';
-import { createDefaultGameBalance, upgradeDrifterTiming, upgradeHealthTrickle, upgradeSpellDamage } from '../config/balance';
+import { createDefaultGameBalance, separateBowDamage, upgradeDrifterTiming, upgradeHealthTrickle, upgradeSpellDamage } from '../config/balance';
 import { CONTENT_VERSION } from '../config/versions';
 import type { GameBalanceState } from '../simulation/state';
 import { firebaseIsConfigured, getFirebaseServices } from './firebase';
@@ -198,6 +198,18 @@ export function fillMissingBalanceFields(stored: unknown): GameBalanceState {
   if (typeof storedVersion !== 'number' || storedVersion < SPELL_DAMAGE_CONTENT_VERSION) {
     upgradeSpellDamage(values);
   }
+  // The shipped wind-up may be longer than a cadence this document shortened,
+  // which validation would reject: fit the ones it never set.
+  const neverSet = (group: string, id: string): boolean =>
+    asRecordOrEmpty(asRecordOrEmpty(asRecordOrEmpty(stored)[group])[id])['windupTicks'] === undefined;
+  for (const [id, creature] of Object.entries(values.creatures)) {
+    if (neverSet('creatures', id)) creature.windupTicks = Math.min(creature.windupTicks, creature.attackIntervalTicks - 1);
+  }
+  for (const [id, raider] of Object.entries(values.raiders)) {
+    if (raider.windupTicks && neverSet('raiders', id)) raider.windupTicks = Math.min(raider.windupTicks, raider.attackCooldownTicks - 1);
+  }
+  const shared = asRecordOrEmpty(asRecordOrEmpty(stored)['defense'])['playerShotDamage'];
+  if (shared !== undefined) separateBowDamage(values.tools, shared);
   return values;
 }
 

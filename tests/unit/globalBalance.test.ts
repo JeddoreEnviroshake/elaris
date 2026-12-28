@@ -36,6 +36,21 @@ describe('fillMissingBalanceFields', () => {
     expect(fillMissingBalanceFields(republished).raiders.drifter).toMatchObject({ windupTicks: 30, openTicks: 45 });
   });
 
+  it('warns before every attack in a document that predates it, inside any cadence it shortened', () => {
+    const stored = storedDefaults();
+    for (const id of Object.keys(at(stored, 'creatures'))) delete at(stored, 'creatures', id)['windupTicks'];
+    delete at(stored, 'raiders', 'breaker')['windupTicks'];
+    at(stored, 'creatures', 'snarlfox')['attackIntervalTicks'] = 20;
+    at(stored, 'raiders', 'breaker')['attackCooldownTicks'] = 30;
+    at(stored, 'raiders', 'poacher')['windupTicks'] = 0;
+    const merged = fillMissingBalanceFields(stored);
+    expect(validateGameBalance(merged)).toBeNull();
+    expect(merged.creatures.snarlfox.windupTicks).toBe(19);
+    expect(merged.raiders.breaker.windupTicks).toBe(29);
+    expect(merged.raiders.poacher.windupTicks).toBe(0);
+    expect(merged.creatures.tuftle.windupTicks).toBe(createDefaultGameBalance().creatures.tuftle.windupTicks);
+  });
+
   it('fills strike targets a document published before the combat overhaul lacks', () => {
     const defaults = createDefaultGameBalance();
     const stored = storedDefaults();
@@ -135,4 +150,24 @@ it('fills target multipliers in old published values and retains fractional edit
   expect(fillMissingBalanceFields(merged).lightning.damageMultiplierBpsByTarget.tree).toBe(2_500);
   merged.lightning.damageMultiplierBpsByTarget.tree = -1;
   expect(validateGameBalance(merged)).toContain('multiplier');
+});
+
+it('hands the old shared bow damage and multipliers to every bow, then keeps them separate', () => {
+  const stored = storedDefaults();
+  const bows = ['bow', 'reinforced-bow', 'masterwork-bow', 'ancient-bow'] as const;
+  for (const id of bows) delete at(stored, 'tools', id)['shotDamage'];
+  at(stored, 'defense')['playerShotDamage'] = 25;
+  at(stored, 'tools', 'bow', 'damageMultiplierBpsByTarget')['raider'] = 15_000;
+  const merged = fillMissingBalanceFields(stored);
+  expect(validateGameBalance(merged)).toBeNull();
+  for (const id of bows) {
+    expect(merged.tools[id].shotDamage).toBe(25);
+    expect(merged.tools[id].damageMultiplierBpsByTarget.raider).toBe(15_000);
+  }
+  merged.tools['ancient-bow'].shotDamage = 60;
+  const republished = fillMissingBalanceFields(structuredClone(merged));
+  expect(republished.tools['ancient-bow'].shotDamage).toBe(60);
+  expect(republished.tools.bow.shotDamage).toBe(25);
+  merged.tools['ancient-bow'].shotDamage = 2.5;
+  expect(validateGameBalance(merged)).toContain('Ancient Bow shot damage');
 });

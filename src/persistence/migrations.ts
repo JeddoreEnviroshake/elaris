@@ -20,7 +20,7 @@ import type { PortableSave } from './types';
 import { SAVE_VERSION } from './types';
 import {
   BAG_ITEM_IDS, createDefaultGameBalance, DANGER_PHASE_SECONDS, HEALTH_TRICKLE_HUNDREDTHS, RESOURCE_BALANCE, RESOURCE_NODE_KINDS, RESOURCE_STACK_SIZE,
-  RAIDER_TARGET_PRIORITIES, STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, WALL_MATERIAL_IDS, upgradeDrifterTiming, upgradeSpellDamage,
+  RAIDER_TARGET_PRIORITIES, STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, TOOL_DEFINITIONS, WALL_MATERIAL_IDS, fillAttackWindups, separateBowDamage, toolDefinition, upgradeDrifterTiming, upgradeSpellDamage,
 } from '../config/balance';
 import { DANGER_THREAT_IDS } from '../content/dangerThreats';
 import {
@@ -38,7 +38,7 @@ import { ATTRIBUTE_GAIN_FIELDS, ATTRIBUTE_IDS } from '../simulation/characterPro
 import { CONSUMABLE_BLUEPRINT_IDS, isBlueprintItemId } from '../simulation/blueprintKnowledge';
 import { blueprintsGrantedUpToLevel } from '../content/blueprintGates';
 import { predicateSatisfied } from '../simulation/unlocks';
-import type { AreaThemeId, GameState } from '../simulation/state';
+import type { AreaThemeId, GameState, ToolDefinitionId } from '../simulation/state';
 import { isNpcId } from '../content/npcs';
 import { MAX_FACILITY_LEVEL, isLeveledFacilityId } from '../content/facilityLevels';
 import { storageSlotsForLevel } from '../simulation/facilityLevels';
@@ -99,6 +99,20 @@ import { areaGiantObject, giantObjectClearingKey, giantObjectCovers, type GiantO
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Wild creatures, Breakers and Poachers warn before they hit (enemyWindup).
+  168: raw => {
+    const state = asRecord(raw['state']), balance = structuredClone(asRecord(state['gameBalance']));
+    fillAttackWindups(balance as unknown as GameState['gameBalance']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 169 }, state: { ...state, gameBalance: balance } };
+  },
+  // Each bow has its own shot damage and multipliers, starting from the ones they shared.
+  167: raw => {
+    const state = asRecord(raw['state']), balance = asRecord(state['gameBalance']);
+    const { playerShotDamage, ...defense } = asRecord(balance['defense']);
+    const tools = structuredClone(asRecord(balance['tools']));
+    separateBowDamage(tools as unknown as GameState['gameBalance']['tools'], playerShotDamage);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 168 }, state: { ...state, gameBalance: { ...balance, defense, tools } } };
+  },
   // Spell colours, their small effects and custom spell names are gone; runes took their place.
   166: raw => {
     const state = asRecord(raw['state']), balance = asRecord(state['gameBalance']);
@@ -3727,7 +3741,8 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       'hp', 'maxHp', 'homeX', 'homeY',
       'aggroUntilTick', 'nextAttackTick', 'fleeUntilTick', 'captureBonusBps',
     ]) requireNonNegativeInteger(creature, field);
-    for (const field of ['staggerUntilTick', 'staggerSpent', 'eatingUntilTick', 'snareMisses', 'provokedUntilTick']) {
+    for (const field of ['staggerUntilTick', 'staggerSpent', 'eatingUntilTick', 'snareMisses', 'provokedUntilTick',
+      'windupStartTick', 'impactTick', 'strikeX', 'strikeY', 'openUntilTick']) {
       if (creature[field] !== undefined) requireNonNegativeInteger(creature, field);
     }
     if ((creature['hp'] as number) > (creature['maxHp'] as number)) {
@@ -3760,6 +3775,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     for (const arrow of flight['arrows']) {
       if (!isRecord(arrow)) throw new SaveValidationError('invalid player arrow');
       if (arrow['kind'] !== undefined && arrow['kind'] !== 'lightning' && arrow['kind'] !== 'fireball') throw new SaveValidationError('invalid projectile kind');
+      if (arrow['bow'] !== undefined && !TOOL_DEFINITIONS.some(tool => tool.definitionId === arrow['bow'] && tool.kind === 'bow')) throw new SaveValidationError('invalid player arrow bow');
       // A locked projectile re-anchors its launch height as it steers, which can dip below zero.
       if (arrow['originHeight'] !== undefined && !Number.isSafeInteger(arrow['originHeight'])) throw new SaveValidationError('invalid player arrow originHeight');
       const homing = arrow['homing'];
@@ -4174,7 +4190,7 @@ function validateGameBalance(raw: unknown): void {
     'playerShotCooldownTicks', 'raiderAggroRangeTiles',
     'roamerLeashTiles', 'roamerRespawnTicks',
   ]) requirePositiveInteger(defense, key);
-  for (const key of ['turretDamage', 'turretAbsentRoundShots', 'playerShotDamage', 'roamersPerArea']) {
+  for (const key of ['turretDamage', 'turretAbsentRoundShots', 'roamersPerArea']) {
     requireNonNegativeInteger(defense, key);
   }
   for (const material of WALL_MATERIAL_IDS) requirePositiveInteger(wallHp, material);
@@ -4182,7 +4198,7 @@ function validateGameBalance(raw: unknown): void {
   for (const definition of CREATURE_DEFINITIONS) {
     const creature = asRecord(creatures[definition.speciesId]);
     for (const key of ['maxHp', 'moveSpeed', 'attackRange']) requirePositiveInteger(creature, key);
-    for (const key of ['attackPower', 'defense', 'tameEaseBps', 'dodgeBps', 'levelMultiplierBps']) {
+    for (const key of ['attackPower', 'defense', 'tameEaseBps', 'dodgeBps', 'levelMultiplierBps', 'windupTicks', 'openTicks']) {
       requireNonNegativeInteger(creature, key);
     }
   }
@@ -4251,6 +4267,7 @@ function validateGameBalance(raw: unknown): void {
     requirePositiveInteger(tool, 'actionTicks');
     requirePositiveInteger(tool, 'rangePx');
     requireNonNegativeInteger(tool, 'wearPerHit');
+    if (toolDefinition(id as ToolDefinitionId).kind === 'bow') requireNonNegativeInteger(tool, 'shotDamage');
     for (const resource of ['wood', 'stone', 'fiber', 'iron-ore', 'iron-ingot']) requireNonNegativeInteger(craftCost, resource);
     for (const target of STRIKE_TARGETS) {
       requireNonNegativeInteger(damage, target);

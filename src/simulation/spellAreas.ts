@@ -5,7 +5,7 @@ import { SPELL_BURN_PULSE_TICKS, type AreaSpellDefinition, type AreaSpellId } fr
 import { isOpeningTuftle } from '../content/onboarding';
 import { magicDamageBonus, magicStaffPowerBonus } from './characterProgression';
 import { damageRaider, raidGroundBlocked } from './raids';
-import { cancelRaiderWindup, counterRaiderHit } from './enemyWindup';
+import { cancelRaiderWindup, counterCreatureHit, counterRaiderHit } from './enemyWindup';
 import { damageWildCreature } from './tameChance';
 import { provokeCreature } from './creatureCombat';
 import { awardCreatureDefeat } from './creatureDefeat';
@@ -202,13 +202,14 @@ function strikeBody(state: GameState, spell: PacketSpell, target: SpellTarget, d
   const creature = state.wildCreatures.find(entry => entry.id === target.id);
   if (!creature || creature.hp <= 0) return 0;
   const before = creature.hp, x = creature.x, y = creature.y;
-  damageWildCreature(state, creature, damage, !burn);
+  const counter = burn ? { damage, countered: false } : counterCreatureHit(state, creature, damage);
+  damageWildCreature(state, creature, counter.damage, !burn);
   // Quiet glyph: the spell's hits leave wild creatures calm.
   if (!leavesCreatureCalm(state, spell)) provokeCreature(state, creature);
   const removed = before - creature.hp;
   const killed = creature.hp === 0;
   if (killed) awardCreatureDefeat(state, creature);
-  pushHit(state, { spell, kind: 'creature', id: target.id, x, y, damage: removed, killed, ...(burn ? { burn } : {}) });
+  pushHit(state, { spell, kind: 'creature', id: target.id, x, y, damage: removed, killed, ...(burn ? { burn } : {}), ...(counter.countered ? { countered: true } : {}) });
   return removed;
 }
 
@@ -251,10 +252,10 @@ function applyStatus(state: GameState, target: SpellTarget, kind: Exclude<SpellS
     if (field.effects.some(effect => same(effect) && effect.untilTick + SPELL_CONTROL_IMMUNITY_TICKS > state.tick)) return;
   } else field.effects = field.effects.filter(effect => !same(effect));
   field.effects.push({ target: target.kind, id: target.id, kind, untilTick: state.tick + ticks, nextTick: 0, damage: 0 });
-  // Earth's stagger breaks a raider's wind-up: the swing never lands.
-  if (kind === 'stagger' && target.kind === 'raider') {
-    const raider = state.raiders.find(entry => entry.id === target.id);
-    if (raider) cancelRaiderWindup(raider);
+  // Earth's stagger breaks a wind-up: the swing never lands.
+  if (kind === 'stagger') {
+    const hostile = (target.kind === 'raider' ? state.raiders : state.wildCreatures).find(entry => entry.id === target.id);
+    if (hostile) cancelRaiderWindup(hostile);
   }
 }
 

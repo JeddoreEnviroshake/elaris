@@ -800,7 +800,9 @@ describe('migrateToCurrent', () => {
     expect(migrated.state.gameBalance.raiders.drifter.aggroRangePx).toBeGreaterThan(0);
     expect(migrated.state.gameBalance.defense.roamersPerArea).toBeGreaterThan(0);
     // A dial the player already tuned survives the backfill.
-    expect(migrated.state.gameBalance.defense.playerShotDamage).toBe(42);
+    // The shared bow dial became one per bow, each starting from it.
+    for (const id of ['bow', 'reinforced-bow', 'masterwork-bow', 'ancient-bow'] as const) expect(migrated.state.gameBalance.tools[id].shotDamage).toBe(42);
+    expect(migrated.state.gameBalance.defense).not.toHaveProperty('playerShotDamage');
     expect(migrated.meta.saveVersion).toBe(SAVE_VERSION);
   });
 

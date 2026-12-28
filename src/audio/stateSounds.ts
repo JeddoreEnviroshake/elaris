@@ -32,7 +32,7 @@ export interface SoundFrame {
   readonly gatheredFiber: number;
   readonly defeated: boolean;
   /**
-   * Newest telegraph timers across live raiders (simulation/enemyWindup). Each
+   * Newest telegraph timers across live hostiles (simulation/enemyWindup). Each
    * only ever rises when a new wind-up starts, a swing is dodged (the raider
    * opens) or a counter lands (it staggers), so a rise is the event.
    */
@@ -70,6 +70,12 @@ export function soundFrameFrom(state: GameState, context: SoundFrameContext): So
     latestWindupTick = Math.max(latestWindupTick, raider.windupStartTick ?? 0);
     if (raider.kindId !== 'spitter') latestOpenTick = Math.max(latestOpenTick, raider.openUntilTick ?? 0);
     latestStaggerTick = Math.max(latestStaggerTick, raider.staggerUntilTick ?? 0);
+  }
+  for (const creature of state.wildCreatures) {
+    latestWindupTick = Math.max(latestWindupTick, creature.windupStartTick ?? 0);
+    latestOpenTick = Math.max(latestOpenTick, creature.openUntilTick ?? 0);
+    // Countered or worn down: either way it reels, with the same thud.
+    latestStaggerTick = Math.max(latestStaggerTick, creature.staggerUntilTick ?? 0);
   }
   return {
     x: player.x,

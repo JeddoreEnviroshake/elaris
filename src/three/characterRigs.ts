@@ -11,7 +11,7 @@ import type { AnimationFrame } from './animationMotion';
 import type { ResourceNodeKind, SpeciesId } from '../simulation/state';
 
 export type PlayerMotion = 'idle' | 'ready' | 'walk' | 'run' | 'gather' | 'ride' | 'melee' | 'ranged' | 'cast' | 'throw' | 'hit' | 'dodge' | 'defeat' | 'celebrate';
-export type CreatureMotion = 'idle' | 'walk' | 'run' | 'alert' | 'attack' | 'hit' | 'dodge' | 'defeat' | 'capture' | 'assist';
+export type CreatureMotion = 'idle' | 'walk' | 'run' | 'alert' | 'attack' | 'hit' | 'windup' | 'open' | 'dodge' | 'defeat' | 'capture' | 'assist';
 export type GatherToolKind = 'axe' | 'pickaxe' | 'sickle' | 'staff' | 'bow' | 'rod' | 'hands';
 
 export interface PlayerRig {

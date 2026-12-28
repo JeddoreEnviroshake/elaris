@@ -60,8 +60,10 @@ export class CreatureAnimator {
     this.pose=new PoseRig([this.body,...Object.values(joints),...this.legs.flatMap(leg=>[leg.knee,leg.ankle])]);
   }
 
-  animate(time:number,motion:CreatureMotion,reduced:boolean,frame?:AnimationFrame):void {
-    this.root.userData.animationMotion=motion;
+  animate(time:number,shown:CreatureMotion,reduced:boolean,frame?:AnimationFrame):void {
+    // A warned attack and the opening after it hold parts of these two.
+    const tells=shown==='windup'||shown==='open',motion=shown==='windup'?'attack':shown==='open'?'hit':shown;
+    this.root.userData.animationMotion=shown;
     if(motion!==this.previous){this.started=time;this.previous=motion;}
     this.pose.reset(motion,frame);this.root.position.y=0;this.root.rotation.x=0;this.root.rotation.z=0;
     const profile=CREATURE_GAITS[this.species],t=time/1000,still=reduced?0:1;
@@ -150,7 +152,7 @@ export class CreatureAnimator {
       this.body.rotation.x+=.025;
       for(const leaf of this.leaves)leaf.root.rotation.z*=.5-.35*listen;
     }
-    if(['attack','hit','dodge','defeat','capture','assist'].includes(motion))this.action(motion,reduced?1:frame?.progress??cycle((time-this.started)/900),reduced);
+    if(['attack','hit','dodge','defeat','capture','assist'].includes(motion))this.action(motion,reduced&&!tells?1:frame?.progress??cycle((time-this.started)/900),reduced&&!tells);
     // Heavy necks turn more slowly. Let the gaze relax when the player passes
     // out of view, but yield immediately to authored action silhouettes.
     if(!reduced&&head&&(motion==='idle'||motion==='alert'||motion==='walk')){

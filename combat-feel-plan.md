@@ -152,6 +152,13 @@ Nothing past Phase 1 starts until the user approves the feel.
 
 ## Phase 2 — Roll out to all raiders and creatures
 
+**Status 2026-12-26: built (save 169) and deployed (`index-UeZRQ2Op.js`), not
+committed or phone-tested.** All eight raider kinds and all nine wild species now wind up,
+can be dodged and can be countered. The Poacher (28 / 40) has an ordinary
+wind-up; its ranged version is still Phase 3. Temple and dungeon bosses are
+unchanged. The creature glow (`creatureBodies.ts`) and the ranged shot
+(`creatureTells.ts`) are plain stand-ins for the final art.
+
 - Wind-up and open values for every raider kind, by character:
   - **Scavenger** 30 / 45 (baseline).
   - **Breaker** 50 / 70 — slow, heavy, a long opening (the charger).

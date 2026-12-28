@@ -584,6 +584,17 @@ export interface WildCreatureState {
   snareMisses?: number;
   /** Tick until which a creature the player hit chases past its leash. Refreshed by every hit. */
   provokedUntilTick?: number;
+  /**
+   * Telegraphed attack (simulation/enemyWindup), the same fields a raider has.
+   * Absent unless it is winding up or open after a miss.
+   */
+  windupStartTick?: number;
+  impactTick?: number;
+  /** Where the player stood when the wind-up began, in whole world pixels. */
+  strikeX?: number;
+  strikeY?: number;
+  /** Until this tick the next player hit is a counter. */
+  openUntilTick?: number;
 }
 
 /**
@@ -762,6 +773,8 @@ export interface EditableToolBalance {
   wearPerHit: number;
   /** Reach in world pixels; for the Bow this is how far it can shoot. */
   rangePx: number;
+  /** What one arrow deals before bonuses and multipliers. Bows only, and every bow has one. */
+  shotDamage?: number;
   damageByTarget: Record<StrikeTarget, number>;
   /** Target scaling in basis points: 10,000 = 1×. Applied after stat bonuses. */
   damageMultiplierBpsByTarget: Record<StrikeTarget, number>;
@@ -916,7 +929,6 @@ export interface EditableDefenseBalance {
   turretAmmoCapacity: number;
   /** Shots an idle turret contributes when its base is raided off-screen. */
   turretAbsentRoundShots: number;
-  playerShotDamage: number;
   playerShotCooldownTicks: number;
   /** How close an unsheltered player must be before raiders come for them instead. */
   raiderAggroRangeTiles: number;
@@ -955,6 +967,10 @@ export interface EditableCreatureBalance {
   speedPxPerTick: number;
   attackRangePx: number;
   attackIntervalTicks: number;
+  /** Warning before each hit, inside the interval; 0 hits at once. */
+  windupTicks: number;
+  /** How long a dodged attack leaves it open to a counter. */
+  openTicks: number;
   aggroRangePx: number;
   leashPx: number;
   preferredRangePx: number;

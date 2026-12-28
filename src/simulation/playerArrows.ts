@@ -9,13 +9,13 @@ import { buildingCenterPx, effectiveBoundaryEdge, effectiveBuildingDimensions } 
 import { buildableById } from '../content/buildingParts';
 import { multipliedDamage, payUseCost, useCostShortfall } from './strike';
 import { magicDamageBonus, magicStaffPowerBonus } from './characterProgression';
-import { counterRaiderHit } from './enemyWindup';
+import { counterCreatureHit, counterRaiderHit } from './enemyWindup';
 import { damageRaider, nearestRaiderInRange, playerShotDamage, playerShotRangePx } from './raids';
 import { nearestHuntableCreature } from './creatureStrike';
 import { damageWildCreature } from './tameChance';
 import { provokeCreature } from './creatureCombat';
 import { awardCreatureDefeat } from './creatureDefeat';
-import type { GameState, RaiderState } from './state';
+import type { GameState, RaiderState, ToolDefinitionId } from './state';
 import { stunTempleAdd, templeAimAssist, templeProjectileHit } from './temples';
 import { boltBalance, castingMagic, isMagicUnlocked, spellBalance } from './magicStatus';
 import { leavesCreatureCalm, levelledDamage, recordSpellDamage, siphonMana } from './spellMastery';
@@ -48,6 +48,8 @@ export interface PlayerArrow {
   distance: number;
   range: number;
   damage: number;
+  /** The bow that fired it, whose target multipliers apply on landing. Absent on spells and older saves (plain Bow). */
+  bow?: ToolDefinitionId;
   /**
    * The locked target this projectile curves toward. Steering is turn-rate
    * limited (HOMING_DEGREES_PER_TILE) and gives up once the target falls
@@ -196,7 +198,7 @@ export function fireDirectionalArrow(state: GameState, aim: { x: number; y: numb
     ...((state.player.elevation ?? 0) > 0 ? { originHeight: 1050 + state.player.elevation! } : {}),
     dx: Math.round(aim.x / length * 1000), dy: Math.round(aim.y / length * 1000),
     slope: Math.round(Math.tan(Math.max(-60, Math.min(60, pitchDegrees)) * Math.PI / 180) * 1000),
-    distance: 0, range: playerShotRangePx(state), damage: playerShotDamage(state, null),
+    distance: 0, range: playerShotRangePx(state), damage: playerShotDamage(state, null), bow: bow.definitionId,
     ...homingField(lock, 'arrow'),
   });
   payUseCost(state, definition.useCost);
@@ -390,6 +392,7 @@ export function advancePlayerArrows(state: GameState): boolean {
       ? target === 'raider' || target === 'creature' ? scaledHp(fireballEnemyDamage(state, arrow.damage, arrow.payload?.damageBps), arrow.payload?.livingBps ?? 10_000) : arrow.damage
       : arrow.payload ? scaledHp(lightningDamage(state, target), arrow.payload.damageBps) : lightningDamage(state, target);
     const spell = arrow.kind === 'fireball' ? 'fireball' as const : 'lightning' as const;
+    const bowMultiplier = state.gameBalance.tools[arrow.bow ?? 'bow'].damageMultiplierBpsByTarget;
     /** Burst, Linger, Cluster and Carry where the projectile stops, whatever stopped it. */
     const endAt = (distance: number) => {
       if (!arrow.payload || (!arrow.payload.burst && !arrow.payload.linger && !arrow.payload.cluster && !arrow.payload.carry)) return;
@@ -422,7 +425,7 @@ export function advancePlayerArrows(state: GameState): boolean {
       }
     }
     const npcDamage = magicProjectile ? arrow.kind === 'fireball' ? arrow.damage : spellDamage('creature')
-      : multipliedDamage(arrow.damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget.creature);
+      : multipliedDamage(arrow.damage, bowMultiplier.creature);
     const residents = npcDamage > 0 ? livingNpcsInRoom(state, arrow.x / 1000, arrow.y / 1000) : [];
     for (const npc of residents) {
       const entry = circleEntry(arrow, npc.x, npc.y, TILE_SIZE * .3, before, after);
@@ -433,7 +436,7 @@ export function advancePlayerArrows(state: GameState): boolean {
       for (const entity of entities) {
         if (arrow.hitIds?.includes(`${kind}:${entity.id}`)) continue;
         if (entity.hp <= 0 || (magicProjectile ? spellDamage(kind) === 0
-          : state.gameBalance.tools.bow.damageMultiplierBpsByTarget[kind] === 0)) continue;
+          : bowMultiplier[kind] === 0)) continue;
         const x = entity.x - arrow.originX; const y = entity.y - arrow.originY;
         const along = (x * arrow.dx + y * arrow.dy) / 1000;
         const side = (x * arrow.dy - y * arrow.dx) / 1000;
@@ -451,7 +454,7 @@ export function advancePlayerArrows(state: GameState): boolean {
     }
     // Practice dummies take arrows and spells like a creature would, and keep standing.
     const dummyDamage = magicProjectile ? spellDamage('creature')
-      : multipliedDamage(arrow.damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget.creature);
+      : multipliedDamage(arrow.damage, bowMultiplier.creature);
     for (const dummy of dummyDamage > 0 ? practiceDummies(state) : []) {
       if (arrow.hitIds?.includes(`dummy:${dummy.id}`)) continue;
       const entry = circleEntry(arrow, dummy.x, dummy.y, PRACTICE_DUMMY_RADIUS_PX, before, after);
@@ -527,7 +530,7 @@ export function advancePlayerArrows(state: GameState): boolean {
       const hp = entity.hp;
       const plain = plainReactions(hit.kind as SpellTargetKind, hit.id);
       const damage = magicProjectile ? spellDamage(hit.kind as 'raider' | 'creature')
-        : multipliedDamage(arrow.damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget[hit.kind as 'raider' | 'creature']);
+        : multipliedDamage(arrow.damage, bowMultiplier[hit.kind as 'raider' | 'creature']);
       const assist = prepareCompanionAttack(state, entity.hp, damage);
       let countered = false, dealt = damage;
       if (hit.kind === 'raider') {
@@ -536,11 +539,13 @@ export function advancePlayerArrows(state: GameState): boolean {
         countered = counter.countered;
         dealt = counter.damage;
         damageRaider(state, raider, counter.damage + assist.damage,
-          // A bow arrow counts as the bow in hand, or any bow if it was put away mid-flight.
-          arrow.kind ? `spell:${arrow.kind}` : `tool:${equippedBow(state)?.definitionId ?? 'bow'}`);
+          arrow.kind ? `spell:${arrow.kind}` : `tool:${arrow.bow ?? 'bow'}`);
       } else {
         const creature = state.wildCreatures.find((wild) => wild.id === hit.id)!;
-        damageWildCreature(state, creature, damage + assist.damage);
+        const counter = counterCreatureHit(state, creature, damage);
+        countered = counter.countered;
+        dealt = counter.damage;
+        damageWildCreature(state, creature, counter.damage + assist.damage);
         // Quiet glyph: a quiet spell leaves wild creatures calm.
         if (!(magicProjectile && leavesCreatureCalm(state, arrow.kind === 'fireball' ? 'fireball' : 'lightning'))) provokeCreature(state, creature);
         // Elemental temples: Lightning stuns the Stone Warden's Pebble-mites.

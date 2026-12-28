@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FIXED_STEP_MS, TILE_SIZE } from '../../src/config/platform';
-import { raiderDefinition } from '../../src/content/raiders';
+import { RAIDER_DEFINITIONS, raiderDefinition } from '../../src/content/raiders';
 import { advanceRoamers, raiderContactSwing, strikeRaiderMelee } from '../../src/simulation/raids';
 import {
   COUNTER_DAMAGE_BPS,
@@ -82,12 +82,11 @@ function dodge(state: GameState, roamer: RaiderState): void {
 }
 
 describe('telegraphed raider attacks', () => {
-  it('Scavengers, Drifters, Stalkers and Spitters wind up their attacks', () => {
-    for (const kindId of ['scavenger', 'drifter', 'stalker', 'spitter'] as const) {
-      expect(raiderDefinition(kindId).windupTicks).toBeGreaterThan(0);
-    }
-    for (const kindId of ['breaker', 'poacher'] as const) {
-      expect(raiderDefinition(kindId).windupTicks ?? 0).toBe(0);
+  it('every raider kind winds up its attacks, inside its own cooldown', () => {
+    for (const { kindId, windupTicks, openTicks, attackCooldownTicks } of RAIDER_DEFINITIONS) {
+      expect(windupTicks, kindId).toBeGreaterThan(0);
+      expect(windupTicks, kindId).toBeLessThan(attackCooldownTicks);
+      expect(openTicks, kindId).toBeGreaterThan(0);
     }
   });
 
@@ -206,8 +205,20 @@ describe('telegraphed raider attacks', () => {
     expect(strikeRaiderMelee(state, drifter.id).countered).toBe(true);
   });
 
-  it('kinds without a wind-up still hit on contact', () => {
+  it.each(['poacher', 'breaker'] as const)('a %s can be dodged and countered', (kindId) => {
+    const state = inTheWild(), raider = addRoamer(state, kindId), hp = state.player.hp;
+    advanceRoamers(state);
+    expect(raider.impactTick).toBe(state.tick + raiderDefinition(kindId).windupTicks!);
+    runUntil(state, raider.impactTick!);
+    state.player.y += 14;
+    advanceRoamers(state);
+    expect(state.player.hp).toBe(hp);
+    expect(strikeRaiderMelee(state, raider.id).countered).toBe(true);
+  });
+
+  it('a kind whose wind-up Admin set to 0 hits on contact', () => {
     const state = inTheWild();
+    state.gameBalance.raiders.poacher.windupTicks = 0;
     const roamer = addRoamer(state, 'poacher');
     const hp = state.player.hp;
     advanceRoamers(state);
@@ -232,9 +243,15 @@ describe('telegraphed raider attacks', () => {
   });
 });
 
-describe('the contact swing of kinds with no wind-up (presentation only)', () => {
-  it.each(['poacher', 'breaker'] as const)('shows the %s raising before every scheduled hit, and landing on the tick it hurts', (kindId) => {
+describe('the contact swing of a kind set to hit with no wind-up (presentation only)', () => {
+  function instant(): GameState {
     const state = inTheWild();
+    state.gameBalance.raiders.poacher.windupTicks = state.gameBalance.raiders.breaker.windupTicks = 0;
+    return state;
+  }
+
+  it.each(['poacher', 'breaker'] as const)('shows the %s raising before every scheduled hit, and landing on the tick it hurts', (kindId) => {
+    const state = instant();
     state.player.maxHp = state.player.hp = 900;
     const poacher = addRoamer(state, kindId);
     const hits: { before: number | null; after: number | null }[] = [];
@@ -254,7 +271,7 @@ describe('the contact swing of kinds with no wind-up (presentation only)', () =>
   });
 
   it('climbs steadily to the blow, and drops when the player steps out of reach', () => {
-    const state = inTheWild(), poacher = addRoamer(state, 'poacher');
+    const state = instant(), poacher = addRoamer(state, 'poacher');
     poacher.nextAttackTick = state.tick + 24;
     const shown: number[] = [];
     for (; state.tick < poacher.nextAttackTick; state.tick++) shown.push(raiderContactSwing(state, poacher)!);
@@ -267,7 +284,7 @@ describe('the contact swing of kinds with no wind-up (presentation only)', () =>
   });
 
   it('leaves the Southwatch Breaker to its charge', () => {
-    const state = inTheWild(), breaker = addRoamer(state, 'breaker', SOUTHWATCH_BREAKER.id);
+    const state = instant(), breaker = addRoamer(state, 'breaker', SOUTHWATCH_BREAKER.id);
     breaker.nextAttackTick = state.tick + 10;
     expect(raiderContactSwing(state, breaker)).not.toBeNull();
     state.currentArea.key = SOUTHWATCH_VAULT.instance.key;
@@ -275,7 +292,7 @@ describe('the contact swing of kinds with no wind-up (presentation only)', () =>
   });
 
   it('stays out of the way of raiders with a real wind-up', () => {
-    const state = inTheWild(), drifter = addRoamer(state);
+    const state = instant(), drifter = addRoamer(state);
     drifter.nextAttackTick = state.tick + 10;
     expect(raiderContactSwing(state, drifter)).toBeNull();
     const poacher = addRoamer(state, 'poacher', 'roamer-two');

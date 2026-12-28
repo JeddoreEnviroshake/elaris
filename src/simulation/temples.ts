@@ -3,6 +3,7 @@ import { advanceKeeper, breakKeeperSeal, inStrike, keeperAtRest, keeperZone, KEE
 import { KINGDOM_RECORDS, WARDEN_PILLARS } from '../content/earthTemple';
 import { equipmentBonuses, grantEquipment } from './equipment';
 import { equipmentDefinition } from '../content/equipment';
+import { cancelRaiderWindup, type Telegraphed } from './enemyWindup';
 import { INTERACTION_RANGE_PX, CLOTH_MASK_PROTECTION_SECONDS, gameToolDefinition } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
 import { dungeonForInstance } from '../content/dungeons';
@@ -94,8 +95,10 @@ const TICKS_PER_SECOND = 60;
 export const PEBBLE_MITE_HP = 4;
 /** Lightning stuns a Pebble-mite: it cannot bite for this long. */
 export const PEBBLE_MITE_STUN_TICKS = 180;
-export function stunTempleAdd(state: GameState, creature: { id: string; nextAttackTick: number }): void {
-  if (creature.id.startsWith('temple-add-')) creature.nextAttackTick = Math.max(creature.nextAttackTick, state.tick + PEBBLE_MITE_STUN_TICKS);
+export function stunTempleAdd(state: GameState, creature: Telegraphed & { id: string; nextAttackTick: number }): void {
+  if (!creature.id.startsWith('temple-add-')) return;
+  cancelRaiderWindup(creature);
+  creature.nextAttackTick = Math.max(creature.nextAttackTick, state.tick + PEBBLE_MITE_STUN_TICKS);
 }
 const px = (tile: number) => (tile + .5) * TILE_SIZE;
 

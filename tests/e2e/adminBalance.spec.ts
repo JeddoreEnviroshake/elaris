@@ -139,3 +139,23 @@ test('opening Balance stays quick', async ({ page }) => {
   console.log(`Balance render ${Math.round(ms)} ms`);
   expect(ms).toBeLessThan(1500);
 });
+
+for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]] as const) {
+  test(`a tool's base damage can be edited on a ${name} screen`, async ({ page }, info) => {
+    await page.setViewportSize(size);
+    await openApp(page);
+    await openAdmin(page, 'Balance');
+    const admin = dialog(page);
+    await adminCategory(page, 'Tools & combat');
+    const sword = admin.locator('[data-admin-card="Iron Sword"]');
+    await sword.locator('summary').click();
+    const base = sword.locator('[data-admin-field="Hollow (combat)"]').getByLabel('Base damage', { exact: true });
+    await base.scrollIntoViewIfNeeded();
+    await base.fill('40');
+    await expect(sword.locator('[data-admin-field="Hollow (combat)"] .elaris-admin-change')).toContainText('24 → 40');
+    await page.screenshot({ path: info.outputPath(`tool-damage-${name}.png`) });
+    await admin.getByRole('button', { name: /^Review & Publish/ }).click();
+    await expect(admin.locator('.elaris-admin-review-row')).toContainText('Iron Sword');
+    await expect(admin.locator('.elaris-admin-review-row')).toContainText('24 → 40');
+  });
+}

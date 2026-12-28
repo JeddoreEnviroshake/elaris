@@ -125,6 +125,9 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     damage: 3,
     playerDamage: 10,
     attackCooldownTicks: 60,
+    // Slow and heavy: a long read, and a long opening for whoever steps aside.
+    windupTicks: 50,
+    openTicks: 70,
     wallDamagePercent: 300,
     unlockCycle: 3,
     aggroRangePx: 80,
@@ -193,6 +196,8 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     damage: 0,
     playerDamage: 7,
     attackCooldownTicks: 45,
+    windupTicks: 28,
+    openTicks: 40,
     wallDamagePercent: 0,
     unlockCycle: 0,
     // Wider than a Drifter's, and it moves twice as fast: a Poacher is the one

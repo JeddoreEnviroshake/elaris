@@ -252,6 +252,7 @@ import { isBeyondGlobeRim } from '../content/snowGlobe';
 import { globeHazeColor } from './globeHaze';
 import { ChallengeRing } from './challengeRing';
 import { QuestBeam } from './questBeam';
+import { CreatureShots, creatureTell, strikeFollowThrough } from './creatureTells';
 import { SpellStatusMarkers, type StatusBody } from './spellStatusMarkers';
 import { spellStatusTargets } from '../simulation/spellStatus';
 import { PRACTICE_DUMMY_TOP_TILES, practiceDummy } from '../simulation/practiceDummies';
@@ -702,6 +703,7 @@ export class Elaris3DRenderer {
   /** The ground ring of a running `endure` quest challenge. */
   private readonly challengeRing = new ChallengeRing();
   private readonly questBeam = new QuestBeam();
+  private readonly creatureShots = new CreatureShots();
   private readonly statusMarkers = new SpellStatusMarkers();
   private readonly firstPersonHands = new FirstPersonHands();
   private readonly models = new ModelLibrary();
@@ -975,7 +977,7 @@ export class Elaris3DRenderer {
     this.feedbackRoot.add(this.placementRoot, this.placementRangeRing);
     this.feedbackRoot.add(this.selectionRoot);
     this.feedbackRoot.add(this.batchRoot, this.shelterGuideRoot, this.journeyRoot);
-    this.feedbackRoot.add(this.challengeRing.root, this.questBeam.root);
+    this.feedbackRoot.add(this.challengeRing.root, this.questBeam.root, this.creatureShots.mesh);
     this.feedbackRoot.add(this.statusMarkers.root);
     this.configureLighting();
     this.focusRing = this.createFocusRing();
@@ -1352,6 +1354,7 @@ export class Elaris3DRenderer {
     this.globeRim.dispose();
     this.challengeRing.dispose();
     this.questBeam.dispose();
+    this.creatureShots.dispose();
     this.statusMarkers.dispose();
     this.firstPersonHands.dispose();
     this.finish.dispose();
@@ -4870,8 +4873,12 @@ export class Elaris3DRenderer {
         }
       }
     }
+    this.creatureShots.begin();
     for (const wild of this.state.wildCreatures) {
       const id=wild.id,rig=this.creatureRigs.get(id);if(!rig)continue;
+      const ranged=creatureDefinition(wild.speciesId).encounter.behavior==='kite';
+      const tell=creatureTell(this.state,wild,ranged,reducedMotion);
+      if(ranged&&wild.impactTick!==undefined)this.creatureShots.add(this.state,wild);
       const targeted = target?.kind === 'creature' && target.id === id;
       if (dungeonBossFor(this.state.currentArea.key, id)) {
         const plate = rig.root.getObjectByName('dungeon.boss-name');
@@ -4882,7 +4889,10 @@ export class Elaris3DRenderer {
       const approach=Math.hypot(dx,dz)>3?1:1-Math.exp(-deltaSeconds*20);
       rig.root.position.x+=dx*approach;rig.root.position.z+=dz*approach;
       let heading=rig.root.rotation.y;
-      if (targeted) {
+      if (wild.strikeX!==undefined&&wild.strikeY!==undefined) {
+        // Committed: it faces the spot it marked, so the player sees which way to step.
+        heading=Math.atan2(rig.root.position.x-wild.strikeX/TILE_SIZE,rig.root.position.z-wild.strikeY/TILE_SIZE);
+      } else if (targeted) {
         const dx = this.state.player.x / TILE_SIZE - rig.root.position.x;
         const dz = this.state.player.y / TILE_SIZE - rig.root.position.z;
         heading=Math.atan2(-dx,-dz);
@@ -4892,15 +4902,18 @@ export class Elaris3DRenderer {
       const previousHp=rig.root.userData.animationHp as number|undefined;
       if(previousHp!==undefined&&wild.hp<previousHp)rig.root.userData.hurtAt=time;
       const previousAttack=rig.root.userData.animationAttackTick as number|undefined;
-      if(previousAttack!==undefined&&wild.nextAttackTick>previousAttack&&wild.aggroUntilTick>this.state.tick)rig.root.userData.attackAt=time;
+      if(previousAttack!==undefined&&wild.nextAttackTick>previousAttack&&wild.aggroUntilTick>this.state.tick)rig.root.userData.attackAt=rig.root.userData.windingUp?time-strikeFollowThrough(ranged)*550:time;
+      rig.root.userData.windingUp=wild.impactTick!==undefined;
       rig.root.userData.animationHp=wild.hp;rig.root.userData.animationAttackTick=wild.nextAttackTick;
       const hurtProgress=(time-Number(rig.root.userData.hurtAt??Number.NEGATIVE_INFINITY))/380;
       const attackProgress=(time-Number(rig.root.userData.attackAt??Number.NEGATIVE_INFINITY))/550;
       const attentive=targeted||wild.aggroUntilTick>this.state.tick;
       const glance=!reducedMotion&&(frame.speed??0)<=2 ? creatureGlance(
         this.state.player.x/TILE_SIZE-rig.root.position.x,this.state.player.y/TILE_SIZE-rig.root.position.z,rig.root.rotation.y) : 0;
-      rig.animate(time+phase*370,hurtProgress<1?'hit':attackProgress<1?'attack':(frame.speed??0)>2?'run':(frame.speed??0)>.04?'walk':attentive?'alert':'idle',
-        reducedMotion,hurtProgress<1?{...frame,progress:hurtProgress}:attackProgress<1?{...frame,progress:attackProgress}:glance?{...frame,glance}:frame);
+      // The warning outranks a flinch: hitting a creature must not hide its swing.
+      const shown=tell?.motion==='windup'||(tell&&attackProgress>=1&&hurtProgress>=1)?tell:null;
+      rig.animate(time+phase*370,shown?shown.motion:hurtProgress<1?'hit':attackProgress<1?'attack':(frame.speed??0)>2?'run':(frame.speed??0)>.04?'walk':attentive?'alert':'idle',
+        reducedMotion,shown?{...frame,progress:shown.progress,tell:shown.tell}:hurtProgress<1?{...frame,progress:hurtProgress}:attackProgress<1?{...frame,progress:attackProgress}:glance?{...frame,glance}:frame);
       raiderDetail(rig.root,rig.root.position.distanceToSquared(this.cameraTarget),this.performanceMode);
       if (!reducedMotion) this.maybeSpawnCreatureTrace(id, rig, time);
     }

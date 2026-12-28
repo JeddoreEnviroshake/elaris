@@ -7,6 +7,8 @@ export interface AnimationFrame {
   readonly phase?: number;
   /** Explicit local action progress; combat and gathering never use global phase. */
   readonly progress?: number;
+  /** How close a warned attack is to landing, 0 to 1; a creature glows with it. */
+  readonly tell?: number;
   readonly turn?: number;
   readonly mounted?: boolean;
   /** Signed fraction of launch speed. Zero means grounded, omitted disables jump animation. */

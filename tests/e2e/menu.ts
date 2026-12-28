@@ -10,7 +10,7 @@ import { releaseSaveWriter } from './save';
 export async function openAdmin(
   page: Page,
   tab: 'Give' | 'Character' | 'Balance' = 'Character',
-  category?: 'Stats & levels' | 'Spells & magic' | 'Tools & combat' | 'Gear' | 'Creatures' | 'Danger & raids' | 'World' | 'Blueprint finds' | 'Camera',
+  category?: 'Stats & levels' | 'Spells & magic' | 'Tools & combat' | 'The Hollow' | 'Gear' | 'Creatures' | 'Danger & raids' | 'World' | 'Blueprint finds' | 'Camera',
 ): Promise<void> {
   const admin = page.getByRole('button', { name: 'Admin', exact: true });
   if (!(await admin.isVisible())) await page.getByRole('button', { name: 'Menu', exact: true }).click();

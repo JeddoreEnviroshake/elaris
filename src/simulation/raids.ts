@@ -33,7 +33,7 @@ import {
   raiderWindingUp,
 } from './enemyWindup';
 import { prepareCompanionAttack, finishCompanionAttack } from './companionCombat';
-import { INTERACTION_RANGE_PX, RAID_FINISH_SECONDS, RAID_SPARE_MIN, RAID_SPARE_PERCENT, TICKS_PER_SECOND, gameRaiderDefinition, gameToolDefinition, leveledRaiderDefinition } from '../config/balance';
+import { INTERACTION_RANGE_PX, PLAYER_SHOT_DAMAGE, RAID_FINISH_SECONDS, RAID_SPARE_MIN, RAID_SPARE_PERCENT, TICKS_PER_SECOND, gameRaiderDefinition, gameToolDefinition, leveledRaiderDefinition } from '../config/balance';
 import { scaleByLevel, spawnLevel } from './enemyLevels';
 import { TILE_SIZE, WORLD_PX } from '../config/platform';
 import { buildableById, isPillar } from '../content/buildingParts';
@@ -1874,14 +1874,16 @@ export function playerShotRangePx(state: GameState): number {
 /**
  * What one arrow deals, wherever it lands.
  *
- * The shipped shot damage plus gear's ranged bonus (Dexterity retired, so no
+ * The equipped bow's own shot damage (the plain Bow's when none is in hand,
+ * like `playerShotRangePx`) plus gear's ranged bonus (Dexterity retired, so no
  * attribute adds to it). Kept here beside
  * `playerShotRangePx` so a raider shot and a hunting shot can never disagree
  * about what an arrow is worth.
  */
 export function playerShotDamage(state: GameState, target: 'raider' | 'creature' | null = 'raider'): number {
-  const damage = state.gameBalance.defense.playerShotDamage + rangedDamageBonus(state);
-  return target === null ? damage : multipliedDamage(damage, state.gameBalance.tools.bow.damageMultiplierBpsByTarget[target]);
+  const bow = state.gameBalance.tools[equippedBow(state)?.definitionId ?? 'bow'];
+  const damage = (bow.shotDamage ?? PLAYER_SHOT_DAMAGE) + rangedDamageBonus(state);
+  return target === null ? damage : multipliedDamage(damage, bow.damageMultiplierBpsByTarget[target]);
 }
 
 /**
@@ -1928,7 +1930,9 @@ export function firePlayerShot(state: GameState, raiderId?: string): PlayerShotR
     return { ok: false, message: 'Too far away', targetId: target.id };
   }
 
-  if (playerShotDamage(state) === 0) return { ok: false, message: 'This bow cannot damage the Hollow', targetId: target.id };
+  // Read before the bow can break: afterwards it is no longer in hand.
+  const shotDamage = playerShotDamage(state);
+  if (shotDamage === 0) return { ok: false, message: 'This bow cannot damage the Hollow', targetId: target.id };
 
   payUseCost(state, shotCost);
   state.actionCooldownUntilTick = state.tick + defense.playerShotCooldownTicks;
@@ -1939,8 +1943,8 @@ export function firePlayerShot(state: GameState, raiderId?: string): PlayerShotR
   const bowBroke = bow.durability === 0;
   if (bowBroke) state.equippedToolId = null;
   const name = `Level ${target.level} ${gameRaiderDefinition(state, target.kindId).displayName}`;
-  const assist = prepareCompanionAttack(state, target.hp, playerShotDamage(state));
-  const counter = counterRaiderHit(state, target, playerShotDamage(state));
+  const assist = prepareCompanionAttack(state, target.hp, shotDamage);
+  const counter = counterRaiderHit(state, target, shotDamage);
   const { killed, bounty, blueprintId } = damageRaider(state, target, counter.damage + assist.damage, `tool:${bow.definitionId}`);
   finishCompanionAttack(state, assist, killed);
   const looted = blueprintId ? ` · Blueprint: ${blueprintId.replace(/-/g, ' ')}` : '';

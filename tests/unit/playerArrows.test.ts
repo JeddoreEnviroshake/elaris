@@ -7,7 +7,7 @@ import { TILE_SIZE } from '../../src/config/platform';
 import { createInitialState, type GameState, type RaiderState } from '../../src/simulation/state';
 import { newWildCreature } from '../../src/simulation/worldGeneration';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
-import { playerShotDamage, playerShotRangePx } from '../../src/simulation/raids';
+import { firePlayerShot, playerShotDamage, playerShotRangePx } from '../../src/simulation/raids';
 import { advancePlayerArrows, fireLightningBolt, lightningDamage, autoTargetLightningAim, autoTargetArrowAim, fireDirectionalArrow, playerArrows, playerArrowDropSlope, takePlayerArrowHits } from '../../src/simulation/playerArrows';
 import { migrateToCurrent } from '../../src/persistence/migrations';
 import { APP_VERSION, CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
@@ -444,4 +444,30 @@ it('arrows pass through a creature whose damage multiplier is disabled', () => {
   fireDirectionalArrow(state, { x: 1, y: 0 }); run(state, 12);
   expect(creature.hp).toBe(hp);
   expect(enemy.hp).toBe(100 - playerShotDamage(state));
+});
+
+it('each bow deals its own damage, even when it breaks or is put away mid-flight', () => {
+  const state = world();
+  state.tools.push({ ...state.tools[0]!, instanceId: 'ancient', definitionId: 'ancient-bow', durability: 1 });
+  state.gameBalance.tools.bow.shotDamage = 10;
+  state.gameBalance.tools['ancient-bow'].shotDamage = 30;
+  state.gameBalance.tools['ancient-bow'].damageMultiplierBpsByTarget.raider = 20_000;
+  const enemy = raider(state, 32);
+  fireDirectionalArrow(state, { x: 1, y: 0 }); run(state, 12);
+  expect(enemy.hp).toBe(90);
+
+  state.equippedToolId = 'ancient'; state.tick += 100;
+  expect(fireDirectionalArrow(state, { x: 1, y: 0 }).message).toContain('Bow broke');
+  state.equippedToolId = 'bow-test'; run(state, 12);
+  expect(enemy.hp).toBe(30);
+});
+
+it('the instant shot that breaks a bow still deals that bow\'s damage', () => {
+  const state = world();
+  state.tools[0] = { ...state.tools[0]!, definitionId: 'ancient-bow', durability: 1 };
+  state.gameBalance.tools['ancient-bow'].shotDamage = 30;
+  const enemy = raider(state, 32);
+  expect(firePlayerShot(state, enemy.id).ok).toBe(true);
+  expect(state.equippedToolId).toBeNull();
+  expect(enemy.hp).toBe(70);
 });

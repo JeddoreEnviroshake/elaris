@@ -19,6 +19,7 @@ import {
 } from './strike';
 import { awardCreatureDefeat } from './creatureDefeat';
 import { provokeCreature } from './creatureCombat';
+import { counterCreatureHit } from './enemyWindup';
 import { damageWildCreature } from './tameChance';
 import { equippedBow, repairBrokenToolOnUse } from './gameplayCommands';
 import { gameToolDefinition, leveledCreatureDefinition } from '../config/balance';
@@ -32,6 +33,8 @@ export interface CreatureStrikeResult {
   creatureId?: string;
   killed?: boolean;
   toolBroke?: boolean;
+  /** Landed inside the opening a dodged attack left: bonus damage and a stagger. */
+  countered?: boolean;
 }
 
 /**
@@ -68,7 +71,8 @@ export function strikeCreatureMelee(state: GameState, creatureId?: string): Crea
   const definition = leveledCreatureDefinition(state, target);
   const name = `Level ${target.level} ${definition.displayName}`;
   const assist = prepareCompanionAttack(state, target.hp, profile.damage);
-  const { staggered } = damageWildCreature(state, target, profile.damage + assist.damage);
+  const counter = counterCreatureHit(state, target, profile.damage);
+  const { staggered } = damageWildCreature(state, target, counter.damage + assist.damage);
   // Hitting something makes it fight back. This finally wires up the aggro
   // machinery creatureCombat already had but nothing ever called.
   provokeCreature(state, target);
@@ -79,12 +83,13 @@ export function strikeCreatureMelee(state: GameState, creatureId?: string): Crea
 
   return {
     ok: true,
-    message: (payout
+    message: (counter.countered ? 'Counter! ' : '') + (payout
       ? `${name} down · ${payout.granted.join(', ')}${toolBroke ? ' · Tool broke' : ''}`
       : `Hit ${name} (${target.hp}/${target.maxHp})${staggered ? ' · Staggered!' : ''}${toolBroke ? ' · Tool broke' : ''}`) + assist.message,
     creatureId: target.id,
     killed,
     toolBroke,
+    ...(counter.countered ? { countered: true } : {}),
   };
 }
 
@@ -123,7 +128,9 @@ export function fireCreatureShot(state: GameState, creatureId?: string): Creatur
   const boss = dungeonBossFor(state.currentArea.key, target.id);
   if (boss && !inDungeonBossArena(boss, state.player.y)) return { ok: false, message: 'Enter the arena to fight.' };
 
-  if (playerShotDamage(state, 'creature') === 0) return { ok: false, message: 'This bow cannot damage creatures', creatureId: target.id };
+  // Read before the bow can break: afterwards it is no longer in hand.
+  const shotDamage = playerShotDamage(state, 'creature');
+  if (shotDamage === 0) return { ok: false, message: 'This bow cannot damage creatures', creatureId: target.id };
 
   payUseCost(state, shotCost);
   state.actionCooldownUntilTick = state.tick + state.gameBalance.defense.playerShotCooldownTicks;
@@ -136,9 +143,9 @@ export function fireCreatureShot(state: GameState, creatureId?: string): Creatur
 
   const definition = leveledCreatureDefinition(state, target);
   const name = `Level ${target.level} ${definition.displayName}`;
-  const shotDamage = playerShotDamage(state, 'creature');
   const assist = prepareCompanionAttack(state, target.hp, shotDamage);
-  const { staggered } = damageWildCreature(state, target, shotDamage + assist.damage);
+  const counter = counterCreatureHit(state, target, shotDamage);
+  const { staggered } = damageWildCreature(state, target, counter.damage + assist.damage);
   // An arrow is a provocation like any other. Shooting something from six tiles
   // away and having it keep grazing would read as the shot having missed.
   provokeCreature(state, target);
@@ -148,12 +155,13 @@ export function fireCreatureShot(state: GameState, creatureId?: string): Creatur
 
   return {
     ok: true,
-    message: (payout
+    message: (counter.countered ? 'Counter! ' : '') + (payout
       ? `${name} down · ${payout.granted.join(', ')}`
       : `Hit ${name} (${target.hp}/${target.maxHp})${staggered ? ' · Staggered!' : ''}`) + (bowBroke ? ' · Bow broke' : '') + assist.message,
     creatureId: target.id,
     killed,
     toolBroke: bowBroke,
+    ...(counter.countered ? { countered: true } : {}),
   };
 }
 
