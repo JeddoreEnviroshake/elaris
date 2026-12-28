@@ -5160,9 +5160,11 @@ export class Elaris3DRenderer {
     for (const building of this.state.buildings) {
       if (buildableById(building.definitionId).layer !== 'ceiling') continue;
       const root = this.entityVisuals.get(`building:${building.id}`)?.root;
-      if (root) root.visible = (firstPerson && !thirdPerson) || placementActive || presentation?.selection != null
-        || Math.hypot(root.position.x - player.x, root.position.z - player.z) > 2.5;
+      if (root) this.constructionArt.show(building.id, (firstPerson && !thirdPerson) || placementActive || presentation?.selection != null
+        || Math.hypot(root.position.x - player.x, root.position.z - player.z) > 2.5);
     }
+    // A sync still in progress writes the batches itself when it ends.
+    if (!this.world.entitySync) this.constructionArt.sync();
     this.updateTargetStatus(activeTarget);
     this.updateFocusRing(time / 1000, activeTarget);
     this.updateAmbientMotion(time, reducedMotion, activeTarget,deltaSeconds);
@@ -5329,6 +5331,7 @@ export class Elaris3DRenderer {
       const root = this.entityVisuals.get(`building:${building.id}`)?.root;
       if (root?.visible && Math.hypot(root.position.x - pivot.x, root.position.z - pivot.z) < reach + 2) blockers.push(root);
     }
+    blockers.push(...this.constructionArt.ceilingsNear(pivot.x, pivot.z, reach));
     // Town buildings without a walk-in room (the market stalls, say) are
     // fading occluders; they still stop the camera.
     const at = new THREE.Vector3();

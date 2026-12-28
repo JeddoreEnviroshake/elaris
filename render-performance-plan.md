@@ -135,6 +135,42 @@ frame time is no worse in any view.
 **Done when:** the 168-panel base draws its roof in about 8 calls, and
 placing, damaging, breaking, upgrading and the third-person view all behave.
 
+### Phase 3 as built (2026-12-27)
+
+- Ceilings join the 12-tile batches in `src/three/constructionArt.ts`. The
+  third-person view leaves out the panels within 2.5 tiles by dropping them from
+  their batch (`show`), shadow and all, as before.
+- `sync()` rewrites only batches that changed. A new or broken panel also
+  relights the floors in its own cell, because floors darken under a roof.
+- The third-person camera still stops at roofs (`ceilingsNear`).
+- The texture shift is off for ceilings (`drift` in `buildingFinishes.ts`).
+
+**Measured** on a 14 × 12 base, 168 wood panels with floors and walls, at 4×
+slowdown on a busy computer (trust the ratios more than the milliseconds):
+
+| | Draws | Frame drawing time |
+| --- | --- | --- |
+| Quality, inside | 612 → 357 | 34.1 → 27.7 ms |
+| Quality, outside | 762 → 434 | 40.0 → 31.5 ms |
+| Performance, inside | 304 → 213 | 21.4 → 18.0 ms |
+| Performance, outside | 415 → 251 | 21.9 → 17.8 ms |
+
+The roof itself is 4 batches: 4 draws, and 4 more for its shadow. A base that
+mixes four materials and three stages of damage has 30. Breaking one panel
+costs 0.2 ms, down from 0.6.
+
+**The picture:** 456 views, both modes, in town and on hills, inside, outside,
+above and in third person. The changes are rounding: mostly one step of 255, plus
+a few single dots on plank seams. Nudging the old roof by a hundred-thousandth of
+a tile changes about three times as many pixels. A deliberately shifted texture
+is caught. `tests/perf/ceiling-batches.perf.ts` repeats all of this, and plays
+hiding, damage, breaking, upgrading and rebuilding through the game's own loop.
+
+**Found on the way, not fixed:** in third person near a town building,
+`thirdPersonClearance` tests every triangle of the building's room on every
+frame. At 4× slowdown that is 26 ms by the Arena, 50 ms in the town square and
+up to 96 ms by the Market, against 1 ms on open ground. It was there before.
+
 ## Phase 4: plants, then the Verdant Reach buildings
 
 - Batch harvestable plants and berry bushes: 43–45 draws in Verdant Reach after

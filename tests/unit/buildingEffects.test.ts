@@ -67,7 +67,7 @@ it('keeps the floor shaded until the last stacked roof is removed',()=>{
   const colour=new THREE.Color();
   for(const level of [1,2]){
     const roof:BuildingState={...floor,id:'roof'+level,definitionId:'wood-ceiling',ceilingLevel:level};
-    art.finish(new THREE.Group(),roof,0);
+    const above=new THREE.Group();placeConstruction(above,roof);expect(art.attachStatic(above,roof)).toBe(true);
   }
   art.sync();batch.getColorAt(0,colour);expect(colour.r).toBeLessThan(1);
   art.remove('roof1');art.sync();batch.getColorAt(0,colour);expect(colour.r).toBeLessThan(1);

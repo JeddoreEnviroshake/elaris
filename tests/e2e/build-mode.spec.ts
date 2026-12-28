@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { openApp, waitForDebugHandles } from './app';
 import type { GameState, BuildingState } from '../../src/simulation/state';
 import type { BuildModeController } from '../../src/scenes/buildMode';
@@ -9,6 +9,15 @@ type Debug = { __game: { scene: { getScene(key: string): {
   openBuildingItemMenu(building: BuildingState, x: number, y: number): void;
   buildMode: { getSelectionPresentationState(): unknown };
 } } } };
+
+/** Where ceiling panels are drawn right now. Every panel of a kind shares one instanced mesh. */
+const drawnCeilings = (page: Page): Promise<Array<{ x: number; y: number; z: number }>> => page.evaluate(() => {
+  const { constructionArt } = (globalThis as unknown as { __renderer3d: { constructionArt: { root: { children: Array<{ name: string; visible: boolean; count: number; instanceMatrix: { array: ArrayLike<number> } }> } } } }).__renderer3d;
+  const round = (value: number): number => Math.round(value * 1000) / 1000;
+  return constructionArt.root.children.filter(mesh => mesh.visible && mesh.name.includes('-ceiling')).flatMap(({ count, instanceMatrix: { array } }) =>
+    Array.from({ length: count }, (_, i) => ({ x: round(array[i * 16 + 12]!), y: round(array[i * 16 + 13]!), z: round(array[i * 16 + 14]!) })))
+    .sort((a, b) => a.x - b.x || a.z - b.z);
+});
 
 for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 }]) {
   test(`Build Mode places walls and ceilings on two-block doors at ${viewport.width}px`, async ({ page }) => {
@@ -75,29 +84,20 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 
     });
     await page.getByRole('button', { name: 'Build 2', exact: true }).click();
     await expect.poll(() => page.evaluate(() => {
-      const debug = globalThis as unknown as { __game: { scene: { getScene(key: string): { state: GameState } } }; __renderer3d: { entityVisuals: Map<string, { root: { position: { y: number }; visible: boolean; children: unknown[] } }> } };
-      const scene = debug.__game.scene.getScene('world');
-      return scene.state.buildings.filter(b => b.definitionId === 'wood-ceiling').map(b => ({ level: b.ceilingLevel,
-        height: debug.__renderer3d.entityVisuals.get(`building:${b.id}`)?.root.position.y,
-        meshes: debug.__renderer3d.entityVisuals.get(`building:${b.id}`)?.root.children.length }));
-    })).toEqual([{ level: 2, height: 2.2, meshes: 1 }, { level: 2, height: 2.2, meshes: 1 }]);
+      const debug = globalThis as unknown as { __game: { scene: { getScene(key: string): { state: GameState } } } };
+      return debug.__game.scene.getScene('world').state.buildings.filter(b => b.definitionId === 'wood-ceiling').map(b => b.ceilingLevel);
+    })).toEqual([2, 2]);
+    await expect.poll(() => drawnCeilings(page)).toEqual([{ x: 40.5, y: 2.2, z: 40.5 }, { x: 41.5, y: 2.2, z: 40.5 }]);
     await page.screenshot({ path: `output/build-ceilings-${viewport.width}.png` });
     await page.getByRole('button', { name: 'Exit Build Mode', exact: true }).click();
-    await expect.poll(() => page.evaluate(() => {
-      const debug = globalThis as unknown as { __game: { scene: { getScene(key: string): { state: GameState } } }; __renderer3d: { entityVisuals: Map<string, { root: { visible: boolean } }> } };
-      const ceiling = debug.__game.scene.getScene('world').state.buildings.find(b => b.definitionId === 'wood-ceiling')!;
-      return debug.__renderer3d.entityVisuals.get(`building:${ceiling.id}`)?.root.visible;
-    })).toBe(false);
+    // Both panels are within reach of the player, so the overhead view opens them.
+    await expect.poll(() => drawnCeilings(page)).toEqual([]);
     await page.evaluate(() => {
       const scene = (globalThis as unknown as { __game: { scene: { getScene(key: string): { firstPersonHud: { view: { setRequested(mode: string): void } } } } } }).__game.scene.getScene('world');
       scene.firstPersonHud.view.setRequested('first-person');
     });
     await expect(page.locator('[data-first-person-crosshair]')).toBeVisible();
-    await expect.poll(() => page.evaluate(() => {
-      const debug = globalThis as unknown as { __game: { scene: { getScene(key: string): { state: GameState } } }; __renderer3d: { entityVisuals: Map<string, { root: { visible: boolean } }> } };
-      const ceiling = debug.__game.scene.getScene('world').state.buildings.find(b => b.definitionId === 'wood-ceiling')!;
-      return debug.__renderer3d.entityVisuals.get(`building:${ceiling.id}`)?.root.visible;
-    })).toBe(true);
+    await expect.poll(async () => (await drawnCeilings(page)).length).toBe(2);
   });
   test(`Build Mode stacks walls with raised previews at ${viewport.width}px`, async ({ page }) => {
     test.setTimeout(120_000);

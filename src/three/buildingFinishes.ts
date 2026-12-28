@@ -39,7 +39,7 @@ const vertex = `
 vec4 site = vec4(transformed,1.);
 #ifdef USE_INSTANCING
   site = instanceMatrix * site;
-  vMapUv += fract(instanceMatrix[3].xz * vec2(.37,.61));
+  vMapUv += drift*fract(instanceMatrix[3].xz * vec2(.37,.61));
 #endif
 vSite = (modelMatrix*site).xyz;
 vCoat = finishId;
@@ -103,8 +103,11 @@ export class BuildingFinishes {
     mat.onBeforeCompile=shader=>{
       shader.uniforms.stove={value:this.lamps};
       shader.uniforms.wear={value:wear};
+      // Batched parts slide the grain along so repeats do not show. Ceilings
+      // were never batched before and keep the even grain they always had.
+      shader.uniforms.drift={value:buildableById(id).layer==='ceiling'?0:1};
       const vary='varying vec3 vSite, vCut; varying float vCoat, vSeed;\n';
-      shader.vertexShader=vary+'attribute float finishId;\n'+shader.vertexShader.replace('#include <project_vertex>',vertex);
+      shader.vertexShader=vary+'attribute float finishId; uniform float drift;\n'+shader.vertexShader.replace('#include <project_vertex>',vertex);
       shader.fragmentShader=vary+'uniform vec4 stove[4]; uniform float wear;\n'+shader.fragmentShader
         .replace('#include <map_fragment>',fragment)
         .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=reflectedFire*diffuseColor.rgb;')
