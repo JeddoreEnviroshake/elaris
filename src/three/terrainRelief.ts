@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { isBasin } from '../content/frostmere';
 import { GROUND_CONTACT_FRAGMENT, GROUND_CONTACT_VARYING } from './realismFinish';
 import { WORLD_TILES } from '../config/platform';
+import { measureBounds } from './geometryBounds';
 import { describeArea } from '../simulation/areas';
 import { terrainAt } from '../simulation/landscape';
 import { areaSites, prepareAreaSitesSteps } from '../simulation/sites';
@@ -290,7 +291,7 @@ export class TerrainRelief {
       // GPU displacement can raise geometry beyond its original bounds.
       if (!this.bounded.has(child.geometry)) {
         this.bounded.add(child.geometry);
-        child.geometry.computeBoundingSphere();
+        measureBounds(child.geometry);
         if (child.geometry.boundingSphere) child.geometry.boundingSphere.radius += HEIGHT_RANGE;
       }
     });
@@ -298,6 +299,13 @@ export class TerrainRelief {
 
   /** Whether a material already carries the relief patch, or is ground that must not. */
   covers(material: THREE.Material): boolean { return this.patched.has(material) || this.fixed.has(material); }
+
+  /** Whether `dress` has nothing left to do for an object: its own materials bend and its bounds allow for the hills. */
+  fits(object: THREE.Object3D): boolean {
+    const own = (object as Partial<THREE.Mesh>).material;
+    if (Array.isArray(own) ? !own.every(material => this.covers(material)) : own && !this.covers(own)) return false;
+    return !(object instanceof THREE.Mesh) || this.meshes.has(object) || !!object.userData.reliefGround;
+  }
 
   private patch(material: THREE.Material): void {
     if (this.patched.has(material) || this.fixed.has(material)) return;

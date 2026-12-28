@@ -144,6 +144,7 @@ import { graphicsSettings, usePerformanceGraphics } from './graphicsSettings';
 import { TownEntrance, disposePaintedGround, entranceRoadMaterial, meadowMaterial } from './townEntrance';
 import { buildAreaContinuationSteps } from './areaContinuation';
 import { TerrainVisibility } from './terrainVisibility';
+import { installViewCulling } from './viewCulling';
 import { ContinuationScenery } from './areaContinuationScenery';
 import { addElarisEntranceArt, elarisEntranceFrame, isElarisStoneStreetTile, warmSignLettering } from './elarisTownArt';
 import { QuaterniusArt, VegetationStream, buildStyledSettlement, settlementDoor, styledWaterMaterial, updateStyledWater } from './quaterniusArt';
@@ -925,6 +926,7 @@ export class Elaris3DRenderer {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = REALISM_TONE_MAPPING;
     this.renderer.toneMappingExposure = 1.04 * AGX_EXPOSURE_SCALE;
+    installViewCulling();
     this.renderer.shadowMap.enabled = !this.performanceMode;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.shadowCadence = new ShadowCadence(this.renderer);
@@ -1309,8 +1311,8 @@ export class Elaris3DRenderer {
   private dressDrawnStragglers(): void {
     const list = this.renderer.renderLists.get(this.scene, 0);
     for (const items of [list.opaque, list.transmissive, list.transparent]) for (const item of items) {
-      const material = item.material as THREE.Material | null;
-      if (!material || this.terrainRelief.covers(material) || this.reliefExempt(item.object)) continue;
+      // The item can hold Performance mode's stand-in, so ask the object itself.
+      if (this.terrainRelief.fits(item.object) || this.reliefExempt(item.object)) continue;
       if (import.meta.env.DEV) console.debug('Terrain relief: dressed a mesh after it was drawn.', item.object.name);
       this.terrainRelief.dress(item.object);
     }

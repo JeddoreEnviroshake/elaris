@@ -96,6 +96,29 @@ quest step (`tmp/dec27-rebuild-cost.perf.ts` measures this).
 **Done when:** every view matches exactly, draws fall by about 30–40%, and
 frame time is no worse in any view.
 
+### Phase 2 as built (2026-12-27, not deployed)
+
+- `src/three/viewCulling.ts` adds the box test after Three's sphere test, for
+  the camera and the sun's shadows. The margin is 1 tile, not 0.6: tall marsh
+  grass pushed by the player leans about 0.75.
+- Left on the old test: skinned models, bent limbs (`SoftJoints`), morphing or
+  batched meshes, custom shader materials, sprites, and the ground grids.
+- An instanced batch is measured again after it changes and holds still for a
+  quarter of a second, so the ripples and route scenery cannot go stale.
+- `src/three/geometryBounds.ts` finds the box in the pass that already measured
+  the sphere. Instanced batches are measured when first seen, which adds about
+  6 ms to one frame on arriving in an area, at a 4x slower CPU.
+- Performance mode no longer re-dresses about 120 objects a frame (now 0).
+- **Result:** draws fall 17–34%. Drawing takes 11–25% less time in six views at
+  a 4x slower CPU, measured on a busy computer.
+- **Same picture:** `tests/perf/view-culling.perf.ts` compares 60 views in each
+  of 17 places, in both graphics modes. Performance mode matches exactly.
+  Quality matches to one step in 255, because an unchanged draw already differs
+  from itself by that much. Two deliberately wrong boxes are caught.
+- Failing before this change too: two `build-mode.spec.ts` tests ("aiming and
+  walking"), and an `isReady` page error when a material is disposed while its
+  shader is still compiling.
+
 ## Phase 3: batch ceilings in player bases
 
 - Add ceilings to `ConstructionArt`'s existing 12-tile batches.
