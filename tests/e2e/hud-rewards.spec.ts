@@ -14,7 +14,7 @@ for (const [width, height] of [[844, 390], [390, 844], [568, 320], [1280, 720]] 
       const { reconcileQuestProgress } = await import('/src/simulation/progression.ts' as string);
       const state = world.state;
       state.resourcesCollected.fiber = 5;
-      state.highestAreaTierEver = 4;
+      state.questProgress.crafted['wooden-sickle'] = 1;
       state.player.hp = Math.floor(state.player.maxHp * .18);
       state.player.mana = 2;
       state.player.stamina = 2;
@@ -53,12 +53,13 @@ for (const [width, height] of [[844, 390], [390, 844], [568, 320], [1280, 720]] 
     });
     await expect(page.locator('[data-resource-total-flash]')).toBeVisible();
     expect(await quest.boundingBox()).toEqual(before);
-    if (width === 1280) await quest.press('Enter');
+    // HUD buttons never hold keyboard focus; the card's own key collects it.
+    if (width === 1280) await page.keyboard.press('g');
     else if (info.project.use.hasTouch) await quest.tap();
     else await quest.click();
     await expect(quest).toBeDisabled();
     await expect(quest).toBeEnabled();
-    await expect(quest).toContainText('A Nook of Your Own');
+    await expect(quest).toContainText('A Better Tool');
   });
 }
 
@@ -73,7 +74,7 @@ test('a desktop player collects with G and an ignored banner folds to a chip', a
     const world = (globalThis as any).__game.scene.getScene('world');
     const { reconcileQuestProgress } = await import('/src/simulation/progression.ts' as string);
     world.state.resourcesCollected.fiber = 5;
-    world.state.highestAreaTierEver = 4;
+    world.state.questProgress.crafted['wooden-sickle'] = 1;
     reconcileQuestProgress(world.state);
     world.refreshHudNow();
   });
@@ -89,6 +90,6 @@ test('a desktop player collects with G and an ignored banner folds to a chip', a
   await page.keyboard.press('g');
   await expect.poll(() => page.evaluate(() => (globalThis as any).__game.scene.getScene('world').state.coins)).toBe(coins + 1);
   // The next reward in the queue arrives as a full card again.
-  await expect(quest).toContainText('A Nook of Your Own', { timeout: 4000 });
+  await expect(quest).toContainText('A Better Tool', { timeout: 4000 });
   await expect(quest).not.toHaveClass(/elaris-quest-folded/);
 });

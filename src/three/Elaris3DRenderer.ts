@@ -218,6 +218,7 @@ import {
 import { HarvestDebris } from './harvestDebris';
 import {CombatEffects,COMBAT_PALETTE} from './combatEffects';
 import { TownRoom, type TownRoomSnapshot } from './townRooms';
+import { clearFraction, measureAhead } from './cameraBlockers';
 import { townBuildingShell } from '../content/interiors';
 import {
   FIRST_PERSON_EYE_HEIGHT, FIRST_PERSON_FAR, FIRST_PERSON_FOG_FAR, FIRST_PERSON_FOG_NEAR,
@@ -460,18 +461,9 @@ interface TownRoomEntry {
 const TOWN_CUTAWAY_HEIGHT = 1.3;
 /** How far around the third-person lens the wall check looks, in tiles. */
 const THIRD_PERSON_LENS_MARGIN = 0.35;
+/** Rock and buildings this much further off are measured for that check a little each frame, before it needs them. */
+const THIRD_PERSON_MEASURE_AHEAD = 6;
 
-/**
- * Visible itself and through every ancestor, and not a label. Faded occluders
- * still count: skipping them would let the camera back in, unfade them and
- * pull in again every few frames.
- */
-function isDrawn(object: THREE.Object3D): boolean {
-  for (let node: THREE.Object3D | null = object; node; node = node.parent) {
-    if (!node.visible || node.userData.worldLabel) return false;
-  }
-  return true;
-}
 /** A cut plane parked here clips nothing. */
 const TOWN_CUT_OPEN = 1e4;
 /** The modelled Arena, to the tips of its flags: its stages end at the footing, the rails and the banners. */
@@ -668,7 +660,6 @@ export class Elaris3DRenderer {
   private thirdPersonZoomFrame = firstPersonView.thirdPersonZoom;
   /** A two-finger pinch on the look pad: zooms, and crosses between first and third person. */
   private pinch: { id: number; x: number; y: number; startSpread: number; startZoom: number } | null = null;
-  private readonly thirdPersonRay = new THREE.Raycaster();
   /** The pointer currently dragging the first-person look, if any. */
   /** `tap` is the press's start while it may still be a look-tap (see presentation/tapLock.ts); null once it cannot be. */
   private lookPointer: { id: number; x: number; y: number; tap?: { x: number; y: number; at: number } | null } | null = null;
@@ -5305,7 +5296,7 @@ export class Elaris3DRenderer {
   private thirdPersonClearance(pivot: { x: number; y: number; z: number }, yawDegrees: number, pitchDegrees: number): number {
     const distance = firstPersonView.thirdPersonZoom;
     const reach = distance + 1;
-    const blockers: THREE.Object3D[] = [];
+    const blockers: THREE.Object3D[] = [], soon: THREE.Object3D[] = [];
     // Natural landforms have real slopes: a downhill-facing shoulder camera can
     // otherwise sit inside the uphill rock behind the player.
     const terrainMeshes = ['highland.slate-ridge.rock', 'highland.limestone-mesa.rock', 'highland.rust-crags.rock'];
@@ -5316,17 +5307,22 @@ export class Elaris3DRenderer {
       if (!landform.geometry.boundingBox) landform.geometry.computeBoundingBox();
       const local = landform.worldToLocal(new THREE.Vector3(pivot.x, pivot.y, pivot.z));
       const bounds = landform.geometry.boundingBox!;
-      if (Math.hypot(Math.max(bounds.min.x - local.x, 0, local.x - bounds.max.x),
-        Math.max(bounds.min.z - local.z, 0, local.z - bounds.max.z)) < reach) blockers.push(landform);
+      const away = Math.hypot(Math.max(bounds.min.x - local.x, 0, local.x - bounds.max.x),
+        Math.max(bounds.min.z - local.z, 0, local.z - bounds.max.z));
+      if (away < reach + THIRD_PERSON_MEASURE_AHEAD) soon.push(landform);
+      if (away < reach) blockers.push(landform);
     }
     for (const entry of this.townRooms) {
       const f = entry.room.building.footprint;
       const dx = Math.max(f.tileX - pivot.x, 0, pivot.x - (f.tileX + f.tilesWide));
       const dz = Math.max(f.tileY - pivot.z, 0, pivot.z - (f.tileY + f.tilesHigh));
-      if (Math.hypot(dx, dz) > reach) continue;
-      blockers.push(entry.shell);
-      if (entry.ready && entry.room.root.visible) blockers.push(entry.room.root);
+      const away = Math.hypot(dx, dz);
+      if (away > reach + THIRD_PERSON_MEASURE_AHEAD) continue;
+      const parts = entry.ready && entry.room.root.visible ? [entry.shell, entry.room.root] : [entry.shell];
+      soon.push(...parts);
+      if (away <= reach) blockers.push(...parts);
     }
+    measureAhead(soon);
     for (const building of this.state.buildings) {
       const root = this.entityVisuals.get(`building:${building.id}`)?.root;
       if (root?.visible && Math.hypot(root.position.x - pivot.x, root.position.z - pivot.z) < reach + 2) blockers.push(root);
@@ -5356,21 +5352,7 @@ export class Elaris3DRenderer {
     const targets = [camera,
       camera.clone().addScaledVector(right, margin), camera.clone().addScaledVector(right, -margin),
       camera.clone().addScaledVector(up, margin), camera.clone().addScaledVector(up, -margin)];
-    this.thirdPersonRay.camera = this.firstPersonCamera;
-    this.thirdPersonRay.near = 0.2;
-    let clear = distance;
-    for (const target of targets) {
-      const span = target.clone().sub(origin);
-      const length = span.length();
-      this.thirdPersonRay.set(origin, span.normalize());
-      this.thirdPersonRay.far = length;
-      for (const hit of this.thirdPersonRay.intersectObjects(blockers, true)) {
-        if (!(hit.object as THREE.Mesh).isMesh || !isDrawn(hit.object)) continue;
-        clear = Math.min(clear, hit.distance / length * distance);
-        break;
-      }
-    }
-    return clear;
+    return distance * clearFraction(origin, targets, 0.2, blockers);
   }
 
   /** Hands belong to the eye view only; leaving third person clears its occluder fades. */

@@ -7,18 +7,27 @@ function renderer(draw: (scene: THREE.Scene) => void): THREE.WebGLRenderer {
   return { render: draw } as unknown as THREE.WebGLRenderer;
 }
 
+/** A device whose every compile() links one program per material, finished by hand. */
+function compiler(seen: () => THREE.Material): { device: THREE.WebGLRenderer; finishes: (() => void)[] } {
+  const finishes: (() => void)[] = [], programs = new Map<string, { isReady(): boolean }>();
+  const compile = vi.fn(() => {
+    let ready = false;
+    programs.set(`${finishes.length}`, { isReady: () => ready }); finishes.push(() => { ready = true; });
+    return new Set([seen()]);
+  });
+  // Each compile waits on what its material had by then, so on its own program and those before it.
+  return { device: { render: () => undefined, compile, properties: { get: () => ({ programs }) } } as unknown as THREE.WebGLRenderer, finishes };
+}
+
 describe('Performance scene rendering', () => {
   it('keeps a replaced proxy alive until every asynchronous compiler finishes polling it', async () => {
     const scene = new THREE.Scene(), effects = new PerformanceScene(), source = new THREE.MeshStandardMaterial();
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), source); scene.add(mesh);
-    const finishes: Array<() => void> = []; let proxy!: THREE.Material;
-    const device = { render: () => undefined, compileAsync: () => {
-      proxy = mesh.material;
-      return new Promise<void>(resolve => finishes.push(resolve));
-    } } as unknown as THREE.WebGLRenderer;
+    let proxy!: THREE.Material;
+    const { device, finishes } = compiler(() => proxy = mesh.material);
     const first = effects.prepare(device, scene, new THREE.PerspectiveCamera());
     const second = effects.prepare(device, scene, new THREE.PerspectiveCamera());
-    const dispose = vi.spyOn(proxy, 'dispose');
+    const dispose = vi.fn(); proxy.addEventListener('dispose', dispose);
     source.needsUpdate = true;
     effects.render(renderer(() => { expect(mesh.material).not.toBe(proxy); }), scene, new THREE.PerspectiveCamera(), { x: 0, z: 0 });
     expect(dispose).not.toHaveBeenCalled();
@@ -28,12 +37,10 @@ describe('Performance scene rendering', () => {
   it('warms hidden room materials without leaving proxies installed during the asynchronous wait', async () => {
     const scene = new THREE.Scene(), effects = new PerformanceScene(), source = new THREE.MeshStandardMaterial();
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), source); mesh.visible = false; scene.add(mesh);
-    let ready!: () => void;
-    const pending = new Promise<void>(resolve => { ready = resolve; });
-    const device = { render: () => undefined, compileAsync: vi.fn(() => { expect(mesh.material).toBeInstanceOf(THREE.MeshLambertMaterial); return pending; }) } as unknown as THREE.WebGLRenderer;
+    const { device, finishes } = compiler(() => { expect(mesh.material).toBeInstanceOf(THREE.MeshLambertMaterial); return mesh.material; });
     const result = effects.prepare(device, scene, new THREE.PerspectiveCamera());
     expect(mesh.material).toBe(source); expect(mesh.visible).toBe(false);
-    ready(); await result; effects.clear();
+    finishes[0]!(); await result; effects.clear();
   });
   it('uses simpler lighting while retaining live clipping, opacity and shader hooks', () => {
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), effects = new PerformanceScene();

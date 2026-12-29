@@ -78,6 +78,19 @@ export async function waitForDebugHandles(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Menu' })).toBeVisible();
 }
 
+/**
+ * Change view mid-spec. Players have no view switch any more (first person is
+ * the game), so specs that compare both ask the dev server's own view module.
+ */
+export async function setViewMode(page: Page, mode: 'overhead' | 'first-person'): Promise<void> {
+  await page.evaluate(async (mode) => {
+    const path = '/src/three/firstPersonView.ts';
+    (await import(/* @vite-ignore */ path)).firstPersonView.setRequested(mode);
+  }, mode);
+  await page.waitForFunction((firstPerson) =>
+    (globalThis as unknown as { __renderer3d: { firstPersonFrame: boolean } }).__renderer3d.firstPersonFrame === firstPerson, mode === 'first-person');
+}
+
 /** Touch jump: a quick drag upward that starts on the action button. */
 export async function swipeJump(page: Page): Promise<void> {
   const box = await page.locator('[data-action-button]').boundingBox();

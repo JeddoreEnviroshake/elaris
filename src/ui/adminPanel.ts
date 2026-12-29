@@ -296,7 +296,11 @@ export class AdminPanel {
     this.overlay.appendChild(this.panel);
     this.root.append(this.overlay);
     parent.appendChild(this.root);
-    this.overlay.addEventListener('click', (event) => { if (event.target === this.overlay) this.close(); });
+    // Only a press that began outside the panel closes it: a camera slider moves
+    // out from under the pointer, so its release can land out here.
+    let pressedOutside = false;
+    this.overlay.addEventListener('pointerdown', (event) => { pressedOutside = event.target === this.overlay; });
+    this.overlay.addEventListener('click', (event) => { if (pressedOutside && event.target === this.overlay) this.close(); });
   }
 
   get open(): boolean { return this.overlay.style.display !== 'none'; }
@@ -520,9 +524,18 @@ export class AdminPanel {
     exact.addEventListener('input', () => apply(exact.value, exact));
     // Dragging is the only way to judge a tilt, and the tilt is behind the menu.
     const startPeek = (): void => { this.peekSource = slider; this.setPeeking(true); };
-    slider.addEventListener('pointerdown', startPeek);
-    slider.addEventListener('pointerup', () => this.schedulePeekEnd());
-    slider.addEventListener('pointercancel', () => this.schedulePeekEnd());
+    slider.addEventListener('pointerdown', (press) => {
+      startPeek();
+      // The panel has just moved, so the release may miss the slider: hear it anywhere.
+      const release = (event: PointerEvent): void => {
+        if (event.pointerId !== press.pointerId) return;
+        window.removeEventListener('pointerup', release, true);
+        window.removeEventListener('pointercancel', release, true);
+        if (this.peekSource === slider) this.schedulePeekEnd();
+      };
+      window.addEventListener('pointerup', release, true);
+      window.addEventListener('pointercancel', release, true);
+    });
     slider.addEventListener('keydown', startPeek);
     slider.addEventListener('keyup', () => this.schedulePeekEnd());
     // Only the slider that opened the peek may close it: pressing one angle

@@ -25,6 +25,23 @@ export interface SavedState {
   workerResourcesProduced: number;
 }
 
+/** Pages whose world was released by a fixture and has not reloaded yet. */
+const releasedPages = new WeakSet<Page>();
+
+/**
+ * Collect uncaught page errors. A closing page dies with its save lease, but a
+ * fixture keeps it running until the reload, so a save it starts in that gap
+ * is refused. Only that refusal, and only in that gap, is not an error.
+ */
+export function collectPageErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', error => {
+    if (releasedPages.has(page) && error.message === 'client does not hold the writer lease') return;
+    errors.push(error.message);
+  });
+  return errors;
+}
+
 /** Finish the app's normal save/release before replacing a browser fixture. */
 export async function releaseSaveWriter(page: Page): Promise<void> {
   // Stop expensive world drawing while the browser fixture is being replaced.
@@ -32,6 +49,8 @@ export async function releaseSaveWriter(page: Page): Promise<void> {
   const journal = page.getByRole('dialog', { name: 'Game menu', exact: true });
   const open = page.getByRole('button', { name: 'Menu', exact: true });
   if (!(await journal.isVisible()) && await open.isVisible()) await open.click();
+  releasedPages.add(page);
+  page.once('domcontentloaded', () => releasedPages.delete(page));
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
   await expect.poll(() => page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {

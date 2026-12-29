@@ -4,8 +4,8 @@ import { openAppInStarterGrove } from './gather';
 import { readSavedState } from './save';
 
 /**
- * Free movement: the overworld player walks at any angle, in the default
- * overhead view and in opt-in first person. Positions come from the saved
+ * Free movement: the overworld player walks at any angle, in the overhead
+ * test view and in first person, the view players have. Positions come from the saved
  * snapshot, never the canvas, so these prove the walk reached the simulation.
  */
 
@@ -14,7 +14,11 @@ async function savedPosition(page: Page): Promise<{ x: number; y: number }> {
   return (await readSavedState(page))!.player;
 }
 
-/** Hold keys, then wait for the snapshot to settle on where the walk ended. */
+/**
+ * Hold keys, then wait for the snapshot to settle on where the walk ended. An
+ * ordinary save trails its first change by two seconds, so one started earlier
+ * can catch the player mid-stride: only a longer stillness is the walk's end.
+ */
 async function walk(page: Page, keys: string[], ms: number): Promise<{ dx: number; dy: number }> {
   const before = await savedPosition(page);
   for (const key of keys) await page.keyboard.down(key);
@@ -26,7 +30,7 @@ async function walk(page: Page, keys: string[], ms: number): Promise<{ dx: numbe
     const settled = next.x === after.x && next.y === after.y && (next.x !== before.x || next.y !== before.y);
     after = next;
     return settled;
-  }, { timeout: 10_000, intervals: [400] }).toBe(true);
+  }, { timeout: 20_000, intervals: [2_500] }).toBe(true);
   return { dx: after.x - before.x, dy: after.y - before.y };
 }
 
@@ -60,34 +64,35 @@ test('walks a diagonal in the overhead view', async ({ page }) => {
   expect(Number.isInteger(player.x) && Number.isInteger(player.y)).toBe(true);
 });
 
-test('first person turns with a drag and walks along the look direction', async ({ page }) => {
+test('first person turns with the mouse and walks along the look direction', async ({ page }) => {
+  test.setTimeout(120_000); // three loads and two settled walks
   await openAppInStarterGrove(page);
-  const toggle = page.getByRole('button', { name: 'First person' });
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  // Players have no view switch: every world opens in first person, and the
+  // built game only takes the overhead view from this key.
+  await page.evaluate(() => localStorage.setItem('elaris.testViewMode', 'first-person'));
+  await reloadApp(page);
   await expect(page.locator('[data-first-person-crosshair]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'First person' })).toHaveCount(0);
 
-  // Entering first person looks down the overhead view's "up".
+  // First person opens looking down the overhead view's "up".
   const ahead = await walk(page, ['w'], 900);
   expect(angleBetween({ x: ahead.dx, y: ahead.dy }, forwardForYaw(CAMERA_YAW_DEGREES))).toBeLessThan(10);
 
-  // Drag right across the world canvas: 300 px at the default 0.3°/px is a
-  // 90° turn to the right.
+  // A click on the world captures the mouse; moving it then turns the view with
+  // no button held, at half the 0.3°/px of a finger drag. 600 px right is 90°.
   const viewport = page.viewportSize()!;
-  const startX = viewport.width / 2 - 150;
   const y = viewport.height / 2 - 40;
-  await page.mouse.move(startX, y);
-  await page.mouse.down();
-  await page.mouse.move(startX + 300, y, { steps: 15 });
-  await page.mouse.up();
+  await page.mouse.click(viewport.width / 2, y);
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement !== null)).toBe(true);
+  await page.mouse.move(viewport.width / 2 + 600, y, { steps: 30 });
 
   const turned = await walk(page, ['w'], 900);
   expect(angleBetween({ x: turned.dx, y: turned.dy }, forwardForYaw(CAMERA_YAW_DEGREES - 90))).toBeLessThan(10);
 
-  // The view mode is a per-device preference that survives a reload, and the
-  // toggle puts the overhead view back.
+  // First person survives a reload, and only the test key brings back overhead.
   await reloadApp(page);
   await expect(page.locator('[data-first-person-crosshair]')).toBeVisible();
-  await page.getByRole('button', { name: 'First person' }).click();
+  await page.evaluate(() => localStorage.setItem('elaris.testViewMode', 'overhead'));
+  await reloadApp(page);
   await expect(page.locator('[data-first-person-crosshair]')).toBeHidden();
 });

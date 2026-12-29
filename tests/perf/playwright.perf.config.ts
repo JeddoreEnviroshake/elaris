@@ -9,7 +9,8 @@ import { defineConfig, devices } from '@playwright/test';
  * launches Chromium on the hardware GPU — software GL is ~25× slower and would
  * measure swiftshader, not the game.
  */
-const PORT = 5191;
+// A dedicated run must not reuse Vite's cached modules with watching disabled.
+const PORT = Number(process.env.ELARIS_PERF_PORT ?? 5191);
 const GPU_ARGS = ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'];
 
 export default defineConfig({
@@ -29,7 +30,7 @@ export default defineConfig({
     // Run from the repo root, like the GPU e2e config.
     cwd: process.cwd(),
     url: `http://127.0.0.1:${PORT}`,
-    reuseExistingServer: true,
+    reuseExistingServer: !process.env.ELARIS_PERF_PORT,
     timeout: 120_000,
   },
 });
