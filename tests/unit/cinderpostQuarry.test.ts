@@ -33,7 +33,7 @@ describe('Old Cinder Quarry landmark', () => {
       }
     }
     expect(faces.size).toBe(2);
-  });
+  }, 30_000); // Seconds locally; the shared CI runner exceeded the 5 s default.
 
   it('walks from the road to the lookout without jumping and keeps the cut face solid', () => {
     for (const seed of [731, 0, 42]) {

@@ -28,7 +28,7 @@ describe('worldwide wilderness geography', () => {
       expect(cliffs).toBeGreaterThan(24); expect(highlands).toBeGreaterThan(0);
       expect(wet / samples).toBeGreaterThan(.025); expect(wet / samples).toBeLessThan(.4);
     }
-  });
+  }, 30_000); // Seconds locally; the shared CI runner exceeded the 5 s default.
 
   it('matches terrain through every horizontal and vertical seam and leaves the walking trails clear', () => {
     for (const seed of [42, 731, 1234]) for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) {

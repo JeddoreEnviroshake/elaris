@@ -392,7 +392,7 @@ describe('Air Temple, grey version, start to finish', () => {
     run.tick(2);
     expect(state.templeInstance!.boss).toBeNull();
     expect(run.reachable(80, 110, 80, 30)).toBe(true);
-  });
+  }, 30_000); // Seconds locally; the shared CI runner exceeded the 5 s default.
 });
 
 describe('Gale and wind', () => {

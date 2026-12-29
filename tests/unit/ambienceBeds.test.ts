@@ -143,7 +143,7 @@ describe('ambience sources', () => {
       expect(peak).toBeLessThan(1);
       expect(energy).toBeGreaterThan(0);
     }
-  });
+  }, 30_000); // Seconds locally; the shared CI runner exceeded the 5 s default.
 });
 
 describe('the globe music box', () => {

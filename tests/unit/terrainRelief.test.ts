@@ -62,7 +62,7 @@ describe('regional hills', () => {
       expect(JSON.stringify(state)).toBe(before);
     }
     relief.dispose();
-  });
+  }, 30_000); // Seconds locally; the shared CI runner exceeded the 5 s default.
   it('adds broad rolling country while keeping water and settlements level and slopes walkable', () => {
     const state = createInitialState(42);
     state.currentArea = describeArea(42, -3, 0);
