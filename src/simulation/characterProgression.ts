@@ -1,5 +1,4 @@
 import { BAG_WEIGHT_SCALE, gameToolDefinition, INVENTORY_SLOTS, TICKS_PER_SECOND } from '../config/balance';
-import { creatureDefinition } from '../content/creatures';
 import { BOW_DRAW_DAMAGE_PER_RANK, TOOL_POWER_PER_RANK } from '../content/economy';
 import { PACK_RANK_CAPACITY_HUNDREDTHS } from '../content/npcStock';
 import type { AttributeId, GameBalanceState, GameState } from './state';
@@ -7,6 +6,7 @@ import { isBagOverburdened, isBagOverweight } from './bagWeight';
 import { OVERBURDENED_SPEED_PX_PER_S } from '../config/platform';
 import { queueLevelBlueprints } from './blueprintGrants';
 import { equipmentBonuses } from './equipment';
+import { activeMount, MOUNT_TOP_SPEED_PX_PER_S, mountSpeed } from './mounts';
 
 /**
  * Every attribute a point can still go into, in the order the character sheet,
@@ -256,13 +256,18 @@ export function movementSpeed(state: GameState, sprinting = false): number {
   // At double the bag limit nothing else matters: no attribute, follower or
   // sprint can lift the player above the crawl.
   if (isBagOverburdened(state)) return OVERBURDENED_SPEED_PX_PER_S;
-  const travelMultiplier = state.ownedCreatures.reduce((strongest, creature) => {
-    if (creature.role !== 'follow') return strongest;
-    return Math.max(strongest, creatureDefinition(creature.speciesId).travelSpeedMultiplier);
-  }, 1);
+  const mount = activeMount(state);
+  if (!mount) return footSpeed(state, sprinting);
+  // A mount runs at its own pace: the rider's Speed points and gear stay out of it.
+  return Math.min(MOUNT_TOP_SPEED_PX_PER_S, mountSpeed(mount) * (sprinting ? sprintSpeedMultiplier(state) : 1))
+    * (isBagOverweight(state) ? 0.5 : 1);
+}
+
+/** The player's own speed on foot or rowing, whatever they are riding. */
+export function footSpeed(state: GameState, sprinting = false): number {
+  if (isBagOverburdened(state)) return OVERBURDENED_SPEED_PX_PER_S;
   return (state.gameBalance.characterDefaults.walkSpeed
     + state.player.attributes.speed * state.gameBalance.attributeGains.speedWalkPxPerSecond)
-    * travelMultiplier
     * Math.max(0.5, 1 + equipmentBonuses(state).speed / 100)
     * (isBagOverweight(state) ? 0.5 : 1)
     * (sprinting ? sprintSpeedMultiplier(state) : 1);

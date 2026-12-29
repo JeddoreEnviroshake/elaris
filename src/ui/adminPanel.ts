@@ -56,6 +56,8 @@ export interface AdminSystemControls {
   openDiagnostics?: () => void;
   /** The on-screen frame-time strip for checking stutter on a phone. */
   frameGraph?: { isOn: () => boolean; toggle: () => boolean };
+  /** The flight test, on this device only: the name of the creature on loan, or null while off. */
+  flightTest?: { mount: () => string | null; cycle: () => string | null };
   /** Wipe the save and restart the world from a fresh character. */
   resetGame?: () => void | Promise<void>;
   /** Save and close the current local session. */
@@ -402,6 +404,21 @@ export class AdminPanel {
       button.dataset.frameGraphToggle = '';
       button.setAttribute('aria-pressed', String(control.isOn()));
       button.title = 'Show frame times, spikes and whether the CPU or GPU limits the frame';
+      button.style.minHeight = '42px';
+      button.style.background = 'rgba(30,48,37,0.94)';
+      this.systemBar.appendChild(button);
+    }
+    if (this.system.flightTest) {
+      const control = this.system.flightTest;
+      const label = (mount: string | null) => `Flight test: ${mount ?? 'off'}`;
+      const button = uiButton(label(control.mount()), () => {
+        const mount = control.cycle();
+        button.textContent = label(mount);
+        button.setAttribute('aria-pressed', String(mount !== null));
+      });
+      button.dataset.flightTestToggle = '';
+      button.setAttribute('aria-pressed', String(control.mount() !== null));
+      button.title = 'Borrow a Quillfinch, then a Mistmoth, and fly it on this device';
       button.style.minHeight = '42px';
       button.style.background = 'rgba(30,48,37,0.94)';
       this.systemBar.appendChild(button);

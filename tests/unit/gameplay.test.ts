@@ -309,7 +309,7 @@ describe('gathering and crafting vertical slice', () => {
     state.ownedCreatures.push({ id: 'creature-1', speciesId: 'glade-stag', name: 'Fern', role: 'rest', assignment: null, worksiteId: null, nextWorkTick: 0, bondXp: 0, selectedBattleAbilityId: 'glade-stag-forward' });
     expect(setCreatureRole(state, 'creature-1', 'follow')).toMatchObject({
       ok: true,
-      message: 'Fern mounted · 1.7× travel speed',
+      message: 'Fern mounted · 10 tiles/s',
     });
     expect(state.ownedCreatures[0]).toMatchObject({ role: 'follow', assignment: null, worksiteId: null });
   });

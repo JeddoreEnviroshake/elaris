@@ -24,6 +24,7 @@ import { PLACEABLES, type PlaceableDefinition } from '../config/areaGates';
 import { BUILDABLES, buildableById, isPillar, type BuildableDefinition } from '../content/buildingParts';
 import { MAX_ACTIVE_FOLLOWERS, creatureDefinition } from '../content/creatures';
 import { companionAbility, creatureBondLevel } from '../content/companionAbilities';
+import { mountSpeed, tilesPerSecond } from './mounts';
 import { isTownFootprintTile, townBuildingsInArea } from '../content/townBuildings';
 import { TILE_SIZE, WORLD_TILES } from '../config/platform';
 import {
@@ -1139,7 +1140,7 @@ export function setCreatureRole(state: GameState, creatureId: string, role: Crea
     ok: true,
     message: role === 'follow'
       ? definition.followMode === 'mount'
-        ? `${creature.name} mounted · ${definition.travelSpeedMultiplier}× travel speed`
+        ? `${creature.name} mounted · ${tilesPerSecond(mountSpeed(creature))}`
         : `${creature.name} is following`
       : `${creature.name} is resting`,
   };

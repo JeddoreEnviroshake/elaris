@@ -1,3 +1,6 @@
+import { createFlightState, FLIGHT_LOW_SHARE, FLIGHT_REST_SHARE, flightAllowed, flightStaminaMax } from '../simulation/flight';
+import { FlightControls, flightTestMount } from '../ui/flightTest';
+import { creatureDefinition } from '../content/creatures';
 import { itemWord } from '../content/townSupplies';
 import { takeHammerHit, takeSealBreak } from '../simulation/earthKeepers';
 import { castSelectedMagic } from '../simulation/magicAbilities';
@@ -409,6 +412,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private queuedStep: { x: number; y: number; expiresAt: number } | null = null;
   private actionKey: Phaser.Input.Keyboard.Key | null = null;
+  private flightControls: FlightControls | null = null;
   private jumpKey: Phaser.Input.Keyboard.Key | null = null;
   private removeHudFocusGuard: (() => void) | null = null;
   /** Captured mouse buttons held down (desktop): left acts like E, right like the spell button. */
@@ -590,6 +594,8 @@ export class WorldScene extends Phaser.Scene {
       prefersReducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       sprinting: this.intent.sprint === true && !this.gridMovement.winded,
       grounded: this.gridMovement.grounded,
+      flying: this.gridMovement.flight?.flying === true,
+      flyer: this.gridMovement.flight?.species,
       playerElevation: this.transitioningArea ? (this.state.player.elevation ?? 0) / MILLIBLOCKS : this.renderElevation,
     };
   }
@@ -1213,6 +1219,7 @@ export class WorldScene extends Phaser.Scene {
     const areaKeyBeforeMovement = this.state.currentArea.key;
     const movingBefore = this.gridMovement.moving;
     const poseBefore = this.queuedStepPose();
+    this.updateFlightTest(Boolean(inputBlocked));
     const alpha = this.loop.advance(deltaMs);
     const arrowHits = takePlayerArrowHits(this.state);
     if (arrowHits.length) this.projectileHits = { area: this.state.currentArea.key, at: this.time.now, hits: arrowHits };
@@ -1820,6 +1827,7 @@ export class WorldScene extends Phaser.Scene {
 
   /** The action button in first person: act on the crosshair target exactly as a tap on it would. */
   private performCrosshairAction(target: CrosshairCandidate): void {
+    if (this.busyFlying()) return;
     switch (target.kind) {
       case 'restoration':
         if (nearbyRestorationWorksite(this.state) || this.civicPrompt()) this.performRestorationWalkUp();
@@ -1967,6 +1975,7 @@ export class WorldScene extends Phaser.Scene {
    * Shoot a raider. A raid is real-time; clicking a raider always shoots.
    */
   private performPlayerShot(raiderId?: string): void {
+    if (this.busyFlying()) return;
     if (equippedBow(this.state)) { this.performBowShot(raiderId ? { kind: 'raider', id: raiderId } : undefined); return; }
     const swingStyle = this.heldStrikeVisualStyle();
     // Health before the swing, so damage can be derived here rather than made
@@ -2147,6 +2156,51 @@ export class WorldScene extends Phaser.Scene {
     return !this.state.pendingRespawn && this.state.player.hp > 0 && !this.transitioningArea
       && !this.interiorSession.ownsOverlayInput && !this.openingPanel.isOpen
       && (this.state.player.traversalMode ?? 'foot') === 'foot' && !isLevitating(this.state);
+  }
+
+  /** Flight test (flight.ts): lend the bird while it is switched on, and read the climb controls. */
+  private flightMood = 'ground';
+  private flightRefusalUntil = 0;
+
+  private updateFlightTest(blocked: boolean): void {
+    const pick = flightTestMount();
+    if (!pick) {
+      if (this.gridMovement.flight) { delete this.gridMovement.flight; this.flightControls?.read(false, false, false, false); this.hud.setFlightStamina(null); }
+      return;
+    }
+    this.flightControls ??= new FlightControls(document.getElementById('app') ?? document.body);
+    // A new pick waits for the one in the air to land.
+    if (!this.gridMovement.flight || (this.gridMovement.flight.species !== pick && !this.gridMovement.flight.flying))
+      this.gridMovement.flight = createFlightState(this.state, pick);
+    const flight = this.gridMovement.flight, name = creatureDefinition(flight.species).displayName;
+    const ready = !blocked && flightAllowed(this.state) && !this.transitioningArea && !this.openingPanel.isOpen
+      && this.interiorSession.allowsWorldInteraction && !this.interiorSession.ownsOverlayInput && !this.buildMenu.isBuildMode;
+    flight.climb = this.flightControls.read(ready, flight.flying, this.jumpKey?.isDown === true, this.buildCancelKey?.isDown === true, flight.exhausted);
+    const share = flight.stamina / flightStaminaMax(this.state, flight.species), low = share <= FLIGHT_LOW_SHARE;
+    this.hud.setFlightStamina({ name, share, flying: flight.flying, exhausted: flight.exhausted, low });
+    // Said once each: tiring, spent, and why a spent bird won't lift off.
+    const mood = !flight.flying ? 'ground' : flight.exhausted ? 'exhausted' : low ? 'low' : 'fine';
+    if (mood !== this.flightMood) {
+      this.flightMood = mood;
+      if (mood === 'low') this.hud.showFeedback(`Your ${name} is tiring. Land to rest it.`, false, 2600);
+      if (mood === 'exhausted') this.hud.showFeedback(`Your ${name} is spent and gliding down`, false, 2600);
+    }
+    if (mood === 'ground' && flight.exhausted && flight.climb > 0)
+      this.flightRefusal(`Your ${name} needs rest: ${Math.floor(share * 100)}/${FLIGHT_REST_SHARE * 100}% stamina`);
+  }
+
+  /** A held button asks every frame; the answer shows once. */
+  private flightRefusal(message: string): void {
+    if (this.time.now < this.flightRefusalUntil) return;
+    this.flightRefusalUntil = this.time.now + 1500;
+    this.hud.showFeedback(message, false, 1500);
+  }
+
+  /** Both hands are on the bird: nothing is gathered, cast, thrown or opened from its back. */
+  private busyFlying(): boolean {
+    if (!this.gridMovement.flight?.flying) return false;
+    this.flightRefusal('Land first');
+    return true;
   }
 
   private requestJump(): void {
@@ -2461,6 +2515,7 @@ export class WorldScene extends Phaser.Scene {
       this.buildMode.confirm(!firstPersonView.active);
       return;
     }
+    if (this.busyFlying()) return;
     // Delete is deliberately not on the context button: demolishing is only
     // ever the Delete control (or, on desktop, E/left click while Delete mode
     // is on — see onActionShortcut), never the same press that gathers.
@@ -2492,7 +2547,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private performWorldAction(worldX: number, worldY: number, client?: { x: number; y: number }): void {
     if (this.openingPanel.isOpen || this.ruinsDialogue.isOpen) return;
-    if (!this.interiorSession.allowsWorldInteraction) return;
+    if (!this.interiorSession.allowsWorldInteraction || this.busyFlying()) return;
     // Raiders are checked before wild creatures: during a raid they are drawn
     // on top, and a click on one must shoot rather than strike the creature.
     const raider = this.raiderAtWorld(worldX, worldY);
@@ -2600,6 +2655,7 @@ export class WorldScene extends Phaser.Scene {
    * nearby bed's growing/blocked/suspended status.
    */
   private performContextAction(targetResourceId?: string): void {
+    if (this.busyFlying()) return;
     if (!targetResourceId && this.interiorSession.allowsWorldInteraction && !equippedBow(this.state)) {
       const npc = nearestHostileNpc(this.state, npcMeleeReach(this.state));
       if (npc) { this.performNpcAttack(npc.id); return; }
@@ -3163,6 +3219,8 @@ export class WorldScene extends Phaser.Scene {
    */
   private performHotbarItem(resource: ResourceId): void {
     if (this.openingPanel.isOpen || this.state.pendingRespawn || !this.interiorSession.allowsWorldInteraction) return;
+    // A potion can be drunk one-handed.
+    if (!resource.endsWith('-potion') && this.busyFlying()) return;
     if (resource === 'teleporter') {
       const blocked = teleportBlockedReason(this.state);
       if (blocked) this.hud.showFeedback(blocked, false);
@@ -3214,6 +3272,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private performCreatureAttack(creatureId?: string): void {
+    if (this.busyFlying()) return;
     if (equippedBow(this.state)) { this.performBowShot(creatureId ? { kind: 'creature', id: creatureId } : undefined); return; }
     const swingStyle = this.heldStrikeVisualStyle();
     if (this.openingPanel.isOpen) return;
@@ -3263,7 +3322,7 @@ export class WorldScene extends Phaser.Scene {
   private performMagicAttack(heldRepeat = false): void {
     if (this.openingPanel.isOpen || this.adminPanel.open || this.navigator.largeMapOpen
       || this.buildMenu.isBuildMode || this.interiorSession.ownsOverlayInput
-      || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
+      || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn || this.busyFlying()) return;
     const spell = castingMagic(this.state);
     const range = runeRangePx(this.state, spell, boltBalance(this.state).rangePx);
     // Read before the cast: a wand's last charge takes it off the belt.
@@ -3363,6 +3422,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private performBowShot(target?: CombatTarget | { kind: 'npc'; id: NpcId } | { kind: 'dummy'; id: string }): void {
+    if (this.busyFlying()) return;
     if (this.openingPanel.isOpen || !this.interiorSession.allowsWorldInteraction || this.state.pendingRespawn) return;
     const aim = this.projectileAim(playerShotRangePx(this.state), 'arrow', (forward, pitch, selected) => autoTargetArrowAim(this.state, forward, pitch,
       selected?.kind === 'raider' || selected?.kind === 'creature' || selected?.kind === 'npc' ? { kind: selected.kind, id: selected.id } : null), target);
@@ -4474,6 +4534,7 @@ export class WorldScene extends Phaser.Scene {
     this.panelKeys = [];
     this.input.manager?.events.off(Phaser.Input.Events.MANAGER_PROCESS, this.clearProcessedKeys);
     this.removeHudFocusGuard?.(); this.removeHudFocusGuard = null;
+    this.flightControls?.destroy(); this.flightControls = null;
     this.jumpKey?.off('down', this.onJumpShortcut);
     this.craftKey?.off('down', this.onCraftShortcut);
     this.buildKey?.off('down', this.onBuildShortcut);

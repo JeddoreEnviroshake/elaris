@@ -1,3 +1,6 @@
+import { cycleFlightTest, flightTestMount } from './ui/flightTest';
+import { creatureDefinition } from './content/creatures';
+import type { FlyerId } from './simulation/flight';
 import { frameGraphOn, frameGraphWanted, setFrameGraph } from './ui/frameGraph';
 import Phaser from 'phaser';
 import { DEFAULT_WORLD_SEED } from './config/platform';
@@ -22,6 +25,8 @@ import { worldDatabaseName } from './persistence/IndexedDbSaveRepository';
 import { SessionMenu } from './ui/sessionMenu';
 import { startInputModality } from './ui/inputModality';
 import { createFrostmerePlaytest } from './simulation/frostmerePlaytest';
+
+const flyerName = (id: FlyerId | null): string | null => id && creatureDefinition(id).displayName;
 
 const frostmereStart = import.meta.env.DEV && new URLSearchParams(location.search).get('frostmere');
 
@@ -187,6 +192,7 @@ async function startWorld(world: LocalWorld | null, fresh = false): Promise<void
         isOn: () => frameGraphOn(),
         toggle: () => setFrameGraph(game, renderer3d, !frameGraphOn()),
       },
+      flightTest: { mount: () => flyerName(flightTestMount()), cycle: () => flyerName(cycleFlightTest()) },
       resetGame: async () => {
         if (controller) {
           await controller.reset();

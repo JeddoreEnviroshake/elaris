@@ -15,6 +15,7 @@ import { CodexPanel } from './codexPanel';
 import { hasStartedTaming } from '../simulation/codex';
 import { bagItemLabel, ARROWS_CRAFT_COST, ARROWS_PER_CRAFT, CRAFTABLE_TOOL_DEFINITIONS, IRON_SMELT_INPUTS, CLOTH_MASK_CRAFT_COST, CLOTH_MASK_PROTECTION_SECONDS, RECALL_FLARE_CRAFT_COST, REINFORCED_SNARE_CRAFT_COST, REINFORCED_SNARES_PER_CRAFT, TAMING_SNARE_CRAFT_COST, gameToolDefinition, isHandcraftTool, INVENTORY_SLOTS, toolDefinition } from '../config/balance';
 import { CREATURE_DEFINITIONS, MAX_ACTIVE_FOLLOWERS, creatureDefinition } from '../content/creatures';
+import { mountSpeed, tilesPerSecond } from '../simulation/mounts';
 import { creatureWorkPassive, type CreatureWorkPassiveDefinition } from '../content/creatureWorkPassives';
 import { producerForSpecies } from '../content/producers';
 import { FOLLOWER_ACTION_SPEED_CAP_BPS } from '../simulation/creatureRoles';
@@ -34,7 +35,7 @@ import {
   magicDamageBonus,
   manaRegeneration,
   meleeDamageBonus,
-  movementSpeed,
+  footSpeed,
   rangedDamageBonus,
   sprintStaminaPerSecond,
   staminaRegeneration,
@@ -207,8 +208,8 @@ function assignmentDescriptionLines(
   if (role === 'follow') {
     if (!definition) return ['Travels with you and provides a species bonus.'];
     const mechanics: string[] = [];
-    if (definition.followMode === 'mount') {
-      mechanics.push(`Ride it for ${definition.travelSpeedMultiplier}× travel speed.`);
+    if (definition.mount) {
+      mechanics.push(`Ride it at its own speed: ${tilesPerSecond(definition.mount.startSpeedPxPerSecond)}, +${tilesPerSecond(definition.mount.speedPerBondPxPerSecond)} per bond level.`);
     }
     for (const modifier of definition.followerModifiers) {
       if (modifier.stat === 'gatherYield') {
@@ -342,6 +343,11 @@ export class GameplayHud {
   private readonly xpBarValue: HTMLSpanElement;
   private readonly blueprintClaim: HTMLButtonElement;
   private readonly codexPanel: CodexPanel;
+  /** The flying companion's own stamina: up while it flies and until it has rested. */
+  private readonly flightBar: HTMLDivElement;
+  private readonly flightBarFill: HTMLDivElement;
+  private readonly flightBarValue: HTMLSpanElement;
+  private flightShown = '';
   private readonly tameBar: HTMLDivElement;
   private readonly tameBarFill: HTMLDivElement;
   private readonly tameBarValue: HTMLSpanElement;
@@ -532,6 +538,9 @@ export class GameplayHud {
     this.manaBarFill = mana.fill;
     this.manaBarValue = mana.value;
 
+    const flight = this.buildVitalBar('Flight', 'flightStamina', '#d99a5b');
+    this.flightBar = flight.root; this.flightBarFill = flight.fill; this.flightBarValue = flight.value;
+    this.flightBar.style.display = 'none';
     const tame = this.buildVitalBar('Tame', 'creatureTame', '#d8bf7c');
     this.tameBar = tame.root; this.tameBarFill = tame.fill; this.tameBarValue = tame.value;
     this.tameBar.style.display = 'none';
@@ -1211,7 +1220,7 @@ export class GameplayHud {
     // Collection feedback flows below whichever status bars are visible.
     this.statusStack.append(
       this.blueprintClaim, this.xpBar, this.tameBar,
-      this.healthBar, this.staminaBar, this.manaBar, this.resourceFlash,
+      this.healthBar, this.staminaBar, this.manaBar, this.flightBar, this.resourceFlash,
     );
     this.root.append(this.navigationHeader, this.statusStack, this.target, this.actionButton, this.magicButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback, this.spellLevelBanner);
     this.feedback.dataset.buildFeedback = '';
@@ -1304,6 +1313,26 @@ export class GameplayHud {
   }
 
   /** "Tame 47% · Fed +20 · Unnoticed +10", the breakdown the target card shows. */
+  /** Called every frame; touches the page only when the shown percentage or mood changes. */
+  setFlightStamina(flight: { name: string; share: number; flying: boolean; exhausted: boolean; low: boolean } | null): void {
+    const visible = flight !== null && (flight.flying || flight.share < 1);
+    const percent = visible ? Math.ceil(flight.share * 100) : 0;
+    const mood = !visible ? 'hidden' : flight.exhausted ? 'exhausted' : flight.low ? 'low' : 'normal';
+    const shown = `${mood} ${percent}`;
+    if (shown === this.flightShown) return;
+    this.flightShown = shown;
+    this.flightBar.style.display = visible ? 'flex' : 'none';
+    setAttr(this.flightBar, 'aria-hidden', String(!visible));
+    setAttr(this.flightBar, 'data-vital-hidden', String(!visible));
+    if (!flight || !visible) return;
+    this.flightBar.dataset.flightMood = mood;
+    this.flightBarFill.style.width = `${percent}%`;
+    setText(this.flightBarValue, `${percent}%`);
+    setAttr(this.flightBar, 'aria-valuemin', '0'); setAttr(this.flightBar, 'aria-valuemax', '100');
+    setAttr(this.flightBar, 'aria-valuenow', String(percent));
+    setAttr(this.flightBar, 'aria-label', `${flight.name} stamina ${percent} percent`);
+  }
+
   /**
    * Sprint lives on the movement controls now (push the stick further, or
    * Shift on a keyboard). A sprint that empties the bar leaves the player
@@ -1490,14 +1519,14 @@ export class GameplayHud {
     });
     root.dataset[datasetKey] = '';
     root.dataset.vitalKind=label;
-    root.style.setProperty('--vital-dark',label==='HP'?'#577c53':label==='SP'?'#a58d47':label==='Tame'?'#9d7c3e':'#558b98');
-    root.style.setProperty('--vital-light',label==='HP'?'#acd08a':label==='SP'?'#e0c77c':label==='Tame'?'#f1d48b':'#a0d3d6');
+    root.style.setProperty('--vital-dark',label==='HP'?'#577c53':label==='SP'?'#a58d47':label==='Tame'?'#9d7c3e':label==='Flight'?'#a8683a':'#558b98');
+    root.style.setProperty('--vital-light',label==='HP'?'#acd08a':label==='SP'?'#e0c77c':label==='Tame'?'#f1d48b':label==='Flight'?'#eab583':'#a0d3d6');
     root.setAttribute('role', 'progressbar');
     const caption = document.createElement('span');
     const shortLabel=document.createElement('span');shortLabel.className='elaris-sr-only';shortLabel.textContent=label;
     caption.appendChild(shortLabel);
-    caption.appendChild(createUiIcon(label==='HP'?'heart':label==='SP'?'stamina':label==='Tame'?'snare':'mana',15));
-    caption.title=label==='HP'?'Health':label==='SP'?'Stamina':label==='Tame'?'Capture chance':'Mana';
+    caption.appendChild(createUiIcon(label==='HP'?'heart':label==='SP'?'stamina':label==='Tame'?'snare':label==='Flight'?'creature':'mana',15));
+    caption.title=label==='HP'?'Health':label==='SP'?'Stamina':label==='Tame'?'Capture chance':label==='Flight'?'Companion stamina':'Mana';
     const track = div({
       position: 'relative',
       flex: '1',
@@ -2606,8 +2635,8 @@ export class GameplayHud {
         ['Double Drop', this.formatBasisPoints(doubleDropChanceBps(state))],
       ];
       case 'speed': return [
-        ['Walk Speed', `${movementSpeed(state)} px/s`],
-        ['Sprint Speed', `${movementSpeed(state, true)} px/s · ${sprintStaminaPerSecond(state)} SP/s`],
+        ['Walk Speed', `${footSpeed(state)} px/s`],
+        ['Sprint Speed', `${footSpeed(state, true)} px/s · ${sprintStaminaPerSecond(state)} SP/s`],
       ];
       case 'health': return [['Health', String(state.player.maxHp)]];
       case 'healthRegen': return [['Health Regen', `${healthRegeneration(state)} HP/s`]];
@@ -2679,7 +2708,7 @@ export class GameplayHud {
     const definition = creatureDefinition(creature.speciesId);
     const followers = owned.filter((candidate) => candidate.role === 'follow').length;
     const activeAbility = creature.role === 'follow' && definition.followMode === 'mount'
-      ? ` · Mounted (${definition.travelSpeedMultiplier}× speed)`
+      ? ` · Mounted (${tilesPerSecond(mountSpeed(creature))})`
       : '';
     const bondLevel = creatureBondLevel(creature);
     const isBattleCompanion = this.state.battleCompanionId === creature.id;

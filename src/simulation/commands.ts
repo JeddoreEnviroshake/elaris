@@ -39,6 +39,7 @@ import { advanceSiteSearch, discoverNearbySites, siteById, type SiteSearchResult
 import { advanceRecall, type RecallAdvance } from './recallFlare';
 import { advanceCommissions, recordCommissionSearch } from './commissions';
 import { advanceSupplyRun } from './supplyRuns';
+import { advanceFlight, advanceFlightStamina, canTakeOff, flightAllowed, flightSpeed, flightStepBlocked, landingHeading, terrainClearance, type FlightState } from './flight';
 import { advanceFishing, type FishingEvent } from './fishing';
 import {
   advanceTemples, templeFlowPush, templeTileWindWall, templeJumpNeedsRecovery, templeRespawnPoint, templeTileBlocked, templeTileBridged, templeTileDrowns,
@@ -125,6 +126,8 @@ export interface GridMovementState {
    * counts, whatever caused it, so a new cost or hazard needs no wiring here.
    */
   recovery?: { stamina: number; hp: number; staminaSpentTick: number; hurtTick: number };
+  /** Set while the flight test is switched on (flight.ts); absent for everyone else. */
+  flight?: FlightState;
 }
 
 /** Ask for a jump; it fires on the next tick the player is (or was just) on solid footing. */
@@ -319,8 +322,12 @@ export function stepMovement(
   const wantsSprint = intent.sprint === true
     && (movement.moving || cardinalDirection(intent) !== null);
   if (movement.winded && state.player.stamina >= sprintResumeStamina(state)) movement.winded = false;
-  if (wantsSprint && !movement.winded && !canSprint(state)) movement.winded = true;
-  const sprinting = wantsSprint && !movement.winded;
+  // In the air the bird does the work: it pays for the sprint, not the rider.
+  const flight = movement.flight?.flying ? movement.flight : null;
+  if (wantsSprint && !flight && !movement.winded && !canSprint(state)) movement.winded = true;
+  const sprinting = wantsSprint && !flight && !movement.winded;
+  const flightSprint = wantsSprint && flight?.exhausted === false;
+  if (movement.flight) advanceFlightStamina(state, movement.flight, flightSprint, movement.grounded);
   const recovery = movement.recovery ??= {
     stamina: state.player.stamina, hp: state.player.hp, staminaSpentTick: -Infinity, hurtTick: -Infinity,
   };
@@ -351,7 +358,7 @@ export function stepMovement(
   if (galeDashing(state)) advanceGale(state, movement);
   else {
     if (state.galeDash) delete state.galeDash;
-    advanceFreeMovement(state, intent, Math.max(0, stepMs), sprinting, movement);
+    advanceFreeMovement(state, intent, Math.max(0, stepMs), sprinting || flightSprint, movement);
     if (state.templeInstance) advanceTempleFlow(state);
   }
   advanceVertical(state, movement);
@@ -410,6 +417,8 @@ interface StepContext {
   tiles: Map<string, boolean>;
   /** A Gale dash: airborne over water and gaps, straight through wind walls. */
   gale?: boolean;
+  /** Riding the flight test's creature: terrain and town are judged by height. */
+  flying?: boolean;
 }
 
 /**
@@ -433,6 +442,10 @@ function advanceFreeMovement(
   // A look heading (first person) turns the character even while standing
   // still, so wall attacks and the rowboat aim where the player is looking.
   if (intent.heading !== undefined && !movement.moving) player.facing = facingFromHeading(intent.heading);
+
+  const landing = movement.flight ? landingHeading(state, movement.flight) : null;
+  if (landing && movement.moving) resetGridMovement(movement);
+  if (landing) intent = { ...intent, x: landing.x, y: landing.y, continuous: true };
 
   let directionX: number;
   let directionY: number;
@@ -470,7 +483,8 @@ function advanceFreeMovement(
     directionY = direction.y;
   }
 
-  const speed = movementSpeed(state, sprinting) * (movement.slow ? SLOW_WALK_FACTOR : 1);
+  const flyer = movement.flight?.flying ? movement.flight.species : null, flying = flyer !== null;
+  const speed = (flyer ? flightSpeed(state, flyer, sprinting) : movementSpeed(state, sprinting)) * (movement.slow ? SLOW_WALK_FACTOR : 1);
   // px/s × ms is exactly thousandths of a pixel: the whole tick's budget.
   const budget = Math.round(speed * stepMs);
   if (!(budget > 0)) return;
@@ -490,6 +504,7 @@ function advanceFreeMovement(
   const context: StepContext = {
     occupancy: buildOccupancy(state.buildings), vertical: buildVerticalIndex(state.buildings, worldPlatforms(state)), tiles: new Map(),
     feet, allowance: movement.grounded && !isLevitating(state) ? STEP_UP : 0,
+    flying,
   };
   const areaKey = state.currentArea.key;
   const movedX = stepAxis(state, true, pixelsX, context);
@@ -563,7 +578,7 @@ function stepAxis(state: GameState, horizontal: boolean, pixels: number, context
     const coordinate = horizontal ? toX : toY;
     if (coordinate < PLAYER_HALF || coordinate > WORLD_PX - PLAYER_HALF) {
       // Pushing outward against the world edge is how the player travels on.
-      tryEnterAdjacentArea(state, horizontal ? (sign < 0 ? 'left' : 'right') : (sign < 0 ? 'up' : 'down'));
+      tryEnterAdjacentArea(state, horizontal ? (sign < 0 ? 'left' : 'right') : (sign < 0 ? 'up' : 'down'), context);
       return moved;
     }
     if (!canStepTo(state, fromX, fromY, toX, toY, context)) return moved;
@@ -579,6 +594,7 @@ function canStepTo(state: GameState, fromX: number, fromY: number, toX: number, 
   if (state.templeInstance && tryTemplePush(state, fromX, fromY, toX, toY)) { context.tiles.clear(); return false; }
   if (boundaryStepBlockedAt(context.vertical, fromX, fromY, toX, toY, context.feet, context.allowance)) return false;
   if (stairStepBlockedAt(context.vertical, fromX, fromY, toX, toY, context.feet, context.allowance)) return false;
+  if (context.flying) return !flightStepBlocked(state, fromX, fromY, toX, toY, context.feet);
   const destinationBlocked = blockedBoxCorners(state, toX, toY, context);
   // A box already overlapping bad ground (an old save, an off-centre area
   // entry, or a bridge just demolished) may move anywhere that is no worse, so
@@ -622,7 +638,7 @@ function tileAllows(state: GameState, tileX: number, tileY: number, context: Ste
   return allowed;
 }
 
-function tryEnterAdjacentArea(state: GameState, direction: Facing): boolean {
+function tryEnterAdjacentArea(state: GameState, direction: Facing, context: StepContext): boolean {
   if (import.meta.env.DEV && isBasin(state.currentArea.key)) return false;
   const dx = direction === 'left' ? -1 : direction === 'right' ? 1 : 0;
   const dy = direction === 'up' ? -1 : direction === 'down' ? 1 : 0;
@@ -634,6 +650,10 @@ function tryEnterAdjacentArea(state: GameState, direction: Facing): boolean {
   const tileY = direction === 'up' ? WORLD_PX / TILE_SIZE - 1 : direction === 'down' ? 0 : Math.floor(state.player.y / TILE_SIZE);
   const destinationBuildings = state.visitedAreas[destination.key]?.buildings ?? [];
   const terrain = terrainAtWithBuildings(state.seed, destination, destinationBuildings, tileX, tileY);
+  if (context.flying) {
+    return terrainClearance(state.seed, destination, destinationBuildings, tileX, tileY) <= context.feet
+      && enterAdjacentArea(state, direction);
+  }
   if (!(isLevitating(state) && (terrain === 'shallow-water' || terrain === 'deep-water'))
     && !terrainAllows(terrain, state.player.traversalMode ?? 'foot')) return false;
   return enterAdjacentArea(state, direction);
@@ -642,7 +662,7 @@ function tryEnterAdjacentArea(state: GameState, direction: Facing): boolean {
 /** Crossing into another area starts on that area's ground (Levitation keeps its height). */
 function resetVerticalForTravel(state: GameState, movement: GridMovementState): void {
   movement.lastSafe = null;
-  if (isLevitating(state)) return;
+  if (isLevitating(state) || movement.flight?.flying) return;
   delete state.player.elevation;
   delete state.player.verticalVelocity;
   movement.grounded = true;
@@ -669,6 +689,17 @@ function advanceVertical(state: GameState, movement: GridMovementState): void {
     return;
   }
   const levitating = isLevitating(state);
+  const flight = movement.flight;
+  if (flight) {
+    if (!flightAllowed(state) || levitating) flight.flying = false;
+    else if (flight.climb > 0 && !flight.flying && !flight.exhausted) flight.flying = canTakeOff(state);
+    if (flight.flying) {
+      const height = advanceFlight(state, flight, buildVerticalIndex(state.buildings, worldPlatforms(state)));
+      movement.grounded = !flight.flying; movement.coyote = 0; movement.jumpBuffer = 0;
+      writeVertical(state, height, 0);
+      return;
+    }
+  }
   let feet = player.elevation ?? 0;
   const index = buildVerticalIndex(state.buildings, worldPlatforms(state));
   // Old flat-floor saves resume atop new stairs and enclosed gallery decks.

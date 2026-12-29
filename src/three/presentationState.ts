@@ -1,3 +1,4 @@
+import type { FlyerId } from '../simulation/flight';
 import type { GatherAssistancePresentation } from '../presentation/followerCreatures';
 import type { PlayerArrowHit } from '../simulation/playerArrows';
 import type { BoundaryEdge, BuildingDefinitionId, EnvironmentKind, ResourceNodeKind } from '../simulation/state';
@@ -64,6 +65,9 @@ export interface ThreePresentationState {
   readonly prefersReducedMotion: boolean;
   readonly sprinting?: boolean;
   readonly grounded?: boolean;
+  /** Airborne on the flight test's creature, and which one. */
+  readonly flying?: boolean;
+  readonly flyer?: FlyerId | undefined;
   /** Interpolated feet height in blocks (jumps, stairs, wall tops, Levitation). */
   readonly playerElevation?: number;
 }

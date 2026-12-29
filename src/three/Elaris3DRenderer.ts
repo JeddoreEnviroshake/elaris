@@ -4,7 +4,9 @@ import { fountainTime } from './fountainCourt';
 import { addDistrictArt, addDistrictArtSteps } from './elarisDistrictArt';
 import { buildVerticalIndex, floorAt, isStairs, JUMP_VELOCITY, stairFacingFromPlayer, STAIR_LENGTH_TILES, STAIR_STEPS, STAIR_STEP_HEIGHT } from '../simulation/verticalMovement';
 import { areaFrame } from './areaFrame';
+import type { FlyerId } from '../simulation/flight';
 import { compileClipped } from './clippedCompile';
+import { GeometryUploader, geometryBytes, keepPrograms, textureBytes } from './uploadAhead';
 import { worldPlatforms } from '../simulation/silverfall';
 import { SILVERFALL, isSilverfallReserved } from '../content/silverfall';
 import { SilverfallArt } from './silverfallArt';
@@ -32,6 +34,7 @@ import { RESTORATION_MESSAGE_BOARDS } from '../content/residentRestoration';
 import { RUINS_SURVIVOR, RUINS_SURVIVOR_BOARD } from '../content/ruinsArrival';
 import { ruinsArrivalComplete } from '../simulation/ruinsArrival';
 import { isLevitating, magicShieldActive } from '../simulation/magicStatus';
+import { activeMount } from '../simulation/mounts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hollowSite } from './hollowDepths';
 import * as THREE from 'three';
@@ -72,10 +75,22 @@ const FIRST_FRAME_TIMEOUT_MS = 3_000;
 const BUILD_AHEAD_TILES = 40;
 /** A neighbour's world stays resident until the player is this far from its border. */
 const NEIGHBOUR_RELEASE_TILES = 64;
+/** Flight covers the ground faster, so its neighbour starts sooner and is kept until past the middle. */
+const FLIGHT_BUILD_AHEAD_TILES = 72;
+const FLIGHT_RELEASE_TILES = 88;
 /** Sky, fog and light blend toward a neighbour's over this many tiles from a border. */
 const REGION_TINT_TILES = 16;
 /** Main-thread time a frame may spend building ahead. */
 const BUILD_AHEAD_BUDGET_MS = 4;
+/** Flight reaches the border in half the time, so building gets a little more of each frame. */
+const FLIGHT_BUILD_AHEAD_BUDGET_MS = 6;
+/**
+ * What a neighbour built ahead may send to the graphics card in one frame. The
+ * time budget can't see this: the call returns at once and the card, on a
+ * phone, stalls a later frame.
+ */
+const UPLOAD_BYTES_PER_FRAME = 1_000_000;
+const UPLOAD_SHAPES_PER_FRAME = 48;
 /**
  * Entity visuals stream by distance from the player (open-world-plan.md,
  * Phase 2 step 3). Within IN tiles they are built; past OUT they are
@@ -463,6 +478,15 @@ const TOWN_CUTAWAY_HEIGHT = 1.3;
 const THIRD_PERSON_LENS_MARGIN = 0.35;
 /** Rock and buildings this much further off are measured for that check a little each frame, before it needs them. */
 const THIRD_PERSON_MEASURE_AHEAD = 6;
+/**
+ * Flight test, per creature: its size grown to carry a rider, the length of
+ * its run clip in the air, and the legs tucked under the tail.
+ */
+const FLYER_LOOKS: Record<FlyerId, { scale: number; beatMs: number; tuck: readonly (readonly [string, number])[] }> = {
+  quillfinch: { scale: 1.7, beatMs: 700, tuck: [['thighL', 1.2], ['thighR', 1.2], ['shinL', .5], ['shinR', .5]] },
+  // Broad, slow wings; its legs already hang.
+  mistmoth: { scale: 1.7, beatMs: 1100, tuck: [] },
+};
 
 /** A cut plane parked here clips nothing. */
 const TOWN_CUT_OPEN = 1e4;
@@ -594,6 +618,8 @@ class WorldSlot {
   steps: Generator<void, void> | null = null;
   /** Built, uploaded and compiled; can be swapped in this frame. */
   ready = false;
+  /** Built and compiled, though not everything is on the graphics card yet. */
+  crossable = false;
   /** The drawn area this slot borders, and its direction from there. */
   fromKey = '';
   dx = 0;
@@ -751,6 +777,7 @@ export class Elaris3DRenderer {
   private set siteCrateSignature(value: string) { this.world.siteCrateSignature = value; }
   /** An area change is compiling behind the travel cover; frames are skipped. */
   private areaPreparing = false;
+  private readonly geometryUploader = new GeometryUploader();
   /** Frames drawn since the last area change finished preparing. */
   private areaFramesDrawn = 1;
   private readonly playerRoot = new THREE.Group();
@@ -868,6 +895,8 @@ export class Elaris3DRenderer {
   private readonly mountRoot = new THREE.Group();
   private mountRig: CreatureRig | null = null;
   private mountSpecies: SpeciesId | null = null;
+  /** The flight test's bird is in the air. */
+  private flyingFrame = false;
   private cameraOrientation: ElarisCameraOrientation = {
     yawDegrees: ELARIS_CAMERA_YAW_DEGREES,
     pitchDegrees: ELARIS_CAMERA_PITCH_DEGREES,
@@ -1187,13 +1216,13 @@ export class Elaris3DRenderer {
    * per distinct depth program, set up as WebGLShadowMap.getDepthMaterial
    * would and with the shadow map bound, so the key matches the real pass.
    */
-  private compileShadowPrograms(): Promise<unknown> {
+  private compileShadowPrograms(roots: readonly THREE.Object3D[] = [this.streamWarmup, this.scene]): Promise<unknown> {
     if (!this.renderer.shadowMap.enabled) return Promise.resolve();
     const sides = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
     const proxies = new THREE.Group(), seen = new Set<string>();
     // The kept warm-up rigs first: a program borrowed from a creature standing
     // in this area would be freed with it, and compile again in the next one.
-    for (const root of [this.streamWarmup, this.scene]) root.traverse((child) => {
+    for (const root of roots) root.traverse((child) => {
       if (!(child instanceof THREE.Mesh) || !child.castShadow || !child.customDepthMaterial) return;
       const depth = child.customDepthMaterial, surface = child.material as THREE.Material;
       depth.side = surface.shadowSide ?? sides[surface.side];
@@ -1344,6 +1373,7 @@ export class Elaris3DRenderer {
     this.disposeObject(this.contactShadows.mesh);
     this.resourceGrounding.dispose();
     this.terrainRelief.dispose();
+    this.geometryUploader.dispose();
     this.woodlandSky.dispose();
     this.poisonMist.dispose();
     this.globeSnow.dispose();
@@ -1759,6 +1789,7 @@ export class Elaris3DRenderer {
 
   /** Dispose everything a slot built. */
   private retireSlot(slot: WorldSlot): void {
+    keepPrograms(this.renderer);
     slot.steps = null;
     slot.ready = false;
     slot.group.removeFromParent();
@@ -1810,7 +1841,7 @@ export class Elaris3DRenderer {
     if (!isWithinWorldBounds(area.x, area.y) || templeForInstanceKey(area.key)) return null;
     const edges = [{ dx: -1, dy: 0 }, { dx: 1, dy: 0 }, { dx: 0, dy: -1 }, { dx: 0, dy: 1 }]
       .map((edge) => ({ ...edge, distance: this.borderDistance(edge.dx, edge.dy) }))
-      .filter((edge) => edge.distance <= BUILD_AHEAD_TILES && isWithinWorldBounds(area.x + edge.dx, area.y + edge.dy))
+      .filter((edge) => edge.distance <= (this.flyingFrame ? FLIGHT_BUILD_AHEAD_TILES : BUILD_AHEAD_TILES) && isWithinWorldBounds(area.x + edge.dx, area.y + edge.dy))
       .sort((a, b) => a.distance - b.distance);
     // Near a corner, keep the neighbour already started unless the other
     // border is clearly nearer, so the two do not take turns being rebuilt.
@@ -1837,7 +1868,7 @@ export class Elaris3DRenderer {
     if (!target) {
       // Two whole areas cost memory; keep the spare only while its border is near.
       const spare = this.spare;
-      if (spare && (spare.fromKey !== this.areaKey || this.borderDistance(spare.dx, spare.dy) > NEIGHBOUR_RELEASE_TILES)) this.retireSpare();
+      if (spare && (spare.fromKey !== this.areaKey || this.borderDistance(spare.dx, spare.dy) > (this.flyingFrame ? FLIGHT_RELEASE_TILES : NEIGHBOUR_RELEASE_TILES))) this.retireSpare();
       return;
     }
     let slot = this.spare;
@@ -1849,7 +1880,7 @@ export class Elaris3DRenderer {
     slot ??= this.spare = this.startBuildAhead(target.dx, target.dy);
     const steps = slot.steps;
     if (!steps) return;
-    const deadline = performance.now() + BUILD_AHEAD_BUDGET_MS;
+    const deadline = performance.now() + (this.flyingFrame ? FLIGHT_BUILD_AHEAD_BUDGET_MS : BUILD_AHEAD_BUDGET_MS);
     this.inSlot(slot, () => {
       do {
         if (steps.next().done) { slot.steps = null; break; }
@@ -2059,28 +2090,65 @@ export class Elaris3DRenderer {
       // a whole area's programs at once blocked a frame for ~45 ms.
       const pieces = [...slot.root.children, ...slot.entityRoot.children, slot.plants.root, slot.constructionArt.root];
       const compiles: Promise<unknown>[] = [];
-      const uploaded = new Set<THREE.Texture>();
-      let deadline = performance.now() + BUILD_AHEAD_BUDGET_MS;
+      const uploaded = new Set<THREE.Texture>(), pictures = new Set<unknown>();
+      const stale = (): boolean => this.disposed || slot !== this.spare || revision !== this.worldRevision;
+      let deadline = 0, bytes = 0;
+      const nextFrame = async (): Promise<void> => {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        deadline = performance.now() + BUILD_AHEAD_BUDGET_MS; bytes = 0;
+      };
+      const full = (): boolean => performance.now() > deadline || bytes >= UPLOAD_BYTES_PER_FRAME;
+      await nextFrame();
+      if (stale()) return;
       for (const piece of pieces) {
-        if (performance.now() > deadline) {
-          await new Promise((resolve) => requestAnimationFrame(resolve));
-          if (this.disposed || slot !== this.spare || revision !== this.worldRevision) return;
-          deadline = performance.now() + BUILD_AHEAD_BUDGET_MS;
-        }
         // Relief is a material patch; compiling before it would build programs the slot never uses.
         this.terrainRelief.dress(piece);
+        const textures: THREE.Texture[] = [];
         piece.traverse((child) => {
           if (!(child instanceof THREE.Mesh || child instanceof THREE.Sprite || child instanceof THREE.Points)) return;
           for (const material of Array.isArray(child.material) ? child.material : [child.material])
             for (const texture of Object.values(material)) {
               if (!(texture instanceof THREE.Texture) || uploaded.has(texture)) continue;
               uploaded.add(texture);
-              this.renderer.initTexture(texture);
+              textures.push(texture);
             }
         });
-        if (!this.performanceMode) compiles.push(this.finish.compileAsync(piece, this.camera, this.scene));
+        for (const texture of textures) {
+          if (full()) { await nextFrame(); if (stale()) return; }
+          // Already there, or another texture's picture: costs nothing, so it doesn't count.
+          if (!(this.renderer.properties.get(texture) as { __webglTexture?: unknown }).__webglTexture && !pictures.has(texture.source)) bytes += textureBytes(texture);
+          pictures.add(texture.source);
+          this.renderer.initTexture(texture);
+        }
+        if (!this.performanceMode) {
+          const programs = this.renderer.info.programs?.length;
+          compiles.push(this.finish.compileAsync(piece, this.camera, this.scene));
+          keepPrograms(this.renderer);
+          // One piece's new programs per frame; they link while the rest goes up.
+          if (this.renderer.info.programs?.length !== programs) { await nextFrame(); if (stale()) return; }
+        }
+        if (full()) { await nextFrame(); if (stale()) return; }
       }
-      await Promise.all(compiles);
+      // Its shadows have programs of their own, which compile() leaves out.
+      if (!this.performanceMode) {
+        compiles.push(this.compileShadowPrograms([slot.group])); keepPrograms(this.renderer);
+        await nextFrame();
+        if (stale()) return;
+      }
+      // A player who gets there first can cross from here on: what is left is
+      // a slow frame, where a rebuild would be a second behind the cover.
+      const linked = Promise.all(compiles).then(() => { if (!stale() && !slot.steps) slot.crossable = true; });
+      // Last, its shapes: otherwise the frame that first shows it sends them all.
+      const shapes = this.geometryUploader.pending(slot.group);
+      for (let from = 0; from < shapes.length;) {
+        let to = from, size = 0;
+        while (to < shapes.length && to - from < UPLOAD_SHAPES_PER_FRAME && (to === from || size < UPLOAD_BYTES_PER_FRAME)) size += geometryBytes(shapes[to++]!.geometry);
+        this.geometryUploader.upload(this.renderer, shapes.slice(from, to));
+        from = to;
+        await nextFrame();
+        if (stale()) return;
+      }
+      await linked;
       if (slot === this.spare && revision === this.worldRevision && !slot.steps) slot.ready = true;
     } finally { slot.preparing = false; }
   }
@@ -2092,7 +2160,7 @@ export class Elaris3DRenderer {
    */
   canSwapTo(areaKey: string): boolean {
     const slot = this.spare;
-    if (!slot?.ready || slot.areaKey !== areaKey || slot.fromKey !== this.areaKey
+    if (!slot || !(slot.ready || slot.crossable) || slot.areaKey !== areaKey || slot.fromKey !== this.areaKey
       || this.liveState.currentArea.key !== areaKey
       || slot.restorationSignature !== this.currentRestorationSignature()) return false;
     // The simulation puts a walking player just inside the edge they came through.
@@ -3885,16 +3953,6 @@ export class Elaris3DRenderer {
     }
   }
 
-  /** Mirrors WorldScene: the fastest active mount-mode follower carries the player. */
-  private activeMountSpecies(): SpeciesId | null {
-    const mount = this.state.ownedCreatures
-      .filter((creature) => creature.role === 'follow' && creatureDefinition(creature.speciesId).followMode === 'mount')
-      .sort((left, right) =>
-        creatureDefinition(right.speciesId).travelSpeedMultiplier - creatureDefinition(left.speciesId).travelSpeedMultiplier,
-      )[0];
-    return mount?.speciesId ?? null;
-  }
-
   private syncMount(speciesId: SpeciesId | null): void {
     if (speciesId === this.mountSpecies) return;
     this.mountSpecies = speciesId;
@@ -4948,6 +5006,7 @@ export class Elaris3DRenderer {
     const streamDeadline = performance.now() + STREAM_BUDGET_MS;
     this.streamEntities(time, streamDeadline);
     this.streamTownRooms(streamDeadline);
+    this.flyingFrame = presentation?.flying === true;
     this.buildAhead();
     this.syncShownNeighbour();
     const reducedMotion = presentation?.prefersReducedMotion ?? false;
@@ -4990,13 +5049,25 @@ export class Elaris3DRenderer {
       ? this.state.resourceNodes.find((node) => node.id === activeTarget.id) ?? null
       : null;
     // Tools and combat use upper-body layers, so the rider stays in the saddle.
-    this.syncMount(boating ? null : this.activeMountSpecies());
+    const flyer = presentation?.flying ? presentation.flyer ?? 'quillfinch' : null;
+    this.syncMount(flyer ? flyer : activeMount(this.state)?.speciesId ?? null);
     const riding = this.mountRig !== null;
-    const seat = riding && this.mountSpecies ? mountSeatOffset(this.mountSpecies) : null;
+    // Grown to carry a rider, in the flight test only.
+    const mountScale = flyer ? FLYER_LOOKS[flyer].scale : 1;
+    this.mountRoot.scale.setScalar(mountScale);
+    const ownSeat = riding && this.mountSpecies ? mountSeatOffset(this.mountSpecies) : null;
+    const seat = ownSeat ? { y: ownSeat.y * mountScale, z: ownSeat.z * mountScale } : null;
     this.actorRoot.position.set(0, boating ? 0.24 : seat ? seat.y - RIDER_HIP_HEIGHT : 0, seat ? -seat.z : 0);
     this.mountRoot.visible = riding;
     const mountFrame=this.mountRig&&this.mountSpecies?this.motionTracker.sample(this.mountRig.root,time,player.x,player.z,desiredFacing,creatureStride(this.mountSpecies,this.motionTracker.speed(this.mountRig.root))):null;
-    this.mountRig?.animate(time,(mountFrame?.speed??0)>2?'run':(mountFrame?.speed??0)>.06?'walk':'idle',reducedMotion,mountFrame??undefined);
+    // Its run beats the wings twice a stride; in the air the beat keeps time instead of distance.
+    if(flyer&&this.mountRig){
+      const look=FLYER_LOOKS[flyer];
+      this.mountRig.animate(time,'run',reducedMotion,{...(mountFrame??{}),phase:(time/look.beatMs)%1} as typeof mountFrame&object);
+      // Legs trail tucked under the tail instead of running on air.
+      for(const [bone,angle] of look.tuck)this.mountRig.joints[bone]?.rotation.set(angle,0,0);
+    }
+    else this.mountRig?.animate(time,(mountFrame?.speed??0)>2?'run':(mountFrame?.speed??0)>.06?'walk':'idle',reducedMotion,mountFrame??undefined);
     if(riding&&seat&&this.mountRig)this.actorRoot.position.y=seat.y-RIDER_HIP_HEIGHT+this.mountRig.root.position.y+(this.mountRig.joints.body?.position.y??.5)-.5;
     this.magicShield.visible = magicShieldActive(this.state);
     this.levitationGlow.visible = levitating;
@@ -5228,7 +5299,8 @@ export class Elaris3DRenderer {
     if (firstPerson && this.scene.fog instanceof THREE.Fog) {
       // Pulled in so the edge of the loaded area is never visible; a denser
       // danger fog still wins. The clear colour already equals the fog's.
-      const naturalVista = (this.state.currentArea.key === HIGHLAND_TRIAL_AREA
+      // A flyer crosses that height all the time, so the fog stays put for them.
+      const naturalVista = presentation?.flying !== true && (this.state.currentArea.key === HIGHLAND_TRIAL_AREA
         || import.meta.env.DEV && isBasin(this.state.currentArea.key)
         || this.state.currentArea.theme === 'mountain' && isWildernessArea(this.state.currentArea)
         || (this.state.currentArea.key === SILVERFALL.areaKey || isWildernessArea(this.state.currentArea)) && elevation >= 4.4)
