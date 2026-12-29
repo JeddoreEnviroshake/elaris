@@ -8,9 +8,21 @@ import { findShelterSite } from '../../src/simulation/openingShelter';
 import { createOpeningChapter } from '../../src/content/onboarding';
 import { isResourceClearOfRoad } from '../../src/content/roads';
 import { terrainWithoutBridgesAt } from '../../src/simulation/landscape';
-import { isElarisStoneStreetTile } from '../../src/three/elarisTownArt';
 import type { GameState } from '../../src/simulation/state';
 import { storageBoxContents } from '../../src/simulation/storageBox';
+
+/**
+ * Every tile Elaris paves in stone, as "x,y". Asked of the dev server's own
+ * module: the town art loads its textures through Vite, so a spec cannot import it.
+ */
+async function elarisStoneStreets(page: import('@playwright/test').Page): Promise<Set<string>> {
+  return new Set(await page.evaluate(async () => {
+    const { isElarisStoneStreetTile } = await import('/src/three/elarisTownArt.ts' as string);
+    const tiles: string[] = [];
+    for (let y = 0; y < 160; y++) for (let x = 0; x < 160; x++) if (isElarisStoneStreetTile('0,0', x, y)) tiles.push(`${x},${y}`);
+    return tiles;
+  }));
+}
 
 test('3D roads stay clear and bridges cover the road only over water after a save upgrade', async ({ page }, testInfo) => {
   const errors: string[] = []; page.on('pageerror', (error) => errors.push(error.message));
@@ -49,16 +61,15 @@ test('3D roads stay clear and bridges cover the road only over water after a sav
   expect(result.scenicBridge).toBe(false); expect(result.bridges.length).toBeGreaterThan(0);
   // Streets inside Elaris's gates are stone paving, drawn by their own batch,
   // so they are counted beside the dirt road rather than inside it.
-  let paved = 0;
-  for (let y = 0; y < 160; y++) for (let x = 0; x < 160; x++) if (isElarisStoneStreetTile('0,0', x, y)) paved++;
-  expect(paved).toBeGreaterThan(0);
-  expect(result.roads.length + paved).toBeGreaterThan(500);
+  const paved = await elarisStoneStreets(page);
+  expect(paved.size).toBeGreaterThan(0);
+  expect(result.roads.length + paved.size).toBeGreaterThan(500);
   expect(result.state.resourceNodes.every((node) => isResourceClearOfRoad('0,0', node))).toBe(true);
   expect(result.state.resourceNodes.some((node) => node.id === 'old-road-tree' || node.id === 'old-road-rock')).toBe(false);
   expect(result.state.inventory.wood).toBe(17); expect(result.state.buildings.find((building) => building.id === 'player-road-box')!.storage!.wood).toBe(12);
   for (const key of result.bridges) { const [x, y] = key.split(',').map(Number); expect(['shallow-water', 'deep-water']).toContain(terrainWithoutBridgesAt(42, result.state.currentArea, x!, y!)); }
   for (let y = 83; y <= 86; y++) for (let x = 0; x < 160; x++) {
-    if (isElarisStoneStreetTile('0,0', x, y)) continue;
+    if (paved.has(`${x},${y}`)) continue;
     const base = terrainWithoutBridgesAt(42, result.state.currentArea, x, y);
     expect(base === 'shallow-water' || base === 'deep-water' ? result.bridges : result.roads).toContain(`${x},${y}`);
   }
