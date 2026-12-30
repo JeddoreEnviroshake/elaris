@@ -19,6 +19,7 @@ test('Southwatch Vault has local maps and the cleared chest pays out once', asyn
 
   const miniMap = page.getByRole('button', { name: 'Open full-screen map' });
   await miniMap.click();
+  await page.getByRole('button', { name: 'Key', exact: true }).click();
   await expect(page.getByText('∩ Dungeon entrance', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close large map' }).click();
   const enter = page.getByRole('button', { name: 'Enter Vault' });

@@ -14,6 +14,9 @@ const OUT = process.env.PASS ? `tmp/realism/${process.env.PASS}` : `tmp/${SHOP}`
 type Stand = readonly [x: number, z: number, yaw: number, pitch: number];
 /** Player tile, yaw (0 north, 90 west, 180 south) and pitch: the street, straight on, indoors, and its best detail. */
 const SPOTS: Record<string, { street: Stand; front: Stand; indoors: Stand; detail: Stand }> = {
+  'verdant-feed-barn': { street: [96, 87, 33, 13], front: [90, 88, 0, 13], indoors: [90.5, 80, 0, 18], detail: [92, 84, 15, 0] },
+  'verdant-stockyards': { street: [74, 88, 32, 13], front: [68, 88, 0, 13], indoors: [68.5, 80, 0, 18], detail: [70, 84, 10, 0] },
+  farm: { street: [85, 87, 33, 11], front: [79, 87, 0, 11], indoors: [79.5, 80, 0, 18], detail: [79.5, 85, 0, 26] },
   market: { street: [82.2, 88.4, 178, 6], front: [79.6, 85, 200, 5], indoors: [82, 96.3, 8, 20], detail: [89, 87.6, 140, 4] },
   tavern: { street: [74.6, 83.4, 148, 10], front: [69, 82.6, 180, 10], indoors: [69.2, 90.6, 0, 25], detail: [71.4, 86.4, 158, 8] },
   weaponsmith: { street: [80.6, 84.8, 34, 12], front: [75.7, 85.6, 0, 12], indoors: [76, 77.6, 180, 25], detail: [73.1, 81.4, 354, -4] },
@@ -23,7 +26,7 @@ const SPOTS: Record<string, { street: Stand; front: Stand; indoors: Stand; detai
   arena: { street: [76.8, 91.4, 158, 4], front: [72.0, 94.4, 180, 14], indoors: [72.5, 103.4, 0, 12], detail: [72.0, 94.6, 180, 12] },
   church: { street: [70.6, 86.0, 20, 14], front: [66, 85.4, 0, 14], indoors: [66, 70.6, 180, 20], detail: [66, 79.4, 0, 28] },
 };
-const CASES = (process.env.CASES ?? `${SHOP === 'street' ? '' : 'rising,'}far,third,performance,night,missing${SHOP === 'weaponsmith' ? ',relight' : ''}`).split(',');
+const CASES = (process.env.CASES ?? `${SHOP === 'street' || SHOP === 'farm' ? '' : 'rising,'}far,third,performance,night,missing${SHOP === 'weaponsmith' ? ',relight' : ''}`).split(',');
 
 for (const name of CASES) test(`${SHOP} ${name}`, async ({ page }) => {
   const errors: string[] = [];
@@ -43,6 +46,7 @@ for (const name of CASES) test(`${SHOP} ${name}`, async ({ page }) => {
   }
   const { street, front, indoors, detail } = SPOTS[SHOP]!;
   const shots: { at: Stand; level: number; laid?: number; home?: boolean }[] = name === 'rising' ? [1, 2, 3].map((laid) => ({ at: street, level: 8, laid }))
+    : name === 'region' ? [{ at: [79.5, 97, 0, 5], level: 8 }]
     : name === 'third' ? [{ at: front, level: 1 }, { at: indoors, level: 1 }]
       : name === 'night' ? [{ at: street, level: 1 }, { at: detail, level: 1 }, { at: front, level: 1 }]
         : name === 'relight' ? [false, true].map((home) => ({ at: street, level: 8, laid: 4, home }))
@@ -57,14 +61,24 @@ for (const name of CASES) test(`${SHOP} ${name}`, async ({ page }) => {
       graphicsSettings.set(name === 'performance' ? 'performance' : 'quality');
       const [x, z, yaw, pitch] = shot.at;
       state.player.level = shot.level;
-      if (shot.laid) state.civic.lays[shop] = Math.round(civicBuildingTotalLays(civicBuilding(shop)) * shot.laid / 4);
+      const verdantHall = shop === 'verdant-stockyards' || shop === 'verdant-feed-barn';
+      if (shot.laid || verdantHall) state.civic.lays[shop] = Math.round(civicBuildingTotalLays(civicBuilding(shop)) * (shot.laid ?? 4) / 4);
+      if (name === 'region') {
+        for (const id of ['verdant-stockyards', 'verdant-feed-barn']) state.civic.lays[id] = civicBuildingTotalLays(civicBuilding(id));
+      }
       if (name === 'night') {
         const { startDangerPhaseNow, survivalSchedule } = await import('/src/simulation/survivalCycle.ts' as string);
-        if (state.onboarding.firstThreat) state.onboarding.firstThreat.mode = 'ordinary';
+        const { createOpeningThreat } = await import('/src/content/onboarding.ts' as string);
+        if (state.onboarding.firstThreat) state.onboarding.firstThreat = createOpeningThreat('ordinary');
         for (let i = 0; i < 6; i++) { // on to a raid's night: the Whiteout is bright
           startDangerPhaseNow(state); const now = survivalSchedule(state);
           if (now.phase === 'danger' && now.threat !== 'raid') state.tick += now.dangerDurationTicks; else if (now.phase === 'danger') break;
         }
+      }
+      // Change area and rebuild in the same turn, after the night setup imports.
+      if ((shop === 'farm' || verdantHall) && state.currentArea.key !== '1,0') {
+        const { enterWorldArea } = await import('/src/simulation/areas.ts' as string);
+        enterWorldArea(state, 1, 0);
       }
       if (shot.home !== undefined) { state.restoration.fallenAtTick = 0; state.restoration.maraStage = shot.home ? 'returned' : 'hearth'; }
       if (!shot.home) renderer.rebuildWorld(); // Mara's return has to redraw the forge by itself
@@ -72,7 +86,10 @@ for (const name of CASES) test(`${SHOP} ${name}`, async ({ page }) => {
       Object.assign(state.player, { x: x * 16, y: z * 16 }); world.gridMovement.lastSafe = null; world.snapRenderPoseToState();
       view.look.yawDegrees = yaw; view.look.pitchDegrees = pitch;
       await new Promise((done) => setTimeout(done, 3_000));
-      if (name === 'far') renderer.scene.traverse((o: any) => { if (o.isLOD && (shop === 'street' || o.parent?.parent?.name === `town.${shop}`)) o.levels[1].distance = 2; });
+      if (name === 'far') renderer.scene.traverse((o: any) => {
+        if (o.isLOD && (shop === 'street' || o.parent?.parent?.name === `town.${shop}` ||
+          o.parent?.name === `shop-model.${shop}.whole` && verdantHall)) o.levels[1].distance = 2;
+      });
       await new Promise((done) => setTimeout(done, 200));
       return new Promise<string>((resolve) => {
         const finish = renderer.finish, own = Object.hasOwn(finish, 'render'), render = finish.render;
@@ -83,6 +100,28 @@ for (const name of CASES) test(`${SHOP} ${name}`, async ({ page }) => {
         };
       });
     }, { shot, name, shop: SHOP });
+    if (name === 'region') expect(await page.evaluate(() => {
+      const root = (globalThis as any).__renderer3d.worldRoot;
+      return ['verdant-stockyards','farm@1,0','verdant-feed-barn'].map(id =>
+        root.getObjectsByProperty('name', `shop-model.${id}.whole`).map((o: any) => o.parent.position.x));
+    })).toEqual([[68.5],[79.5],[90.5]]);
+    if (SHOP === 'verdant-stockyards' || SHOP === 'verdant-feed-barn') expect(await page.evaluate(shop => {
+      const root = (globalThis as any).__renderer3d.worldRoot;
+      const left = shop === 'verdant-stockyards' ? 65 : 87;
+      const halls = root.getObjectsByProperty('name', 'town.farm');
+      const hall = halls.find((o: any) => o.position.x === left + 3.5);
+      const model = hall?.getObjectByName(`shop-model.${shop}.whole`);
+      const room = root.getObjectsByProperty('name', 'town-room:farm').some((o: any) => o.position.x === left);
+      return [hall?.userData.quaterniusReady, !!model, !!hall?.getObjectByName('building-sign.farm'),
+        room, !!root.getObjectByName('shop-model.farm@1,0.whole'), !!model?.getObjectByName(`${shop}.far`)?.visible];
+    }, SHOP)).toEqual([true, name !== 'missing', name !== 'rising', name !== 'rising', true, name === 'far']);
+    if (SHOP === 'farm') expect(await page.evaluate(() => {
+      const root = (globalThis as any).__renderer3d.worldRoot;
+      const farms = root.getObjectsByProperty('name', 'town.farm');
+      const farm = farms.find((o: any) => o.position.x === 79.5);
+      return [farm?.userData.quaterniusReady, !!farm?.getObjectByName('shop-model.farm@1,0.whole'),
+        root.getObjectsByProperty('name', 'shop-model.farm@1,0.whole').length];
+    })).toEqual([true, name !== 'missing', name === 'missing' ? 0 : 1]);
     if (SHOP === 'weaponsmith') expect(await page.evaluate(() => {
       const bench = (globalThis as any).__renderer3d.worldRoot.getObjectByName('town.public-workbench');
       let draws = 0, triangles = 0;

@@ -14,6 +14,7 @@ import { templeForInstanceArea } from '../content/temples';
 import { dungeonBossId, dungeonForInstance, SOUTHWATCH_BREAKER, SOUTHWATCH_VAULT } from '../content/dungeons';
 import { clampLevel } from './enemyLevels';
 import { cancelRaiderWindup } from './enemyWindup';
+import { millOptions } from './verdantMill';
 
 export interface AreaPalette {
   base: number;
@@ -236,6 +237,7 @@ function activateArea(state: GameState, area: AreaSnapshot, carriedRaiders: Raid
   state.buildings = area.buildings;
   // Keep the saved roster independent of live movement and pursuit changes.
   state.raiders = [...structuredClone(area.raiders), ...carriedRaiders];
+  planVerdantMill(state.seed, state);
   state.raidEmergences = [];
   state.hollowShards = [];
   reconcileRoadResources(state);
@@ -330,7 +332,7 @@ export function previewAreaActivation(state: GameState, descriptor: AreaDescript
   const saved = state.visitedAreas[descriptor.key];
   const area = saved ?? createAreaSnapshot(state, descriptor);
   const authored = describeArea(state.seed, area.x, area.y);
-  return {
+  const preview = {
     currentArea: activeAreaDescriptor({ ...area, ...authored }),
     resourceNodes: saved ? saved.resourceNodes : area.resourceNodes.filter((node) => isResourceClearOfRoad(descriptor.key, node)),
     wildCreatures: area.wildCreatures,
@@ -341,6 +343,22 @@ export function previewAreaActivation(state: GameState, descriptor: AreaDescript
     buildings: area.buildings,
     raiders: saved?.raiders ?? [],
   };
+  planVerdantMill(state.seed, preview);
+  return preview;
+}
+
+/** Old saves already in Verdant need to protect the player's present position.
+ * On normal entry those coordinates still belong to the departing region. */
+export function reconcileVerdantMill(state: GameState): void {
+  planVerdantMill(state.seed, state, state.player);
+}
+
+function planVerdantMill(seed: number, snapshot: AreaActivationPreview, occupant?: GameState['player']): void {
+  const area = snapshot.currentArea;
+  if (area.key !== '1,0' || area.verdantMill !== undefined) return;
+  const options = millOptions(seed, snapshot, false, occupant);
+  const plot = options.north ?? options.south;
+  area.verdantMill = plot ? { tileX: plot.x - .5, tileY: plot.z - .5 } : null;
 }
 
 /** Persist the old region and restore or deterministically create its neighbor. */
@@ -382,6 +400,7 @@ export function enterAdjacentArea(state: GameState, direction: Facing): boolean 
 function activeAreaDescriptor(area: AreaDescriptor): AreaDescriptor {
   return {
     key: area.key, x: area.x, y: area.y, name: area.name, theme: area.theme, seed: area.seed,
+    ...(area.verdantMill !== undefined ? { verdantMill: area.verdantMill } : {}),
     ...(area.landClearingTiles ? { landClearingTiles: [...area.landClearingTiles] } : {}),
   };
 }

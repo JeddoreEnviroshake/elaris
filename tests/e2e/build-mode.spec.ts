@@ -193,7 +193,10 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 
       scene.buildMode.startDeleting();
     });
     await expect.poll(async () => (await snapshot()).selected).toBe('crosshair-floor');
-    await page.getByRole('button', { name: 'Exit Build Mode', exact: true }).click();
+    // Dragging on the world captured the mouse, so there is no cursor to click Exit with; Q leaves.
+    expect(await page.evaluate(() => document.pointerLockElement !== null)).toBe(true);
+    await page.keyboard.press('q');
+    await expect(page.getByRole('button', { name: 'Exit Build Mode', exact: true })).toBeHidden();
     await expect.poll(async () => (await snapshot()).firstPerson).toBe(true);
     await expect(page.locator('[aria-label="Hotbar"]')).toBeVisible();
   });

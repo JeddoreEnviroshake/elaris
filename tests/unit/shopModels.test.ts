@@ -1,6 +1,9 @@
 import { readFileSync, statSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { windmillModel } from '../../src/three/shopModels';
+import { animateMill } from '../../src/three/verdantMillArt';
+import { millYaw } from '../../src/content/verdantMill';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DOORWAY_HALF_WIDTH, townBuildingShell } from '../../src/content/interiors';
 import { ELARIS_LOTS } from '../../src/content/elarisLots';
@@ -10,7 +13,13 @@ import { settlementWallHeight } from '../../src/three/quaterniusArt';
 import { GLOW_ROWS, hasShopModel, publicBenchModel, SHOP_MODELS, SHOP_PARTS, shopModel, shopModelId, STREET_SETS, STREET_URL, streetModel, type ShopModelId, type ShopState, type StreetSetId } from '../../src/three/shopModels';
 
 /** What each shop may cost. `kit` is what the kit-built one drew, whole: the model must never need more (but see the Arena). */
-const LIMITS: Record<ShopModelId, { kit: number; triangles: Record<ShopState, number>; bytes: number }> = {
+type ShopLimits = { [Id in ShopModelId]: {
+  kit: number; triangles: Record<Id extends 'farm@1,0' | 'verdant-stockyards' | 'verdant-feed-barn' ? 'whole' : ShopState, number>; bytes: number;
+} };
+const LIMITS: ShopLimits = {
+  'farm@1,0': { kit: 7_929, triangles: { whole: 5_500 }, bytes: 290_000 },
+  'verdant-stockyards': { kit: 7_929, triangles: { whole: 5_650 }, bytes: 310_000 },
+  'verdant-feed-barn': { kit: 7_929, triangles: { whole: 6_000 }, bytes: 330_000 },
   market: { kit: 10_757, triangles: { whole: 9_034, ruined: 3_755, rebuilt: 9_416 }, bytes: 680_000 },
   tavern: { kit: 11_875, triangles: { whole: 9_100, ruined: 4_100, rebuilt: 9_500 }, bytes: 800_000 },
   weaponsmith: { kit: 11_000, triangles: { whole: 6_546, ruined: 3_949, rebuilt: 6_844 }, bytes: 580_000 },
@@ -27,6 +36,81 @@ async function readModel(path: string): Promise<THREE.Group> {
   json.buffers[0].uri = `data:application/octet-stream;base64,${file.subarray(28 + jsonLength).toString('base64')}`;
   return (await new GLTFLoader().parseAsync(JSON.stringify(json), '')).scene;
 }
+
+it('keeps the axle fixed and every turning triangle rigid in both Blender levels', async () => {
+  const source = await readModel('public/assets/3d/elaris-town/verdant-windmill.glb');
+  const model = windmillModel(source,new THREE.MeshStandardMaterial())!;
+  let seconds = 0;
+  animateMill(model,()=>seconds);
+  for (const level of model.levels.slice(0,2)) {
+    const mesh = level.object as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
+    const pos = mesh.geometry.getAttribute('position'), idx = mesh.geometry.index!;
+    const point = new THREE.Vector3();
+    let moving = 0;
+    for (let i=0;i<idx.count;i+=3) {
+      let corners = 0;
+      for (let j=i;j<i+3;j++) {
+        point.fromBufferAttribute(pos,idx.getX(j)).multiply(mesh.scale);
+        const radius = Math.hypot(point.x,point.y-8.2);
+        if (point.z > 3.1 && !(Math.abs(point.z-3.48)<.002 && radius<.31)) {
+          if (8.2-radius < 2.3) throw Error('Blade too low');
+          corners++;
+        }
+      }
+      if (corners===3) moving++;
+      else if (corners) throw Error('Rotor mask split triangle '+i/3);
+    }
+    expect(moving).toBe(level.distance===0 ? 798 : 270);
+    const shader = {uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};
+    mesh.material.onBeforeCompile(shader as never,{} as never);
+    const turn = (shader.uniforms as {uMill:{value:THREE.Vector3}}).uMill.value;
+    const draw = () => mesh.onBeforeRender(null!,null!,null!,mesh.geometry,mesh.material,null!);
+    seconds=0; draw();
+    expect(turn.toArray()).toEqual([1,0,mesh.scale.x]);
+    seconds=Math.PI/.92; draw();
+    expect(turn.y).toBeCloseTo(1);
+    expect(shader.vertexShader).toContain('rotor * hub.xy');
+  }
+});
+
+it('draws the stopped Verdant mill once per distance and keeps blades above jump height', async () => {
+  const path = 'public/assets/3d/elaris-town/verdant-windmill.glb';
+  const source = await readModel(path);
+  const sheet = new THREE.MeshStandardMaterial({ vertexColors: true });
+  const model = windmillModel(source, sheet)!;
+  expect(statSync(path).size).toBeLessThan(180_000);
+  expect(model.levels.map(level => level.distance)).toEqual([0, 22, 65]);
+  expect(model.levels[2]!.object.children).toHaveLength(0);
+  const point = new THREE.Vector3();
+  for (const [i, limit] of [3304, 548].entries()) {
+    const mesh = model.levels[i]!.object as THREE.Mesh;
+    expect(mesh.isMesh).toBe(true);
+    expect(mesh.geometry.index!.count / 3).toBeLessThanOrEqual(limit);
+    expect(mesh.material).toBe((model.levels[0]!.object as THREE.Mesh).material);
+    expect(mesh.castShadow).toBe(false);
+    const at = mesh.geometry.getAttribute('position');
+    let lowest = Infinity, highest = -Infinity, blade = Infinity;
+    const angle = millYaw({ x: 32.5, z: 76.5, facing: 1 });
+    const axis = new THREE.Vector3(0, 1, 0);
+    let width = 0, depth = 0;
+    for (let j = 0; j < at.count; j++) {
+      point.fromBufferAttribute(at, j).multiply(mesh.scale);
+      lowest = Math.min(lowest, point.y);
+      highest = Math.max(highest, point.y);
+      if (point.z > 3.1) blade = Math.min(blade, point.y);
+      point.applyAxisAngle(axis, angle);
+      width = Math.max(width, Math.abs(point.x));
+      depth = Math.max(depth, Math.abs(point.z));
+    }
+    expect(lowest).toBeLessThan(0);
+    expect(highest).toBeGreaterThan(13);
+    expect(blade).toBeGreaterThan(2.55);
+    expect(blade).toBeLessThan(3.1);
+    expect(width).toBeLessThan(6.5);
+    expect(depth).toBeLessThan(5.5);
+  }
+  expect(windmillModel(new THREE.Group(), sheet)).toBeNull();
+});
 
 describe('the Blender street set', () => {
   const surface = new THREE.MeshStandardMaterial({ vertexColors: true }), ids = Object.keys(STREET_SETS) as StreetSetId[];
@@ -104,6 +188,8 @@ describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) 
   const building = TOWN_BUILDINGS.find((candidate) => shopModelId(candidate) === id)!;
   const surface = new THREE.MeshStandardMaterial({ vertexColors: true });
   const limits = LIMITS[id], path = `public${SHOP_MODELS[id].url}`;
+  const costs = Object.entries(limits.triangles) as [ShopState, number][];
+  const states = costs.map(([state]) => state);
   let scene: THREE.Group;
   const levels = (state: ShopState) => (shopModel(id, state, scene, surface)!.root.children[0] as THREE.LOD).levels.map((level) => level.object);
   const meshes = (root: THREE.Object3D) => { const found: THREE.Mesh[] = []; root.traverse((child) => { if (child instanceof THREE.Mesh) found.push(child); }); return found; };
@@ -114,7 +200,7 @@ describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) 
   });
 
   it('has every part, painted, and no pictures of its own', () => {
-    for (const name of SHOP_PARTS) expect(Object.keys((scene.getObjectByName(name) as THREE.Mesh).geometry.attributes).sort()).toEqual(['color', 'normal', 'position', 'uv']);
+    for (const name of states.length === 1 ? ['whole', 'far'] : SHOP_PARTS) expect(Object.keys((scene.getObjectByName(name) as THREE.Mesh).geometry.attributes).sort()).toEqual(['color', 'normal', 'position', 'uv']);
     if (id === 'weaponsmith') {
       for (const name of ['whole', 'ruin']) {
         const uv = (scene.getObjectByName(name) as THREE.Mesh).geometry.attributes.uv!;
@@ -125,14 +211,14 @@ describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) 
     expect(statSync(path).size).toBeLessThan(limits.bytes);
   });
 
-  it.each(['whole', 'ruined', 'rebuilt'] as const)('draws %s in one or two calls, cheaper far away', (state) => {
+  it.each(costs)('draws %s in one or two calls, cheaper far away', (state, limit) => {
     const { root, material } = shopModel(id, state, scene, surface)!;
     expect(new Set(meshes(root).map((mesh) => mesh.material))).toEqual(new Set([material]));
     expect(meshes(root).every((mesh) => mesh.userData.sharedModelGeometry && mesh.userData.sharedModelTextures)).toBe(true);
     const [near, far] = levels(state) as [THREE.Object3D, THREE.Object3D];
     expect(meshes(near)).toHaveLength(state === 'rebuilt' ? 2 : 1);
-    expect(cost(near)).toBeLessThanOrEqual(limits.triangles[state]);
-    expect(limits.triangles[state]).toBeLessThan(limits.kit);
+    expect(cost(near)).toBeLessThanOrEqual(limit);
+    expect(limit).toBeLessThan(limits.kit);
     expect(cost(far)).toBeLessThan(700);
   });
 
@@ -142,7 +228,7 @@ describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) 
       const uv = mesh.geometry.attributes.uv!;
       return Array.from({ length: uv.count }, (_, i) => uv.getY(i)).some((v) => v > GLOW_ROWS[0] && v < GLOW_ROWS[1]);
     });
-    expect([glowing('whole'), glowing('rebuilt'), glowing('ruined')]).toEqual([true, true, false]);
+    for (const state of states) expect(glowing(state)).toBe(state !== 'ruined');
     const shader = { uniforms: {}, fragmentShader: THREE.ShaderLib.standard.fragmentShader } as THREE.WebGLProgramParametersWithUniforms;
     const { material } = shopModel(id, 'whole', scene, surface)!;
     material.onBeforeCompile(shader, undefined as never);
@@ -157,7 +243,7 @@ describe.each(Object.keys(SHOP_MODELS) as ShopModelId[])('the Blender %s', (id) 
     expect(shopModel(id, 'whole', scene, surface)!.material).not.toBe(shopModel(id, 'whole', scene, surface)!.material);
   });
 
-  it.each(['whole', 'ruined', 'rebuilt'] as const)('fits its %s footprint and leaves the doorway clear', (state) => {
+  it.each(states)('fits its %s footprint and leaves the doorway clear', (state) => {
     const shell = townBuildingShell(building), frame = elarisEntranceFrame(building), wall = settlementWallHeight(building);
     const along = frame.x * Math.cos(frame.rotation) - frame.z * Math.sin(frame.rotation);
     const width = shell.right - shell.left, depth = shell.bottom - shell.top, near = levels(state)[0]!, box = new THREE.Box3().setFromObject(near, true);

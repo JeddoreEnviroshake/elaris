@@ -85,6 +85,8 @@ test('a hostile inside its aggression zone chases, and wears its level above it'
   const seeded = await readRoamer(page);
   expect(seeded).not.toBeNull();
   expect(seeded!.level).toBe(3);
+  // It may already be closing by now, so the chase is measured from where it was put.
+  const start = PLAYER.x + 112;
 
   // The plate says what the simulation says, so a player can read the fight
   // before they take it.
@@ -93,7 +95,7 @@ test('a hostile inside its aggression zone chases, and wears its level above it'
 
   // And it closes the distance on its own, with the player standing still.
   await expect.poll(async () => (await readRoamer(page))?.x, { timeout: 15_000, intervals: [250] })
-    .toBeLessThan(seeded!.x);
+    .toBeLessThan(start - 16);
 });
 
 test('a hostile outside its aggression zone stays where it is', async ({ page }) => {

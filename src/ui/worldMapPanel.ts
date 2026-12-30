@@ -24,6 +24,7 @@ import { npcIsDead } from '../simulation/npcConsequences';
 import type { BuildingState, GameState } from '../simulation/state';
 import { REGIONAL_IDENTITIES } from '../content/regions';
 import { hasDiscoveredRegionalLandmark, regionalContractView, regionalMasteryView } from '../simulation/regionalProgress';
+import { windmillObjective } from '../simulation/windmillRepair';
 import { waystoneDestinations, waystoneOriginView, type WaystoneTravelResult } from '../simulation/waystones';
 import { areaDisplayName, hasElarisFallen } from '../simulation/elarisFall';
 import { deathCacheView, type DeathCacheView } from '../simulation/deathCache';
@@ -678,6 +679,10 @@ export class WorldMapPanel {
         const contract = regionalContractView(this.state, this.selected)!;
         const mastery = regionalMasteryView(this.state, this.selected)!;
         const { landmark, signatureResource, characteristicCreature } = region;
+        if (landmark.kind === 'sunwheel-orchard') {
+          const goal = windmillObjective(this.state);
+          if (goal) lines.push('The slipped belt · ' + goal);
+        }
         lines.push(`${signatureResource.label} · ${characteristicCreature.label}`,
           hasDiscoveredRegionalLandmark(this.state, this.selected) ? landmark.name : 'Landmark undiscovered',
           `${region.contract.title}: ${contract.completed ? 'complete this cycle' : `${contract.progress}/${region.contract.target} ${region.contract.resourceId}`} · ${region.contract.rewardCoins} coins`,

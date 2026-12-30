@@ -4,18 +4,19 @@ import { openApp, reloadApp } from './app';
 import { tapWorld } from './interact';
 import { gatherNearestResource } from './gather';
 
-// Fixture geometry: the player stands at world (512, 512); the furnace and
-// workbench are the two 2×1 facilities anchored at tile 31 (see seedIronChain).
-const PLAYER = { x: 552, y: 512 };
-const FURNACE_CENTER = { x: (31 + 1) * 16, y: (31 + 0.5) * 16 };
-const WORKBENCH_CENTER = { x: (31 + 1) * 16, y: (32 + 0.5) * 16 };
+// Fixture geometry: a 3×3 room on open ground, whose furnace and workbench are
+// the two 2×1 facilities at its west wall; the player stands just east of it.
+const BASE = 40;
+const PLAYER = { x: (BASE + 1) * 16 + 40, y: (BASE + 1) * 16 };
+const FURNACE_CENTER = { x: (BASE + 1) * 16, y: (BASE + 0.5) * 16 };
+const WORKBENCH_CENTER = { x: (BASE + 1) * 16, y: (BASE + 1.5) * 16 };
 
 async function seedIronChain(page: Page): Promise<void> {
   await openApp(page);
   await expect(page.getByRole('button', { name: 'Menu' })).toBeVisible();
   await page.waitForTimeout(500);
   await releaseSaveWriter(page);
-  await page.evaluate(async () => {
+  await page.evaluate(async (baseTile) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(document.documentElement.dataset.worldDatabase ?? 'elaris:default', 1);
       request.onsuccess = () => resolve(request.result);
@@ -28,7 +29,7 @@ async function seedIronChain(page: Page): Promise<void> {
       request.onsuccess = () => {
         const save = request.result as { state: Record<string, any> };
         const state = save.state;
-        const center = 512;
+        const center = (baseTile + 1) * 16;
         state.player.x = center + 40;
         state.player.y = center;
         state.player.stamina = state.player.maxStamina;
@@ -53,7 +54,6 @@ async function seedIronChain(page: Page): Promise<void> {
         state.equippedToolId = 'tool-e2e-stone-pick';
         const buildings: Array<Record<string, unknown>> = [];
         let id = 1;
-        const baseTile = 31;
         for (let y = baseTile; y < baseTile + 3; y += 1) for (let x = baseTile; x < baseTile + 3; x += 1) {
           buildings.push({ id: `surface-e2e-${id++}`, definitionId: 'wood-floor', tileX: x, tileY: y });
         }
@@ -78,7 +78,7 @@ async function seedIronChain(page: Page): Promise<void> {
       transaction.oncomplete = () => { db.close(); resolve(); };
       transaction.onerror = () => reject(transaction.error);
     });
-  });
+  }, BASE);
   await reloadApp(page);
   await expect(page.getByRole('button', { name: 'Gather' })).toBeVisible();
 }

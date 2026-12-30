@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { createInitialState, type BuildingState } from '../../src/simulation/state';
 import { BUILDABLES } from '../../src/content/buildingParts';
 import { storageBoxContents } from '../../src/simulation/storageBox';
-import { openApp, reloadApp, waitForDebugHandles } from './app';
+import { openApp, reloadApp, setViewMode, waitForDebugHandles } from './app';
 
 if(process.platform==='win32')test.use({launchOptions:{args:['--use-angle=d3d11','--enable-gpu','--ignore-gpu-blocklist']}});
 const stage=process.env.ELARIS_VISUAL_STAGE??'after',before=stage==='before';
@@ -37,7 +37,7 @@ test('crafted rooms preserve their layout, services and steady frame budget',asy
       const d=globalThis as any,r=d.__renderer3d.getSnapshot(),s=d.__game.scene.getScene('world');
       return{room:r.interiorId,draws:r.drawCalls,triangles:r.triangles,cpu:r.frameWork,frames:s.getPerformanceSnapshot().frameTimes};
     });results.push(sample);expect(sample.cpu.p95Ms).toBeLessThan(16.67);expect(sample.draws).toBeLessThan(850);
-    await page.getByRole('button',{name:'First person',exact:true}).click();
+    await setViewMode(page, 'first-person');
     await page.evaluate(async id=>{
       const path='/src/three/firstPersonView.ts',artPath='/src/three/elarisTownArt.ts',sitesPath='/src/content/townBuildings.ts';
       const {firstPersonView}=await import(path),{elarisEntranceFrame}=await import(artPath),{townBuildingsInArea}=await import(sitesPath);
@@ -49,7 +49,7 @@ test('crafted rooms preserve their layout, services and steady frame budget',asy
       await page.setViewportSize({width:390,height:844});await page.screenshot({path:resolve(directory,`${site.id}-phone.png`),style:captureStyle});
       await page.setViewportSize({width:1280,height:800});
     }
-    await page.getByRole('button',{name:'First person',exact:true}).click();
+    await setViewMode(page, 'overhead');
   }
   writeFileSync(resolve(directory,'performance.json'),JSON.stringify(results,null,2));expect(errors).toEqual([]);
 });
@@ -64,7 +64,7 @@ test('a saved homestead keeps every part, rotation, stored item and live hinge',
   const fixture=createInitialState(42);fixture.inventory.wood=37;fixture.inventory.fiber=23;
   fixture.buildings=BUILDABLES.filter(b=>b.id!=='environment-marker').map((b,i):BuildingState=>({
     id:`crafted-${b.id}`,definitionId:b.id,tileX:37+(i%8)*4,tileY:111+Math.floor(i/8)*4,
-    ...(b.layer==='boundary'?{boundaryEdge:'north' as const}:{}),rotated:i%3===0,
+    ...(b.layer==='boundary'?{boundaryEdge:'north' as const}:{}),rotated:i%3===0,...(b.layer==='ceiling'?{ceilingLevel:1}:{}),
   }));
   fixture.buildings.find(b=>b.definitionId==='field-cache')!.storage={...fixture.inventory,wood:19};
   fixture.buildings.find(b=>b.definitionId==='warehouse')!.storage={...fixture.inventory,stone:29};

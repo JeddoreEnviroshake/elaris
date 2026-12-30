@@ -12,14 +12,13 @@ import { openApp, waitForDebugHandles } from '../e2e/app';
  * pick and regrow plants, walk, and check that a wrong sway is caught.
  * Run: npx playwright test -c tests/perf/playwright.perf.config.ts plant-batches --project=desktop
  */
-const isKnownBug = (message: string): boolean => message.includes("reading 'isReady'");
 
 interface Place { name: string; area?: [number, number] }
 const PLACES: Place[] = [{ name: 'Elaris' }, { name: 'Verdant Reach', area: [1, 0] }, { name: 'western thicket', area: [-1, 0] }, { name: 'forest hills', area: [2, 2] }];
 
 async function start(page: Page, mode: string): Promise<string[]> {
   const errors: string[] = [];
-  page.on('pageerror', error => { if (!isKnownBug(error.message)) errors.push(error.message); });
+  page.on('pageerror', error => { errors.push(error.message); });
   await page.addInitScript(() => localStorage.setItem('elaris.testViewMode', 'first-person'));
   await openApp(page, `render=3d&graphics=${mode}`, 90_000);
   await waitForDebugHandles(page);

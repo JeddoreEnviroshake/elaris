@@ -267,7 +267,7 @@ export function streetCoals(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicM
 
 export class TownEntrance {
   readonly root = new THREE.Group();
-  private readonly smoke: THREE.Points;
+  private readonly smoke: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private readonly smokePositions = new Float32Array(18 * 3);
   private readonly smokeColours = new Float32Array(18 * 4);
   private readonly ripples: THREE.InstancedMesh;
@@ -538,7 +538,7 @@ export class TownEntrance {
   }
 
   /** Called before the renderer disposes the root's geometry and materials. */
-  retire(): void { this.disposed = true; }
+  retire(): void { this.disposed = true; this.smoke.material.map?.dispose(); }
 
   private disposeMaterials(root: THREE.Object3D): void {
     const materials = new Set<THREE.Material>();

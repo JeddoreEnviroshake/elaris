@@ -4,7 +4,7 @@ import { readSavedState, releaseSaveWriter } from './save';
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { createOpeningChapter } from '../../src/content/onboarding';
 import { CORE_CIVIC_BUILDINGS, civicBuildingTotalLays } from '../../src/content/civicBuild';
-import { PROTECTION_CHAPTERS } from '../../src/content/elarisProtections';
+import { PROTECTION_CHAPTERS, PURIFIER_SITE, SHIELD_SITE, purifierWork } from '../../src/content/elarisProtections';
 
 /** Screenshots kept for review under tmp/protections, whether or not the test fails. */
 const shot = (_info: unknown, name: string) => `tmp/protections/${name}`;
@@ -65,7 +65,7 @@ test('the Defences tab lists all three quests once every resident is home', asyn
   await page.emulateMedia({ reducedMotion: 'reduce' }); await openApp(page, '', 45_000);
   const state = reunited();
   // At the Great Purifier's worksite with an empty bag: the action button opens Rebuild Elaris.
-  state.player.x = 79.5 * 16; state.player.y = 78.5 * 16; state.player.facing = 'up';
+  state.player.x = (purifierWork.tileX + .5) * 16; state.player.y = (purifierWork.tileY + .5) * 16; state.player.facing = 'up';
   await loadState(page, state);
   await page.screenshot({ path: shot(testInfo, 'square-cold-projects.png') });
   await page.locator('[data-action-button]').click();
@@ -81,10 +81,11 @@ test('rebuilt purifier and ward stand lit in the square', async ({ page }, testI
   await page.emulateMedia({ reducedMotion: 'reduce' }); await openApp(page, '', 45_000);
   const state = reunited();
   for (const chapter of PROTECTION_CHAPTERS) state.civic.lays[chapter.civicId] = state.civic.yourLays[chapter.civicId] = 4;
-  state.player.x = 80.5 * 16; state.player.y = 81.5 * 16; state.player.facing = 'up';
+  // Two tiles south of each finished piece, looking at it.
+  state.player.x = (PURIFIER_SITE.tileX + 1) * 16; state.player.y = (PURIFIER_SITE.tileY + PURIFIER_SITE.tilesHigh + 2) * 16; state.player.facing = 'up';
   await loadState(page, state);
   await page.screenshot({ path: shot(testInfo, 'purifier-lit.png') });
-  state.player.x = 85.5 * 16; state.player.y = 84.5 * 16; state.player.facing = 'down';
+  state.player.x = (SHIELD_SITE.tileX + 1) * 16; state.player.y = (SHIELD_SITE.tileY + SHIELD_SITE.tilesHigh + 2) * 16; state.player.facing = 'up';
   await loadState(page, state);
   await page.screenshot({ path: shot(testInfo, 'ward-lit.png') });
   expect(errors).toEqual([]);

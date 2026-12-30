@@ -50,6 +50,7 @@ import { RUINS_ARRIVAL_DONE } from '../content/ruinsArrival';
 import { KEEPER_DONE } from '../content/keeperChapter';
 import type { BuildingState } from '../simulation/state';
 import { protectSilverfallProperty, reconcileSilverfall } from '../simulation/silverfall';
+import { validMillSite } from '../content/verdantMill';
 import { reconcileWildernessGeography } from '../simulation/wildernessMigration';
 import { createNpcConsequencesState } from '../simulation/state';
 import { NPC_VITALS } from '../simulation/npcCombat';
@@ -4143,6 +4144,10 @@ function asRecord(value: unknown): Record<string, unknown> {
 const AREA_THEMES = new Set(['elaris', 'forest', 'mountain', 'meadow', 'thicket', 'marsh']);
 
 function validateAreaDescriptor(area: Record<string, unknown>, label: string): void {
+  if (area['verdantMill'] !== undefined && (area['key'] !== '1,0' ||
+      (area['verdantMill'] !== null && !validMillSite(area['verdantMill'])))) {
+    throw new SaveValidationError('invalid Verdant mill site');
+  }
   if (typeof area['key'] !== 'string' || typeof area['name'] !== 'string' || !AREA_THEMES.has(String(area['theme']))) {
     throw new SaveValidationError(`invalid ${label} identity`);
   }
@@ -5007,6 +5012,9 @@ function validateQuestProgress(value: unknown): void {
 
 function validateRegionalProgress(value: unknown): void {
   const progress = asRecord(value);
+  const mill = progress['windmill'];
+  if (mill !== undefined && mill !== 'searching' && mill !== 'belt' && mill !== 'repaired')
+    throw new SaveValidationError('invalid windmill repair stage');
   const validLandmarks = new Set(REGIONAL_IDENTITIES.map((definition) => definition.landmark.id));
   const discovered = progress['discoveredLandmarkIds'];
   if (!Array.isArray(discovered)

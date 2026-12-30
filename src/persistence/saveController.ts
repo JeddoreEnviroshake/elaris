@@ -6,7 +6,7 @@ import { recordHighestRating } from '../simulation/scoring';
 import { DurationWindow, type DurationStats } from '../platform/durationWindow';
 import { createInitialState, type AreaSnapshot, type GameState } from '../simulation/state';
 import { beginNewCharacter } from '../simulation/tutorial';
-import { reconcileElarisWaters, reconcileRoadResources } from '../simulation/areas';
+import { reconcileElarisWaters, reconcileRoadResources, reconcileVerdantMill } from '../simulation/areas';
 import { reconcileAllResourceStacks } from '../simulation/inventoryStacks';
 import { IndexedDbSaveRepository, type RepositoryOptions } from './IndexedDbSaveRepository';
 import { downloadSave, pickSaveFile } from './saveFile';
@@ -88,6 +88,7 @@ export class SaveController {
       applyLoadedState(this.state, loaded.save.state);
       reconcileElarisWaters(this.state);
       reconcileRoadResources(this.state);
+      reconcileVerdantMill(this.state);
     }
 
     if (acquired.granted) {
@@ -166,6 +167,7 @@ export class SaveController {
     applyLoadedState(this.state, imported.state);
     reconcileElarisWaters(this.state);
     reconcileRoadResources(this.state);
+    reconcileVerdantMill(this.state);
     this.lastProcessedAt = Math.max(this.lastProcessedAt, imported.meta.savedAt);
     this.onSaved?.();
     return true;

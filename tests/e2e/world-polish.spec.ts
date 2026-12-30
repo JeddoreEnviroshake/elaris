@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { openApp, reloadApp, waitForDebugHandles } from './app';
+import { openApp, reloadApp, setViewMode, waitForDebugHandles } from './app';
 import { createInitialState } from '../../src/simulation/state';
 
 if (process.platform === 'win32') test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } });
@@ -65,11 +65,11 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone world art' : '
       expect(sample.residentCells).toBeLessThanOrEqual(21);
       expect(sample.draws).toBeLessThan(650); expect(sample.triangles).toBeLessThan(700_000);
       expect(sample.cpu.p95Ms).toBeLessThan(16.67);
-      await page.getByRole('button', { name: 'First person', exact: true }).click();
+      await setViewMode(page, 'first-person');
       await expect.poll(() => page.evaluate(() => (globalThis as any).__renderer3d.firstPersonFrame)).toBe(true);
       await page.waitForTimeout(500);
       await page.screenshot({ path: resolve(directory, `${area.theme}-eye-level.png`),style:captureStyle });
-      await page.getByRole('button', { name: 'First person', exact: true }).click();
+      await setViewMode(page, 'overhead');
       await expect.poll(() => page.evaluate(() => (globalThis as any).__renderer3d.firstPersonFrame)).toBe(false);
       await page.evaluate(() => {
         const d=globalThis as any,scene=d.__game.scene.getScene('world');
@@ -105,7 +105,7 @@ test('every service has distinct craft and a clear, working doorway in both regi
   page.on('console',message=>{if(/Shader Error|\[3d\] Unable/.test(message.text()))errors.push(message.text());});
   await openApp(page);await waitForDebugHandles(page);
   const directory=resolve('tmp/world-polish/after/buildings');mkdirSync(directory,{recursive:true});
-  await page.getByRole('button',{name:'First person',exact:true}).click();
+  await setViewMode(page, 'first-person');
   for(const site of [{id:'church',x:0,y:0},{id:'armoury',x:0,y:0},{id:'market',x:0,y:0},
     {id:'tavern',x:0,y:0},{id:'arena',x:0,y:0},{id:'farm',x:1,y:0},{id:'magic-shop',x:2,y:0},{id:'weaponsmith',x:-3,y:0}]) {
     await page.evaluate(async site=>{
@@ -114,18 +114,26 @@ test('every service has distinct craft and a clear, working doorway in both regi
       const {enterWorldArea}=await import(areasPath),{townBuildingsInArea}=await import(buildingsPath);
       const {elarisEntranceFrame}=await import(artPath),{firstPersonView}=await import(viewPath);
       const d=globalThis as any,scene=d.__game.scene.getScene('world');
+      // Mara's Cinderpost refuge is a ruin until Elaris falls and sends her there.
+      const fallPath='/src/simulation/elarisFall.ts',{isTownBuildingStanding}=await import(fallPath);
+      if(site.id==='weaponsmith')scene.state.restoration.fallenAtTick=scene.state.tick;
       if(scene.state.currentArea.key!==`${site.x},${site.y}`)enterWorldArea(scene.state,site.x,site.y);
       const building=townBuildingsInArea(`${site.x},${site.y}`).find((b:any)=>b.id===site.id)!;
+      if(!isTownBuildingStanding(scene.state,building))throw new Error(`${site.id} is a ruin here`);
       const frame=elarisEntranceFrame(building),distance=site.id==='arena'?8:site.id==='magic-shop'?7:5.5;
       scene.state.player.x=(building.footprint.tileX+building.footprint.tilesWide/2+frame.x+Math.sin(frame.rotation)*distance)*16;
       scene.state.player.y=(building.footprint.tileY+building.footprint.tilesHigh/2+frame.z+Math.cos(frame.rotation)*distance)*16;
       scene.snapRenderPoseToState();firstPersonView.look.yawDegrees=frame.rotation*180/Math.PI;firstPersonView.look.pitchDegrees=12;
     },site);
-    await expect.poll(()=>page.evaluate(site=>{
+    // Elaris's own buildings are Blender models. Regional branches are still
+    // built from the kit, where a forge has its own craft.
+    const craft=site.x===0&&site.y===0?`shop-model.${site.id}.whole`
+      :site.id==='weaponsmith'?'forge.authored-craft':`settlement-craft.${site.id}`;
+    await expect.poll(()=>page.evaluate(({site,craft})=>{
       const r=(globalThis as any).__renderer3d,building=r.worldRoot.getObjectByName(`town.${site.id}`);
-      return r.areaKey===`${site.x},${site.y}`&&!!building?.getObjectByName(['market','tavern','weaponsmith','church'].includes(site.id)?`shop-model.${site.id}.whole`:`settlement-craft.${site.id}`)
+      return r.areaKey===`${site.x},${site.y}`&&!!building?.getObjectByName(craft)
         &&!!building?.getObjectByName(`building-sign.${site.id}`);
-    },site)).toBe(true);
+    },{site,craft})).toBe(true);
     await page.evaluate(async()=>{await(globalThis as any).__renderer3d.prepare();});await page.waitForTimeout(700);
     await page.screenshot({path:resolve(directory,`${site.id}.png`),style:captureStyle});
     // Walk through the original entrance using forward input. Visual additions

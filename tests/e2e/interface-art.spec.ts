@@ -29,8 +29,11 @@ test(`interface art stays usable and save-safe on ${view.name}`,async({page})=>{
   await page.waitForTimeout(700);await page.screenshot({path:resolve(directory,'hud.png'),style:'[data-quest-celebration]{visibility:hidden!important}'});
   if(stage!=='before'&&view.name==='phone') {
     const hotbar=await page.getByRole('toolbar',{name:'Hotbar'}).boundingBox();
-    const pad=await page.locator('[data-dpad-base]').boundingBox(),action=await page.getByRole('button',{name:'Gather',exact:true}).boundingBox();
-    expect(hotbar!.y+hotbar!.height).toBeLessThanOrEqual(pad!.y);expect(hotbar!.y+hotbar!.height).toBeLessThanOrEqual(action!.y);
+    // This spec plays the real first-person view, where the screen itself moves the player and no pad is drawn.
+    await expect(page.locator('[data-dpad-base]')).toBeHidden();
+    const action=await page.getByRole('button',{name:'Gather',exact:true}).boundingBox();
+    // The hotbar lies along the bottom edge, under the thumb buttons.
+    expect(action!.y+action!.height).toBeLessThanOrEqual(hotbar!.y);expect(hotbar!.y+hotbar!.height).toBeLessThanOrEqual(view.height);
   }
   const hotbarIcon=await page.getByRole('toolbar',{name:'Hotbar'}).locator('svg').first().elementHandle();
   await page.waitForTimeout(800);expect(await hotbarIcon!.evaluate(el=>el.isConnected)).toBe(true);
@@ -44,7 +47,8 @@ test(`interface art stays usable and save-safe on ${view.name}`,async({page})=>{
   }
   const bounds=await menu.boundingBox();expect(bounds!.x).toBeGreaterThanOrEqual(0);expect(bounds!.y).toBeGreaterThanOrEqual(0);
   expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(view.width+1);expect(bounds!.y+bounds!.height).toBeLessThanOrEqual(view.height+1);
-  await menu.getByRole('tab',{name:'Bag',exact:true}).click();
+  // The Bag group reopens on its last page, Stats; the slots are on Items.
+  await openMenuTab(page,'Items');
   const cell=menu.locator('.elaris-inventory-slot[data-item-kind=tool]');await cell.click();
   await expect(menu.locator('.elaris-item-backdrop')).toBeVisible();await page.screenshot({path:resolve(directory,'item-card.png')});
   await page.keyboard.press('Escape');await expect(menu).toBeVisible();

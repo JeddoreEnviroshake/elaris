@@ -32,7 +32,7 @@ test('journal keyboard navigation, focus containment, and item cards remain usab
   await menu.locator('.elaris-inventory-slot[data-item-kind=resource]').first().click();
   const card=menu.locator('.elaris-item-backdrop');await expect(card).toBeVisible();
   const last=card.getByRole('button',{name:'Cancel',exact:true});await last.focus();await page.keyboard.press('Tab');
-  await expect(card.getByRole('button').first()).toBeFocused();
+  await expect(card.getByRole('button',{disabled:false}).first()).toBeFocused();
   await page.keyboard.press('Escape');await expect(card).toBeHidden();await expect(menu).toBeVisible();
   await page.keyboard.press('Escape');await expect(menu).toBeHidden();
 });

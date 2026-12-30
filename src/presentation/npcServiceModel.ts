@@ -14,6 +14,7 @@ import {
 } from '../content/economy';
 import { NPC_DEFINITIONS, type NpcId, type NpcService } from '../content/npcs';
 import { npcServiceBlockedReason } from '../simulation/npcConsequences';
+import { helpOrin } from '../simulation/windmillRepair';
 import { ATTRIBUTE_DESCRIPTIONS, ATTRIBUTE_LABELS } from '../simulation/characterProgression';
 import {
   effectiveToolActionTicks,
@@ -153,7 +154,8 @@ function serviceOffers(state: GameState, service: NpcService, npcId: NpcId): rea
   switch (service) {
     case 'market': return [...blueprintSaleOffers(state), willowRodOffer(state), ...marketOffers(state), ...restockOffers(state), ...townResourceOffers(state, 'market')];
     case 'weaponsmith': return smithCounterOffers(state);
-    case 'farm': return [...farmOffers(state), ...expeditionOffers(state), ...townResourceOffers(state, 'farm')];
+    case 'farm': return [...(npcId === 'orin-stockkeeper' ? windmillOffers(state) : []),
+      ...farmOffers(state), ...expeditionOffers(state), ...townResourceOffers(state, 'farm')];
     case 'church': return [potionOffer(state, 'church'), safeguardCharmOffer(state)];
     case 'armoury': return [...armourOffers(state), potionOffer(state, 'armoury')];
     case 'magic-shop': return npcId === 'lyra-apprentice'
@@ -785,6 +787,23 @@ function magicShopOffers(state: GameState): readonly NpcServiceOfferModel[] {
     )],
   ));
   return offers;
+}
+
+function windmillOffers(state: GameState): NpcServiceOfferModel[] {
+  if (state.currentArea.key !== '1,0' || !state.currentArea.verdantMill) return [];
+  const stage = state.regionalProgress.windmill;
+  const title = 'The slipped belt';
+  if (stage === 'repaired') return [offer('mill-running', title + ' · Complete',
+    '“Hear that low rumble? That’s the first flour we’ve ground since the storm.”')];
+  if (stage === 'searching') return [offer('mill-search', title,
+    'Follow the spilled grain east past the Feed Barn plot. Turn north to the stone wheel in Sunwheel Orchard (104, 68).')];
+  const returning = stage === 'belt';
+  const label = returning ? 'Return belt and repair mill' : 'Look for the belt';
+  return [offer('mill-repair', title + ' · Optional', returning
+    ? '“That’s the one. Hold the buckle while I splice it. We’ll have those sails turning before you head west.”'
+    : '“My sack split on the way to Sunwheel Orchard. I lost the mill belt with it. Follow the grain east and look by the stone wheel.”',
+    [action(returning ? 'repair-mill' : 'find-belt', label, label, null, label,
+      () => helpOrin(state, returning ? 'repair' : 'accept'))])];
 }
 
 function farmOffers(state: GameState): readonly NpcServiceOfferModel[] {

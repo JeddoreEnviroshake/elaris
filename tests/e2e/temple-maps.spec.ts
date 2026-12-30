@@ -58,7 +58,7 @@ for (const id of ['earth', 'fire'] as const) {
     await expect.poll(async () => (await readSavedState(page) as GameState | null)?.templeInstance?.templeId).toBe(id);
     await reloadApp(page, 45_000);
     await expect(templeMinimap).toBeVisible();
-    const exitLabel = `Leave the ${temple.name}`;
+    const exitLabel = id === 'earth' ? 'Exit Temple' : `Leave the ${temple.name}`;
     if ((await action.textContent()) !== exitLabel) {
       await page.keyboard.down('ArrowDown');
       try {

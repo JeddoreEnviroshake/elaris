@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {
   createCreatureRig,
   createPlayerRig,
+  createPlayerRigSteps,
   createSaddle,
   gatherToolForNode,
   mountSeatOffset,
@@ -21,6 +22,19 @@ function poseSnapshot(root:THREE.Group):number[][] {
 }
 
 describe('articulated 3D character rigs', () => {
+  it('spreads Orin over several room construction steps without changing his pose', () => {
+    const palette = {resident:'orin-stockkeeper',townPortrait:true} as const;
+    const build = createPlayerRigSteps(palette);
+    let steps = 0, part = build.next();
+    while (!part.done) {
+      expect(part.value).toBeUndefined();
+      steps++;
+      part = build.next();
+    }
+    expect(steps).toBeGreaterThan(3);
+    expect(poseSnapshot(part.value.root)).toEqual(poseSnapshot(createPlayerRig(palette).root));
+  });
+
   it('copies each species from one sculpt: shared geometry, own materials and joints', () => {
     for (const species of SPECIES) {
       const first = createCreatureRig(species), second = createCreatureRig(species);

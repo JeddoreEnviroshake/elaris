@@ -65,8 +65,9 @@ test('danger skies respect shelter and clear exposure tint in both views', async
         const sky = (globalThis as unknown as Debug).__renderer3d.woodlandSky.mesh;
         return { visible: sky.visible, event: sky.material.uniforms.eventMix!.value.getComponent(slot), time: sky.material.uniforms.time!.value };
       }, { slot });
-      // Purified air clears local poison mist. Raid and storm skies persist.
-      expect(sky).toEqual({ visible: true, event: threat === 'fog' ? 0 : 1, time: 0 });
+      // Shelter clears the tint, never the sky: the Whiteout covers the whole
+      // globe, so purified air still looks out on white, like a raid or a storm.
+      expect(sky).toEqual({ visible: true, event: 1, time: 0 });
     }
   }
   expect(errors).toEqual([]);

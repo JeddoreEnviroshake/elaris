@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type {PlayerMotion,GatherToolKind} from './characterRigs';
-import type {buildWarden} from './playerModel';
+import type {buildWardenSteps} from './playerModel';
 import {PoseRig,cycle,ease,envelope,footCycle,solveLeg,type AnimationFrame} from './animationMotion';
 import {SoftJoints} from './softJoints';
 
-type Warden=ReturnType<typeof buildWarden>;
+type Warden=ReturnType<typeof buildWardenSteps> extends Generator<void,infer Model> ? Model : never;
 const TAU=Math.PI*2;
 
 /** Distance-driven locomotion, local action timelines and secondary cloth motion. */

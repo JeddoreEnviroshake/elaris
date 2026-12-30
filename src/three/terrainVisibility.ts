@@ -58,10 +58,18 @@ export class TerrainVisibility {
     this.scenery.push({ root, bounds });
   }
 
-  update(camera: THREE.Camera, origin: THREE.Vector2, performanceMode = false): void {
+  update(camera: THREE.Camera, origin: THREE.Vector2, performanceMode = false, cover?: THREE.Group): void {
     this.projection.makeTranslation(origin.x, 0, origin.y)
       .premultiply(camera.matrixWorldInverse).premultiply(camera.projectionMatrix);
     this.frustum.setFromProjectionMatrix(this.projection);
+    // Only visit attached cells. Detached cells can be recycled or retired
+    // without the visibility index holding references to them.
+    if (cover) for (const cell of cover.children) {
+      const box = cell.userData.coverBounds;
+      if (box) cell.visible = this.frustum.intersectsBox(box);
+      else if ('clipCover' in cell && typeof cell.clipCover === 'function')
+        cell.clipCover(this.frustum, camera, origin, performanceMode);
+    }
     // Parent visibility is owned by the stand-in / real neighbour handoff.
     // In Quality the sun also needs casters outside the main camera.
     for (const { root, bounds } of this.scenery) root.visible = !performanceMode || this.frustum.intersectsBox(bounds);

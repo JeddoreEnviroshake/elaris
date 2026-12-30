@@ -1040,6 +1040,7 @@ export class WorldScene extends Phaser.Scene {
       const acceptingQueuedStep = this.queuedStep !== null && !this.gridMovement.moving;
       this.hudDirty = true;
       const discoveriesBefore = this.state.regionalProgress.discoveredLandmarkIds.length;
+      const millBefore = this.state.regionalProgress.windmill;
       if (stepMovement(
         this.state,
         this.intent,
@@ -1066,6 +1067,10 @@ export class WorldScene extends Phaser.Scene {
       this.announceReadyCommissions();
       if (recallIsDue(this.state)) this.performRecall();
       this.announceLieutenant();
+      if (millBefore === 'searching' && this.state.regionalProgress.windmill === 'belt') {
+        this.hud.showFeedback('Found the leather drive belt. Bring it back to Orin at the Farm.', true);
+        this.onCriticalChanged();
+      }
       if (this.state.regionalProgress.discoveredLandmarkIds.length > discoveriesBefore) {
         const landmarkId = this.state.regionalProgress.discoveredLandmarkIds.at(-1);
         const definition = landmarkId ? regionalIdentityForLandmark(landmarkId) : null;

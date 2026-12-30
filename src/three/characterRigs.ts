@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { worldLight } from './pointLightPool';
 import { equipmentAppearance, type EquipmentAppearance } from './playerEquipment';
-import { buildWarden } from './playerModel';
+import { buildWardenSteps } from './playerModel';
 import { createCreatureBody } from './creatureBodies';
 import { createSculptedCreature } from './creatureModels';
 import { Sculpt, surface, type SculptDetail } from './characterSculpt';
@@ -175,7 +175,16 @@ export function gatherToolForNode(kind: ResourceNodeKind | null): GatherToolKind
 }
 
 export function createPlayerRig(palette: PlayerRigPalette = {},detail:SculptDetail='full'): PlayerRig {
-  const warden=buildWarden(palette,detail);
+  const steps=createPlayerRigSteps(palette,detail);
+  let part=steps.next();
+  while (!part.done) part=steps.next();
+  return part.value;
+}
+
+// Streamed rooms can yield between joints without exposing a partial NPC.
+export function* createPlayerRigSteps(palette: PlayerRigPalette,detail:SculptDetail='full'): Generator<void,PlayerRig> {
+  const warden=yield* buildWardenSteps(palette,detail);
+  yield;
   const {root,torso,head,leftArm,rightArm,leftLeg,rightLeg}=warden;
   const animator=new WardenAnimator(warden);
   if (root.userData.townPortrait) finishResident(root);

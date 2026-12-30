@@ -1,3 +1,4 @@
+import { windmillObjective } from '../simulation/windmillRepair';
 import { activeQuest, pendingQuestRewards, questViews, openingQuestViews, type QuestView } from '../simulation/progression';
 import { QUEST_DEFINITIONS, type QuestGuide } from '../content/quests';
 import { HOMESTEAD_STARTERS, JOURNAL_TABS, homesteadTabOpen, isHomesteadTab, journalPlace, type HomesteadTab, type JournalTab } from '../content/journal';
@@ -173,7 +174,9 @@ export class ProgressionGuide {
     const pinnedId = pinnedQuestId();
     const pinnedView = pinnedId ? everything.find((quest) => quest.id === pinnedId && !quest.complete && !quest.failed && !quest.paused) ?? null : null;
     const locked = isHomesteadTab(tab) && !homesteadTabOpen(this.state, tab);
-    const signature = JSON.stringify([quests, next, unclaimed, pinnedView, locked, this.state.player.level, hasElarisFallen(this.state)]);
+    const mill = tab === 'goals' ? windmillObjective(this.state) : null;
+    const repaired = !!mill && this.state.regionalProgress.windmill === 'repaired';
+    const signature = JSON.stringify([quests, next, unclaimed, pinnedView, locked, this.state.player.level, hasElarisFallen(this.state), mill]);
     if (signature === page.signature) return;
     page.signature = signature;
 
@@ -184,7 +187,7 @@ export class ProgressionGuide {
 
     page.summary.textContent = unclaimedIds.size > 0
       ? `${unclaimedIds.size} reward${unclaimedIds.size === 1 ? '' : 's'} waiting`
-      : `${completed.length} done`;
+      : `${completed.length + Number(repaired)} done`;
     page.summary.style.color = unclaimedIds.size > 0 ? '#ffd23f' : '';
     page.summary.style.opacity = unclaimedIds.size > 0 ? '1' : '0.78';
     page.list.textContent = '';
@@ -212,7 +215,7 @@ export class ProgressionGuide {
       const card = this.row(current, { featured: !pinned, tracked });
       if (!pinned) card.classList.add('elaris-quest-objective');
       page.list.appendChild(card);
-    } else if (!pinned && open.length === 0 && unclaimed.length === 0) {
+    } else if (!mill && !pinned && open.length === 0 && unclaimed.length === 0) {
       const done = document.createElement('div');
       done.className = 'elaris-quest-objective';
       done.dataset.questEmpty = '';
@@ -220,6 +223,14 @@ export class ProgressionGuide {
         : 'Everything here is done.';
       Object.assign(done.style, { marginTop: '10px', padding: '12px 14px', borderRadius: '9px', color: '#b8e6c5' });
       page.list.appendChild(done);
+    }
+
+    if (mill) {
+      page.list.appendChild(this.sectionHeading('Verdant Reach · The slipped belt' + (repaired ? ' · Complete' : '')));
+      const detail = document.createElement('div');
+      detail.dataset.millJob = this.state.regionalProgress.windmill!;
+      detail.textContent = mill;
+      page.list.appendChild(detail);
     }
 
     // 3. The next step of every other line. Later steps of each line wait in

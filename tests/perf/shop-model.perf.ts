@@ -12,9 +12,18 @@ const SHOP = process.env.SHOP ?? 'market';
 const OUT = process.env.PASS ? `tmp/realism/${process.env.PASS}` : `tmp/${SHOP}`;
 const MODE = process.env.MODE ?? 'cost';
 const KINDS = (process.env.KINDS ?? 'old,new').split(',');
-const STATES = (process.env.STATES ?? 'whole,ruined,rebuilt').split(',');
+const VERDANT: Record<string, { x: number; id: string }> = {
+  farm: { x: 79.5, id: 'farm@1,0' },
+  'verdant-stockyards': { x: 68.5, id: 'verdant-stockyards' },
+  'verdant-feed-barn': { x: 90.5, id: 'verdant-feed-barn' },
+};
+const site = VERDANT[SHOP];
+const STATES = (process.env.STATES ?? (site ? 'whole' : 'whole,ruined,rebuilt')).split(',');
 /** Player tile, yaw (0 north, 180 south, more turns toward east) and pitch. */
 const VIEWS: Record<string, [number, number, number, number][]> = {
+  'verdant-feed-barn': [[96, 87, 33, 13], [90, 88, 0, 13], [84, 86, 322, 13], [92, 84, 15, 5], [96, 72, 143, 12], [90.5, 80, 0, 18]],
+  'verdant-stockyards': [[74, 88, 32, 12], [68, 88, 0, 13], [62, 87, 322, 12], [66.4, 84, 340, 9], [74, 71, 146, 12], [68.5, 80, 0, 18]],
+  farm: [[85, 87, 33, 11], [79, 87, 0, 10], [73, 86, 322, 11], [77.4, 84, 340, 9], [85, 72, 142, 10], [79.5, 80, 0, 22]],
   market: [[79.6, 85.0, 200, 5], [82.2, 88.4, 178, 6], [89.0, 87.6, 140, 4], [79.4, 90.4, 192, 2], [88.2, 98.4, 46, 6], [82.0, 96.3, 8, 4]],
   weaponsmith: [[80.6, 84.8, 34, 12], [75.7, 85.6, 0, 12], [70.8, 84.6, 328, 12], [73.9, 82.6, 6, 4], [81.8, 71.0, 136, 11], [76.0, 78.5, 326, 12]],
   church: [[70.6, 86.0, 20, 14], [66.0, 85.4, 0, 14], [60.6, 84.4, 326, 14], [64.6, 79.6, 346, 14], [72.4, 63.6, 146, 14], [66.4, 73.6, 0, 12]],
@@ -26,17 +35,38 @@ const VIEWS: Record<string, [number, number, number, number][]> = {
 };
 
 async function place(page: Page, state: string, kind: string): Promise<void> {
-  await page.evaluate(async ({ shop, state, kind }) => {
+  await page.evaluate(async ({ shop, state, kind, site }) => {
     const g = globalThis as any, renderer = g.__renderer3d, world = g.__game.scene.getScene('world');
     const { civicBuilding, civicBuildingTotalLays } = await import('/src/content/civicBuild.ts' as string);
-    const url = new URL(location.href); url.searchParams.set('shopModels', kind === 'old' ? '0' : '1'); history.replaceState(null, '', url);
+    const url = new URL(location.href);
+    if (site) url.searchParams.set('kitShop', kind === 'old' ? site.id : '');
+    else url.searchParams.set('shopModels', kind === 'old' ? '0' : '1');
+    history.replaceState(null, '', url);
     world.state.player.level = state === 'whole' ? 1 : 8;
+    if (site) {
+      const { enterWorldArea } = await import('/src/simulation/areas.ts' as string);
+      if (world.state.currentArea.key !== '1,0') enterWorldArea(world.state, 1, 0);
+      if (shop !== 'farm') world.state.civic.lays[shop] = civicBuildingTotalLays(civicBuilding(shop)) * (state === 'whole' ? 1 : .5);
+      Object.assign(world.state.player, { x: (site.x - .5) * 16, y: 87 * 16 });
+      world.gridMovement.lastSafe = null;
+      world.snapRenderPoseToState();
+      renderer.rebuildWorld();
+      return;
+    }
     // The homes and stalls stand or fall with the Tavern and the Market.
     for (const id of shop === 'street' ? ['tavern', 'market'] : [shop]) world.state.civic.lays[id] = state === 'rebuilt' ? civicBuildingTotalLays(civicBuilding(id)) : 0;
     renderer.rebuildWorld();
-  }, { shop: SHOP, state, kind });
-  await page.waitForFunction((shop) => { if (shop === 'street') return !!(globalThis as any).__renderer3d.scene.getObjectByName('elaris.districts'); const ready = (globalThis as any).__renderer3d.scene.getObjectByName(`town.${shop}`)?.userData; return ready?.quaterniusReady || ready?.entranceForgeReady || (shop === 'arena' && ready?.visualStyle); }, SHOP, { timeout: 30_000 });
+  }, { shop: SHOP, state, kind, site });
+  await page.waitForFunction(({ shop, site }) => {
+    const scene = (globalThis as any).__renderer3d.scene;
+    if (shop === 'street') return !!scene.getObjectByName('elaris.districts');
+    if (site) return scene.getObjectsByProperty('name', 'town.farm').some((o: any) => o.position.x === site.x && o.userData.quaterniusReady);
+    const ready = scene.getObjectByName(`town.${shop}`)?.userData;
+    return ready?.quaterniusReady || ready?.entranceForgeReady || (shop === 'arena' && ready?.visualStyle);
+  }, { shop: SHOP, site }, { timeout: 30_000 });
   await page.waitForTimeout(1_200);
+  if (site) expect(await page.evaluate(id =>
+    !!(globalThis as any).__renderer3d.worldRoot.getObjectByName(`shop-model.${id}.whole`), site.id)).toBe(kind === 'new');
 }
 
 async function stand(page: Page, [x, z, yaw, pitch]: [number, number, number, number]): Promise<void> {
@@ -87,10 +117,14 @@ test(`the ${SHOP} in the town`, async ({ page }, info) => {
     }
     await stand(page, VIEWS[SHOP]![1]!);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-    const result = await page.evaluate(async (shop) => {
+    const result = await page.evaluate(async ({ shop, site }) => {
       const renderer = (globalThis as any).__renderer3d, three = renderer.renderer, roots: any[] = [];
       // The street set shares its old mesh with the lamps and benches, so both are weighed with them.
-      renderer.scene.traverse((o: any) => { if (shop === 'street' ? /^elaris\.(districts|lanterns|street\.\w+)$/.test(o.name) : o.name === `town.${shop}`) roots.push(o); });
+      renderer.scene.traverse((o: any) => {
+        if (site ? o.name === 'town.farm' && o.position.x === site.x :
+          shop === 'street' ? /^elaris\.(districts|lanterns|street\.\w+)$/.test(o.name) : o.name === `town.${shop}`) roots.push(o);
+      });
+      if (site && roots.length !== 1) throw new Error(`Expected only ${site.id}`);
       let objects = 0, triangles = 0; const materials = new Set(), textures = new Set();
       for (const root of roots) root.traverse((o: any) => { objects++; if (!o.isMesh || !o.visible) return; const m = o.material; materials.add(m); for (const v of Object.values(m) as any[]) if (v?.isTexture) textures.add(v);
         triangles += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1); });
@@ -101,7 +135,7 @@ test(`the ${SHOP} in the town`, async ({ page }, info) => {
       for (let round = 0; round < 6; round++) for (const shown of round % 2 ? [true, false] : [false, true]) { const s = await sample(shown); gaps[round] = (gaps[round] ?? 0) + (shown ? 1 : -1) * middle(s.times); if (shown) { on.push(...s.times); callsOn = s.calls; } else { off.push(...s.times); callsOff = s.calls; } }
       for (const root of roots) root.visible = true; if (own) finish.render = render; else delete finish.render;
       return { objects, triangles, materials: materials.size, textures: textures.size, draws: callsOn - callsOff, on, off, gaps };
-    }, SHOP);
+    }, { shop: SHOP, site });
     console.log(info.project.name, state, kind, 'objects', result.objects, 'materials', result.materials, 'maps', result.textures, 'triangles', result.triangles, 'draws', result.draws,
       'render p50 without/with', quantile(result.off, .5), quantile(result.on, .5), 'p95', quantile(result.off, .95), quantile(result.on, .95), 'added per round', result.gaps.map((v) => +v.toFixed(1)).sort((a, b) => a - b).join(' '));
   }

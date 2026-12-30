@@ -127,6 +127,15 @@ test('3D pointer input previews and builds floor and ceiling areas and upward wa
     scene.snapRenderPoseToState();
   }, fixture);
   const aim = async (x: number, y: number) => {
+    // Choosing a part lifts and widens the camera: aim once it has been still for ten frames.
+    await page.waitForFunction(() => {
+      const page = globalThis as unknown as { __renderer3d: { camera: { zoom: number; position: { x: number; y: number; z: number } } }; __cameraPose?: string; __stillFrames?: number };
+      const { zoom, position } = page.__renderer3d.camera;
+      const pose = [zoom, position.x, position.y, position.z].map(value => value.toFixed(3)).join();
+      page.__stillFrames = pose === page.__cameraPose ? (page.__stillFrames ?? 0) + 1 : 0;
+      page.__cameraPose = pose;
+      return page.__stillFrames >= 10;
+    });
     const point = await page.evaluate(({ x, y }) => {
       type Vector = { set: (x: number, y: number, z: number) => Vector; project: (camera: unknown) => { x: number; y: number } };
       const camera = (globalThis as unknown as { __renderer3d: { camera: { position: { clone: () => Vector } } } }).__renderer3d.camera;
@@ -260,6 +269,8 @@ test('3D presentation mirrors the authoritative build-placement ghost', async ({
   const bounds = await canvas.boundingBox();
   if (!bounds) throw new Error('Game canvas is not visible');
   await page.mouse.click(bounds.x + bounds.width * 0.12, bounds.y + bounds.height * 0.2);
+  // A floor covers an area, so range is judged once its first corner is set.
+  await page.getByRole('button', { name: 'Set start', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (
     globalThis as unknown as { __renderer3d: { getSnapshot: () => {
       placementValid: boolean | null; placementTileX: number | null; placementTileY: number | null;

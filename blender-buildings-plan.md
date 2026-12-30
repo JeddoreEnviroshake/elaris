@@ -4,8 +4,8 @@ Asked for on December 23, 2026, after the user saw the new Elaris Market and
 said "Love it. Write up the plan to do all buildings like this, one at a time."
 
 **State:** Step 0 and all of Part 1, Elaris, are built and live (December 23, 2026).
-Next: the user's phone test, then Verdant Reach. Claude makes the look
-for these buildings; other visuals still go to ChatGPT.
+All three buildings in Verdant Reach are built locally. Next is the Sylvaren
+Arcanum. A physical phone check is still outstanding.
 
 ## What the player gets
 
@@ -63,7 +63,7 @@ half new. The older shop sets the region's style and the two halls follow it.
 
 | # | Region and style | Buildings (draws, triangles) |
 |---|---|---|
-| 8–10 | **Verdant Reach**, meadow: big barns, thatch, field stone, hay hoists | Farm (46–48, 7,929), Stockyards (46, 7,929), Feed Barn (46, 7,929) |
+| 8–10 | **Verdant Reach**, meadow: big barns, thatch, field stone, hay hoists | Farm (9 draws, 6,026 triangles), Stockyards (9, 6,148), Feed Barn (9, 6,502). All three built locally. |
 | 11–13 | **Sylvaren**, forest: living timber, slate, coloured glass | Arcanum (49, 13,211), Apothecary (49, 13,211), Lyceum (49, 13,211) |
 | 14–16 | **Cinderpost**, quarry: black stone, iron, tall stacks | Forge (36–38, 7,299), Forgeworks (36, 7,299), Proving Hall (43, 9,213) |
 | 17–19 | **Ironwatch**, mountain fort: thick walls, battlements, small windows | Armoury (43–44, 9,213), Armour Hall (43, 9,213), Quartermaster (44, 9,213) |

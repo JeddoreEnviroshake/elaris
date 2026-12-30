@@ -1,6 +1,10 @@
 import { inCivicCourtyard } from '../content/elarisLots';
 import { inWaystoneClearing } from '../content/townDefences';
 import { areaFrame } from './areaFrame';
+import { VisibleGroup } from './visibleGroup';
+import { pastureMesh, pasturePlan } from './verdantPasture';
+import { buildOrchard, orchardClearing, sunwheelEnabled } from './sunwheelOrchard';
+import { HEIGHT_RANGE } from './terrainRelief';
 import { surfaceMotion } from './surfaceMotion';
 import { riverLook, riverShader, waterOptics } from './riverLandscape';
 import * as THREE from 'three';
@@ -403,13 +407,31 @@ export class VegetationStream {
   private cell = '';
   private sequence = 0;
   private structures = '';
+  private pasture: THREE.Mesh | null = null;
+  private orchard?: ReturnType<typeof buildOrchard>;
+  private plantingFootprints: readonly EnvironmentFootprint[];
 
   get residentCellCount(): number { return this.cells.size; }
 
   constructor(private readonly models: ModelLibrary, private readonly state: GameState,
     private readonly footprints: readonly EnvironmentFootprint[]) {
     this.root.name = 'regional-vegetation';
+    this.plantingFootprints = footprints;
     this.structures=this.structureSignature();
+    this.buildPasture();
+  }
+
+  private buildPasture(): void {
+    if (this.state.currentArea.key !== '1,0') return;
+    if (sunwheelEnabled()) {
+      this.orchard = buildOrchard(this.state,this.footprints);
+      this.plantingFootprints = [...this.footprints,orchardClearing,...this.orchard.path];
+      this.root.add(this.orchard.root);
+    }
+    if (import.meta.env.DEV && (globalThis as typeof globalThis & { __verdantV4?: boolean }).__verdantV4) return;
+    const plan = pasturePlan(this.state, this.footprints);
+    this.pasture = plan && pastureMesh(plan);
+    if (this.pasture) this.root.add(this.pasture);
   }
 
   private structureSignature():string {
@@ -420,7 +442,10 @@ export class VegetationStream {
     const signature=this.structureSignature();if(signature===this.structures)return;
     this.structures=signature;this.cell='';
     for(const cell of this.cells.values()){cell.art.retire();releaseArt(cell.root);}
+    if (this.pasture) releaseArt(this.pasture);
+    if (this.orchard) releaseArt(this.orchard.root);
     this.root.clear();this.cells.clear();
+    this.buildPasture();
   }
 
   /**
@@ -428,19 +453,39 @@ export class VegetationStream {
    * view, more for first person, whose fog sits much farther out.
    */
   update(x: number, z: number, radius = 1): void {
+    if (this.orchard?.belt) this.orchard.belt.visible = this.state.regionalProgress.windmill === 'searching';
     const cx = Math.floor(x / 12), cz = Math.floor(z / 12);
     if (this.cell === `${cx},${cz},${radius}`) return;
     this.cell = `${cx},${cz},${radius}`;
     this.sequence++;
     const live = new Set<string>();
     for (let dz = -radius; dz <= radius; dz++) for (let dx = -radius; dx <= radius; dx++) {
+      // These six cells are already in the persistent verge batch.
+      if (this.pasture && cx+dx >= 1 && cx+dx <= 3 && (cz+dz === 6 || cz+dz === 7)) continue;
+      // A neighbouring slot can be centred outside the area. Do not
+      // generate empty vegetation cells beyond Verdant's tile boundary.
+      if (this.pasture && (cx+dx < 0 || cx+dx > 13 || cz+dz < 0 || cz+dz > 13)) continue;
       const key = `${cx + dx},${cz + dz}`; live.add(key);
       const cached = this.cells.get(key);
-      if (cached) { cached.lastUsed = this.sequence; this.root.add(cached.root); continue; }
-      const root = new THREE.Group(); root.name = `vegetation:${key}`; this.root.add(root);
+      if (cached) {
+        cached.lastUsed = this.sequence;
+        if (cached.root.parent !== this.root) this.root.add(cached.root);
+        continue;
+      }
+      const root = this.state.currentArea.verdantMill || this.pasture ? new VisibleGroup() : new THREE.Group();
+      root.name = `vegetation:${key}`;
+      if (root instanceof VisibleGroup) {
+        const x = (cx + dx) * 12, z = (cz + dz) * 12;
+        // This cell contains only low non-shadow-casting ground cover. Allow
+        // extra space for wind, tuft width and the full shader relief.
+        root.userData.coverBounds = new THREE.Box3(
+          new THREE.Vector3(x - 2, -2, z - 2), new THREE.Vector3(x + 14, HEIGHT_RANGE + 3, z + 14));
+      }
+      this.root.add(root);
       const art = new QuaterniusArt(this.models, root); this.cells.set(key, {root, art, lastUsed: this.sequence});
-      const placements = regionalPlanting(this.state, cx + dx, cz + dz, this.footprints);
-      buildGroundCover(root,this.state,regionalCoverPlacements(this.state,cx+dx,cz+dz,this.footprints),
+      const planting = cx+dx >= 7 && cx+dx <= 9 && cz+dz >= 5 && cz+dz <= 6 ? this.plantingFootprints : this.footprints;
+      const placements = regionalPlanting(this.state, cx + dx, cz + dz, planting);
+      buildGroundCover(root,this.state,regionalCoverPlacements(this.state,cx+dx,cz+dz,planting),
         `regional.ground-cover.${this.state.currentArea.theme}`);
       const batches = new Map<ModelAssetKey, ModelPlacement[]>();
       for (const placement of placements) {

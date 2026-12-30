@@ -21,7 +21,7 @@ import { npcDefinition, type NpcId } from '../content/npcs';
 import type { TownBuildingDefinition } from '../content/townBuildings';
 import type { Facing } from '../simulation/state';
 import { residentPalette } from './characterFinish';
-import { createCreatureRig, createPlayerRig, type CreatureRig, type PlayerRig } from './characterRigs';
+import { createCreatureRig, createPlayerRigSteps, type CreatureRig, type PlayerRig } from './characterRigs';
 
 /** Everything a room needs from the frame: where the player is, and what they are focused on. */
 export interface TownRoomFrame {
@@ -322,11 +322,11 @@ export class TownRoom {
     furniture?.finish(this.root, 'room-furniture');
     for (const spawn of this.interior.npcSpawns) {
       yield;
-      this.addNpc(spawn.npcId, spawn.activity, spawn.x, spawn.y, spawn.facing, spawn.ghost);
+      yield* this.addNpc(spawn.npcId, spawn.activity, spawn.x, spawn.y, spawn.facing, spawn.ghost);
     }
     yield;
     for (const [index, patron] of this.interior.patrons.entries()) {
-      const rig = createPlayerRig({ townPortrait:true, cloth: index % 2 ? 0x54796d : 0x805346, leather: 0x3f3128, skin: 0xb9825e, boot: 0x241c18, cloak: 0x3d4c42 }, 'compact');
+      const rig = yield* createPlayerRigSteps({ townPortrait:true, cloth: index % 2 ? 0x54796d : 0x805346, leather: 0x3f3128, skin: 0xb9825e, boot: 0x241c18, cloak: 0x3d4c42 }, 'compact');
       rig.root.name = `interior-patron:${index}`;
       rig.root.position.set(patron.x, 0.06, patron.y);
       rig.root.rotation.y = facingRotation(patron.facing);
@@ -414,9 +414,9 @@ export class TownRoom {
     this.embers = { points, bases, rise: fiery ? 1.5 : 2.2 };
   }
 
-  private addNpc(npcId: NpcId, activity: InteriorNpcActivity, x: number, z: number, facing: Facing, ghost = false): void {
+  private *addNpc(npcId: NpcId, activity: InteriorNpcActivity, x: number, z: number, facing: Facing, ghost = false) {
     const npc = npcDefinition(npcId);
-    const rig = createPlayerRig({...residentPalette(npc),townPortrait:true});
+    const rig = yield* createPlayerRigSteps({...residentPalette(npc),townPortrait:true});
     rig.root.name = `interior-${ghost ? 'ghost' : 'npc'}:${npcId}`;
     rig.root.position.set(x, 0.06, z);
     const rotation = facingRotation(facing);

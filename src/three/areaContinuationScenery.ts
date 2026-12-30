@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { TILE_SIZE } from '../config/platform';
 import { townBuildingsInArea } from '../content/townBuildings';
 import { TOWN_PERIMETER_SEGMENTS } from '../content/townDefences';
-import { previewAreaResourceNodes } from '../simulation/areas';
+import { previewAreaActivation, previewAreaResourceNodes } from '../simulation/areas';
+import { verdantMillArt } from './verdantMillArt';
+import { fountainTime } from './fountainCourt';
 import { coordinateHash } from '../simulation/biomes';
-import { isTownBuildingMended, isTownBuildingStanding } from '../simulation/elarisFall';
+import { civicStagesDone, isTownBuildingMended, isTownBuildingStanding } from '../simulation/elarisFall';
+import { VERDANT_HALL_RISE_HEIGHT, civicRiseHeight } from './townLook';
 import type { AreaDescriptor, GameState, ResourceNodeState } from '../simulation/state';
 import { continuationRegions } from './areaContinuation';
 import { HEIGHT_RANGE } from './terrainRelief';
@@ -100,7 +103,12 @@ export class ContinuationScenery {
       const far: typeof near = [];
       const stumps: ModelPlacement[] = [], stones: ModelPlacement[] = [], ores: ModelPlacement[] = [];
       const ferns: ModelPlacement[] = [], bushes: ModelPlacement[] = [];
-      for (const node of this.nodes(state, area)) {
+      // Even the nearest candidate lies beyond the 65-tile cutoff on a diagonal.
+      const reach = area.key === '1,0' && dx === 1 && dy === 0 ? previewAreaActivation(state, area) : null;
+      const mill = reach?.currentArea.verdantMill;
+      if (mill && inside(mill.tileX + .5, mill.tileY + .5))
+        group.add(verdantMillArt(mill, () => state.regionalProgress.windmill === 'repaired' ? fountainTime.value : 0));
+      for (const node of reach?.resourceNodes ?? this.nodes(state, area)) {
         const x = node.x / TILE_SIZE, z = node.y / TILE_SIZE;
         if (!inside(x, z)) continue;
         const hash = coordinateHash(area.seed, Math.floor(x), Math.floor(z));
@@ -140,12 +148,22 @@ export class ContinuationScenery {
         const { tileX, tileY, tilesWide, tilesHigh } = building.footprint;
         const cx = tileX + tilesWide / 2, cz = tileY + tilesHigh / 2;
         if (!inside(cx, cz)) continue;
+        // A new district hall has no ruin. Match its construction cut on
+        // the far side of the border and omit the bare site at this distance.
+        const standing = isTownBuildingStanding(state, building);
+        const stages = !standing && building.district === 'verdant' && building.civicId
+          ? civicStagesDone(state, building.civicId) : null;
+        if (stages === 0) continue;
         const shell = new THREE.Group();
         shell.name = `continuation-town.${building.id}`;
         shell.position.set(cx, 0, cz);
         group.add(shell);
-        void buildStyledSettlement(this.art, shell, building, !isTownBuildingStanding(state, building),
+        const assembly = buildStyledSettlement(this.art, shell, building, !standing && stages === null,
           isTownBuildingMended(state, building));
+        if (stages !== null) void assembly.then(materials => {
+          const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), civicRiseHeight(VERDANT_HALL_RISE_HEIGHT, stages));
+          for (const material of materials) material.clippingPlanes = [cut];
+        });
         this.stats.buildings++;
         yield;
       }

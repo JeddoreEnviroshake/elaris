@@ -19,7 +19,11 @@ const shade=(color:number,value:number)=>new THREE.Color(color).multiplyScalar(v
 
 // Local +Z faces the visitor. Keep the eyes on the Y=0 plane for blinking.
 // The jaw, cheeks, orbital rims, brow and nose share one continuous surface.
-export function portrait(face:Sculpt,eyes:Sculpt,hair:Sculpt,skin:number,base:number,style:string,compact=false) {
+export function portrait(...args: Parameters<typeof portraitSteps>) {
+  for (const _ of portraitSteps(...args)) { /* synchronous crowd builder */ }
+}
+
+export function* portraitSteps(face:Sculpt,eyes:Sculpt,hair:Sculpt,skin:number,base:number,style:string,compact=false) {
   const beard=style==='beard';
   const older=style==='silver';
   const lips=beard?0x984f3e:0xac5950;
@@ -41,15 +45,17 @@ export function portrait(face:Sculpt,eyes:Sculpt,hair:Sculpt,skin:number,base:nu
     const z=.154*radius*Math.cos(a)+front*(bridge+nose+cheek+chin+mouth+bone);
     return [x,y,z];
   });
+  const skinTone=new THREE.Color(skin), blush=new THREE.Color(0xc05646), tint=new THREE.Color();
   face.add(skull,p=>{
     const x=Math.abs(p.x),y=p.y;
     const flush=bell((x-.075)/.044)*bell((y+.046)/.033);
     const socket=bell((x-.052)/.038)*bell(y/.023);
-    const c=new THREE.Color(skin).lerp(new THREE.Color(0xc05646),.35*flush);
+    const c=tint.copy(skinTone).lerp(blush,.35*flush);
     return c.multiplyScalar(1-.35*socket-.32*THREE.MathUtils.smoothstep(Math.abs(y),.123,.18)).getHex();
   });
   face.loft([[-.267,.084,.079,-.018],[-.174,.073,.073,-.019],[-.07,.081,.077,-.03]],shade(skin,.8));
   for(const s of [-1,1]){
+    yield;
     face.ellipsoid([s*.128,-.024,-.003],[.022,.045,.023],skin,[0,0,-s*.16]);
     face.ellipsoid([s*.135,-.021,.014],[.011,.026,.007],shade(skin,.59));
     face.ellipsoid([s*.015,-.061,.163],[.012,.009,.012],skin);
@@ -83,6 +89,7 @@ export function portrait(face:Sculpt,eyes:Sculpt,hair:Sculpt,skin:number,base:nu
     return [.044*q,-.101+.004*q*q+s*h*v*(1-q*q),mouth(q)+.004*Math.sin(v*Math.PI)-v*.009];
   }),s>0?shade(lips,.78):lips);
   face.tube([[-.044,-.097,.149],[0,-.101,.18],[.044,-.097,.149]],[.0007,.0016,.0007],0x602e27,10,4);
+  yield;
   // Swept hairline with a temple recess. Locks share the scalp draw.
   hair.add(patch(compact?18:36,9,(u,v)=>{
     const a=(u-.5)*Math.PI*2;

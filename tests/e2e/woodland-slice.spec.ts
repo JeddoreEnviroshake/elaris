@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInitialState } from '../../src/simulation/state';
-import { openApp, reloadApp, waitForDebugHandles } from './app';
+import { openApp, reloadApp, setViewMode, waitForDebugHandles } from './app';
 
 if (process.platform === 'win32') test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } });
 
@@ -54,7 +54,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone slice' : 'desk
       expect(sample.drawCalls).toBeLessThan(600);
       expect(sample.triangles).toBeLessThan(650_000);
     }
-    await page.getByRole('button', { name: 'First person', exact: true }).click();
+    await setViewMode(page, 'first-person');
     await expect.poll(() => page.evaluate(() => (globalThis as any).__renderer3d.firstPersonFrame)).toBe(true);
     for (const view of [{ name: 'gate-eye-level', x: 55, z: 85, yaw: -90, pitch: 8 },
       { name: 'forge-eye-level', x: 76, z: 83, yaw: 0, pitch: 10 },
@@ -70,7 +70,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone slice' : 'desk
       await page.waitForTimeout(800);
       await page.screenshot({ path: resolve(directory, `${view.name}.png`) });
     }
-    await page.getByRole('button', { name: 'First person', exact: true }).click();
+    await setViewMode(page, 'overhead');
     // A close review of the live player and companion, using the game camera
     // and lighting. These render-only poses never enter the save.
     await expect.poll(() => page.evaluate(() => (globalThis as any).__renderer3d.firstPersonFrame)).toBe(false);

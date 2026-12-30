@@ -73,6 +73,9 @@ const FIRST_PREPARE_TIMEOUT_MS = 30_000;
 const FIRST_FRAME_TIMEOUT_MS = 3_000;
 /** Start building a neighbour's world when the player is this close to its border. */
 const BUILD_AHEAD_TILES = 40;
+// A continuous walk on the Samsung uses nearly all 40 tiles just building
+// Elaris at the capped cadence. Leave time for upload and linking as well.
+const PERFORMANCE_BUILD_AHEAD_TILES = 56;
 /** A neighbour's world stays resident until the player is this far from its border. */
 const NEIGHBOUR_RELEASE_TILES = 64;
 /** Flight covers the ground faster, so its neighbour starts sooner and is kept until past the middle. */
@@ -114,7 +117,7 @@ import { civicStagesDone, districtOpensWhen, hasElarisFallen, isCharterVoteOpen,
 import { PROTECTION_CHAPTERS } from '../content/elarisProtections';
 import { paneWritingNow } from '../presentation/paneWriting';
 import { createGlobeKey } from './globeKey';
-import { StagedProject, civicPhase, townLookSignature } from './townLook';
+import { StagedProject, VERDANT_HALL_RISE_HEIGHT, civicPhase, civicRiseHeight, townLookSignature } from './townLook';
 import { CHARTER_DISTRICT_IDS, CHARTER_STONES_SITE, DISTRICTS, civicBuilding, districtWaystone, protectionCivicBuilding, type CivicBuildingId } from '../content/civicBuild';
 import { openCharters } from '../simulation/civicBuild';
 import { npcTownInterior } from '../simulation/npcPresence';
@@ -161,6 +164,9 @@ import { buildAreaContinuationSteps } from './areaContinuation';
 import { TerrainVisibility } from './terrainVisibility';
 import { installViewCulling } from './viewCulling';
 import { ContinuationScenery } from './areaContinuationScenery';
+import { loadWindmill } from './shopModels';
+import { verdantMillArt } from './verdantMillArt';
+import { sunwheelEnabled } from './sunwheelOrchard';
 import { addElarisEntranceArt, elarisEntranceFrame, isElarisStoneStreetTile, warmSignLettering } from './elarisTownArt';
 import { QuaterniusArt, VegetationStream, buildStyledSettlement, settlementDoor, styledWaterMaterial, updateStyledWater } from './quaterniusArt';
 import type {
@@ -546,17 +552,6 @@ type AreaPalette = { sky: number; ground: number; patch: number; accent: number 
 /** A civic building drawn rising: its restored model clipped at a height that follows the ledger. */
 interface CivicRiseEntry { id: CivicBuildingId; cut: THREE.Plane; height: number }
 
-/**
- * Where a rising building's walls stop, by stages laid (of four). The ruin
- * shows before the first lay and the whole model after the last; in between
- * the restored model is clipped by the building's existing horizontal cut
- * plane, so no new shader variant is ever compiled.
- */
-const CIVIC_RISE_FRACTIONS = [.04, .14, .42, .78, 1] as const;
-function civicRiseHeight(height: number, stagesDone: number): number {
-  return height * CIVIC_RISE_FRACTIONS[Math.max(0, Math.min(CIVIC_RISE_FRACTIONS.length - 1, stagesDone))]!;
-}
-
 class WorldSlot {
   townsfolk?: Townsfolk;
   /** The Blender loader is independent of the legacy model library. Include
@@ -693,6 +688,7 @@ export class Elaris3DRenderer {
   private readonly shadowCadence: ShadowCadence;
   private readonly graphicsDevice: string;
   private performanceMode = false;
+  private skippedForBuild = false;
   private compactCrowd = false;
   /** See warmStreamedArt: added to the scene only while preparing. */
   private readonly streamWarmup = Object.assign(new THREE.Group(), { name: 'stream.warmup', visible: false });
@@ -1789,6 +1785,7 @@ export class Elaris3DRenderer {
 
   /** Dispose everything a slot built. */
   private retireSlot(slot: WorldSlot): void {
+    this.finish.performanceScene.releaseScenery(slot.group);
     keepPrograms(this.renderer);
     slot.steps = null;
     slot.ready = false;
@@ -1839,9 +1836,11 @@ export class Elaris3DRenderer {
     if (import.meta.env.DEV && isBasin(this.state.currentArea.key)) return null;
     const area = this.liveState.currentArea;
     if (!isWithinWorldBounds(area.x, area.y) || templeForInstanceKey(area.key)) return null;
+    const reach = this.flyingFrame ? FLIGHT_BUILD_AHEAD_TILES
+      : this.performanceMode ? PERFORMANCE_BUILD_AHEAD_TILES : BUILD_AHEAD_TILES;
     const edges = [{ dx: -1, dy: 0 }, { dx: 1, dy: 0 }, { dx: 0, dy: -1 }, { dx: 0, dy: 1 }]
       .map((edge) => ({ ...edge, distance: this.borderDistance(edge.dx, edge.dy) }))
-      .filter((edge) => edge.distance <= (this.flyingFrame ? FLIGHT_BUILD_AHEAD_TILES : BUILD_AHEAD_TILES) && isWithinWorldBounds(area.x + edge.dx, area.y + edge.dy))
+      .filter((edge) => edge.distance <= reach && isWithinWorldBounds(area.x + edge.dx, area.y + edge.dy))
       .sort((a, b) => a.distance - b.distance);
     // Near a corner, keep the neighbour already started unless the other
     // border is clearly nearer, so the two do not take turns being rebuilt.
@@ -1863,7 +1862,7 @@ export class Elaris3DRenderer {
    * slot, a few milliseconds per frame, then uploads and compiles it, so the
    * crossing can swap it in instead of rebuilding behind the travel cover.
    */
-  private buildAhead(): void {
+  private buildAhead(budgetMs = BUILD_AHEAD_BUDGET_MS): void {
     const target = this.buildAheadTarget();
     if (!target) {
       // Two whole areas cost memory; keep the spare only while its border is near.
@@ -1877,10 +1876,18 @@ export class Elaris3DRenderer {
       this.retireSpare();
       slot = null;
     }
-    slot ??= this.spare = this.startBuildAhead(target.dx, target.dy);
+    // The initial preview is part of the budget too. On a slow device the
+    // first generator step can wait until the next slice.
+    const deadline = performance.now() + (this.flyingFrame ? FLIGHT_BUILD_AHEAD_BUDGET_MS : budgetMs);
+    if (!slot) {
+      slot = this.spare = this.startBuildAhead(target.dx, target.dy);
+      if (this.performanceMode && !this.flyingFrame && performance.now() >= deadline) {
+        slot.restorationSignature = this.currentRestorationSignature();
+        return;
+      }
+    }
     const steps = slot.steps;
     if (!steps) return;
-    const deadline = performance.now() + (this.flyingFrame ? FLIGHT_BUILD_AHEAD_BUDGET_MS : BUILD_AHEAD_BUDGET_MS);
     this.inSlot(slot, () => {
       do {
         if (steps.next().done) { slot.steps = null; break; }
@@ -2089,6 +2096,7 @@ export class Elaris3DRenderer {
       // One piece of the world at a time, within the frame budget: setting up
       // a whole area's programs at once blocked a frame for ~45 ms.
       const pieces = [...slot.root.children, ...slot.entityRoot.children, slot.plants.root, slot.constructionArt.root];
+      const lighting = this.performanceMode ? this.finish.performanceScene.compileLighting(this.scene) : null;
       const compiles: Promise<unknown>[] = [];
       const uploaded = new Set<THREE.Texture>(), pictures = new Set<unknown>();
       const stale = (): boolean => this.disposed || slot !== this.spare || revision !== this.worldRevision;
@@ -2120,9 +2128,11 @@ export class Elaris3DRenderer {
           pictures.add(texture.source);
           this.renderer.initTexture(texture);
         }
-        if (!this.performanceMode) {
+        if (!this.performanceMode || piece.children.length || piece instanceof THREE.Mesh) {
           const programs = this.renderer.info.programs?.length;
-          compiles.push(this.finish.compileAsync(piece, this.camera, this.scene));
+          compiles.push(this.performanceMode
+            ? this.finish.performanceScene.prepare(this.renderer, lighting ?? this.scene, this.camera, piece)
+            : this.finish.compileAsync(piece, this.camera, this.scene));
           keepPrograms(this.renderer);
           // One piece's new programs per frame; they link while the rest goes up.
           if (this.renderer.info.programs?.length !== programs) { await nextFrame(); if (stale()) return; }
@@ -2178,7 +2188,7 @@ export class Elaris3DRenderer {
   private swapToSpare(): void {
     const startedAt = performance.now();
     const next = this.spare!, previous = this.world;
-    this.finish.performanceScene.clear();
+    // Both slots remain visible. Keep their warmed proxies and batches.
     this.clearAreaTransients(true);
     this.cancelEntitySync(next);
     this.cancelEntitySync(previous);
@@ -2313,7 +2323,9 @@ export class Elaris3DRenderer {
     // A giant fallen object keeps its whole reach clear of planting.
     const giant = standingGiantObject(this.state.seed, this.state.currentArea);
     const giantReach = giant ? Math.ceil(GIANT_OBJECT_REACH_TILES[giant.kind]) + 1 : 0;
+    const mill = this.state.currentArea.verdantMill;
     this.vegetation = new VegetationStream(this.models, this.state, [
+      ...(mill ? [{ tileX: mill.tileX - 6, tileY: mill.tileY - 5, tilesWide: 13, tilesHigh: 11 }] : []),
       ...settlementBuildings.map((building) => building.footprint), ...siteFootprints,
       ...(giant ? [{ tileX: giant.tileX - giantReach, tileY: giant.tileY - giantReach, tilesWide: giantReach * 2 + 1, tilesHigh: giantReach * 2 + 1 }] : []),
       ...DUNGEONS.filter(dungeon => dungeon.entrance.areaKey === this.state.currentArea.key)
@@ -2389,6 +2401,17 @@ export class Elaris3DRenderer {
       this.world.townsfolk = new Townsfolk(this.worldRoot, state);
       yield;
     } else if (settlementBuildings.length > 0) {
+      if (mill) {
+        const slot = this.world;
+        slot.settlementReady.push(loadWindmill().then(() => {
+          if (slot.retired || this.disposed) return;
+          const model = verdantMillArt(mill, sunwheelEnabled() ?
+            () => state.regionalProgress.windmill === 'repaired' ? fountainTime.value : 0 : undefined);
+          slot.root.add(model);
+          const body = model instanceof THREE.LOD ? model.levels[0]!.object : model;
+          if (body instanceof THREE.Mesh) this.registerOccluder(model, 2.95, [body.material], .24, 'world', slot);
+        }));
+      }
       yield* buildSettlement(this, settlementBuildings);
     }
     yield* this.buildTownPathsSteps();
@@ -2611,29 +2634,33 @@ export class Elaris3DRenderer {
     group.position.set(definition.landmark.tileX + 0.5, 0, definition.landmark.tileY + 0.5);
 
     if (definition.landmark.kind === 'sunwheel-orchard') {
-      for (let point = 0; point < 8; point += 1) {
-        const angle = point / 8 * Math.PI * 2;
-        const trunk = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.09, 0.12, 0.7, 6),
-          new THREE.MeshStandardMaterial({ color: 0x76512c, roughness: 1 }),
+      // The new orchard lives in the vegetation stream so building changes
+      // can move its clues. Keep the old trees for dev comparisons only.
+      if (!sunwheelEnabled()) {
+        for (let point = 0; point < 8; point += 1) {
+          const angle = point / 8 * Math.PI * 2;
+          const trunk = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.09, 0.12, 0.7, 6),
+            new THREE.MeshStandardMaterial({ color: 0x76512c, roughness: 1 }),
+          );
+          trunk.position.set(Math.cos(angle) * 1.15, 0.35, Math.sin(angle) * 0.82);
+          const canopy = new THREE.Mesh(
+            new THREE.SphereGeometry(0.42, 8, 6),
+            new THREE.MeshStandardMaterial({ color: point % 2 === 0 ? 0xb8c94d : 0x82a83f, roughness: 0.95 }),
+          );
+          canopy.position.copy(trunk.position).setY(0.9);
+          trunk.castShadow = true;
+          canopy.castShadow = true;
+          group.add(trunk, canopy);
+        }
+        const wheel = new THREE.Mesh(
+          new THREE.TorusGeometry(0.48, 0.1, 8, 20),
+          new THREE.MeshStandardMaterial({ color: 0xf4cf62, roughness: 0.55, metalness: 0.2 }),
         );
-        trunk.position.set(Math.cos(angle) * 1.15, 0.35, Math.sin(angle) * 0.82);
-        const canopy = new THREE.Mesh(
-          new THREE.SphereGeometry(0.42, 8, 6),
-          new THREE.MeshStandardMaterial({ color: point % 2 === 0 ? 0xb8c94d : 0x82a83f, roughness: 0.95 }),
-        );
-        canopy.position.copy(trunk.position).setY(0.9);
-        trunk.castShadow = true;
-        canopy.castShadow = true;
-        group.add(trunk, canopy);
+        wheel.rotation.x = Math.PI / 2;
+        wheel.position.y = 0.12;
+        group.add(wheel);
       }
-      const wheel = new THREE.Mesh(
-        new THREE.TorusGeometry(0.48, 0.1, 8, 20),
-        new THREE.MeshStandardMaterial({ color: 0xf4cf62, roughness: 0.55, metalness: 0.2 }),
-      );
-      wheel.rotation.x = Math.PI / 2;
-      wheel.position.y = 0.12;
-      group.add(wheel);
     } else {
       const basin = new THREE.Mesh(
         new THREE.CylinderGeometry(1.28, 1.36, 0.28, 24),
@@ -3154,9 +3181,11 @@ export class Elaris3DRenderer {
     const slot = this.world;
     if (!ruined && !rising) this.hangTownDoor(group, building, cut);
     const labelHeight = building.id === 'church' ? 11 : building.civicId === 'magic-shop' ? 11.6 : building.id === 'magic-shop' ? 8.7 : building.civicId === 'tavern' ? 7.8
-      : building.civicId === 'weaponsmith' ? 8.1 : building.civicId === 'armoury' ? 8.9 : 5.5;
+      : building.civicId === 'weaponsmith' ? 8.1 : building.civicId === 'armoury' ? 8.9
+      : building.civicId === 'verdant-stockyards' ? 8.4 : building.civicId === 'verdant-feed-barn' ? 7.1
+      : building.id === 'farm' && !building.district ? 6.8 : 5.5;
     if (rising && building.civicId) {
-      const height = labelHeight - .4;
+      const height = building.district === 'verdant' ? VERDANT_HALL_RISE_HEIGHT : labelHeight - .4;
       cut.constant = civicRiseHeight(height, civicStagesDone(this.state, building.civicId));
       this.civicRises.push({ id: building.civicId, cut, height });
     }
@@ -3236,12 +3265,12 @@ export class Elaris3DRenderer {
       for (const material of Array.isArray(child.material) ? child.material : [child.material])
         for (const texture of Object.values(material)) if (texture instanceof THREE.Texture) this.renderer.initTexture(texture);
     });
-    if (!this.performanceMode) {
-      const slot = this.world;
-      slot.pendingCompiles++;
-      try { await this.finish.compileAsync(entry.room.root, this.camera, this.scene); }
-      finally { this.releaseCompile(slot); }
-    }
+    const slot = this.world;
+    slot.pendingCompiles++;
+    try {
+      if (this.performanceMode) await this.finish.performanceScene.prepare(this.renderer, this.scene, this.camera, entry.room.root);
+      else await this.finish.compileAsync(entry.room.root, this.camera, this.scene);
+    } finally { this.releaseCompile(slot); }
     if (revision === this.worldRevision) entry.ready = true;
   }
 
@@ -3469,13 +3498,6 @@ export class Elaris3DRenderer {
     } while (performance.now() < deadline);
   }
 
-  /** Whether an entity at (x, y) px should have a visual, with hysteresis. */
-  private entityInStream(key: string, x: number, y: number): boolean {
-    const player = this.state.player;
-    const distance = Math.hypot(x - player.x, y - player.y) / TILE_SIZE;
-    return distance <= (this.entityVisuals.has(key) ? ENTITY_STREAM_OUT_TILES : ENTITY_STREAM_IN_TILES);
-  }
-
   /**
    * Reconcile entity visuals with the state, yielding after every few new
    * visuals. `ahead` (building a neighbour's slot) leaves the scene-wide
@@ -3486,11 +3508,17 @@ export class Elaris3DRenderer {
     if (!force && signature === this.entitySignature) return;
     this.detectEntityEffects(force);
     const live = new Set<string>();
+    // A neighbour's player is a translated copy. Read it once per slice
+    // instead of allocating it again for every resource and creature.
+    let player = this.state.player;
     let created = 0;
     /** True when a new visual was built; the caller may then yield. */
     const sync = (key: string, visualSignature: string, create: () => void, x?: number, y?: number): boolean => {
       // Out of stream range: not live, so an existing visual is released below.
-      if (x !== undefined && y !== undefined && !this.entityInStream(key, x, y)) return false;
+      if (x !== undefined && y !== undefined) {
+        const radius = (this.entityVisuals.has(key) ? ENTITY_STREAM_OUT_TILES : ENTITY_STREAM_IN_TILES) * TILE_SIZE;
+        if ((x-player.x)**2 + (y-player.y)**2 > radius*radius) return false;
+      }
       live.add(key);
       if (this.entityVisuals.get(key)?.signature === visualSignature) return false;
       this.removeEntityVisual(key);
@@ -3498,7 +3526,7 @@ export class Elaris3DRenderer {
       create();
       const root = this.entityRoot.children[index];
       if (root) this.entityVisuals.set(key, { signature: visualSignature, root });
-      if (++created < 6) return false;
+      if (++created < (this.performanceMode ? 2 : 6)) return false;
       created = 0;
       return true;
     };
@@ -3507,7 +3535,10 @@ export class Elaris3DRenderer {
       .map((building) => building.id));
     if (!ahead) for (const id of [...this.doorOpenness.keys()]) if (!doorIds.has(id)) this.doorOpenness.delete(id);
     for (const node of this.state.resourceNodes) {
-      if (sync(`resource:${node.id}`, `${node.kind}:${node.x}:${node.y}:${node.hp > 0}`, () => this.buildResourceNode(node), node.x, node.y)) yield;
+      if (sync(`resource:${node.id}`, `${node.kind}:${node.x}:${node.y}:${node.hp > 0}`, () => this.buildResourceNode(node), node.x, node.y)) {
+        yield;
+        player = this.state.player;
+      }
     }
     for (const creature of this.state.wildCreatures) {
       if (sync(`creature:${creature.id}`, `${creature.speciesId}:${creature.level}:${creatureBodyReady(creature.speciesId)}`, () => {
@@ -3534,7 +3565,10 @@ export class Elaris3DRenderer {
       this.modelCount += 1;
       // A rig costs about as much as a handful of trees.
       created += 5;
-      }, creature.x, creature.y)) yield;
+      }, creature.x, creature.y)) {
+        yield;
+        player = this.state.player;
+      }
     }
     for (const drop of this.state.groundDrops) {
       sync(`drop:${drop.id}`, `${drop.resource}:${drop.x}:${drop.y}:${drop.amount}`, () => {
@@ -3551,7 +3585,10 @@ export class Elaris3DRenderer {
       }, drop.x, drop.y);
     }
     for (const building of this.state.buildings) {
-      if (sync(`building:${building.id}`, this.buildingVisualSignature(building), () => this.buildPlacedStructure(building))) yield;
+      if (sync(`building:${building.id}`, this.buildingVisualSignature(building), () => this.buildPlacedStructure(building))) {
+        yield;
+        player = this.state.player;
+      }
     }
     for (const container of this.state.containers) {
       sync(`container:${container.id}`, `${container.kind}:${container.x}:${container.y}:${container.opened}`, () => {
@@ -4985,7 +5022,16 @@ export class Elaris3DRenderer {
     if(presentation?.journalOpen || presentation?.worldBackdrop) { this.lastPresentedAt = null; return; }
     // Limit presentation only. The fixed-step simulation and input keep their
     // normal clock, so harvesting, combat and survival never run in slow motion.
-    if (this.performanceMode && time - this.lastFrameAt < 1000 / 30 - 1) return;
+    if (this.performanceMode && time - this.lastFrameAt < 1000 / 30 - 1) {
+      // Start or advance the walking neighbour off the drawing tick. At high
+      // refresh rates use just one spare callback per presentation.
+      if ((!this.spare || this.spare.steps) && !this.areaPreparing && !this.flyingFrame && !presentation?.flying
+        && this.liveState.currentArea.key === this.areaKey && !this.skippedForBuild) {
+        this.buildAhead(8);
+        this.skippedForBuild = true;
+      }
+      return;
+    }
     const deltaSeconds = Math.min(0.05, Math.max(0, (time - this.lastFrameAt) / 1000));
     this.lastFrameAt = time;
     const areaChanged = this.liveState.currentArea.key !== this.areaKey;
@@ -5007,7 +5053,10 @@ export class Elaris3DRenderer {
     this.streamEntities(time, streamDeadline);
     this.streamTownRooms(streamDeadline);
     this.flyingFrame = presentation?.flying === true;
-    this.buildAhead();
+    // Leave more time for the draw on a capped display. Keep the full
+    // budget when the display itself only provides 30 callbacks per second.
+    if (!this.performanceMode || !this.skippedForBuild || this.flyingFrame) this.buildAhead();
+    this.skippedForBuild = false;
     this.syncShownNeighbour();
     const reducedMotion = presentation?.prefersReducedMotion ?? false;
     if(this.ruinsSurvivor?.visible)this.world.survivorRig?.animate(time,'idle',reducedMotion);
@@ -5339,8 +5388,10 @@ export class Elaris3DRenderer {
     this.contactShadows.update(this.state, this.workerRoot.children, pose, this.creatureRigs.values(),
       this.world.townsfolk?.instances, this.raiderVisuals.values(), this.mountSpecies, this.playerRoot.quaternion);
     const neighbour = this.shownNeighbour;
-    this.world.terrainVisibility.update(camera, this.world.origin, this.performanceMode);
-    neighbour?.terrainVisibility.update(camera, neighbour.origin, this.performanceMode);
+    this.world.terrainVisibility.update(camera, this.world.origin, this.performanceMode,
+      this.state.currentArea.key === '1,0' ? this.world.vegetation?.root : undefined);
+    neighbour?.terrainVisibility.update(camera, neighbour.origin, this.performanceMode,
+      neighbour.view?.currentArea.key === '1,0' ? neighbour.vegetation?.root : undefined);
     // Cull for this draw only. Targeting and animation still see every rig.
     try {
       if (this.performanceMode) {

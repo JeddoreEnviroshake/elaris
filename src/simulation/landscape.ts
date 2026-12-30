@@ -28,6 +28,7 @@ export interface TerrainCapabilities {
 }
 
 export interface LandscapeContext {
+  readonly verdantMill?: Exclude<AreaDescriptor['verdantMill'], undefined>;
   readonly key?: string;
   readonly x: number;
   readonly y: number;
@@ -324,6 +325,8 @@ export function terrainAtWorldPosition(
 }
 
 export function isTerrainSpawnable(worldSeed: number, area: LandscapeContext, worldX: number, worldY: number): boolean {
+  const mill = area.verdantMill;
+  if (mill && (worldX / TILE_SIZE - mill.tileX - .5) ** 2 + (worldY / TILE_SIZE - mill.tileY - .5) ** 2 < 4 ** 2) return false;
   if (isStillwaterCausewayArea(`${area.x},${area.y}`, worldX / TILE_SIZE, worldY / TILE_SIZE)) return false;
   if (isDungeonApproach(`${area.x},${area.y}`, worldX / TILE_SIZE, worldY / TILE_SIZE, 2)) return false;
   if (wildernessReserved(worldSeed, area, worldX / TILE_SIZE, worldY / TILE_SIZE)) return false;

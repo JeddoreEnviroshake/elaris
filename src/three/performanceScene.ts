@@ -18,10 +18,24 @@ export class PerformanceScene {
   private readonly position = new THREE.Vector3();
   private distant = new WeakSet<THREE.Object3D>();
 
+  /** Shader linking needs the active fog and light types, not the whole
+   * playable world. Snapshot once for a batch of detached neighbour pieces. */
+  compileLighting(scene: THREE.Scene): THREE.Scene {
+    const target = new THREE.Scene();
+    target.fog = scene.fog;
+    scene.traverseVisible(object => {
+      if (!(object instanceof THREE.Light) || object.userData.performanceOptionalLight ||
+        (object instanceof THREE.PointLight && !object.userData.performanceEssential)) return;
+      // Copies keep their own layer masks without reparenting live lights.
+      target.add(object.clone(false));
+    });
+    return target;
+  }
+
   /** compileAsync submits compilation synchronously, then waits for readiness.
    * Restore immediately so simulation never observes proxy materials while the
    * asynchronous driver work completes, including for initially hidden rooms. */
-  prepare(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+  prepare(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, root: THREE.Object3D = scene): Promise<void> {
     const originals: { mesh: THREE.Mesh; material: THREE.Material | THREE.Material[] }[] = [];
     const lights: THREE.Object3D[] = [];
     const environment = scene.environment;
@@ -38,9 +52,13 @@ export class PerformanceScene {
     };
     try {
       scene.environment = null;
-      scene.traverse(object => {
+      const hideLight = (object: THREE.Object3D) => {
         if (object.visible && ((object instanceof THREE.PointLight && !object.userData.performanceEssential)
           || object.userData.performanceOptionalLight)) { object.visible = false; lights.push(object); }
+      };
+      if (root !== scene) scene.traverseVisible(hideLight);
+      root.traverse(object => {
+        hideLight(object);
         if (!(object instanceof THREE.Mesh)) return;
         const material = object.material; originals.push({ mesh: object, material });
         object.material = Array.isArray(material) ? material.map(m => this.simple(m)) : this.simple(material);
@@ -49,7 +67,7 @@ export class PerformanceScene {
           held.add(proxy); this.compiling.set(proxy, (this.compiling.get(proxy) ?? 0) + 1);
         }
       });
-      return compileClipped(renderer, scene, camera).then(() => undefined).finally(release);
+      return compileClipped(renderer, root, camera, root === scene ? null : scene).then(() => undefined).finally(release);
     } catch (error) {
       release(); throw error;
     } finally {
@@ -211,6 +229,18 @@ export class PerformanceScene {
       groups.push({ originals, mesh });
     }
     const result = { children: root.children.length, groups }; this.scenery.set(root, result); return result;
+  }
+
+  // Walking across the seam keeps both worlds alive. Retire only batches
+  // from the world that actually unloads. Materials track source disposal.
+  releaseScenery(root: THREE.Object3D): void {
+    for (const [object, batch] of this.scenery) {
+      let parent: THREE.Object3D | null = object;
+      while (parent && parent !== root) parent = parent.parent;
+      if (!parent) continue;
+      for (const group of batch.groups) group.mesh.geometry.dispose();
+      this.scenery.delete(object);
+    }
   }
 
   clear(): void {

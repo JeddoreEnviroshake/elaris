@@ -142,6 +142,9 @@ test('the Workbench panel, map, Codex and town page all point at the hunts', asy
   const state = builder(8, [1, 0], { lens: 1, 'scrap-iron': 3, stone: 40, wood: 40 });
   state.unlockedItemIds = state.unlockedItemIds.filter((id) => !set('stone').parts.includes(id as never));
   state.restoration.maraStage = 'rebuild';
+  // Owned tools fill the Temper list, so the panel is as long as a real player's.
+  state.tools = (['stone-axe', 'stone-pick', 'stone-sword'] as const).map((definitionId, index) => ({ instanceId: `tool-${index}`, definitionId,
+    durability: 50, maxDurability: 50, powerRank: 0, speedRank: 0, durabilityRank: 0 }));
   state.raiders = [];
   const tileX = Math.floor(state.player.x / 16), tileY = Math.floor(state.player.y / 16);
   state.player.x = tileX * 16 + 8; state.player.y = tileY * 16 + 8;
@@ -166,7 +169,16 @@ test('the Workbench panel, map, Codex and town page all point at the hunts', asy
   await page.screenshot({ path: info.outputPath('workbench-upgrade-hint.png') });
   await lesson.locator('[data-track-hunt="2,0"]').click();
   await expect(lesson.locator('[data-track-hunt="2,0"]')).toHaveAttribute('aria-pressed', 'true');
-  await panel.getByRole('button', { name: /close/i }).first().click();
+  // Close stays under the thumb however far the list is scrolled: the Menu button never covers it.
+  for (const end of [true, false]) {
+    await panel.evaluate((node, toEnd) => { node.scrollTop = toEnd ? node.scrollHeight : 0; }, end);
+    expect(await panel.getByRole('button', { name: 'Close', exact: true }).evaluate((close) => {
+      const box = close.getBoundingClientRect();
+      return close.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    }), end ? 'scrolled to the end' : 'at the top').toBe(true);
+  }
+  await panel.getByRole('button', { name: 'Close', exact: true }).click({ timeout: 5_000 });
+  await expect(panel).toBeHidden();
 
   await page.getByRole('button', { name: 'Open full-screen map' }).click();
   const map = page.locator('.magic-map');

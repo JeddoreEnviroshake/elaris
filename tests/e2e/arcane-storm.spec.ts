@@ -75,7 +75,8 @@ interface StormNightOptions {
 
 /** Move the clock to a storm night and stand the player somewhere. */
 async function enterStormNight(page: Page, options: StormNightOptions = {}): Promise<void> {
-  const { tileX = 30, tileY = 30, offsetTicks = -2 * 60 } = options;
+  // Open ground south of the Water Temple's lake, with room to step out of a ring.
+  const { tileX = 24, tileY = 43, offsetTicks = -2 * 60 } = options;
   await page.evaluate(({ tick, x, y }) => {
     const scene = (globalThis as unknown as {
       __game: { scene: { getScene: (key: string) => QaWorldScene } };

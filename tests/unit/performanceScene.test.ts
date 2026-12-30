@@ -20,6 +20,50 @@ function compiler(seen: () => THREE.Material): { device: THREE.WebGLRenderer; fi
 }
 
 describe('Performance scene rendering', () => {
+  it('snapshots only active performance lights without moving them from the live world', () => {
+    const scene=new THREE.Scene(), effects=new PerformanceScene();
+    scene.fog=new THREE.Fog(0x778899,10,60);
+    const sun=new THREE.DirectionalLight(), optional=new THREE.AmbientLight();
+    sun.layers.set(2);
+    optional.userData.performanceOptionalLight=true;
+    const hidden=new THREE.Group();
+    hidden.visible=false;
+    hidden.add(new THREE.DirectionalLight());
+    const essential=new THREE.PointLight();
+    essential.userData.performanceEssential=true;
+    scene.add(sun,optional,new THREE.PointLight(),essential,hidden,new THREE.Mesh());
+    const snapshot=effects.compileLighting(scene);
+    expect(snapshot.fog).toBe(scene.fog);
+    expect(snapshot.children.map(child=>child.type)).toEqual(['DirectionalLight','PointLight']);
+    expect(snapshot.children[0]!.layers.mask).toBe(sun.layers.mask);
+    expect(sun.parent).toBe(scene);
+    expect(essential.parent).toBe(scene);
+    expect(optional.visible).toBe(true);
+  });
+
+  it('warms a detached neighbour with the active lights and restores both before linking', async () => {
+    const scene = new THREE.Scene(), effects = new PerformanceScene(), group = new THREE.Group();
+    const camera = new THREE.PerspectiveCamera(), light = new THREE.PointLight();
+    const world = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    const source = new THREE.MeshStandardMaterial(), next = new THREE.Mesh(new THREE.BoxGeometry(), source);
+    const original = world.material;
+    scene.add(world, light);
+    group.add(next);
+    const {device, finishes} = compiler(() => {
+      expect(next.material).toBeInstanceOf(THREE.MeshLambertMaterial);
+      expect(world.material).toBe(original);
+      expect(light.visible).toBe(false);
+      return next.material;
+    });
+    const ready = effects.prepare(device, scene, camera, group);
+    expect(device.compile).toHaveBeenCalledWith(group, camera, scene);
+    expect(light.visible).toBe(true);
+    expect(next.material).toBe(source);
+    finishes[0]!();
+    await ready;
+    effects.clear();
+  });
+
   it('keeps a replaced proxy alive until every asynchronous compiler finishes polling it', async () => {
     const scene = new THREE.Scene(), effects = new PerformanceScene(), source = new THREE.MeshStandardMaterial();
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), source); scene.add(mesh);
@@ -65,6 +109,33 @@ describe('Performance scene rendering', () => {
     expect(mesh.material).toBe(source); expect(scene.environment).toBe(sky); expect(light.visible).toBe(true);
     source.opacity = .7; cut.constant = 4;
     effects.render(draw, scene, camera, { x: 0, z: 0 }); effects.clear();
+  });
+
+  it('keeps the other area’s batches when a walking neighbour unloads', () => {
+    const effects = new PerformanceScene(), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+    const areas = [new THREE.Group(),new THREE.Group()];
+    const roots = areas.map(area=>{
+      const root=new THREE.Group(), material=new THREE.MeshStandardMaterial();
+      root.userData.performanceBatch=true;
+      root.add(new THREE.Mesh(new THREE.BoxGeometry(),material),new THREE.Mesh(new THREE.BoxGeometry(),material));
+      area.add(root);
+      scene.add(area);
+      return root;
+    });
+    const batches=()=>roots.map(root=>(root.getObjectByName('performance.scenery-batch') as THREE.Mesh).geometry);
+    let original: THREE.BufferGeometry[]=[];
+    effects.render(renderer(()=>{original=batches();}),scene,camera,{x:0,z:0});
+    const retired=vi.spyOn(original[0]!,'dispose'), retained=vi.spyOn(original[1]!,'dispose');
+    effects.releaseScenery(areas[0]!);
+    expect(retired).toHaveBeenCalledOnce();
+    expect(retained).not.toHaveBeenCalled();
+    effects.render(renderer(()=>{
+      expect(batches()[0]).not.toBe(original[0]);
+      expect(batches()[1]).toBe(original[1]);
+    }),scene,camera,{x:0,z:0});
+    effects.clear();
+    expect(retained).toHaveBeenCalledOnce();
+    expect(retired).toHaveBeenCalledOnce();
   });
 
   it('combines static scenery without combining doors or hidden container states', () => {

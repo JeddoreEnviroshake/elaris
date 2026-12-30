@@ -1,7 +1,8 @@
 import { RESIDENT_CHAPTERS } from '../../src/content/residentRestoration';
 import { expect, test, type Page } from '@playwright/test';
 import { openApp, reloadApp } from './app';
-import { readSavedState, releaseSaveWriter } from './save';
+import { collectPageErrors, readSavedState, releaseSaveWriter } from './save';
+import { openGuide, readResult, readStory, workHere } from './story';
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { createOpeningChapter } from '../../src/content/onboarding';
 import { enterWorldArea } from '../../src/simulation/areas';
@@ -42,6 +43,20 @@ async function travel(page: Page, target: { areaKey: string; tileX: number; tile
 
 async function expectStage(page: Page, stage: string) {
   await expect.poll(async () => ((await readSavedState(page)) as unknown as GameState)?.restoration?.maraStage).toBe(stage);
+}
+
+/** Start the timed fight at a worksite and beat it with the action button alone. */
+async function winFight(page: Page): Promise<void> {
+  const action = page.locator('[data-action-button]');
+  await workHere(page, 'Start challenge');
+  const card = page.locator('[data-quest-challenge-card]');
+  await card.getByRole('button', { name: 'Begin', exact: true }).click();
+  const won = card.getByText('Challenge complete', { exact: true });
+  await expect(async () => {
+    if (!await won.isVisible()) await action.click({ timeout: 1_000 });
+    await expect(won).toBeVisible({ timeout: 250 });
+  }).toPass({ timeout: 70_000, intervals: [100] });
+  await card.getByRole('button', { name: 'Continue', exact: true }).click();
 }
 
 test('Lyra opens the rebuilt Magic Shop and sells elemental stock', async ({ page }, testInfo) => {
@@ -113,14 +128,24 @@ test('the forge reopens from the street and both stations answer touch movement'
   state.claimedQuestRewardIds.push('level-5');
   await loadState(page, state);
 
-  async function step(direction: string) {
-    const arrow = await page.locator(`[data-dpad-arrow="${direction}"]`).boundingBox();
-    expect(arrow).not.toBeNull();
-    await page.touchscreen.tap(arrow!.x + arrow!.width / 2, arrow!.y + arrow!.height / 2);
-    await page.waitForTimeout(250);
+  // No joystick is drawn in first person: a thumb dragged on the lower left walks, facing north here.
+  await expect(page.locator('[data-dpad-base]')).toBeHidden();
+  const touch = await page.context().newCDPSession(page);
+  const thumb = { x: 90, y: page.viewportSize()!.height - 170 };
+  /** Drag the thumb one way in short strokes until the player has arrived. */
+  async function walk(dx: number, dy: number, arrived: () => Promise<boolean>) {
+    for (let stroke = 0; stroke < 12 && !await arrived(); stroke++) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: thumb.x + dx * 45, y: thumb.y + dy * 45 }] });
+      await page.waitForTimeout(200);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.waitForTimeout(250);
+    }
   }
 
   const action = page.locator('[data-action-button]');
+  const offers = (place: string) => async () => await action.textContent() === place;
+  const row = async () => Number((await page.getByRole('button', { name: 'Open full-screen map', exact: true }).textContent())!.match(/Y (\d+)/)![1]);
   await expect(action).toHaveText('Install fittings');
   await page.screenshot({ path: testInfo.outputPath('forge-before.png') });
   await action.tap();
@@ -128,19 +153,15 @@ test('the forge reopens from the street and both stations answer touch movement'
   await expect(action).not.toHaveText('Install fittings');
   await page.screenshot({ path: testInfo.outputPath('forge-reopened.png') });
 
-  await step('up');
-  await step('up');
-  await step('up');
-  await step('up');
+  await walk(0, -1, offers('Talk to Mara'));
   await expect(action).toHaveText('Talk to Mara');
   await page.screenshot({ path: testInfo.outputPath('forge-interior.png') });
   await action.tap();
   await expect(page.getByRole('dialog', { name: 'Conversation with Mara' })).toContainText('First time it’s rung since the fall');
   await page.keyboard.press('Escape');
-  await step('down');
-  await step('down');
-  await step('left');
-  await step('left');
+  // The bench answers from its front, two tiles nearer the door.
+  await walk(0, 1, async () => await row() >= 80);
+  await walk(-1, 0, offers('Craft'));
   await expect(action).toHaveText('Craft');
   await action.tap();
   await expect(page.locator('[data-facility-surface]')).toContainText('Workbench');
@@ -148,7 +169,7 @@ test('the forge reopens from the street and both stations answer touch movement'
 
 test('Mara’s quests restore her forge, survive reloads, and bring her home', async ({ page }, testInfo) => {
   test.setTimeout(300_000);
-  const errors: string[] = []; page.on('pageerror', (error) => errors.push(error.message));
+  const errors = collectPageErrors(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openApp(page, '', 45_000);
   const state = createInitialState(415); state.onboarding = createOpeningChapter(415, true);
@@ -156,6 +177,8 @@ test('Mara’s quests restore her forge, survive reloads, and bring her home', a
   enterWorldArea(state, -3, 0); state.player.x = 79.5 * 16; state.player.y = 73.5 * 16;
   state.wildCreatures = []; state.raiders = [];
   await loadState(page, state);
+  // Reaching level 8 brings Elaris down, and that news is the first thing on screen.
+  expect(await readStory(page, 'Smoke over Elaris')).toContain('Smoke is rising over Elaris');
   const action = page.locator('[data-action-button]');
   await expect(action).toHaveText('Talk to Mara'); await action.click();
   const dialogue = page.getByRole('dialog', { name: 'Conversation with Mara' });
@@ -163,25 +186,27 @@ test('Mara’s quests restore her forge, survive reloads, and bring her home', a
   await expectStage(page, 'tools'); await page.keyboard.press('Escape');
 
   await travel(page, MARA_OLD_FORGE);
-  await expect(action).toHaveText('Rebuild Elaris'); await action.click();
-  const guide = page.locator('[aria-label="Rebuilding Elaris"]');
-  await guide.getByRole('button', { name: 'Recover Mara’s tool roll', exact: true }).click();
+  await workHere(page, 'Recover tool roll');
   await expectStage(page, 'fittings');
+  expect(await readStory(page, 'Recover tool roll')).toContain('worn hammer');
+  const guide = await openGuide(page, 'Mara');
   await expect(guide).toContainText('tool roll is secured');
 
   await travel(page, MARA_REFUGE); await expect(action).toHaveText('Talk to Mara'); await action.click();
   await dialogue.getByRole('button', { name: /Forge replacement fittings/ }).click();
   await expectStage(page, 'rebuild'); await page.keyboard.press('Escape');
-  await travel(page, MARA_OLD_FORGE); await action.click();
-  await guide.getByRole('button', { name: 'Lay a piece of the forge', exact: true }).click();
+  await travel(page, MARA_OLD_FORGE);
+  await workHere(page, 'Lay: Haul out the ash');
   await expectStage(page, 'hearth');
-  await page.keyboard.press('Escape');
+  expect(await readStory(page, 'Lay: Haul out the ash')).toContain('welcome Mara home');
   // The chapter laid the first stage; the rest of the town finishes the forge.
   await releaseSaveWriter(page);
   const laid = await readSavedState(page) as unknown as GameState;
   expect(laid.civic.lays.weaponsmith).toBe(1);
   laid.civic.lays.weaponsmith = 4; await loadState(page, laid);
-  await expect(action).toHaveText('Rebuild Elaris'); await action.click();
+  // The walk-up offers the last step too, but the journal can still do the work.
+  await expect(action).toHaveText('Install fittings');
+  await openGuide(page, 'Mara');
   await expect(guide).toContainText('costs no further materials');
   await page.screenshot({ path: testInfo.outputPath('forge-repair-journal.png') });
   await guide.getByRole('button', { name: 'Install fittings and welcome Mara home', exact: true }).click();
@@ -207,7 +232,7 @@ test('Mara’s quests restore her forge, survive reloads, and bring her home', a
   expect(errors).toEqual([]);
 });
 
-test('the first-person action opens Mara’s worksite without gathering a resource', async ({ page }) => {
+test('the first-person action works Mara’s worksite without gathering a resource', async ({ page }) => {
   test.setTimeout(120_000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openApp(page, '', 45_000);
@@ -218,28 +243,27 @@ test('the first-person action opens Mara’s worksite without gathering a resour
   state.wildCreatures = []; state.raiders = [];
   await loadState(page, state);
 
-  const action = page.locator('[data-action-button]');
-  await expect(action).toHaveText('Rebuild Elaris');
-  await action.click();
-  const guide = page.locator('[aria-label="Rebuilding Elaris"]');
-  await guide.getByRole('button', { name: 'Recover Mara’s tool roll', exact: true }).click();
+  await workHere(page, 'Recover tool roll');
   await expectStage(page, 'fittings');
-  await expect(guide).toContainText('Mara’s initials are stitched inside');
+  expect(await readStory(page, 'Recover tool roll')).toContain('scorched piece of Elarium');
+  const saved = await readSavedState(page) as unknown as GameState;
+  expect(saved.inventory).toEqual(state.inventory);
 });
 
 
 test('Tavi’s whole road-home chapter uses dialogue, journal worksites, and saved return', async ({ page }, testInfo) => {
   test.setTimeout(300_000);
-  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const errors = collectPageErrors(page);
   await page.emulateMedia({ reducedMotion: 'reduce' }); await openApp(page, '', 45_000);
   const chapter = RESIDENT_CHAPTERS.find(chapter => chapter.id === 'tavi')!;
   const state = createInitialState(415); state.onboarding = createOpeningChapter(state.seed, true);
   state.player.level = 8; state.restoration.fallenAtTick = 0; state.restoration.maraStage = 'returned';
   state.inventory.fiber = 30;
+  // The relief receipt is won in a real fight; this keeps it short.
+  state.gameBalance.hands.damageByTarget.raider = 1000;
   enterWorldArea(state, 2, -2); state.player.x = (chapter.refuge.tileX + .5) * 16; state.player.y = (chapter.refuge.tileY + .5) * 16;
   state.wildCreatures = []; state.raiders = []; await loadState(page, state);
   const action = page.locator('[data-action-button]');
-  const guide = page.locator('[aria-label="Rebuilding Elaris"]');
   for (const [index, step] of chapter.steps.entries()) {
     if (index > 0) await travel(page, step.target);
     if (step.id === 'return') {
@@ -256,15 +280,25 @@ test('Tavi’s whole road-home chapter uses dialogue, journal worksites, and sav
       await expect.poll(async () => (await readSavedState(page) as unknown as GameState).restoration.residents.tavi.step).toBe(index + 1);
       await page.keyboard.press('Escape');
     } else {
-      await expect(action).toHaveText('Rebuild Elaris'); await action.click();
-      await expect(guide.getByRole('button', { name: 'Tavi', exact: true })).toHaveAttribute('aria-pressed', 'true');
-      await guide.getByRole('button', { name: step.action, exact: true }).click();
-      await expect.poll(async () => (await readSavedState(page) as unknown as GameState).restoration.residents.tavi.step).toBe(index + 1);
+      const stepSaved = () => expect.poll(async () => (await readSavedState(page) as unknown as GameState).restoration.residents.tavi.step).toBe(index + 1);
       if (step.id === 'return') {
+        // The walk-up offers the homecoming too, but the journal can still do the work.
+        await expect(action).toHaveText(step.action);
+        const guide = await openGuide(page, 'Tavi');
+        await guide.getByRole('button', { name: step.action, exact: true }).click();
+        await stepSaved();
         await expect(guide).toContainText('Open for business');
         await page.screenshot({ path: testInfo.outputPath('tavi-home-journal.png') });
+        await page.keyboard.press('Escape');
+      } else if (step.trial) {
+        await winFight(page);
+        await stepSaved();
+      } else {
+        await workHere(page, step.action);
+        await stepSaved();
+        // A lay reports the stage first, then the authored result.
+        expect(await readStory(page, step.action)).toContain(step.result.slice(0, 30));
       }
-      await page.keyboard.press('Escape');
     }
   }
   const saved = await readSavedState(page) as unknown as GameState;
@@ -280,7 +314,7 @@ test('Tavi’s whole road-home chapter uses dialogue, journal worksites, and sav
 for (const chapter of RESIDENT_CHAPTERS.filter(chapter => chapter.id !== 'tavi')) {
   test(`${chapter.name} returns through the worksite and speaks from the restored building`, async ({ page }, testInfo) => {
     test.setTimeout(120_000);
-    const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+    const errors = collectPageErrors(page);
     await page.emulateMedia({ reducedMotion: 'reduce' }); await openApp(page, '', 45_000);
     const state = createInitialState(415); state.onboarding = createOpeningChapter(state.seed, true);
     state.player.level = 8; state.restoration.fallenAtTick = 0;
@@ -290,11 +324,11 @@ for (const chapter of RESIDENT_CHAPTERS.filter(chapter => chapter.id !== 'tavi')
     state.player.x = (chapter.home.tileX + .5) * 16; state.player.y = (chapter.home.tileY + .5) * 16;
     state.wildCreatures = []; state.raiders = []; await loadState(page, state);
     const action = page.locator('[data-action-button]');
-    await expect(action).toHaveText('Rebuild Elaris'); await action.click();
-    const guide = page.locator('[aria-label="Rebuilding Elaris"]');
-    await guide.getByRole('button', { name: chapter.steps.at(-1)!.action, exact: true }).click();
-    await expect(guide).toContainText(chapter.returnedText);
+    await workHere(page, chapter.steps.at(-1)!.action);
     await expect.poll(async () => (await readSavedState(page) as unknown as GameState).restoration.residents[chapter.id].step).toBe(chapter.steps.length);
+    await readResult(page, chapter.steps.at(-1)!.action, chapter.steps.at(-1)!.result);
+    const guide = await openGuide(page, chapter.name);
+    await expect(guide).toContainText(chapter.returnedText);
     await page.screenshot({ path: testInfo.outputPath(`${chapter.id}-home-journal.png`) });
     await page.keyboard.press('Escape');
     const saved = await readSavedState(page) as unknown as GameState;

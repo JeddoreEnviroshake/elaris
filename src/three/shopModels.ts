@@ -11,6 +11,9 @@ import type { TownBuildingDefinition, TownBuildingId } from '../content/townBuil
  * Elaris's; an area's models load when something first builds that area.
  */
 export const SHOP_MODELS = {
+  'farm@1,0': { area: '1,0', url: '/assets/3d/elaris-town/farm.glb' },
+  'verdant-stockyards': { area: '1,0', url: '/assets/3d/elaris-town/verdant-stockyards.glb' },
+  'verdant-feed-barn': { area: '1,0', url: '/assets/3d/elaris-town/verdant-feed-barn.glb' },
   market: { area: '0,0', url: '/assets/3d/elaris-town/market.glb' },
   tavern: { area: '0,0', url: '/assets/3d/elaris-town/tavern.glb' },
   weaponsmith: { area: '0,0', url: '/assets/3d/elaris-town/weaponsmith.glb' },
@@ -42,10 +45,11 @@ export type StreetSetId = keyof typeof STREET_SETS;
 export const STREET_URL = '/assets/3d/elaris-town/street.glb';
 type Spot = { readonly x: number; readonly z: number };
 
-const shapes = new Map<ShopModelId | 'street', THREE.Group>();
+type TownAsset = ShopModelId | 'street' | 'windmill';
+const shapes = new Map<TownAsset, THREE.Group>();
 let surface: THREE.MeshStandardMaterial | null = null;
 let sheet: Promise<void> | null = null;
-const loading = new Map<ShopModelId | 'street', Promise<void>>();
+const loading = new Map<TownAsset, Promise<void>>();
 const thinned = new Map<string, THREE.BufferGeometry>();
 
 function loadSheet(): Promise<void> {
@@ -63,22 +67,42 @@ function loadSheet(): Promise<void> {
 
 /** One area's shops. Never rejects: a shop whose files are missing keeps its kit-built walls. */
 export async function loadShopModels(area = '0,0'): Promise<void> {
-  const files: (readonly [ShopModelId | 'street', string])[] = (Object.keys(SHOP_MODELS) as ShopModelId[])
+  const files: (readonly [TownAsset, string])[] = (Object.keys(SHOP_MODELS) as ShopModelId[])
     .filter((id) => SHOP_MODELS[id].area === area).map((id) => [id, SHOP_MODELS[id].url]);
   if (area === '0,0') files.push(['street', STREET_URL]);
-  await Promise.all(files.map(([id, url]) => {
-    let job = loading.get(id);
-    if (!job) {
-      job = Promise.all([new GLTFLoader().loadAsync(url), loadSheet()])
-        .then(([model]) => { shapes.set(id, model.scene); })
-        .catch((error: unknown) => {
-          console.warn(`The Blender ${id} did not load; using the kit-built one.`, error);
-          loading.delete(id); if (!surface) sheet = null;
-        });
-      loading.set(id, job);
-    }
-    return job;
-  }));
+  await Promise.all(files.map(([id, url]) => loadTownAsset(id, url)));
+}
+
+function loadTownAsset(id: TownAsset, url: string): Promise<void> {
+  let job = loading.get(id);
+  if (!job) {
+    job = Promise.all([new GLTFLoader().loadAsync(url), loadSheet()])
+      .then(([model]) => { shapes.set(id, model.scene); })
+      .catch((error: unknown) => {
+        console.warn(`The Blender ${id} did not load; using the kit-built one.`, error);
+        loading.delete(id); if (!surface) sheet = null;
+      });
+    loading.set(id, job);
+  }
+  return job;
+}
+
+export const loadWindmill = () => loadTownAsset('windmill', '/assets/3d/elaris-town/verdant-windmill.glb');
+
+/** Both levels include the sails. The repair animates them in the same draw. */
+export function windmillModel(source = shapes.get('windmill'), from = surface): THREE.LOD | null {
+  if (!source || !from) return null;
+  const near = source.getObjectByName('mill'), far = source.getObjectByName('mill-far');
+  if (!(near instanceof THREE.Mesh) || !(far instanceof THREE.Mesh)) return null;
+  const material = shine(from.clone()), lod = new THREE.LOD();
+  material.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e4)];
+  for (const shape of [near, far]) {
+    const mesh = sharedMesh(shape.name, shape, material);
+    mesh.castShadow = false;
+    lod.addLevel(mesh, shape === near ? 0 : 22, shape === near ? 0 : .08);
+  }
+  lod.addLevel(new THREE.Group(), 65, .04);
+  return lod;
 }
 
 /**
@@ -114,7 +138,10 @@ export function shopModelId(building: TownBuildingDefinition): ShopModelId {
 
 /** Whether this building has a Blender model to wait for. */
 export function hasShopModel(building: TownBuildingDefinition): boolean {
-  return shopModelId(building) in SHOP_MODELS && shopModelsShown();
+  const id = shopModelId(building);
+  // Compare one hall while keeping the other buildings in its region identical.
+  return id in SHOP_MODELS && shopModelsShown() &&
+    !(import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('kitShop') === id);
 }
 
 export const isShopModelReady = (building: TownBuildingDefinition): boolean => shapes.has(shopModelId(building));

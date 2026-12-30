@@ -3,6 +3,14 @@ import { CIVIC_BUILDINGS, civicBuilding, type CivicBuildingId } from '../content
 import { civicStagesDone, hasElarisFallen, isCivicRebuilt, isMaraForgeLit } from '../simulation/elarisFall';
 import type { GameState } from '../simulation/state';
 
+// Both Verdant halls finish framing at the wall plate. Their roofs appear
+// with the complete, unclipped model in the fourth stage.
+export const VERDANT_HALL_RISE_HEIGHT = 4.1;
+const CIVIC_RISE_FRACTIONS = [.04, .14, .42, .78, 1] as const;
+export function civicRiseHeight(height: number, stagesDone: number): number {
+  return height * CIVIC_RISE_FRACTIONS[Math.max(0, Math.min(CIVIC_RISE_FRACTIONS.length - 1, stagesDone))]!;
+}
+
 /** 'n' not civic or standing before the fall, 'u' ruin, 'r' rising, 'c' complete. */
 export function civicPhase(state: GameState, id: CivicBuildingId): 'n' | 'u' | 'r' | 'c' {
   // A district building is an outline that rises from nothing; it never was a ruin.

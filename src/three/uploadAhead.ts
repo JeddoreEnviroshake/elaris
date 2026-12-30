@@ -48,6 +48,7 @@ export class GeometryUploader {
   private readonly camera = new THREE.Camera();
   private readonly material = new THREE.MeshBasicMaterial();
   private readonly target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  private readonly noInstances = new THREE.InstancedBufferAttribute(new Float32Array(0), 16);
   private readonly sent = new WeakSet<THREE.BufferGeometry>();
 
   /** The visible shapes under `root` not sent yet, instanced ones included. */
@@ -77,7 +78,18 @@ export class GeometryUploader {
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(this.target);
     try { renderer.render(this.scene, this.camera); }
-    finally { renderer.setRenderTarget(previous); this.scene.clear(); }
+    finally {
+      renderer.setRenderTarget(previous);
+      // Three keeps a drawing record per instanced mesh on its geometry, and plant
+      // geometry is shared and never disposed: free the stand-in's record here.
+      // Its buffers belong to the real mesh, so hand them back first.
+      for (const proxy of this.scene.children) {
+        if (!(proxy instanceof THREE.InstancedMesh)) continue;
+        proxy.instanceMatrix = this.noInstances; proxy.instanceColor = null;
+        proxy.dispose();
+      }
+      this.scene.clear();
+    }
   }
 
   dispose(): void { this.material.dispose(); this.target.dispose(); }

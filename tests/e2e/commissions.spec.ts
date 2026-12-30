@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openApp, reloadApp } from './app';
+import { hotspotTile } from './places';
 import { readSavedState, releaseSaveWriter } from './save';
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { createOpeningChapter } from '../../src/content/onboarding';
@@ -31,7 +32,8 @@ test('Bram\'s board takes a Deliver commission and pays it on report', async ({ 
   state.player.level = 3;
   // Enough of every salvage a level-0 Deliver may ask for.
   Object.assign(state.inventory, { 'scrap-iron': 6, clockwork: 2, lens: 1, 'arcane-dust': 2 });
-  state.player.x = 92.6 * 16; state.player.y = 89.2 * 16;
+  const counter = hotspotTile('0,0', 'tavern', 'bram-service');
+  state.player.x = Math.round(counter.x * 16); state.player.y = Math.round(counter.y * 16);
   state.wildCreatures = []; state.raiders = []; await loadState(page, state);
 
   const action = page.locator('[data-action-button]');

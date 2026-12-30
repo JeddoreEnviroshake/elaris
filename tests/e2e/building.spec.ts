@@ -6,7 +6,7 @@ import { buildPalette, openBuildPalette, openMenuTab, grantBlueprints } from './
 import { releaseSaveWriter, expectSavedState, readSavedState } from './save';
 import { blueprintsGrantedAtLevel } from '../../src/content/blueprintGates';
 
-/** Build is a section of the merged Craft tab; the palette itself is scoped. */
+/** Open the Build tab; the palette itself is scoped. */
 async function openBuildTab(page: Page): Promise<void> {
   await openBuildPalette(page);
 }
@@ -158,7 +158,8 @@ test('placing hides the thumb controls and offers the material family as quick s
   await grantBlueprints(page, 'thatch-floor');
   await openBuildTab(page);
   await palette(page).getByRole('button', { name: /Thatch Wall/ }).click();
-  await expect(page.getByRole('button', { name: 'Place' })).toBeEnabled();
+  // A wall covers an area, so the Place button first sets its starting corner.
+  await expect(page.getByRole('button', { name: 'Set start', exact: true })).toBeEnabled();
 
   // The spell and the thumb action (which also carries jump) step aside while a ghost is out.
   await expect(page.locator('[data-action-button]')).toBeHidden();
@@ -168,7 +169,10 @@ test('placing hides the thumb controls and offers the material family as quick s
   const related = page.getByRole('group', { name: 'Related parts' });
   await expect(related.getByRole('button', { name: 'Wall' })).toHaveAttribute('aria-pressed', 'true');
   await related.getByRole('button', { name: 'Floor' }).click();
-  await expect(page.locator('[data-placing-title]')).toHaveText(/Thatch Floor/);
+  await expect(related.getByRole('button', { name: 'Floor' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(related.getByRole('button', { name: 'Wall' })).toHaveAttribute('aria-pressed', 'false');
+  // A floor covers an area too: the title counts its parts once one is chosen.
+  await expect(page.locator('[data-placing-title]')).toHaveText('Choose parts · Total: choose an area');
 
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('[data-action-button]')).toBeVisible();
@@ -261,20 +265,25 @@ test('the touch Place button confirms and placement persists across reload', asy
   expect(persisted).toBe(true);
 });
 
-test('keyboard opens the merged Craft tab and tabs stay mutually exclusive', async ({ page, isMobile }) => {
+test('B and C open Build and Craft, and tabs stay mutually exclusive', async ({ page, isMobile }) => {
   test.skip(isMobile, 'keyboard shortcuts are a desktop affordance');
   await openApp(page);
   await expect(page.getByRole('button', { name: 'Menu' })).toBeVisible();
-  // C and B are now the same tab: handcraft recipes above the build palette.
+  // Structures and handcraft recipes are separate pages of the Make group.
+  const handcraft = page.getByRole('tabpanel', { name: 'Craft', exact: true }).getByText('Handcraft');
   await page.keyboard.press('b');
-  await expect(page.getByText('Handcraft')).toBeVisible();
   await expect(palette(page)).toBeVisible();
+  await expect(handcraft).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(palette(page)).toBeHidden();
 
   await page.keyboard.press('c');
+  await expect(handcraft).toBeVisible();
+  await expect(palette(page)).toBeHidden();
+  await openMenuTab(page, 'Build');
   await expect(palette(page)).toBeVisible();
+  await expect(handcraft).toBeHidden();
   await openMenuTab(page, 'Blueprints');
-  await expect(page.getByLabel('Blueprints')).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: 'Blueprints', exact: true })).toBeVisible();
   await expect(palette(page)).toBeHidden();
 });

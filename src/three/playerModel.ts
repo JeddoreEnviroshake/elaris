@@ -2,7 +2,7 @@ import { sculptLeg } from './playerLegwear';
 import type { EquipmentDefinition } from '../content/equipment';
 import * as THREE from 'three';
 import { dyeCloak, residentHair, styles } from './characterFinish';
-import { peopleLook, portrait } from './residentFaces';
+import { peopleLook, portraitSteps } from './residentFaces';
 import type { PlayerRigPalette } from './characterRigs';
 import { Sculpt, joint, sculptEyes, surface, type Point, type SculptDetail } from './characterSculpt';
 
@@ -50,7 +50,7 @@ function starterHood(detail: SculptDetail): THREE.BufferGeometry {
 }
 
 /** Original woodland warden, built around the established tool and riding pivots. */
-export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full') {
+export function* buildWardenSteps(palette: PlayerRigPalette, detail:SculptDetail='full') {
   const root=new THREE.Group();root.name='player-rig';root.userData.visualStyle='woodland-sculpt';
   const cloth=palette.cloth??0x397f79,leather=palette.leather??0x664b35;
   const boot=palette.boot??0x3c342e,cloakColor=palette.cloak??0x245b55;
@@ -138,12 +138,13 @@ export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full
     coat.loft([[-.257,.28,.199],[-.246,.278,.198]],leather);
   }
   coat.finish(torso,'warden.tailored-coat');
+  yield;
 
   const head=joint(root,'head',[0,local?1.557:1.53,0]),face=new Sculpt(detail);
   if (local) {
     const hair=new Sculpt(detail), eyes=new Sculpt('compact');
     const [pigment,cut]=resident ? styles[resident] : [0x472e21,cloth===0x54796d?'crop':'bob'] as const;
-    portrait(face,eyes,hair,skin,pigment,resident==='elowen-caretaker'?'silver':cut,detail==='compact');
+    yield* portraitSteps(face,eyes,hair,skin,pigment,resident==='elowen-caretaker'?'silver':cut,detail==='compact');
     hair.finish(head,'resident.hair',.73);
     face.finish(head,'resident.skin',.84);
     eyes.finish(joint(head,'expressive-eyes',[0,0,0]),'resident.eyes',.35).castShadow=false;
@@ -186,8 +187,10 @@ export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full
   sculptEyes(head,1,.081,.019,.19,.036,0x6f8659,detail);
   }
 
+  yield;
   const leftArm=arm(root,'left-arm',-.34,cloth,leather,skin,linen,detail,local);
   const rightArm=arm(root,'right-arm',.34,cloth,leather,skin,linen,detail,local);
+  yield;
   const leftLeg=leg(root,'left-leg',-.14,boot,leather,detail),rightLeg=leg(root,'right-leg',.14,boot,leather,detail);
   const belt=new Sculpt(detail);
   if (resident === 'kael-arena-master' || resident === 'tavi-trader') {
@@ -201,6 +204,7 @@ export function buildWarden(palette: PlayerRigPalette, detail:SculptDetail='full
   belt.ellipsoid([-.26,.738,.212],[.015,.015,.007],brass);
   belt.tube([[.25,.79,-.015],[.29,.64,.01],[.27,.51,.06]], [.023,.023,.017],0x393b31,7,6);
   belt.finish(root,'warden.belt-and-satchel');
+  yield;
 
   const cloak=new Sculpt(detail).add(cloakGeometry(detail),cloakColor).finish(root,'player.cloak',.94);
   cloak.userData.detail = detail;

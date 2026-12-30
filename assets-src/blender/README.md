@@ -73,6 +73,15 @@ roof with curled corners, round windows, a bent hat (`bend()`) and stones that g
 `arena.py` is an open ring with its own floor, tents (`canopy()`), banners and a `skull()`;
 `street.py` puts six small lots in two models (`homes`, `stalls`), and bends a thatched roof with `bend_last()`.
 
+In Verdant Reach, `farm.py` supplies walls for `verdant-stockyards.py` and
+`verdant-feed-barn.py`, and thatch for the Stockyards. The Feed Barn has
+its own gambrel roof. Export each separately. All three need only `whole`
+and `far`. Both district halls rise with the ledger, including in border
+scenery. Use `SHOP=verdant-stockyards` or `SHOP=verdant-feed-barn` with
+the two performance tests above and `STATES=whole,rising` for costs.
+The comparison keeps the other buildings unchanged. Use `CASES=region`
+with `shop-edges` to see all three completed buildings together.
+
 The street export also regenerates `src/three/streetShade.ts`. Run the full script
 without `ONLY` before saving a change. Use `--shade-only` after the work folder
 to preview the six half-tile ground bakes without exporting a GLB. The masks are

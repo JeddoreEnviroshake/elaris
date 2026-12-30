@@ -7,6 +7,7 @@ import { templePlatforms } from './temples';
 import { creditCoins } from './coins';
 import { buildableById } from '../content/buildingParts';
 import { wildernessPlatforms } from '../content/wildernessLandforms';
+import { withMillTower } from '../content/verdantMill';
 import { basinPlatforms, joinedPlatforms, FROSTMERE, EMPTY_BASIN } from '../content/frostmere';
 
 export interface SilverfallProgress { surveyed: boolean; shortcutOpen: boolean }
@@ -30,7 +31,9 @@ export function worldPlatforms(state: GameState): readonly TemplePlatform[] {
   if (import.meta.env.DEV && state.currentArea.key === EMPTY_BASIN) return [];
   if (state.currentArea.key === SILVERFALL.areaKey) return silverfallPlatforms(state.currentArea.landClearingTiles);
   const temple = templePlatforms(state);
-  return temple.length ? temple : wildernessPlatforms(state.seed, state.currentArea);
+  if (temple.length) return temple;
+  const ground = wildernessPlatforms(state.seed, state.currentArea);
+  return state.currentArea.verdantMill ? withMillTower(ground, state.currentArea.verdantMill) : ground;
 }
 export function silverfallMissedJump(state: GameState, elevation: number): boolean {
   return state.currentArea.key === SILVERFALL.areaKey && elevation < SILVERFALL.gap.recoverBelow

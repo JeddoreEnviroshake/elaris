@@ -1,4 +1,5 @@
 import { WORLD_TILES } from '../config/platform';
+import { MILL_RADIUS } from './verdantMill';
 import type { AreaDescriptor } from '../simulation/state';
 import { platformContains, type TemplePlatform } from './templeElevation';
 import { naturalContour, clipLandformPlatforms } from './silverfall';
@@ -11,7 +12,7 @@ import { hasRegionalHighlands, regionalHighlandPlan, regionalHighlandPlatforms }
 import { cinderQuarryPlan, quarryPlatforms, quarryReserved } from './cinderpostQuarry';
 
 export interface WildernessBluff { readonly id: string; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly tiers: number; readonly rise: number; readonly formation?: HighlandFormationKind; readonly landmark?: 'cinder-quarry' }
-type WildernessArea = Pick<AreaDescriptor, 'x' | 'y' | 'theme'> & { readonly landClearingTiles?: readonly string[] };
+type WildernessArea = Pick<AreaDescriptor, 'x' | 'y' | 'theme' | 'verdantMill'> & { readonly landClearingTiles?: readonly string[] };
 const cache = new Map<string, { bluffs: readonly WildernessBluff[]; platforms: readonly TemplePlatform[] }>();
 function landforms(seed: number, area: WildernessArea) {
   const areaKey = `${area.x},${area.y}`, key = `${seed}:${areaKey}:${area.theme}`, old = cache.get(key); if (old) return old;
@@ -118,5 +119,7 @@ export function wildernessReserved(seed: number, area: WildernessArea, x: number
   return !!quarry && quarryReserved(quarry, x, y, margin);
 }
 export function wildernessGroundBlocked(seed: number, area: WildernessArea, x: number, y: number): boolean {
+  const mill = area.verdantMill;
+  if (mill && (x - mill.tileX - .5) ** 2 + (y - mill.tileY - .5) ** 2 <= MILL_RADIUS ** 2) return true;
   return wildernessPlatforms(seed, area).some(p => platformContains(p, x, y));
 }

@@ -21,9 +21,14 @@ async function look(page: Page, mode: 'overhead' | 'first-person', yaw = 0, pitc
   await page.evaluate(async ({ mode, yaw, pitch }) => {
     const path = '/src/three/firstPersonView.ts', view = (await import(/* @vite-ignore */ path)).firstPersonView;
     view.setRequested(mode); await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    view.look.yawDegrees = yaw; view.look.pitchDegrees = pitch;
+    view.look.yawDegrees = yaw; view.look.pitchDegrees = pitch; (globalThis as any).__walkView = view;
   }, { mode, yaw, pitch });
 }
+/**
+ * Walk to a point with W held, steering at it every frame as a player does. One
+ * slow frame covers more than a tile, so a walk aimed only once can step over its
+ * target and carry on out of the area.
+ */
 async function walkTo(page: Page, target: { x: number; y: number }): Promise<void> {
     const from = await page.evaluate(() => {
       const p = (globalThis as any).__game.scene.getScene('world').state.player; return { x: p.x / 16, y: p.y / 16 };
@@ -34,6 +39,7 @@ async function walkTo(page: Page, target: { x: number; y: number }): Promise<voi
     try {
       await page.waitForFunction(target => {
         const p = (globalThis as any).__game.scene.getScene('world').state.player;
+        (globalThis as any).__walkView.look.yawDegrees = Math.atan2(p.x / 16 - target.x, p.y / 16 - target.y) * 180 / Math.PI;
         return Math.hypot(p.x / 16 - target.x, p.y / 16 - target.y) < .45;
       }, target, { timeout: 20000, polling: 'raf' });
     } finally { await page.keyboard.up('w'); }

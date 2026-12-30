@@ -9,6 +9,11 @@ import type { GameState } from '../../src/simulation/state';
  * standing; Admin → Balance tunes every rune. Dev server only (it
  * seeds through __game).
  */
+// The built game has no __game, whichever project runs this: always use the dev server.
+test.use({ baseURL: async ({ baseURL }, use, info) => {
+  await use(info.config.projects.find(project => project.name === 'dev-chrome')?.use.baseURL ?? baseURL);
+} });
+
 type Scene = { state: GameState; lastAim: { x: number; y: number }; stickyTarget: unknown; refreshHudNow(): void; aimForward(): { x: number; y: number } };
 type Debug = { __game: { scene: { getScene(key: string): Scene } } };
 

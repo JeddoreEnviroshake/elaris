@@ -30,6 +30,7 @@ import { advanceSpellTriggers } from './spellTriggers';
 import { terrainAllows, terrainAtWithBuildings } from './landscape';
 import { canTravelToWorldArea } from '../content/world';
 import { discoverNearbyRegionalLandmark } from './regionalProgress';
+import { recoverMillBelt } from './windmillRepair';
 import { advanceCartDockTransfers } from './cartDocks';
 import { advanceLogisticsRouting } from './logistics';
 import { advanceExpeditions } from './expeditions';
@@ -375,6 +376,8 @@ export function stepMovement(
     onPlayerDefeated?.(temple.defeat);
   }
   const landmarkDiscovered = discoverNearbyRegionalLandmark(state) !== null;
+  const beltFound = state.regionalProgress.windmill === 'searching' && !defeat && !temple.defeat
+    && !movement.flight?.flying && recoverMillBelt(state);
   const sitesDiscovered = discoverNearbySites(state);
   // Judged after this tick's hostiles, movement and exposure, so a step or a
   // hit on the same tick a search would finish still interrupts it.
@@ -404,7 +407,7 @@ export function stepMovement(
   const codexChanged = reconcileCodexDiscoveries(state);
   const exposureChanged = exposureStartedAtTick !== state.dangerExposureStartedAtTick;
   const healthChanged = hpBeforeExposure !== state.player.hp;
-  return temple.changed || temple.defeat !== null || codexChanged || protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || landmarkDiscovered || sitesDiscovered || searchChanged || recallChanged || commissionsChanged || supplyRunChanged || fishing !== null;
+  return temple.changed || temple.defeat !== null || codexChanged || protectionExpired || raidChanged || expeditionChanged || workerChanged || passiveChanged || logisticsChanged || cartDockChanged || gardenChanged || woodlotChanged || furnaceChanged || renewalChanged || dropsChanged || recoveryChanged || sprintSpent || exposureChanged || healthChanged || defeat !== null || beltFound || landmarkDiscovered || sitesDiscovered || searchChanged || recallChanged || commissionsChanged || supplyRunChanged || fishing !== null;
 }
 
 interface StepContext {

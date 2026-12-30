@@ -47,6 +47,7 @@ import { isSilverfallConstructionReserved } from '../content/silverfall';
 import { isStillwaterCausewayArea } from '../content/stillwaterCauseway';
 import { dungeonForInstance, isDungeonApproach } from '../content/dungeons';
 import { wildernessReserved } from '../content/wildernessLandforms';
+import { millReserved } from '../content/verdantMill';
 import { blueprintLockedReason, knowsBlueprint, learnBlueprint } from './blueprintKnowledge';
 import { describeFind, rollNodeBlueprint } from './blueprintFinds';
 import { dropBlueprintAt, nearestBlueprintDrop, recoverBlueprintDrop } from './carriedBlueprints';
@@ -245,6 +246,8 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
   if (dungeonForInstance(state.currentArea.key)) return blockedPlacement(`Building is unavailable inside ${state.currentArea.name}`, tileX, tileY);
   for (let y = tileY; y < tileY + dimensions.tilesHigh; y++) {
     for (let x = tileX; x < tileX + dimensions.tilesWide; x++) {
+      if (state.currentArea.verdantMill && millReserved(state.currentArea.verdantMill, x, y))
+        return blockedPlacement('Keep the windmill and sails clear', x, y);
       if (isDungeonApproach(state.currentArea.key, x, y)) return blockedPlacement('Keep the entrance clear', x, y);
     }
   }

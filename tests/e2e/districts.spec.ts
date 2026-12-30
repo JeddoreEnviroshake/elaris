@@ -1,9 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openApp, reloadApp } from './app';
 import { readSavedState, releaseSaveWriter } from './save';
+import { openGuide, workHere } from './story';
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { createOpeningChapter } from '../../src/content/onboarding';
 import { enterWorldArea } from '../../src/simulation/areas';
+import { CLOISTER_REST_PRICE } from '../../src/content/economy';
 import { CHARTER_PLEDGE_TARGET, CHARTER_STONES_SITE, CIVIC_BUILDINGS, civicBuildingTotalLays } from '../../src/content/civicBuild';
 
 test.beforeEach(async ({ page }) => { page.setDefaultTimeout(20_000); });
@@ -49,9 +51,10 @@ test('Cinderpost takes its first stage, then Dorran serves from the finished For
   await loadState(page, state);
 
   const action = page.locator('[data-action-button]');
-  await expect(action).toHaveText('Rebuild Elaris');
+  // The walk-up offers the stage itself; the journal lays it too, and says the rest.
+  await expect(action).toHaveText('Lay: Clear the slag heaps');
   await page.screenshot({ path: testInfo.outputPath('cinderpost-outlines.png') });
-  await action.click();
+  await openGuide(page, 'Town');
   const forgeworks = page.locator('[data-civic-building="cinderpost-forgeworks"]');
   await expect(forgeworks).toContainText('0/4');
   await expect(page.locator('[data-civic-district-locked="ironwatch"]')).toContainText('Opens when Cinderpost is complete');
@@ -96,7 +99,7 @@ function stillwaterOpen(): GameState {
   return state;
 }
 
-test('Stillwater takes its first stage, then Ondine teaches Health Regen in the finished Cloister', async ({ page }, testInfo) => {
+test('Stillwater takes its first stage, then Ondine sells a Rest in the finished Cloister', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: 'reduce' }); await openApp(page, '', 45_000);
@@ -106,21 +109,25 @@ test('Stillwater takes its first stage, then Ondine teaches Health Regen in the 
   await loadState(page, state);
 
   const action = page.locator('[data-action-button]');
-  await expect(action).toHaveText('Rebuild Elaris');
+  await expect(action).toHaveText('Lay: Clear the cloister walk');
   await page.screenshot({ path: testInfo.outputPath('stillwater-outlines.png') });
-  await action.click();
+  await openGuide(page, 'Town');
   const cloister = page.locator('[data-civic-building="stillwater-cloister"]');
   await expect(cloister).toContainText('0/4');
   await expect(page.locator('[data-civic-district-locked="sylvaren"]')).toContainText('Opens when its charter is filled in the Elaris square');
-  await cloister.getByRole('button', { name: 'Lay: Clear the cloister walk' }).click();
-  await expect.poll(async () => (await readSavedState(page) as unknown as GameState).civic.lays['stillwater-cloister']).toBe(1);
+  await expect(cloister.getByRole('button', { name: 'Lay: Clear the cloister walk' })).toBeEnabled();
   await page.keyboard.press('Escape');
+  // Cinderpost laid from the journal; here one tap on the action button does it.
+  await workHere(page, 'Lay: Clear the cloister walk');
+  await expect.poll(async () => (await readSavedState(page) as unknown as GameState).civic.lays['stillwater-cloister']).toBe(1);
+  expect((await readSavedState(page) as unknown as GameState).inventory.cornerstone).toBe(1);
 
   // The town finishes the Cloister; Ondine sits at the old chapel counter.
   await releaseSaveWriter(page);
   const built = await readSavedState(page) as unknown as GameState;
   built.civic.lays['stillwater-cloister'] = 4;
   built.player.x = Math.round((87 + 4) * 16); built.player.y = Math.round((70 + 3.75) * 16);
+  Object.assign(built.player, { hp: 20, stamina: 10, mana: 0 });
   await loadState(page, built);
   await expect(action).toHaveText('Talk to Ondine');
   await action.click();
@@ -128,11 +135,12 @@ test('Stillwater takes its first stage, then Ondine teaches Health Regen in the 
   await dialogue.getByRole('button', { name: /Show me your services|Show me what you have/ }).click();
   const overlay = page.locator('[data-ui-panel="npc-service-overlay"]');
   await expect(overlay).toBeVisible();
-  await expect(overlay.locator('[data-offer-id="skill-staminaRegen"]')).toBeVisible();
+  await expect(overlay.locator('[data-offer-id="cloister-rest"]')).toContainText('Restores health, stamina and mana to full');
   await page.screenshot({ path: testInfo.outputPath('ondine-counter.png') });
-  const regen = built.player.attributes.healthRegen;
-  await overlay.getByRole('button', { name: 'Purchase Health Regeneration skill point' }).click();
-  await expect.poll(async () => (await readSavedState(page) as unknown as GameState).player.attributes.healthRegen).toBe(regen + 1);
+  await overlay.getByRole('button', { name: 'Rest in the cloister' }).click();
+  await expect.poll(async () => (await readSavedState(page) as unknown as GameState).coins).toBe(built.coins - CLOISTER_REST_PRICE);
+  const { hp, maxHp, mana, maxMana } = (await readSavedState(page) as unknown as GameState).player;
+  expect({ hp, mana }).toEqual({ hp: maxHp, mana: maxMana });
   await expect(overlay).toContainText('Back to Stillwater Cloister');
   expect(errors).toEqual([]);
 });

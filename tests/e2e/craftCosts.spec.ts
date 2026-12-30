@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { gatherStarterTree, openAppInStarterGrove } from './gather';
-import { grantBlueprints, openMenuTab } from './menu';
+import { grantBlueprints, openBuildPalette, openMenuTab } from './menu';
 
 /**
  * Recipe cards used to print a bare cost ("1 wood + 1 stone") and, for the
@@ -52,9 +52,8 @@ test('recipe cards show carried/required and disable when unaffordable', async (
   await expect(pick).toContainText('4/5 wood');
   await expect(pick).toBeDisabled();
 
-  // The Build section of the same tab prices its blueprints the same way, from
-  // the same bag.
-  const palette = page.getByLabel('Build palette');
+  // The Build tab prices its blueprints the same way, from the same bag.
+  const palette = await openBuildPalette(page);
   const thatchFloor = palette.getByRole('button', { name: /Thatch Floor/ });
   await expect(thatchFloor).toContainText('0/1 fiber');
   await expect(thatchFloor).toBeDisabled();

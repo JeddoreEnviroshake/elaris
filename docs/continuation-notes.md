@@ -1,5 +1,130 @@
 # Elaris development checkpoint
 
+## Start here: whole-project handoff — December 29, 2026, evening
+
+Written for a new session with no earlier context. Sections below this one hold the detail; where they disagree on status, this one is newer.
+
+**Live now:** https://elaris-abb6d.web.app serves `index-Bw8v5WWv.js` (checked December 29). It matches commit `cf080ee`. Save version 170, content version 132.
+
+**Git:** branch `elemental-temples-earth`, pushed through `d624c09`. [Pull request 1](https://github.com/JeddoreEnviroshake/elaris/pull/1) into `main` is open. The Verdant work, the border-crossing and memory-leak fixes and the test updates were committed locally on December 30, not pushed.
+
+| Work | State | Committed | Live |
+|---|---|---|---|
+| Flying mounts with the shorter flight times | Built | Yes | Yes |
+| Verdant Reach farm, Stockyards and Feed Barn models | Built | Yes | No |
+| Verdant Reach landscape, V0–V7 | Samsung quest and 15-minute heat walk passed. Final computer checks repeated December 30. V7 waits on the user to close it. | Yes | No |
+| Memory-leak fixes, `uploadAhead.ts` and `townEntrance.ts` | Built during V7. The live game still leaks about 1 MB per border round trip | Yes | No |
+
+### Done since the December 23 town deploy
+
+- **Town art and drawing cost** (`bf9f374` to `9b39d94`, December 25–26): lighter Market, street, forge and room models, animal shadows on hills, faster terrain painting. Live.
+- **Performance Phases 1–4** (`5420a1b`, `8611de9`, `0702d42`, `e4039c3`): quest steps no longer rebuild the area, nothing out of view is drawn, and ceilings, plants and berry bushes are batched. Live. See [the plan](../render-performance-plan.md). Phase 5 (background workers) only if the phone still hitches while walking, and only on the user's go-ahead.
+- **Phones kept old models after a deploy** (`ac31343`): fixed. Live.
+- **Combat feel Phase 2** (`a9b2181`): every raider and creature warns before it hits. Live. See [the plan](../combat-feel-plan.md).
+- **Building lessons and Hollow hunts** (`9466913`): lessons paid in salvage at the Workbench, regional guards with fixed drops, hunt tracking. Live. See [the design](building-materials-and-hollow-hunts.md).
+- **Flying mounts:** mounts have their own set speeds. Quillfinch and Mistmoth can be flown on loan through Admin → Flight test or `?flight=1`. They have stamina, a forced landing and an autopilot to open ground. Nothing about flight is saved. The user found the first flight test smooth on their phone and says the stamina recovery rate feels good. Not built: riding your own tamed flyer, and saving stamina.
+- **Verdant Reach:** three farm buildings, the windmill, pasture, orchard and Orin's optional job "The slipped belt". Local only.
+
+### Next
+
+1. The 15-minute Samsung walk passed on December 29 with no covers, no gap over 50.1 ms in the laps and no thermal throttling. Ask the user whether to close V7. Hold 02 Sylvaren until then. See the end of the [record](verdant-reach.md).
+2. Performance mode now builds the neighbour on skipped draw ticks, prepares simplified shaders and streams resident rigs in pieces. It starts the neighbour 56 tiles from the border. Some 50–83 ms draw gaps remain at 4× slowdown on the computer, but not in the Samsung laps.
+3. Separate queue: the Sylvaren Arcanum building, [plan](../blender-buildings-plan.md).
+4. Waiting on the user's phone: stamina and Mistmoth, Performance Phases 1–4 (`?frames=1`), combat warnings, building lessons, the Blender town, and first-load time. No verdict is recorded for these.
+
+### Easy to get wrong
+
+- **`npm run deploy` from this folder would publish the unfinished Verdant landscape.** Recent deploys were built in a clean copy with only the intended changes. Deploy, push and commit only when the user asks.
+- Never `git stash`, reset or check out over this folder. Unpushed commits and any uncommitted work exist only here.
+- The side worktrees `confident-clarke-a37706`, `friendly-snyder-d5c2ac` and `sharp-maxwell-320c41` hold fixes that are already in this folder. Don't merge them again.
+- The unit suite on December 30 passed 3,077 tests with 18 skipped.
+- Browser tests use the built game for most specs, so build first. Specs that need the dev server are listed in `playwright.config.ts`.
+- Standing rules from the user: no added lag or frame drops, no camera tilt or shake, first person is the standard view, resident quests rebuild Elaris gradually, and simulation state holds whole numbers only.
+
+## Active landscape project — December 29, 2026
+
+Read the [49-section plan](../landscapes-plan.md) and [Verdant Reach record](verdant-reach.md)
+first. **01 (1,0) V7 checks done. The 15-minute Samsung walk passed. Waiting on the user to close it.**
+Start at Orin’s Farm. Take The slipped belt, follow the grain to Sunwheel
+Orchard (104,68) on foot, then return to start the sails. Preserve all
+resident and civic progression. The job is optional and saved per world.
+Build and typecheck passed. Full suite 3,073 passed, 18 skipped. The V6
+browser route held or improved median and p95 frame times across all eight
+profiles. Slow intervals fell from 650 to 536 of 5,984 per version.
+See the V6 record for phone viewport repeats and remaining setup variability.
+See the V7 section of the record before moving on to section 02. North site
+(32.5,76.5) on default seed, −10° Y. See the record for numbers, commands
+and conflicts. Use a fresh ELARIS_PERF_PORT. No deployment.
+All 49 map entries checked against the grid, ten fixed places and four
+temple locations. One landscape at
+a time, with measured performance parity. Update the record after each slice.
+The older “next Sylvaren” refers to the separate building queue. Keep resident
+rebuilding gradual. Many local edits including the three farm buildings predate
+this pass. Preserve them. No landscape deployment.
+
+## Verdant Feed Barn — December 28, 2026 (local)
+
+Verdant Reach now has all three buildings in the [Blender plan](../blender-buildings-plan.md).
+Tamsin's barn has wooden shingles on a gambrel roof, a wheat sheaf on
+teal loft doors, a grain tub, sacks and hanging snares. Source in
+`assets-src/blender/verdant-feed-barn.py`. Both halls use the same wall
+height during construction and get their roofs on the fourth stage.
+No changes to quests, collision, services or saves.
+
+- Near and distant meshes are 5,958 and 652 triangles. The GLB is 327,080
+  bytes (113,205 gzipped). All three files match the build and are cached offline.
+- With the door and sign, desktop draws fell from 46 to 9 and triangles
+  from 7,929 to 6,502. Half-built draws fell from 38 to 2. At 4× CPU slowdown
+  in Quality, median scene render CPU in ms went from 24.2 to 17.9 desktop
+  and 13.9 to 12.2 at phone size. Half-built went from 29.5 to 16.5 desktop
+  and 13.0 to 8.9 at phone size. One run each, with varying background load.
+- Build and 3,028 active unit tests passed (18 skipped), plus eight visual
+  browser checks and both cost tests. Use `SHOP=verdant-feed-barn` with
+  `shop-model` and `STATES=whole,rising`, or `shop-edges` with `CASES=region`
+  to see the finished settlement. No deploy or real phone test. Next is
+  Sylvaren's Arcanum.
+
+## Verdant Stockyards — December 28, 2026 (local)
+
+Hollis's hall is the second [Verdant Reach building](../blender-buildings-plan.md).
+`assets-src/blender/verdant-stockyards.py` uses the Farm's walls and thatch,
+with red boards, a brass horseshoe, a louvred cupola, a manger, gates and
+saddlebags. The ledger raises it to the wall plate before the final thatching
+stage. Neighbour scenery omits the bare site and clips the unfinished hall
+instead of requesting a ruin. No changes to collision, quests, services or saves.
+
+- Near and distant meshes have 5,604 and 592 triangles. The GLB is 304,380 bytes
+  (106,115 gzipped) and present in the production offline cache.
+- With door and sign, desktop draws fell from 46 to 9, materials from 23 to 5,
+  triangles from 7,929 to 6,148. Quality at 4× CPU slowdown, median scene render
+  CPU in ms, old to new, desktop 16.6 to 16.7 and 23.1 to 21.8 in reverse order.
+  The 95th percentiles fell from 24.9 to 22.6 and 38.2 to 31.3. Phone viewport
+  median 24.0 to 17.9. Half-built median 17.0 to 13.3 desktop and 15.6 to 11.0
+  phone viewport. Timings varied with machine load. Physical phone still untested.
+- 3,022 unit tests passed, 18 skipped. Build, stage, distance, third person,
+  night, Performance and missing-file checks passed. Use `SHOP=verdant-stockyards`
+  with `shop-edges` and `shop-model` (costs with `STATES=whole,rising`).
+  Next is the Feed Barn. Neither regional model has been deployed yet.
+
+## Verdant Reach Farm — December 28, 2026 (local)
+
+The first regional building in the [Blender plan](../blender-buildings-plan.md)
+is Orin's Farm. Its fieldstone foot, bowed thatch, shuttered hayloft, sling
+and cart wheel are in `assets-src/blender/farm.py`. The game supplies the door,
+sign and furnished room. Only `farm@1,0` uses this model. It always stands.
+The Stockyards and Feed Barn keep their existing art and civic progression.
+
+- The new file is 280,980 bytes (100,979 gzipped), using the shared sheet.
+  Near and distant meshes have 5,482 and 542 triangles respectively.
+- With the door, sign and room in view the Farm went from 46 draws to 9,
+  23 materials to 5 and 7,929 triangles to 6,026. At 4× CPU slowdown in
+  Quality, median whole-scene render CPU time went from 15.5 to 14.5 ms on
+  desktop and 9.8 to 8.1 ms at phone size. The corresponding 95th percentiles
+  went from 22 to 20.8 ms and 16.5 to 13.2 ms. These are one run per viewport.
+- Repeat with `SHOP=farm` in `shop-model` and `shop-edges`. Walking both ways
+  across the Elaris border passed without a travel cover or world rebuild.
+  Physical phone timing remains open. Next in the plan is the Stockyards.
+
 ## Deploy: the Blender town — December 23, 2026 (deployed as `index-C_xn6ksB.js`, commit 7b9724a)
 
 Deployed at the user's request to https://elaris-abb6d.web.app. SHA-256 `f312203e0cf69545f08f9203e1259d9677ee83835f5fe6d78849e9cf588098c5`; the live entry, bundle, sw.js and all 10 town files match the build. **Waiting on the user's phone test.**

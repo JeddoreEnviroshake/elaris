@@ -86,9 +86,18 @@ test('searches a strongbox, equips its find, wears all 18 designs and preserves 
   await page.keyboard.press('Escape');
   await expect(action).toHaveText('Pick up Starwoven Cloak'); await action.click();
   await expect.poll(() => page.evaluate(() => (globalThis as any).__game.scene.getScene('world').state.equipmentDrops.length)).toBe(1);
-  await page.evaluate(() => {
-    const scene = (globalThis as any).__game.scene.getScene('world'); scene.state.equipment.pop(); scene.refreshHudNow();
-  });
+  // The strongbox's other loot can leave the Bag over its limit, so give up
+  // spare pieces until exactly one slot is free.
+  await page.evaluate(async capacity => {
+    const scene = (globalThis as any).__game.scene.getScene('world'), state = scene.state;
+    const commandsPath = '/src/simulation/gameplayCommands.ts', equipmentPath = '/src/simulation/equipment.ts';
+    const [commands, worn] = await Promise.all([import(/* @vite-ignore */ commandsPath), import(/* @vite-ignore */ equipmentPath)]);
+    while (commands.usedInventorySlots(state) >= capacity) {
+      const spare = worn.spareEquipment(state).at(-1);
+      state.equipment = state.equipment.filter((item: any) => item !== spare);
+    }
+    scene.refreshHudNow();
+  }, INVENTORY_SLOTS);
   await expect(action).toHaveText('Pick up Starwoven Cloak'); await action.click();
   await expect.poll(() => page.evaluate(() => (globalThis as any).__game.scene.getScene('world').state.equipmentDrops.length)).toBe(0);
   await openMenuTab(page, 'Equipment'); await gear.locator('[data-equipment-slot="cloak"]').click();

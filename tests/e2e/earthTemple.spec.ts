@@ -1,7 +1,7 @@
 import { NpcDialogueController } from '../../src/presentation/npcDialogue';
 import { expect, test, type Page } from '@playwright/test';
 import { openApp, reloadApp } from './app';
-import { readSavedState, releaseSaveWriter } from './save';
+import { collectPageErrors, readSavedState, releaseSaveWriter } from './save';
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { createOpeningChapter } from '../../src/content/onboarding';
 import { enterWorldArea } from '../../src/simulation/areas';
@@ -50,7 +50,8 @@ function adventurer(): GameState {
   const state = createInitialState(731);
   new NpcDialogueController().start(state, 'lyra-apprentice');
   state.onboarding = createOpeningChapter(731, true);
-  state.player.level = 10;
+  // Past level 7 Elaris has fallen; it did so before this fixture, or that news would open first.
+  state.player.level = 10; state.restoration.fallenAtTick = 0;
   const tool = (id: string, definitionId: string) => ({ instanceId: id, definitionId, durability: 200, maxDurability: 240, powerRank: 0, speedRank: 0, durabilityRank: 0 }) as GameState['tools'][number];
   state.tools = [tool('bow', 'bow'), tool('pick', 'iron-pick'), tool('axe', 'iron-axe'), tool('sickle', 'iron-sickle')];
   state.inventory.arrow = 20; state.inventory['cloth-mask'] = 6;
@@ -75,7 +76,7 @@ async function flushed(page: Page): Promise<GameState> {
 
 test('the Buried Kingdom plays through with real controls', async ({ page }, testInfo) => {
   test.setTimeout(900_000);
-  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const errors = collectPageErrors(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openApp(page, 'templeText=1', 45_000);
   await writeSnapshot(page, adventurer());
@@ -107,7 +108,8 @@ test('the Buried Kingdom plays through with real controls', async ({ page }, tes
   await expect.poll(async () => (await saved(page)).elementalTemples.temples.earth.lastShrine).toBe('shrine-warden');
 
   // The Stone Warden, stuck in the north wall with its core exposed: one arrow finishes it.
-  await place(page, 80, 33, state => {
+  // The overhead view leans 20°, so up-screen from here runs straight at the Warden however far the aiming step carries.
+  await place(page, 82, 33, state => {
     state.equippedToolId = 'bow';
     state.inventory['cloth-mask'] = 6;
     state.templeInstance!.boss = { ...state.templeInstance!.boss!, x: 80.5 * 16, y: 28 * 16, phase: 'stunned', phaseUntilTick: state.tick + 60 * 60,
@@ -154,7 +156,7 @@ test('an old save loses its extra spells once, with the fade notice shown exactl
 
 test('a companion lowers the bridge and the court points west', async ({ page }, testInfo) => {
   test.setTimeout(600_000);
-  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const errors = collectPageErrors(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openApp(page, 'templeText=1', 45_000);
   const state = adventurer();

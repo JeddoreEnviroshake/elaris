@@ -13,7 +13,6 @@ import { openApp, waitForDebugHandles } from '../e2e/app';
  * and upgrading panels, and a wrong picture that has to be caught.
  * Run: npx playwright test -c tests/perf/playwright.perf.config.ts ceiling-batches --project=desktop
  */
-const isKnownBug = (message: string): boolean => message.includes("reading 'isReady'");
 
 /** A 14 × 12 base: 168 panels over floors and outer walls. */
 async function moveIn(page: Page, place: { area?: [number, number] | undefined; mixed: boolean; third: boolean }): Promise<void> {
@@ -81,7 +80,7 @@ interface Compared { draws: [number, number]; batches: number; off: number; far:
 
 async function start(page: Page, mode: string): Promise<string[]> {
   const errors: string[] = [];
-  page.on('pageerror', error => { if (!isKnownBug(error.message)) errors.push(error.message); });
+  page.on('pageerror', error => { errors.push(error.message); });
   await page.addInitScript(() => localStorage.setItem('elaris.testViewMode', 'first-person'));
   await openApp(page, `render=3d&graphics=${mode}`, 90_000);
   await waitForDebugHandles(page);

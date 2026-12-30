@@ -27,11 +27,17 @@ describe('sending a neighbour to the graphics card ahead', () => {
     const mesh = new THREE.Mesh(box), hidden = new THREE.Mesh(new THREE.BoxGeometry());
     const crowd = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 5);
     hidden.visible = false; root.add(mesh, hidden, crowd);
-    const screen = {} as THREE.WebGLRenderTarget, drawn: { size: number; meshes: THREE.Mesh[] }[] = [];
+    const screen = {} as THREE.WebGLRenderTarget, drawn: { size: number; meshes: THREE.Mesh[]; matrix: unknown }[] = [];
+    // Three frees the buffers a disposed mesh holds at that moment, and its drawing record.
+    const freed: unknown[] = [];
     let target: THREE.WebGLRenderTarget | null = screen;
     const renderer = {
       getRenderTarget: () => target, setRenderTarget: (next: THREE.WebGLRenderTarget | null) => { target = next; },
-      render: (scene: THREE.Scene) => { drawn.push({ size: target!.width, meshes: [...scene.children] as THREE.Mesh[] }); },
+      render: (scene: THREE.Scene) => {
+        const copy = scene.children[1] as THREE.InstancedMesh;
+        copy.addEventListener('dispose', () => freed.push(copy.instanceMatrix));
+        drawn.push({ size: target!.width, meshes: [...scene.children] as THREE.Mesh[], matrix: copy.instanceMatrix });
+      },
     } as unknown as THREE.WebGLRenderer;
     expect(uploader.pending(root)).toEqual([mesh, crowd]);
     uploader.upload(renderer, uploader.pending(root));
@@ -40,7 +46,10 @@ describe('sending a neighbour to the graphics card ahead', () => {
     expect(drawn[0]!.meshes[0]!.geometry).toBe(box);
     const copy = drawn[0]!.meshes[1] as THREE.InstancedMesh;
     expect(copy.count).toBe(0);
-    expect(copy.instanceMatrix).toBe(crowd.instanceMatrix);
+    expect(drawn[0]!.matrix).toBe(crowd.instanceMatrix);
+    // The stand-in is released, without taking the real mesh's buffers along.
+    expect(freed).toHaveLength(1);
+    expect(freed[0]).not.toBe(crowd.instanceMatrix);
     expect(mesh.parent).toBe(root);
     // The box is there now; an instanced mesh always has buffers of its own.
     expect(uploader.pending(root)).toEqual([crowd]);

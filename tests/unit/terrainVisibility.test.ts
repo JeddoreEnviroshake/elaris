@@ -3,6 +3,23 @@ import * as THREE from 'three';
 import { TerrainVisibility } from '../../src/three/terrainVisibility';
 import { VisibleGroup } from '../../src/three/visibleGroup';
 
+it('culls only bounded cover in slot coordinates and restores cells on a turn', () => {
+  const visibility = new TerrainVisibility(), origin = new THREE.Vector2(160, 0);
+  const camera = new THREE.PerspectiveCamera(60, 1, .1, 120);
+  const root = new THREE.Group(), ahead = new VisibleGroup(), behind = new VisibleGroup(), other = new THREE.Group();
+  root.add(ahead, behind, other);
+  other.visible = false;
+  ahead.userData.coverBounds = new THREE.Box3(new THREE.Vector3(20, -2, 30), new THREE.Vector3(36, 13, 46));
+  behind.userData.coverBounds = new THREE.Box3(new THREE.Vector3(20, -2, 90), new THREE.Vector3(36, 13, 106));
+  camera.position.set(188, 2, 60);
+  for (const turned of [false, true, false]) {
+    camera.rotation.y = turned ? Math.PI : 0;
+    camera.updateMatrixWorld();
+    visibility.update(camera, origin, false, root);
+    expect([ahead.visible, behind.visible, other.visible]).toEqual([!turned, turned, false]);
+  }
+});
+
 it('skips offscreen bones for one draw, preserving hidden rigs and refreshing on camera turns', () => {
   const visibility = new TerrainVisibility();
   const camera = new THREE.PerspectiveCamera(60, 1, .1, 120);

@@ -41,8 +41,6 @@ const PLACES: Record<string, Place[]> = {
   ],
 };
 
-/** Not from drawing: Three's compile poll trips over a material disposed under it. Seen without the box test too (2026-12-27). */
-const isKnownBug = (message: string): boolean => message.includes("reading 'isReady'");
 
 interface Sweep { views: number; wrongViews: string[]; changed: number; flickers: number; blank: number; before: number; after: number; trianglesBefore: number; trianglesAfter: number; error: number; raiders: number }
 
@@ -111,7 +109,7 @@ async function sweep(page: Page, info: TestInfo, mode: string, places: Place[]):
       if (place.phase === 'night') sun.intensity *= .15;
       sun.updateMatrixWorld();
       const euler = camera.rotation.clone().reorder('YXZ'), slots = [r.world, r.shownNeighbour].filter(Boolean);
-      gl.getError(); // Left by the bug noted at isKnownBug, before this sweep.
+      gl.getError(); // Starts the sweep clean.
       const draw = (boxes: boolean, pixels: Uint8Array): { calls: number; triangles: number } => {
         viewCulling.boxes = boxes; shadows.needsUpdate = true;
         r.finish.render(); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
@@ -156,7 +154,7 @@ async function sweep(page: Page, info: TestInfo, mode: string, places: Place[]):
 for (const mode of ['quality', 'performance']) for (const [group, places] of Object.entries(PLACES)) {
   test(`the box test keeps every pixel: ${group}, ${mode}`, async ({ page }, info) => {
     const errors: string[] = [];
-    page.on('pageerror', error => { if (!isKnownBug(error.message)) errors.push(error.message); });
+    page.on('pageerror', error => { errors.push(error.message); });
     const results = await sweep(page, info, mode, places);
     results.forEach((result, i) => {
       expect.soft(result.changed, places[i]!.name).toBe(0);

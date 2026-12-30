@@ -58,8 +58,7 @@ test('clicking an in-range workbench opens its recipe panel', async ({ page }) =
   });
   await reloadApp(page);
 
-  await page.getByRole('button', { name: 'Menu' }).click();
-  await openMenuTab(page, 'Craft');
+  await openMenuTab(page, 'Build');
   await expect(page.getByText(/Best enclosed area: .*Workbench target: Shelter \(8 tiles\)/)).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
 

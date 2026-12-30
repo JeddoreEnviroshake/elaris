@@ -339,6 +339,8 @@ export interface RegionalContractProgressState {
 
 /** Durable exploration rewards and the current-cycle state of regional work. */
 export interface RegionalProgressState {
+  /** One shared repair per world. Older saves have no accepted job. */
+  windmill?: 'searching' | 'belt' | 'repaired';
   discoveredLandmarkIds: string[];
   contracts: Record<string, RegionalContractProgressState>;
   /** Lifetime completed cycles per regional contract, used for mastery. */
@@ -487,6 +489,8 @@ export interface ResourceNodeState {
 export type AreaThemeId = 'elaris' | 'forest' | 'mountain' | 'meadow' | 'thicket' | 'marsh';
 
 export interface AreaDescriptor {
+  /** Undefined until surveyed, null if both banks must stay clear. */
+  verdantMill?: import('../content/verdantMill').MillSite | null;
   /** Disposable Frostmere practice session only. */
   previewBridge?: boolean;
   key: string;
