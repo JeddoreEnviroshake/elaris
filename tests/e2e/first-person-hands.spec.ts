@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type * as THREE from 'three';
 import type { FirstPersonHands } from '../../src/three/firstPersonHands';
 import type { GameState } from '../../src/simulation/state';
@@ -10,15 +10,25 @@ type Debug = {
     buildResourceNodes(): void; syncWildCreatures(): void;
     performContextAction(): void; performCreatureAttack(id: string): void;
   } } };
-  __renderer3d: { firstPersonHands: FirstPersonHands; firstPersonCamera: THREE.PerspectiveCamera };
+  __renderer3d: { firstPersonHands: FirstPersonHands; firstPersonCamera: THREE.PerspectiveCamera;
+    harvestDebris: { mesh: THREE.InstancedMesh } };
 };
+
+// The view switch lives in Admin now; these checks exercise the hand renderer.
+async function setView(page: Page, mode: 'first-person' | 'overhead'): Promise<void> {
+  await page.evaluate(async mode => {
+    const path = '/src/three/firstPersonView.ts';
+    const { firstPersonView } = await import(path);
+    firstPersonView.setRequested(mode);
+  }, mode);
+}
 
 test('first-person hands animate real gathering and combat without moving the camera', async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (/Shader Error|VALIDATE_STATUS/.test(message.text())) errors.push(message.text()); });
   await openApp(page); await waitForDebugHandles(page);
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await setView(page, 'first-person');
   await page.evaluate(async () => {
     const path = '/src/three/firstPersonView.ts';
     const { firstPersonView } = await import(path);
@@ -65,14 +75,16 @@ test('first-person hands animate real gathering and combat without moving the ca
       const cameraBefore = [...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov];
       const hp = resource ? scene.state.resourceNodes[0]!.hp : scene.state.wildCreatures[0]!.hp;
       if (resource) scene.performContextAction(); else scene.performCreatureAttack('hand-enemy');
-      const damage = hp - (resource ? scene.state.resourceNodes[0]!.hp : scene.state.wildCreatures[0]!.hp);
-      const frames: Array<{ motion: unknown; pose: number[]; camera: number[] }> = [];
+      const frames: Array<{ motion: unknown; pose: number[]; camera: number[]; debris: number; glow: number }> = [];
       const start = performance.now();
       return new Promise<{ damage: number; frames: typeof frames; cameraBefore: number[] }>(resolve => {
         const sample = (): void => {
-          frames.push({ motion: hands.root.userData.motion, pose: [...hands.right.root.position.toArray(), ...hands.right.root.quaternion.toArray()],
+          const wrist = hands.root.userData.motion === 'magic' ? hands.left.root : hands.right.root;
+          frames.push({ motion: hands.root.userData.motion, pose: [...wrist.position.toArray(), ...wrist.quaternion.toArray()],
+            debris: debug.__renderer3d.harvestDebris.mesh.count,
+            glow: (hands.left.open.material as THREE.MeshStandardMaterial).emissiveIntensity,
             camera: [...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov] });
-          if (performance.now() - start > 750) resolve({ damage, frames, cameraBefore });
+          if (performance.now() - start > 750) resolve({ damage: hp - (resource ? scene.state.resourceNodes[0]!.hp : scene.state.wildCreatures[0]!.hp), frames, cameraBefore });
           else requestAnimationFrame(sample);
         };
         requestAnimationFrame(sample);
@@ -80,10 +92,12 @@ test('first-person hands animate real gathering and combat without moving the ca
     }, resource);
     expect(samples.damage).toBeGreaterThan(0);
     expect(samples.frames.some(frame => frame.motion === expectedMotion)).toBe(true);
+    if (resource) expect(samples.frames.some(frame => frame.debris > 0), resource).toBe(true);
+    if (expectedMotion === 'magic') expect(samples.frames.some(frame => frame.glow > 0)).toBe(true);
     expect(new Set(samples.frames.map(frame => JSON.stringify(frame.pose))).size).toBeGreaterThan(2);
     expect(samples.frames.every(frame => JSON.stringify(frame.camera) === JSON.stringify(samples.cameraBefore))).toBe(true);
   }
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await setView(page, 'overhead');
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__renderer3d.firstPersonHands.root.visible)).toBe(false);
   expect(errors).toEqual([]);
 });
@@ -97,14 +111,15 @@ test('first-person hands remain steady and readable in portrait and landscape', 
     scene.state.tools = [{ instanceId: 'phone-sword', definitionId: 'iron-sword', durability: 230, maxDurability: 230, powerRank: 0, speedRank: 0, durabilityRank: 0 }];
     scene.state.equippedToolId = 'phone-sword';
   });
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await setView(page, 'first-person');
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__renderer3d.firstPersonHands.root.visible)).toBe(true);
   for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
     await page.setViewportSize(viewport);
     const wrists = await page.evaluate(() => {
       const hands = (globalThis as unknown as Debug).__renderer3d.firstPersonHands;
       hands.scene.updateMatrixWorld(true);
-      return [hands.left.root, hands.right.root].map(hand => hand.getWorldPosition(hand.position.clone()).project(hands.camera).toArray());
+      if (hands.left.root.visible || !hands.right.root.visible) throw new Error("Unexpected sword grip");
+      return [hands.right.root].map(hand => hand.getWorldPosition(hand.position.clone()).project(hands.camera).toArray());
     });
     for (const [x, y] of wrists) {
       expect(Math.abs(x!)).toBeLessThan(.95);
@@ -113,13 +128,21 @@ test('first-person hands remain steady and readable in portrait and landscape', 
     }
     await page.screenshot({ path: testInfo.outputPath(`hands-${viewport.width}x${viewport.height}.png`) });
   }
+  const handHeight = () => page.evaluate(() => (globalThis as unknown as Debug).__renderer3d.firstPersonHands.root.position.y);
+  const initialHeight = await handHeight();
+  await expect.poll(handHeight).not.toBe(initialHeight);
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  // Allow the renderer to consume the changed media preference.
+  await expect.poll(handHeight).toBeCloseTo(-.064, 6);
   const frames = await page.evaluate(async () => {
     const renderer = (globalThis as unknown as Debug).__renderer3d, result: number[][] = [];
     const started = performance.now();
     return new Promise<number[][]>(resolve => {
       const sample = (): void => {
-        result.push([...renderer.firstPersonHands.right.root.position.toArray(), ...renderer.firstPersonHands.right.root.quaternion.toArray(), renderer.firstPersonCamera.position.y, renderer.firstPersonCamera.fov]);
+        const hands = renderer.firstPersonHands;
+        result.push([...hands.root.position.toArray(), ...hands.root.quaternion.toArray(),
+          ...hands.right.root.position.toArray(), ...hands.right.root.quaternion.toArray(),
+          renderer.firstPersonCamera.position.y, renderer.firstPersonCamera.fov]);
         if (performance.now() - started > 450) resolve(result); else requestAnimationFrame(sample);
       }; requestAnimationFrame(sample);
     });
@@ -145,7 +168,7 @@ test('Mine Stone hits the rock in the crosshair instead of a closer rock behind 
     scene.stickyTarget = null;
     scene.buildResourceNodes(); scene.syncWildCreatures(); scene.snapRenderPoseToState();
   });
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await setView(page, 'first-person');
   await page.evaluate(async () => {
     const path = '/src/three/firstPersonView.ts';
     const { firstPersonView } = await import(path);

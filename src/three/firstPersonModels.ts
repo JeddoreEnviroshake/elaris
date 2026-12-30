@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import { Sculpt } from './characterSculpt';
+import { ToolSculpt, type HeldFinish, type ToolFinish } from './firstPersonFinishes';
+import { handBody } from './handAnatomy';
+import { HandSculpt } from './handSurfaces';
+import { surface } from './characterSculpt';
+import type { EquipmentDefinition } from '../content/equipment';
 import type { ToolKind, ToolDefinition } from '../config/balance';
 
 export type FirstPersonTool = ToolKind | 'hands';
@@ -7,51 +11,187 @@ export type FirstPersonToolTier = ToolDefinition['tier'];
 
 export interface FirstPersonArm {
   readonly root: THREE.Group;
+  readonly sleeve: THREE.Mesh;
   readonly open: THREE.Mesh;
   readonly grip: THREE.Mesh;
+  readonly fist: THREE.Mesh;
 }
 
-/** Close-range sleeves, stitched bracers, separate fingers and an opposed thumb. */
-export function createFirstPersonArm(side: -1 | 1): FirstPersonArm {
-  const root = new THREE.Group();
-  root.name = side < 0 ? 'first-person.left-hand' : 'first-person.right-hand';
-  const sleeve = new Sculpt();
-  sleeve.loft([[-.46, .105, .10, .19], [-.38, .105, .10, .14], [-.23, .086, .083, .065],
-    [-.13, .073, .069, .025], [-.10, .073, .069, .02]], 0x3e7367);
-  sleeve.loft([[-.24, .088, .084, .068], [-.21, .087, .082, .06], [-.10, .074, .072, .02],
-    [-.075, .073, .070, .015]], 0x75513b);
-  for (const y of [-.19, -.13]) sleeve.tube([[-.071, y, .05], [0, y, .108], [.071, y, .05]],
-    [.006, .006, .006], 0xd8cba7, 7, 5);
-  sleeve.ellipsoid([side * .059, -.15, .073], [.014, .018, .006], 0xc5a366);
-  sleeve.finish(root, 'first-person.sleeve-and-bracer');
+interface ArmPalette {
+  cloth?: number;
+  woven?: boolean;
+  leather?: number;
+  skin?: number;
+  edge?: number;
+  style?: EquipmentDefinition['style'];
+}
 
-  const hand = (open: boolean): THREE.Mesh => {
-    const sculpt = new Sculpt();
-    sculpt.ellipsoid([0, -.018, .015], [.064, .077, .038], 0xd1a27d);
-    sculpt.ellipsoid([0, -.036, .045], [.062, .052, .012], 0x514638);
-    for (let finger = 0; finger < 4; finger++) {
-      if (open) {
-        const x = (finger - 1.5) * .029;
-        const length = finger === 0 || finger === 3 ? .075 : .097;
-        sculpt.tube([[x, .025, .012], [x * 1.12, .071, -.008], [x * 1.17, .025 + length, -.025]],
-          [.014, .012, .009], 0xd1a27d, 7, 7);
-        sculpt.ellipsoid([x * 1.17, .025 + length, -.025], [.009, .012, .010], 0xd1a27d);
-      } else {
-        const y = -.049 + finger * .027;
-        sculpt.tube([[side * .043, y, .008], [side * .045, y, -.04], [-side * .012, y, -.065]],
-          [.014, .015, .012], 0xd1a27d, 7, 7);
-        sculpt.ellipsoid([-side * .012, y, -.065], [.012, .013, .012], 0xd1a27d);
+// Curved strips follow the back of the glove from the wrist to the knuckles.
+// Each cross-section has a turned edge and a raised centre, merged into the hand.
+function gloveBack(sculpt: HandSculpt, style: EquipmentDefinition['style'], side: number, color: number, open: boolean): void {
+  const tint = (value: number) => new THREE.Color(color).multiplyScalar(value).getHex();
+  const shade = tint(.42), highlight = tint(1.32);
+  const depth = (x: number, y: number) => .040 - .17 * y - (open ? 5.7 : 10) * x * x;
+  function band(y: number, width: number, height: number, slope: number, peak: number,
+    lift: number, trim: number, face: number): void {
+    const vertices: number[] = [], uv: number[] = [], indices: number[] = [];
+    for (const [row, v] of [0, .14, .84, 1].entries()) {
+      for (let i = 0; i <= 6; i++) {
+        const u = i / 3 - 1, x = u * width;
+        const h = y + v * height + slope * u + peak * (1 - Math.abs(u));
+        const bevel = row === 0 || row === 3 || Math.abs(u) === 1;
+        vertices.push(x, h, depth(x, h) + lift + (bevel ? 0 : .003));
+        uv.push(u, v);
+        if (row && i) {
+          const k = row * 7 + i;
+          indices.push(k - 8, k - 7, k, k - 8, k, k - 1);
+        }
       }
     }
-    sculpt.tube([[-side * .047, -.015, .022], [-side * .082, .022, open ? .002 : -.015],
-      [-side * .053, .045, open ? -.018 : -.054]], [.022, .018, .014], 0xc99a75, 8, 8);
-    return sculpt.finish(root, open ? 'first-person.open-palm' : 'first-person.tool-grip');
+    sculpt.add(surface(vertices, uv, indices), (_, t) =>
+      t.y === 0 ? shade : t.y === 1 ? trim : Math.abs(t.x) === 1 ? shade : face);
+  }
+  if (style === 'armour') {
+    for (let i = 0; i < 3; i++) {
+      band(-.060 + .026 * i, .036 + i * .003, .026, 0, .012, .002 + i * .001,
+        0xffd88b, i === 2 ? highlight : color);
+    }
+    // Scalloped knuckle guards rotate onto the outer edge of a closed fist.
+    for (let i=0;i<4;i++) {
+      const x=open ? (i-1.5)*.0264 : side*(i===3 ? .039 : .045);
+      const y=open ? .028-side*x*.085 : .032-i*.026;
+      const vertices:number[]=[], uv:number[]=[], indices:number[]=[];
+      for (const [r,v] of [0,.12,.54,.88,1].entries()) {
+        for(let j=0;j<=5;j++) {
+          const u=j*.4-1;
+          const dome=(1-u*u)*Math.sin(v*Math.PI);
+          const depth=(open ? .033-.011*v : .038-.023*v*v)
+            +.007*dome-.009*u*u-(i===3 && !open ? .004 : 0);
+          const along=(v-.5)*(open ? .041 : .038);
+          vertices.push(x+(open ? u*.013 : side*along),y+(open ? along : .013*u),depth);
+          uv.push(u,v);
+          const k=r*6+j;
+          if(j && r) indices.push(k-7,k-6,k,k-7,k,k-1);
+        }
+      }
+      // Return the lip into the leather so the plate has thickness in profile.
+      for (let j=0;j<=5;j++) {
+        const k=24+j;
+        vertices.push(vertices[k*3]!-(open ? 0 : side*.006),vertices[k*3+1]!,vertices[k*3+2]!-.009);
+        uv.push(j*.4-1,0);
+        if (j) indices.push(k-1,k,k+6,k-1,k+6,k+5);
+      }
+      sculpt.add(surface(vertices,uv,indices),(_,t)=>t.y>.95 ? 0xe5bd7a :
+        Math.abs(t.x)>.95 || t.y<.08 ? shade : highlight);
+    }
+    if (!open) band(.010,.038,.025,0,.006,.003,0xffd88b,color);
+    sculpt.finishId='brass';
+    for (const x of [-.032, .032]) {
+      for (const y of [-.046,-.019,.008]) {
+        sculpt.add(new THREE.IcosahedronGeometry(.0031), 0xeac077, [x,y,depth(x,y)+.006]);
+      }
+    }
+  } else if (style === 'arcane') {
+    for (const sign of [-1, 1]) {
+      band(-.032, .042, .024, side * sign * .029, 0, sign > 0 ? .005 : .001, 0xffe7be, highlight);
+    }
+    sculpt.add(new THREE.OctahedronGeometry(1), 0xffdb8b, [0, -.019, .054], [.019, .027, .009]);
+    sculpt.add(new THREE.OctahedronGeometry(1), 0x71f3df, [0, -.019, .059], [.013, .020, .010]);
+  } else {
+    band(-.048, .034, .062, 0, .009, .001, 0xf1c580, tint(.54));
+    for (const x of [-.024, .024]) {
+      for (const y of [-.031, -.014, .003]) {
+        sculpt.add(new THREE.BoxGeometry(.003, .009, .002), 0xffd597,
+          [x, y, depth(x, y) + .005], [1, 1, 1], [.22, 0, side * .35]);
+      }
+    }
+  }
+}
+
+/** Each pose, including its differently finished surfaces, stays one draw call. */
+export function createFirstPersonArm(side: -1 | 1, palette: ArmPalette = {}): FirstPersonArm {
+  const root = new THREE.Group();
+  root.name = side < 0 ? 'first-person.left-hand' : 'first-person.right-hand';
+  const cloth = palette.cloth ?? 0x355f59, leather = palette.leather ?? 0x73503b, edge = palette.edge ?? 0x996f4a;
+  const skin = palette.skin ?? 0xc89377, thread = 0xc8ac7c;
+  // More silhouette resolution than world characters: these live beside the camera.
+  const oval = (sculpt: HandSculpt, position: readonly [number, number, number],
+    radii: readonly [number, number, number], color: number): void => {
+    sculpt.add(new THREE.SphereGeometry(1, 10, 6), color, position, radii);
   };
-  return { root, open: hand(true), grip: hand(false) };
+  const glove = !palette.style ? 'bare' : palette.style === 'armour' ? 'steel'
+    : palette.style === 'arcane' ? 'silk' : palette.woven ? 'cloth' : 'leather';
+  const sleeve = new HandSculpt();
+  sleeve.finishId='cloth';
+  sleeve.loft([[-.86, .115, .112, .34], [-.40, .100, .092, .15],
+    [-.29, .084, .079, .095], [-.20, .069, .064, .05],
+    [-.14, .060, .055, .028], [-.12, .059, .053, .024]], cloth, [0, 0, 0], 'y', 20);
+  // Tailored folds follow the forearm rather than forming a stack of bracelets.
+  for (const x of [-1, 1]) sleeve.tube([[x * .067, -.34, .171],
+    [x * .057, -.27, .151], [x * .048, -.21, .111]], [.003, .005, .002], 0x48766a, 8, 6);
+  sleeve.finishId = glove==='bare' ? 'leather' : glove;
+  sleeve.loft([[-.205, .071, .066, .052], [-.19, .071, .065, .047],
+    [-.12, .060, .055, .024], [-.095, .057, .050, .020],
+    [-.071, .053, .046, .017],[-.068,.052,.045,.017],[-.069,.041,.031,.015],[-.075,0,0,.015]],
+    (_point, uv) => uv.y > .96 ? 0x281b14 : uv.y < .1 || uv.y > .69 ? edge : leather, [0, 0, 0], 'y', 20);
+  for (const [y, width, z] of [[-.185, .067, .047], [-.087, .054, .018]] as const) {
+    sleeve.tube([[-width, y, z], [-width * .72, y, z + width * .7],
+      [0, y, z + width * .93], [width * .72, y, z + width * .7], [width, y, z]],
+    [.003, .003, .003, .003, .003], edge, 12, 5);
+  }
+  sleeve.finishId='leather';
+  // Small stitched strap and a muted brass clasp on the outside of each wrist.
+  sleeve.tube([[-.058, -.137, .052], [0, -.137, .087], [.058, -.137, .052]],
+    [.009, .009, .009], 0x503b2e, 12, 6);
+  sleeve.finishId='brass';
+  oval(sleeve, [side * .042, -.137, .079], [.016, .013, .004], 0xb29258);
+  oval(sleeve, [side * .042, -.137, .083], [.009, .007, .002], 0x503b2e);
+  for (const x of [-.035, -.021, -.007, .007, .021]) {
+    sleeve.tube([[x, -.169, .100], [x + .003, -.161, .098]], [.0016, .0016], thread, 2, 5);
+  }
+  const forearm = sleeve.finish(root, 'first-person.sleeve-and-bracer');
+
+  const hand = (pose: 'open' | 'grip' | 'fist'): THREE.Mesh => {
+    const open = pose === 'open';
+    const sculpt = new HandSculpt();
+    handBody(sculpt,side,pose,skin,glove,leather);
+    if (glove!=='bare') {
+      sculpt.finishId = glove;
+      if (palette.style) gloveBack(sculpt, palette.style, side, leather,open);
+      sculpt.finishId=glove==='steel' ? 'brass' : glove;
+      // Edge piping follows the back of the glove without obscuring its volume.
+      for (const sign of [-1, 1]) {
+        if (!open) continue;
+        sculpt.tube([[sign * .035, -.060, .042], [sign * .046, -.021, .037],
+          [sign * .039, .022, .030]], [.002, .002, .0015], edge, 8, 5);
+      }
+    }
+    const mesh=sculpt.finish(root, open ? 'first-person.open-palm' : pose==='fist' ? 'first-person.fist' : 'first-person.tool-grip', .76);
+    if (!open) turnGrip(mesh.geometry,side);
+    return mesh;
+  };
+  return { root, sleeve: forearm, open: hand('open'), grip: hand('grip'), fist: hand('fist') };
+}
+
+// Pronate around the real handle axis. The turn fades out under the cuff so
+// the sleeve still meets the wrist during two-handed swings.
+function turnGrip(geometry: THREE.BufferGeometry,side:number) {
+  const p=geometry.getAttribute('position'), n=geometry.getAttribute('normal');
+  const point=new THREE.Vector3(), normal=new THREE.Vector3();
+  for(let i=0;i<p.count;i++) {
+    const angle=-side*.32*THREE.MathUtils.smoothstep(p.getY(i),-.073,-.026);
+    const c=Math.cos(angle), s=Math.sin(angle);
+    point.fromBufferAttribute(p,i);
+    normal.fromBufferAttribute(n,i);
+    p.setXYZ(i,c*point.x+s*(point.z+.042),point.y,c*(point.z+.042)-s*point.x-.042);
+    n.setXYZ(i,c*normal.x+s*normal.z,normal.y,c*normal.z-s*normal.x);
+  }
+  geometry.computeBoundingSphere();
 }
 
 export interface FirstPersonToolModel {
   readonly root: THREE.Group;
+  readonly finish: HeldFinish;
   readonly string?: THREE.Line;
   readonly arrow?: THREE.Group;
 }
@@ -61,45 +201,159 @@ export function createFirstPersonTool(kind: Exclude<FirstPersonTool, 'hands'>, t
   const root = new THREE.Group();
   root.name = `first-person.tool-${kind}`;
   root.position.z = -.042;
-  const wood = 0x795239, leather = 0x514032, brass = 0xc5a366;
-  const edge = tier === 'wooden' ? 0xb08c56 : tier === 'stone' ? 0x858e88 : 0xb2bfbc;
-  const core = tier === 'wooden' ? 0x79553a : tier === 'stone' ? 0x555f5c : 0x667b7c;
-  const sculpt = new Sculpt();
-  const haft = (bottom: number, top: number): void => {
-    sculpt.loft([[bottom, 0, 0], [bottom + .015, .022, .023], [top, .018, .02], [top + .012, 0, 0]], wood);
-    for (const y of [-.045, -.012, .021, .054]) sculpt.tube([[-.021, y, .004], [0, y, .025], [.021, y, .004]],
-      [.005, .005, .005], leather, 5, 5);
+  const wood = 0x855333, leather = 0x513329, brass = 0xb78042;
+  const sculpt = new ToolSculpt(kind);
+  const iron = tier === 'iron', stone = tier === 'stone';
+  const headFinish: ToolFinish = iron ? 'iron' : stone ? 'stone' : 'wood';
+  const trimFinish: ToolFinish = iron ? 'brass' : 'matte';
+  const trim = iron ? brass : stone ? 0x996047 : 0xe3b977;
+  const core = iron ? 0x50575b : stone ? 0x49453e : 0x844127;
+  const face = iron ? 0x858b8b : stone ? 0x807b71 : 0xbc7540;
+  const edge = iron ? 0xd2d6d4 : stone ? 0xb6aea1 : 0xf1bd72;
+  const band = (y: number, radius: number, height: number, color: number) => {
+    sculpt.coat(color === brass ? 'brass' : color === core ? headFinish : 'matte').loft([[y - height, radius * .77, radius * .77], [y - height * .65, radius, radius],
+      [y + height * .65, radius, radius], [y + height, radius * .77, radius * .77]],
+    (_, uv) => uv.y === 0 ? leather : color, [0, 0, 0], 'y', 12);
   };
+  const haft = (bottom: number, top: number): void => {
+    sculpt.coat('wood').loft([[bottom, 0, 0], [bottom + .015, .025, .025], [.06, .021, .021],
+      [top, .025, .024], [top + .008, 0, 0]], (_, uv) => uv.x * 12 % 3 < 1 ? 0x704128 : wood,
+    [0, 0, 0], 'y', 12);
+    // A rolled edge follows one continuous strip of hide around the haft.
+    const wrap:number[]=[],uv:number[]=[],faces:number[]=[];
+    const profile=[.023,.025,.026,.025,.023];
+    for (let i=0;i<=138;i++) {
+      const angle=i*Math.PI/9;
+      for (const [j,r] of profile.entries()) {
+        const y=-.094+.019*i/18+.00475*j;
+        wrap.push(r*Math.cos(angle),y,r*Math.sin(angle));
+        uv.push(i/18,j/4);
+        const k=i*5+j;
+        if(i && j) faces.push(k-6,k-5,k,k-6,k,k-1);
+      }
+    }
+    sculpt.coat('hide').add(surface(wrap,uv,faces),(_,v)=>v.y===0 || v.y===1 ? 0x321e17 : v.y===.5 ? 0x784932 : leather);
+    for (const y of [-.096, .076]) band(y, .027, .008, trim);
+  };
+  // Each section spans the two edges in the XY plane. Split the bevels
+  // into flat facets, with a contrasting ridge running along the centre.
+  type Section = readonly [number, number, number, number, number];
+  function facets(rows: Section[]): void {
+    const vertices:number[]=[],uv:number[]=[],faces:number[]=[];
+    // Separate strips keep a crisp honed edge while normals follow the
+    // length of the blade. Vertex colour rolls from edge to fuller.
+    for (const side of [1,-1]) {
+      for(let j=0;j<6;j++) {
+        for(const [row,[ax,ay,bx,by,depth]] of rows.entries()) {
+          const bevel=iron ? .13 : stone ? .22+.07*(row%2) : .18;
+          for(const index of [j,j+1]) {
+            const u=[0,bevel*.31,bevel,.5,1-bevel,1-bevel*.31,1][index]!;
+            const height=[0,.33,.73,1,.73,.33,0][index]!;
+            vertices.push(ax+u*(bx-ax),ay+u*(by-ay),side*depth*height);
+            uv.push(Math.min(index,6-index),row);
+          }
+          if(row) {
+            const k=vertices.length/3-4;
+            if(side>0) faces.push(k,k+1,k+3,k,k+3,k+2);
+            else faces.push(k,k+3,k+1,k,k+2,k+3);
+          }
+        }
+      }
+    }
+    sculpt.coat(headFinish).add(surface(vertices,uv,faces),(_,t)=>t.x<2 ? edge : t.x===2 ? face : core);
+  }
+  function socket(y: number): void {
+    band(y, .038, .061, core);
+    for (const sign of [-1, 1]) {
+      band(y + sign * .051, .040, .009, trim);
+      if (!iron) sculpt.tube([[-.036, y + sign * .036, .022], [0, y, .041],
+        [.036, y - sign * .036, .022]], [.007, .007, .007], trim, 8, 6);
+    }
+    sculpt.coat(trimFinish).add(new THREE.OctahedronGeometry(.016), iron ? brass : leather, [0, y, .041]);
+  }
   if (kind === 'axe') {
-    haft(-.20, .38);
-    sculpt.ellipsoid([.035, .31, 0], [.075, .082, .045], core);
-    sculpt.loft([[.20, .03, .023], [.22, .11, .027], [.31, .16, .025], [.40, .11, .025], [.42, .03, .02]],
-      edge, [-.11, 0, 0], 'y', 8);
-    sculpt.tube([[.045, .25, .03], [.05, .31, .041], [.045, .38, .03]], [.012, .014, .012], brass, 7, 6);
+    haft(-.20, .385);
+    facets(iron ? [
+      [-.222,.17,-.222,.17,0], [-.247,.225,-.156,.237,.015], [-.261,.312,-.062,.278,.029],
+      [-.241,.386,.093,.288,.035], [-.204,.427,.093,.365,0],
+    ] : stone ? [
+      [-.18,.207,-.18,.207,0], [-.235,.263,.053,.265,.035], [-.216,.334,.092,.31,.052],
+      [-.185,.397,.06,.386,.032], [-.132,.424,.03,.4,0],
+    ] : [
+      [-.196,.23,.058,.278,0], [-.218,.264,.075,.298,.026],
+      [-.209,.36,.075,.351,.026], [-.186,.386,.058,.37,0],
+    ]);
+    socket(.323);
+    if (iron) {
+      for (const y of [.302,.347]) {
+        sculpt.coat('brass').ellipsoid([.052,y,.023],[.009,.009,.008],brass);
+      }
+    }
   } else if (kind === 'pick') {
-    haft(-.22, .37);
-    sculpt.tube([[-.30, .20, 0], [-.20, .31, 0], [0, .35, 0], [.20, .31, 0], [.30, .20, 0]],
-      [.003, .025, .042, .025, .003], edge, 18, 8);
-    sculpt.ellipsoid([0, .34, .012], [.045, .06, .044], core);
+    // Turn the head about the handle so the far point stays in portrait view.
+    root.rotation.y = .67;
+    haft(-.26, .397);
+    const span = iron ? .283 : stone ? .235 : .25;
+    const drop = iron ? .202 : stone ? .246 : .278;
+    const depth = stone ? .047 : .03;
+    facets([[-span,drop,-span,drop,0], [-.176,.316,-.159,stone ? .232 : .266,depth * .62],
+      [-.087,.362,-.078,.292,depth], [0,.375,0,.30,depth],
+      [.102,.358,.086,.285,depth], [.183,.318,.158,.262,depth * .7],
+      [span,drop + (iron ? .059 : .028),span,drop,0]]);
+    socket(.335);
   } else if (kind === 'sickle') {
-    haft(-.16, .20);
-    sculpt.tube([[0, .18, 0], [-.14, .24, 0], [-.19, .36, 0], [-.12, .44, 0], [.02, .45, 0], [.12, .38, 0]],
-      [.032, .038, .035, .028, .019, .001], edge, 23, 8);
+    haft(-.16, .215);
+    const w = stone ? .094 : iron ? .062 : .072;
+    facets([[.026,.135,.023,.21,0],[-.117,.172,-.071,.238,.024],
+      [-.19,.245,-.19+w,.28,.027],[-.206,.348,-.206+w,.332,.023],
+      [-.153,.438,-.106,.438-w,.019],[-.048,.48,-.043,.48-w,.016],
+      [.057,.46,.042,.412,.012],[iron ? .144 : .103,.365,.103,.365,0]]);
+    socket(.178);
   } else if (kind === 'sword') {
-    haft(-.15, .13);
-    sculpt.ellipsoid([0, -.17, 0], [.035, .036, .029], brass);
-    sculpt.tube([[-.13, .12, .012], [0, .14, 0], [.13, .12, .012]], [.018, .022, .018], brass, 10, 7);
-    sculpt.loft([[.15, .045, .018], [.20, .045, .018], [.52, .034, .012], [.64, 0, 0]], edge, [0, 0, 0], 'y', 4);
-    sculpt.tube([[0, .18, .019], [0, .48, .013], [0, .56, .006]], [.007, .005, .001], core, 8, 5);
+    haft(-.15, .14);
+    const w = stone ? .069 : iron ? .048 : .053;
+    facets([[-w,.118,w,.118,0],[-w,.17,w,.17,.021],[-w*.83,.218,w*.83,.218,.018],
+      [-w*.72,.48,w*.72,.48,.014],[-w*.62,.525,w*.62,.525,.012],
+      [0,iron ? .648 : stone ? .579 : .55,0,iron ? .648 : stone ? .579 : .55,0]]);
+    sculpt.coat(trimFinish).tube([[0,.16,.022],[0,.33,.018],[0,.50,.014]], [.007,.004,.001], iron ? brass : core, 8, 5);
+    const reach = iron ? .144 : .113, lift = iron ? .157 : stone ? .087 : .116;
+    sculpt.coat(trimFinish).tube([[-reach,lift,0],[-.078,.112,0],[0,.126,0],[.078,.112,0],[reach,lift,0]],
+      [.012,.019,.029,.019,.012], trim, 16, 8);
+    sculpt.coat(trimFinish).add(new THREE.OctahedronGeometry(.042), trim, [0,-.15,0]);
+    sculpt.coat(trimFinish).add(new THREE.OctahedronGeometry(.046), trim, [0,.127,0], [1,1.25,.78]);
+    sculpt.coat(iron ? 'crystal' : headFinish).add(new THREE.OctahedronGeometry(.024), iron ? 0x38e1ce : core, [0,.127,.029], [.8,1.3,.65]);
+  } else if (kind === 'rod') {
+    // Cork grip, a small reel, then a long pole tapering up and away.
+    sculpt.coat('hide').tube([[0, -.16, 0], [0, .06, 0]], [.026, .024], 0xa77a4c, 6, 7);
+    band(.069,.03,.009,brass);
+    sculpt.tube([[0,.092,0],[-.062,.104,0]], [.01,.012], leather, 3, 6);
+    sculpt.add(new THREE.CylinderGeometry(.043,.043,.024,16), leather, [-.075,.104,0], [1,1,1], [Math.PI/2,0,0]);
+    sculpt.coat('brass').add(new THREE.TorusGeometry(.035,.005,6,20), brass, [-.075,.104,.014]);
+    sculpt.coat('brass').ellipsoid([-.075,.104,.016],[.013,.013,.009],brass);
+    sculpt.tube([[-.075,.145,0],[-.016,.4,-.10],[0,.78,-.28]], [.0015,.0015,.001],0xedd7ad,16,4);
+    sculpt.coat('wood').tube([[0, .06, 0], [0, .40, -.10], [0, .78, -.28]], [.016, .010, .004], wood, 16, 6);
   } else if (kind === 'staff') {
     haft(-.35, .43);
-    sculpt.tube([[0, .35, 0], [-.07, .44, 0], [-.06, .53, 0], [0, .57, 0], [.06, .53, 0], [.07, .44, 0], [0, .35, 0]],
+    sculpt.coat('brass').tube([[0, .35, 0], [-.07, .44, 0], [-.06, .53, 0], [0, .57, 0], [.06, .53, 0], [.07, .44, 0], [0, .35, 0]],
       [.016, .016, .014, .012, .014, .016, .016], brass, 22, 7);
-    sculpt.add(new THREE.OctahedronGeometry(.058), 0x9ec4c5, [0, .48, 0], [.7, 1.15, .7]);
+    for (const y of [.26,.31,.35]) band(y,.032,.011,brass);
+    for (const side of [-1,1]) {
+      sculpt.coat('iron').tube([[0,.29,0],[side*.055,.375,.004],[side*.10,.458,0],[side*.092,.55,0]],
+        [.016,.018,.013,.001],core,14,7);
+    }
+    sculpt.coat('crystal').add(new THREE.OctahedronGeometry(.058), p => p.y > 0 ? 0xbafffa : p.x < 0 ? 0x38dfce : 0x2575bb,
+      [0, .48, 0], [.7, 1.15, .7]);
+    sculpt.coat('brass').add(new THREE.OctahedronGeometry(.026),brass,[0,.565,0],[.75,1.6,.75]);
   } else if (kind === 'bow') {
-    sculpt.tube([[0, -.37, -.10], [-.035, -.24, -.08], [0, 0, 0], [-.035, .24, -.08], [0, .37, -.10]],
+    for (const side of [-1,1]) {
+      sculpt.coat('wood').tube([[0,side*.075,-.018],[-.022,side*.18,-.042],[-.027,side*.25,-.063],[0,side*.37,-.10]],
+        [.008,.009,.007,.002],0xe5ae63,16,6);
+      sculpt.coat('brass').add(new THREE.OctahedronGeometry(.018),brass,[0,side*.365,-.10],[.8,1.45,.8]);
+      band(side*.068,.026,.008,brass);
+    }
+    sculpt.coat('wood').tube([[0, -.37, -.10], [-.035, -.24, -.08], [0, 0, 0], [-.035, .24, -.08], [0, .37, -.10]],
       [.009, .018, .025, .018, .009], wood, 26, 8);
-    for (const y of [-.055, -.025, .005, .035, .065]) sculpt.tube([[-.023, y, 0], [0, y, .025], [.023, y, 0]],
+    for (const y of [-.055, -.025, .005, .035, .065]) sculpt.coat('hide').tube([[-.023, y, 0], [0, y, .025], [.023, y, 0]],
       [.004, .004, .004], leather, 5, 5);
     sculpt.finish(root, 'first-person.bow-limbs');
     const string = new THREE.Line(new THREE.BufferGeometry().setFromPoints([
@@ -108,14 +362,14 @@ export function createFirstPersonTool(kind: Exclude<FirstPersonTool, 'hands'>, t
     string.name = 'first-person.bowstring';
     root.add(string);
     const arrow = new THREE.Group(); arrow.name = 'first-person.nocked-arrow';
-    const shaft = new Sculpt();
+    const shaft = new ToolSculpt();
     shaft.tube([[0, 0, 0], [0, 0, -.55]], [.004, .004], 0xb7a278, 3, 6);
-    shaft.add(new THREE.ConeGeometry(.014, .05, 4), 0xaebbb7, [0, 0, -.57], [1, 1, 1], [-Math.PI / 2, 0, 0]);
+    shaft.coat('iron').add(new THREE.ConeGeometry(.014, .05, 4), 0xaebbb7, [0, 0, -.57], [1, 1, 1], [-Math.PI / 2, 0, 0]);
     for (const side of [-1, 1]) shaft.leaf([0, 0, -.035], [side * .024, 0, -.10], .012, 0xe0d6b8, .002);
     shaft.finish(arrow, 'first-person.arrow-shaft-and-feathers');
     root.add(arrow);
-    return { root, string, arrow };
+    return { root, finish: sculpt.finishState, string, arrow };
   }
   sculpt.finish(root, `first-person.${kind}-surface`);
-  return { root };
+  return { root, finish: sculpt.finishState };
 }

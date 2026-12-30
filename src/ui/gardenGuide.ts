@@ -22,7 +22,7 @@ export class GardenGuide {
     onRegister: () => void; onPreview: (requests: BuildRequest[]) => void; onMove: (dx: number, dy: number) => void;
     onHarvest: () => void; onContinue: (goal: OpeningNextGoal | null) => void;
   }) { this.panel.setAttribute('aria-label', 'Garden and journey'); }
-  attachToMenu(menu: InventoryPanel): void { menu.registerTab('garden', 'Garden', this.panel, () => { this.refresh(); this.panel.scrollTop = 0; }); }
+  attachToMenu(menu: InventoryPanel): void { menu.mountGuide('garden', 'Garden', this.panel, () => this.refresh()); }
   refresh(): void {
     const state = this.state; const chapter = state.onboarding; const garden = chapter.garden;
     const active = openingGardenAvailable(state); const view = openingGardenView(state);
@@ -53,7 +53,7 @@ export class GardenGuide {
     routeCard.textContent = state.currentArea.key !== '0,0' ? 'Return to Elaris to finish your home garden.'
       : !view.known ? chapter.supplyRun?.blueprintDropId ? 'Recover your dropped discovery paper before visiting a workbench.'
         : view.stored ? `Take the discovery paper from your storage at X ${view.stored.tileX}, Y ${view.stored.tileY}, then bring it to a workbench.`
-          : target ? `Bring the Garden Bed paper to ${target.label} at X ${target.tileX}, Y ${target.tileY}. Register it here or from its Bag action card when nearby.`
+          : target ? `Bring the Garden Bed paper to ${target.label} at X ${target.tileX}, Y ${target.tileY}. Register it here or in the Workbench menu when nearby.`
             : 'The public workbench is unavailable. Build your own Workbench and register the paper nearby.'
         : target ? `Return to your garden at X ${target.tileX}, Y ${target.tileY}. The suggested bed leaves the paddock gate clear. Custom gardens in Elaris count equally.`
           : 'Choose a clear two-by-one spot in Elaris through Build. No existing structures or resources will be moved.';
@@ -97,7 +97,7 @@ export class GardenGuide {
     growth.append(status, rules, harvest);
     if (!view.inReach) { const reach = document.createElement('p'); reach.textContent = 'Walk beside the bed to collect its fiber.'; growth.append(reach); }
     this.panel.append(growth);
-    this.paragraph('Your Tuftle can stay on Follow to help you gather, or Work at its Pen for separate fiber deliveries. The garden grows either way. Ordinary threats continue while you wait; use purified air during fog.');
+    this.paragraph('Your Tuftle can stay on Follow to help you gather, or Work at its Pen for separate fiber deliveries. The garden grows either way. Ordinary threats continue while you wait; use purified air during the Whiteout.');
     } finally {
       this.panel.scrollTop = this.section === section ? scrollTop : 0;
       this.section = section;
@@ -116,7 +116,7 @@ export class GardenGuide {
     const recap = div({ padding: '12px', border: '1px solid #a4c980', borderRadius: '6px', background: '#283f35' }); recap.setAttribute('aria-label', 'First journey recap');
     const intro = document.createElement('p'); intro.textContent = 'You made a home, a partnership, and a reason to return. Your first chapter is complete.';
     const list = document.createElement('ul');
-    const achievements = [`Befriended ${companion?.name ?? 'your Tuftle'} and gathered together.`, 'Built a shelter and weathered the first fog.',
+    const achievements = [`Befriended ${companion?.name ?? 'your Tuftle'} and gathered together.`, 'Built a shelter and weathered the first Whiteout.',
       'Housed your Tuftle, collected its first delivery, and travelled together again.', 'Recovered the lost supplies and made the Garden Bed recipe permanent.', 'Built a garden and collected its first fiber harvest.'];
     for (const achievement of achievements) { const row = document.createElement('li'); row.textContent = achievement; list.append(row); }
     recap.append(intro, list); this.panel.append(recap);

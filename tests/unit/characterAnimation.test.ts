@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import * as THREE from 'three';
 import {createPlayerRig,createCreatureRig,type PlayerMotion,type CreatureMotion} from '../../src/three/characterRigs';
-import {MotionTracker,cycle,footCycle,solveLeg} from '../../src/three/animationMotion';
+import {MotionTracker,creatureGlance,cycle,footCycle,solveLeg} from '../../src/three/animationMotion';
 import {SoftJoints} from '../../src/three/softJoints';
 import {releaseArt} from '../../src/three/quaterniusArt';
 import type {SpeciesId} from '../../src/simulation/state';
@@ -19,6 +19,82 @@ function posedMinimum(mesh:THREE.Mesh):number {
 }
 
 describe('articulated character animation',()=>{
+  it('tucks at the apex, extends on descent and absorbs contact without displacing the root',()=>{
+    const hero=createPlayerRig(),j=hero.joints;
+    hero.root.position.set(3,1,2);
+    hero.animate(0,'idle',false,{jumpSpeed:.9});
+    const launch=j.leftKnee.rotation.x;
+    hero.animate(280,'idle',false,{jumpSpeed:.02});
+    expect(j.leftKnee.rotation.x).toBeGreaterThan(launch+.4);
+    hero.animate(560,'idle',false,{jumpSpeed:-.95});
+    expect(j.leftKnee.rotation.x).toBeLessThan(.3);
+    hero.animate(600,'idle',false,{jumpSpeed:0});
+    hero.animate(705,'idle',false,{jumpSpeed:0});
+    expect(j.hips.position.y).toBeLessThan(.60);
+    expect(j.leftKnee.rotation.x).toBeGreaterThan(.5);
+    expect(hero.root.position.toArray()).toEqual([3,1,2]);
+    hero.animate(920,'idle',false,{jumpSpeed:0});
+    expect(j.hips.position.y).toBeCloseTo(.68);
+    expect(j.leftKnee.rotation.x).toBeCloseTo(0);
+    hero.animate(950,'idle',true,{jumpSpeed:-1});
+    hero.animate(980,'idle',true,{jumpSpeed:0});
+    hero.animate(1085,'idle',false,{jumpSpeed:0});
+    expect(j.hips.position.y).toBeCloseTo(.68);
+    releaseArt(hero.root);
+  });
+
+  it('limits glances by range, facing and species and releases them for actions',()=>{
+    expect(creatureGlance(0,0,0)).toBe(0);
+    expect(creatureGlance(1,2,0)).toBeCloseTo(0,8);
+    expect(creatureGlance(-2,-7,0)).toBe(0);
+    const glance=creatureGlance(-2,-2,0);
+    expect(glance).toBeCloseTo(.57);
+    expect(creatureGlance(2,-2,Math.PI*2)).toBeCloseTo(-glance);
+    const yaw=(species:SpeciesId,fps:number)=>{
+      const rig=createCreatureRig(species),head=rig.joints.head??rig.joints.neck!;
+      for(let i=1;i<=fps;i++)rig.animate(1000*i/fps,'idle',false,{glance,deltaSeconds:1/fps});
+      const turn=head.rotation.y;
+      rig.animate(1100,'hit',false,{progress:.2});
+      const hit=head.rotation.y;
+      rig.animate(1100,'hit',false,{progress:.2,glance});
+      expect(head.rotation.y).toBeCloseTo(hit);
+      rig.animate(1200,'idle',true,{glance});
+      expect(head.rotation.y).toBeCloseTo(0);
+      releaseArt(rig.root);
+      return turn;
+    };
+    const fox=yaw('snarlfox',30);
+    expect(fox).toBeCloseTo(yaw('snarlfox',120),5);
+    expect(fox).toBeGreaterThan(yaw('bulwark-boar',30)+.1);
+  });
+  it('locks arm swing and tail follow-through to distance, even when the clock changes',()=>{
+    const hero=createPlayerRig(), fox=createCreatureRig('snarlfox');
+    for (const time of [100,1800]) {
+      hero.animate(time,'run',false,{phase:0,speed:7});
+      expect(hero.joints.leftArm.rotation.x).toBeGreaterThan(.5);
+      expect(hero.joints.rightArm.rotation.x).toBeLessThan(-.5);
+      hero.animate(time,'run',false,{phase:.5,speed:7});
+      expect(hero.joints.leftArm.rotation.x).toBeLessThan(-.5);
+    }
+    fox.animate(100,'run',false,{phase:.2});
+    const tail=fox.joints.tail!.rotation.clone();
+    fox.animate(1800,'run',false,{phase:.2});
+    expect(fox.joints.tail!.rotation.equals(tail)).toBe(true);
+    releaseArt(hero.root);releaseArt(fox.root);
+  });
+
+  it('keeps reactions local and resets the listening pose before an attack',()=>{
+    const fox=createCreatureRig('snarlfox');
+    fox.root.position.set(7,0,11);
+    fox.animate(0,'alert',false);
+    fox.animate(180,'alert',false);
+    expect(fox.joints.head!.rotation.z).toBeGreaterThan(.1);
+    fox.animate(400,'attack',false,{progress:.45});
+    expect(fox.joints.head!.rotation.z).toBeCloseTo(0);
+    expect(fox.joints.body!.position.z).toBeLessThan(0);
+    expect(fox.root.position.toArray()).toEqual([7,0,11]);
+    releaseArt(fox.root);
+  });
   it('advances strides by travel at the same rate across frame rates and ignores teleports',()=>{
     const phases:number[]=[];
     for(const fps of [10,30,60,120]){
@@ -75,12 +151,13 @@ describe('articulated character animation',()=>{
   it('blends the start of locomotion instead of snapping to an arbitrary gait phase',()=>{
     const rig=createPlayerRig();rig.animate(0,'idle',false,{deltaSeconds:.016,phase:0,speed:0});
     const from=rig.joints.leftArm.rotation.x;
-    rig.animate(16,'walk',false,{deltaSeconds:.016,phase:.25,speed:2});
+    const contact={deltaSeconds:.016,phase:0,speed:2};
+    rig.animate(16,'walk',false,contact);
     expect(Math.abs(rig.joints.leftArm.rotation.x-from)).toBeLessThan(.05);
-    for(let i=2;i<=5;i++)rig.animate(i*16,'walk',false,{deltaSeconds:.016,phase:.25,speed:2});
+    for(let i=2;i<=5;i++)rig.animate(i*16,'walk',false,contact);
     expect(rig.joints.leftArm.rotation.x).toBeGreaterThan(.07);
     expect(rig.joints.leftArm.rotation.x).toBeLessThan(.32);
-    for(let i=6;i<15;i++)rig.animate(i*16,'walk',false,{deltaSeconds:.016,phase:.25,speed:2});
+    for(let i=6;i<15;i++)rig.animate(i*16,'walk',false,contact);
     expect(Math.abs(rig.joints.leftArm.rotation.x)).toBeGreaterThan(.2);releaseArt(rig.root);
   });
 

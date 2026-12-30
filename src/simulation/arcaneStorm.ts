@@ -1,10 +1,12 @@
+import { inUndergroundSanctuary } from './temples';
+import { magicShieldActive } from './magicStatus';
 import { TICKS_PER_SECOND } from '../config/balance';
 import { TILE_SIZE } from '../config/platform';
 import { addGroundDrop } from './gameplayCommands';
 import { generateAreaContainers } from './worldGeneration';
 import {
   beginPlayerDefeat,
-  isPlayerEnclosed,
+  isPlayerStormCovered,
   isRespawnProtected,
   survivalSchedule,
   type PlayerDefeatResult,
@@ -141,7 +143,8 @@ export function advanceArcaneStorm(state: GameState): ArcaneStormAdvanceResult {
   const raid = state.gameBalance.raid;
   const timer = survivalSchedule(state);
   const cycleIndex = survivalSchedule(state).cycleIndex;
-  const running = timer.phase === 'danger' && timer.threat === 'storm';
+  // A temple interior is a Sanctuary: the storm neither strikes nor scatters caches there.
+  const running = timer.phase === 'danger' && timer.threat === 'storm' && !inUndergroundSanctuary(state);
   let changed = false;
   let defeat: PlayerDefeatResult | null = null;
 
@@ -275,7 +278,7 @@ function clearStormCaches(state: GameState): boolean {
 function strikesSuppressed(state: GameState): boolean {
   return state.pendingRespawn !== null
     || state.player.hp === 0
-    || isPlayerEnclosed(state);
+    || isPlayerStormCovered(state);
 }
 
 /**
@@ -301,7 +304,7 @@ function resolveStrike(
     addGroundDrop(state, 'iron-ore', strike.rewardIronOre, strike.x, strike.y, rewardExpiresAtTick);
   }
 
-  if (!playerTakesStrike(state, strike)) return null;
+  if (magicShieldActive(state) || !playerTakesStrike(state, strike)) return null;
   state.player.hp = Math.max(0, state.player.hp - state.gameBalance.storm.playerDamage);
   return state.player.hp === 0 ? beginPlayerDefeat(state, 'arcane-storm') : null;
 }

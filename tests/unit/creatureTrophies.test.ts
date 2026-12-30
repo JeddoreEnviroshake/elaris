@@ -131,7 +131,7 @@ describe('reinforced snare', () => {
     state.inventory['snarlfox-pelt'] = 0;
     const result = craftReinforcedSnare(state);
     expect(result.ok).toBe(false);
-    expect(result.message).toContain('snarlfox-pelt');
+    expect(result.message).toContain('Snarlfox Pelt');
   });
 
   it('crafts a pair and consumes the trophies', () => {

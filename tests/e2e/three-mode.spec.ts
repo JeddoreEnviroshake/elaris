@@ -8,9 +8,21 @@ import { findShelterSite } from '../../src/simulation/openingShelter';
 import { createOpeningChapter } from '../../src/content/onboarding';
 import { isResourceClearOfRoad } from '../../src/content/roads';
 import { terrainWithoutBridgesAt } from '../../src/simulation/landscape';
-import { isElarisStoneStreetTile } from '../../src/three/elarisTownArt';
 import type { GameState } from '../../src/simulation/state';
 import { storageBoxContents } from '../../src/simulation/storageBox';
+
+/**
+ * Every tile Elaris paves in stone, as "x,y". Asked of the dev server's own
+ * module: the town art loads its textures through Vite, so a spec cannot import it.
+ */
+async function elarisStoneStreets(page: import('@playwright/test').Page): Promise<Set<string>> {
+  return new Set(await page.evaluate(async () => {
+    const { isElarisStoneStreetTile } = await import('/src/three/elarisTownArt.ts' as string);
+    const tiles: string[] = [];
+    for (let y = 0; y < 160; y++) for (let x = 0; x < 160; x++) if (isElarisStoneStreetTile('0,0', x, y)) tiles.push(`${x},${y}`);
+    return tiles;
+  }));
+}
 
 test('3D roads stay clear and bridges cover the road only over water after a save upgrade', async ({ page }, testInfo) => {
   const errors: string[] = []; page.on('pageerror', (error) => errors.push(error.message));
@@ -49,16 +61,15 @@ test('3D roads stay clear and bridges cover the road only over water after a sav
   expect(result.scenicBridge).toBe(false); expect(result.bridges.length).toBeGreaterThan(0);
   // Streets inside Elaris's gates are stone paving, drawn by their own batch,
   // so they are counted beside the dirt road rather than inside it.
-  let paved = 0;
-  for (let y = 0; y < 160; y++) for (let x = 0; x < 160; x++) if (isElarisStoneStreetTile('0,0', x, y)) paved++;
-  expect(paved).toBeGreaterThan(0);
-  expect(result.roads.length + paved).toBeGreaterThan(500);
+  const paved = await elarisStoneStreets(page);
+  expect(paved.size).toBeGreaterThan(0);
+  expect(result.roads.length + paved.size).toBeGreaterThan(500);
   expect(result.state.resourceNodes.every((node) => isResourceClearOfRoad('0,0', node))).toBe(true);
   expect(result.state.resourceNodes.some((node) => node.id === 'old-road-tree' || node.id === 'old-road-rock')).toBe(false);
   expect(result.state.inventory.wood).toBe(17); expect(result.state.buildings.find((building) => building.id === 'player-road-box')!.storage!.wood).toBe(12);
   for (const key of result.bridges) { const [x, y] = key.split(',').map(Number); expect(['shallow-water', 'deep-water']).toContain(terrainWithoutBridgesAt(42, result.state.currentArea, x!, y!)); }
   for (let y = 83; y <= 86; y++) for (let x = 0; x < 160; x++) {
-    if (isElarisStoneStreetTile('0,0', x, y)) continue;
+    if (paved.has(`${x},${y}`)) continue;
     const base = terrainWithoutBridgesAt(42, result.state.currentArea, x, y);
     expect(base === 'shallow-water' || base === 'deep-water' ? result.bridges : result.roads).toContain(`${x},${y}`);
   }
@@ -100,13 +111,14 @@ test('3D world draws an owned Tuftle follower and removes it when resting', asyn
   await expect.poll(count).toBe(0);
 });
 
-test('3D pointer input previews and builds floor areas and wall lines', async ({ page }) => {
+test('3D pointer input previews and builds floor and ceiling areas and upward wall drags', async ({ page }) => {
   await openApp(page, 'render=3d');
   await waitForDebugHandles(page);
   const fixture = createInitialState(42);
   fixture.resourceNodes = []; fixture.wildCreatures = [];
   fixture.onboarding = createOpeningChapter(42, true);
   fixture.inventory.fiber = 100;
+  fixture.unlockedItemIds.push('thatch-floor', 'thatch-wall', 'thatch-ceiling');
   const site = findShelterSite(fixture)!;
   fixture.player.x = (site.tileX + 1.5) * 16; fixture.player.y = (site.tileY + 3) * 16;
   await page.evaluate((state) => {
@@ -115,6 +127,15 @@ test('3D pointer input previews and builds floor areas and wall lines', async ({
     scene.snapRenderPoseToState();
   }, fixture);
   const aim = async (x: number, y: number) => {
+    // Choosing a part lifts and widens the camera: aim once it has been still for ten frames.
+    await page.waitForFunction(() => {
+      const page = globalThis as unknown as { __renderer3d: { camera: { zoom: number; position: { x: number; y: number; z: number } } }; __cameraPose?: string; __stillFrames?: number };
+      const { zoom, position } = page.__renderer3d.camera;
+      const pose = [zoom, position.x, position.y, position.z].map(value => value.toFixed(3)).join();
+      page.__stillFrames = pose === page.__cameraPose ? (page.__stillFrames ?? 0) + 1 : 0;
+      page.__cameraPose = pose;
+      return page.__stillFrames >= 10;
+    });
     const point = await page.evaluate(({ x, y }) => {
       type Vector = { set: (x: number, y: number, z: number) => Vector; project: (camera: unknown) => { x: number; y: number } };
       const camera = (globalThis as unknown as { __renderer3d: { camera: { position: { clone: () => Vector } } } }).__renderer3d.camera;
@@ -123,10 +144,11 @@ test('3D pointer input previews and builds floor areas and wall lines', async ({
       return { x: bounds.left + (projected.x + 1) * bounds.width / 2, y: bounds.top + (1 - projected.y) * bounds.height / 2 };
     }, { x, y });
     await page.mouse.click(point.x, point.y);
+    return point;
   };
   const palette = await openBuildPalette(page);
   await palette.getByRole('button', { name: /Thatch Floor/ }).click();
-  await page.getByLabel('Placement shape', { exact: true }).selectOption('area');
+  await expect(page.getByLabel('Placement shape', { exact: true })).toHaveCount(0);
   await aim(site.tileX + .5, site.tileY + .5);
   await page.getByRole('button', { name: 'Set start', exact: true }).click();
   await aim(site.tileX + 3.5, site.tileY + 1.5);
@@ -135,12 +157,43 @@ test('3D pointer input previews and builds floor areas and wall lines', async ({
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __game: { scene: { getScene: (key: string) => { state: { buildings: unknown[] } } } } }).__game.scene.getScene('world').state.buildings.length)).toBe(8);
   const walls = await openBuildPalette(page);
   await walls.getByRole('button', { name: /Thatch Wall/ }).click();
-  await page.getByLabel('Placement shape', { exact: true }).selectOption('line');
+
   await aim(site.tileX + .5, site.tileY + .01);
   await page.getByRole('button', { name: 'Set start', exact: true }).click();
   await aim(site.tileX + 3.5, site.tileY + .01);
   await page.getByRole('button', { name: 'Build 4', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __game: { scene: { getScene: (key: string) => { state: { buildings: unknown[] } } } } }).__game.scene.getScene('world').state.buildings.length)).toBe(12);
+  // Add two rows above the chosen wall edge by dragging straight up.
+  const start = await aim(site.tileX + .5, site.tileY + .01);
+  await page.getByRole('button', { name: 'Set start', exact: true }).click();
+  const blockPixels = await page.evaluate(() => {
+    type Vector = { set: (x: number, y: number, z: number) => Vector; project: (camera: unknown) => { y: number } };
+    const camera = (globalThis as unknown as { __renderer3d: { camera: { position: { clone: () => Vector } } } }).__renderer3d.camera;
+    const bottom = camera.position.clone().set(0, 0, 0).project(camera);
+    const top = camera.position.clone().set(0, 1.1, 0).project(camera);
+    return Math.max(12, Math.abs(top.y - bottom.y) * document.querySelector('#elaris-three-canvas')!.getBoundingClientRect().height / 2);
+  });
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x, start.y - blockPixels * 1.2, { steps: 8 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Build 2', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const scene = (globalThis as unknown as { __game: { scene: { getScene: (key: string) => { state: { buildings: Array<{ wallLevel?: number }> } } } } }).__game.scene.getScene('world');
+    return scene.state.buildings.filter(part => (part.wallLevel ?? 0) > 0).map(part => part.wallLevel);
+  })).toEqual([1, 2]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  const ceilings = await openBuildPalette(page);
+  await ceilings.getByRole('button', { name: /Thatch Ceiling/ }).click();
+  await aim(site.tileX + .5, site.tileY + .5);
+  await page.getByRole('button', { name: 'Set start', exact: true }).click();
+  await aim(site.tileX + 3.5, site.tileY + 1.5);
+  await page.getByRole('button', { name: 'Build 8', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const scene = (globalThis as unknown as { __game: { scene: { getScene: (key: string) => { state: { buildings: Array<{ ceilingLevel?: number }> } } } } }).__game.scene.getScene('world');
+    return scene.state.buildings.filter(part => part.ceilingLevel === 1).length;
+  })).toBe(8);
+
 });
 
 test('Admin stages the camera tilt as a global value and previews it live', async ({ page }) => {
@@ -158,8 +211,7 @@ test('Admin stages the camera tilt as a global value and previews it live', asyn
 
   // The angle is published balance now, so it is edited on the Global Values
   // tab rather than as a per-device preference above the tabs.
-  await openAdmin(page);
-  await page.getByRole('tab', { name: 'Global Values' }).click();
+  await openAdmin(page, 'Balance', 'Camera');
   const yaw = page.getByTestId('admin-camera-yaw');
   const pitch = page.getByTestId('admin-camera-pitch');
   await expect(yaw).toHaveValue('20');
@@ -174,8 +226,8 @@ test('Admin stages the camera tilt as a global value and previews it live', asyn
   expect(await publishedCamera()).toEqual({ yawTenths: 200, pitchTenths: 474 });
 
   // Dragging still clears the menu out of the way so the tilt is judged against
-  // the running world — now by hiding the rest of the Global Values list.
-  const startingValues = page.getByText('Character starting values');
+  // the running world — now by hiding the sidebar and the rest of Balance.
+  const startingValues = page.getByRole('navigation', { name: 'Balance categories' });
   await expect(startingValues).toBeVisible();
   await yaw.hover();
   await page.mouse.down();
@@ -217,6 +269,8 @@ test('3D presentation mirrors the authoritative build-placement ghost', async ({
   const bounds = await canvas.boundingBox();
   if (!bounds) throw new Error('Game canvas is not visible');
   await page.mouse.click(bounds.x + bounds.width * 0.12, bounds.y + bounds.height * 0.2);
+  // A floor covers an area, so range is judged once its first corner is set.
+  await page.getByRole('button', { name: 'Set start', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (
     globalThis as unknown as { __renderer3d: { getSnapshot: () => {
       placementValid: boolean | null; placementTileX: number | null; placementTileY: number | null;
@@ -305,10 +359,7 @@ test('3D presentation walks straight into the Weaponsmith forge and out again', 
   const conversation = page.getByRole('dialog', { name: 'Conversation with Mara' });
   await expect(conversation).toBeVisible();
   await page.keyboard.press('Enter');
-  await conversation.getByRole('button', { name: /What are you working on/ }).click();
-  await expect(conversation).toHaveAttribute('data-node-id', 'work');
-  await page.keyboard.press('Enter');
-  await conversation.getByRole('button', { name: /Can you work on mine/ }).click();
+  await conversation.getByRole('button', { name: /Let me see your tools/ }).click();
   const service = page.getByRole('dialog', { name: 'Weaponsmith service' });
   await expect(service).toBeVisible();
   await service.getByRole('button', { name: 'Repair Wooden Axe' }).click();

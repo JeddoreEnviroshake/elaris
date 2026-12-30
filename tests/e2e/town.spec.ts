@@ -13,7 +13,7 @@ test('walks into the Market, sells a resource at the counter, and walks back out
   await page.getByLabel('X', { exact: true }).fill(String(Math.round((market.footprint.tileX + doorstep.x) * 16)));
   await page.getByLabel('Y', { exact: true }).fill(String(Math.round((market.footprint.tileY + doorstep.y - 1) * 16)));
   await page.getByLabel('Wood', { exact: true }).fill('4');
-  await page.getByRole('button', { name: 'Push Local Values' }).click();
+  await page.getByRole('button', { name: 'Push Character' }).click();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   const service = page.getByRole('dialog', { name: 'Market service' });
   // There is no door to "enter": the player walks straight through it.
@@ -30,7 +30,7 @@ test('walks into the Market, sells a resource at the counter, and walks back out
   const conversation = page.getByRole('dialog', { name: 'Conversation with Tavi' });
   await expect(conversation).toBeVisible();
   await page.keyboard.press('Enter');
-  await conversation.getByRole('button', { name: /Let us get to work|Show me your services/ }).click();
+  await conversation.getByRole('button', { name: /Show me what you have|Show me your services/ }).click();
   await expect(service).toBeVisible();
 
   await expect(service.getByText('Tavi', { exact: true })).toBeVisible();

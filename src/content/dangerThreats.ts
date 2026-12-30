@@ -29,9 +29,9 @@ export const DANGER_ROTATION_THREATS = ['storm', 'fog', 'raid'] as const;
 
 /** Player-facing names, used by Admin labels and validation messages. */
 export const DANGER_THREAT_NAMES: Readonly<Record<DangerThreat, string>> = {
-  fog: 'Poison Fog',
+  fog: 'Whiteout',
   raid: 'Night Raid',
-  storm: 'Arcane Storm',
+  storm: 'The Shake',
 };
 
 /**
@@ -44,7 +44,7 @@ export const DANGER_THREAT_NAMES: Readonly<Record<DangerThreat, string>> = {
 export interface DangerThreatCopy {
   /** Player-facing name — the same string as DANGER_THREAT_NAMES. */
   name: string;
-  /** Uppercase timer label, e.g. `ARCANE STORM`. */
+  /** Uppercase timer label, e.g. `WHITEOUT`. */
   timerLabel: string;
   /** Lower-case name for mid-sentence use in ARIA text. */
   spokenName: string;
@@ -70,12 +70,12 @@ export interface DangerThreatCover {
 
 export const DANGER_THREAT_COPY: Readonly<Record<DangerThreat, DangerThreatCopy>> = {
   fog: {
-    name: 'Poison Fog',
-    timerLabel: 'POISON FOG',
-    spokenName: 'poison fog',
-    spokenNameCapitalized: 'Poison fog',
+    name: 'Whiteout',
+    timerLabel: 'WHITEOUT',
+    spokenName: 'the Whiteout',
+    spokenNameCapitalized: 'The Whiteout',
     preparation: 'Seal a room and run an Air Purifier inside it.',
-    active: 'Stay in purified air until the fog lifts.',
+    active: 'Stay in purified air until the Whiteout passes.',
     cover: { badge: 'SHELTERED', spoken: 'sheltered' },
   },
   raid: {
@@ -84,14 +84,15 @@ export const DANGER_THREAT_COPY: Readonly<Record<DangerThreat, DangerThreatCopy>
     spokenName: 'night raid',
     spokenNameCapitalized: 'Night raid',
     preparation: 'Close your walls, load the turrets, and carry arrows.',
-    active: 'Hold the walls or seal yourself in until dawn.',
+    active: 'The Hollow are coming up. Watch the ground and hold the walls until dawn.',
     cover: { badge: 'SEALED IN', spoken: 'sealed in' },
   },
   storm: {
-    name: 'Arcane Storm',
-    timerLabel: 'ARCANE STORM',
-    spokenName: 'arcane storm',
-    spokenNameCapitalized: 'Arcane storm',
+    // The snow globe being shaken (snow-globe-plan.md). The id stays `storm`.
+    name: 'The Shake',
+    timerLabel: 'THE SHAKE',
+    spokenName: 'the Shake',
+    spokenNameCapitalized: 'The Shake',
     // Walls stop a strike, but nothing else does: no purifier, no turret, no
     // amount of health. Outside, the only answer is the three-second telegraph.
     preparation: 'Get four walls around you, or keep room to move outside.',

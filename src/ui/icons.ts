@@ -1,6 +1,16 @@
 /** Shared local icon set. SVG keeps silhouettes consistent and avoids OS emoji variants. */
 export type UiIconName = 'axe' | 'pick' | 'sickle' | 'sword' | 'bow' | 'staff' | 'bag' | 'gear' | 'craft' | 'build' | 'creature' | 'character' | 'coin' | 'blueprint'
-  | 'crest'|'quest'|'compass'|'shelter'|'garden'|'wood'|'stone'|'fiber'|'berry'|'ore'|'ingot'|'arrow'|'snare'|'mask'|'close'|'heart'|'stamina'|'mana';
+  | 'crest'|'quest'|'compass'|'shelter'|'garden'|'wood'|'stone'|'fiber'|'berry'|'ore'|'ingot'|'arrow'|'snare'|'mask'|'close'|'heart'|'stamina'|'mana'|'rod'|'fish'|'flare'
+  |'potion-health'|'potion-stamina'|'potion-mana'|'potion-health-greater'|'potion-stamina-greater'|'potion-mana-greater';
+
+/** Stand-in potion art: colour and mark tell the vital, the round flask is the greater one. */
+const VIAL = 'M9 3h6M10 3v5l-2 3v8a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2v-8l-2-3V3';
+const FLASK = 'M8 2h8M10 2v5a8 8 0 1 0 4 0V2';
+const potion = (body: string, colour: string, mark: string): string =>
+  `<path d="${body}" fill="${colour}"/><path d="${mark}" stroke="#fff"/>`;
+const HEALTH_MARK = 'M12 12v5M9.5 14.5h5';
+const STAMINA_MARK = 'm13 11-2.5 3.5h3L11 18';
+const MANA_MARK = 'm12 11.5 2.5 3-2.5 3-2.5-3Z';
 
 const ICON_MARKUP: Readonly<Record<UiIconName, string>> = {
   crest:'<path d="M12 2 21 6v6c0 5-5 8-9 10-4-2-9-5-9-10V6l9-4Z"/><path d="M12 18V8m0 7c-5 0-6-4-6-5 5 0 6 3 6 5Zm0-3c0-4 3-6 6-6 0 4-2 6-6 6Z"/>',
@@ -27,6 +37,16 @@ const ICON_MARKUP: Readonly<Record<UiIconName, string>> = {
   bow: '<path d="M6 3c7 2 11 6 13 13M6 3 4 21M19 16l2 5-5-2M5 5l14 14"/>',
   sword: '<path d="M20 3 10 13M8 15l-3 3 1 2 2 1 3-3M6 18l-3 3M14 5l5-2 2 2-2 5"/>',
   staff: '<path d="M9 21 14 7M14 7l-3-3 4-2 3 3-2 4-2-2Z"/><path d="m12 12 3 1M11 16l3 1"/>',
+  // A bent rod with the line dropping to a bobber.
+  rod: '<path d="M3 21C9 13 14 7 21 3"/><path d="M21 3v12"/><circle cx="21" cy="17" r="2"/><path d="M5 18h3"/>',
+  fish: '<path d="M3 12c4-6 11-6 15 0-4 6-11 6-15 0Z"/><path d="m18 12 4-4v8l-4-4ZM8 11h.01"/>',
+  flare: '<path d="M9 11h6v10H9V11ZM9 15h6M12 11V8M12 5V2M8 6 6 4M16 6l2-2M7 9H4M17 9h3"/>',
+  'potion-health': potion(VIAL, '#c2463f', HEALTH_MARK),
+  'potion-stamina': potion(VIAL, '#b07d1c', STAMINA_MARK),
+  'potion-mana': potion(VIAL, '#3f6fb8', MANA_MARK),
+  'potion-health-greater': potion(FLASK, '#c2463f', HEALTH_MARK),
+  'potion-stamina-greater': potion(FLASK, '#b07d1c', STAMINA_MARK),
+  'potion-mana-greater': potion(FLASK, '#3f6fb8', MANA_MARK),
   bag: '<path d="M6 8h12l2 13H4L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2M8 12h8M12 12v6"/>',
   gear: '<path d="M9 3h6l1 3 3-1 3 5-2 2 2 2-3 5-3-1-1 3H9l-1-3-3 1-3-5 2-2-2-2 3-5 3 1 1-3Z"/><circle cx="12" cy="12" r="3"/>',
   craft: '<path d="m5 20 9-9M13 5l3-3 6 6-3 3-6-6ZM3 15l6 6M15 13l6 6"/>',
@@ -39,7 +59,11 @@ const ICON_MARKUP: Readonly<Record<UiIconName, string>> = {
   blueprint: '<path d="M4 5h13v14H4V5Z"/><path d="M17 5a2 3 0 0 1 0 14M7 9h6M7 12h6M7 15h4"/>',
 };
 
+const renderedIcons=new WeakMap<HTMLElement,{name:UiIconName;size:number;svg:SVGSVGElement}>();
+
 export function setUiIcon(container: HTMLElement, name: UiIconName, size = 20): void {
+  const previous=renderedIcons.get(container);
+  if(previous?.name===name&&previous.size===size&&container.childNodes.length===1&&container.firstChild===previous.svg)return;
   container.replaceChildren();
   container.classList.add('elaris-icon');
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -56,6 +80,7 @@ export function setUiIcon(container: HTMLElement, name: UiIconName, size = 20): 
   svg.style.display = 'block';
   svg.innerHTML = ICON_MARKUP[name];
   container.appendChild(svg);
+  renderedIcons.set(container,{name,size,svg});
 }
 
 export function createUiIcon(name: UiIconName, size = 20): HTMLSpanElement {

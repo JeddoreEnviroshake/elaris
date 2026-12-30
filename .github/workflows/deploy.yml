@@ -1,10 +1,11 @@
 name: CI & Deploy
 
 # Build/test once, then deploy that exact dist. Production ships from `main`;
-# pull requests and other branches get Firebase Hosting preview-channel URLs.
+# pull requests get Firebase Hosting preview-channel URLs. Other branch pushes
+# do not run on their own, so a push to an open pull request runs once.
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -20,6 +21,7 @@ concurrency:
 jobs:
   build-test-deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
 
@@ -43,8 +45,9 @@ jobs:
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
+      # A small set: the full suite needs a graphics card, so run it locally.
       - name: Browser tests (against the built dist)
-        run: npm run test:e2e
+        run: npm run test:e2e:ci
 
       # --- Deploy the exact tested artifact ---
 
@@ -65,16 +68,5 @@ jobs:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ELARIS_ABB6D }}
           projectId: elaris-abb6d
-          expires: 7d
-          firebaseToolsVersion: '15.23.0'
-
-      - name: Deploy preview channel (non-main branch push)
-        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
-        uses: FirebaseExtended/action-hosting-deploy@v0
-        with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ELARIS_ABB6D }}
-          projectId: elaris-abb6d
-          channelId: branch-${{ github.ref_name }}
           expires: 7d
           firebaseToolsVersion: '15.23.0'

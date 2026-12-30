@@ -1,4 +1,5 @@
 import { BLUEPRINT_ITEM_IDS, type BlueprintItemId } from '../simulation/blueprintKnowledge';
+import { isFoundOnlyMagicPaper } from './glyphs';
 
 /**
  * How rare a blueprint is.
@@ -56,6 +57,7 @@ const QUALITY_BY_ID: Readonly<Partial<Record<BlueprintItemId, BlueprintQuality>>
   // Rare — the stone tier and the homestead facilities that make a base a base.
   'stone-floor': 'rare', 'stone-ground': 'rare', 'stone-wall': 'rare',
   'stone-door': 'rare', 'stone-fence': 'rare', 'stone-gate': 'rare',
+  'stone-ceiling': 'rare', 'stone-pillar': 'rare',
   'stone-axe': 'rare', 'stone-pick': 'rare', 'stone-sickle': 'rare', 'stone-sword': 'rare',
   'stone-bridge': 'rare', 'wood-bridge': 'rare',
   furnace: 'rare', 'farm-counter': 'rare', 'small-pen': 'rare', 'garden-bed': 'rare',
@@ -64,10 +66,21 @@ const QUALITY_BY_ID: Readonly<Partial<Record<BlueprintItemId, BlueprintQuality>>
   // Epic — the metal tier, and the facilities that only matter to a base that
   // has already survived something.
   'metal-floor': 'epic', 'metal-ground': 'epic', 'metal-wall': 'epic',
-  'metal-door': 'epic', 'metal-fence': 'epic', 'metal-gate': 'epic',
+  'metal-door': 'epic', 'metal-fence': 'epic', 'metal-gate': 'epic', 'metal-ceiling': 'epic',
   'iron-axe': 'epic', 'iron-pick': 'epic', 'iron-sickle': 'epic', 'iron-sword': 'epic',
   barn: 'epic', 'stone-yard': 'epic', 'cart-dock': 'epic', 'war-table': 'epic',
   turret: 'epic', 'air-purifier': 'epic', 'reinforced-snare': 'epic',
+
+  // Spell scrolls: the two smaller spells are Rare, Meteor is Epic.
+  'chain-lightning-scroll': 'rare', 'flame-nova-scroll': 'rare', 'meteor-scroll': 'epic',
+  // Glyph recipes: Rare, except Blood, which bends the rules most.
+  'siphon-glyph': 'rare', 'ward-glyph': 'rare', 'quiet-glyph': 'rare', 'reach-glyph': 'rare', 'blood-glyph': 'epic',
+  // Modifier pages: Rare, except the ones that multiply a cast (Chain, Fork, Linger, Cluster, Echo, Carry).
+  'pierce-rune': 'rare', 'ricochet-rune': 'rare', 'stun-rune': 'rare', 'knockback-rune': 'rare', 'burst-rune': 'rare',
+  'fire-rune': 'rare', 'frost-rune': 'rare', 'storm-rune': 'rare', 'rapid-rune': 'rare',
+  'earth-rune': 'rare', 'water-rune': 'rare', 'air-rune': 'rare', 'mine-rune': 'rare',
+  'cluster-rune': 'epic', 'echo-rune': 'epic', 'carry-rune': 'epic',
+  'chain-rune': 'epic', 'fork-rune': 'epic', 'linger-rune': 'epic',
 
   // Legendary — the logistics endgame and the two things that answer a siege.
   warehouse: 'legendary', 'logistics-hub': 'legendary',
@@ -88,5 +101,6 @@ export function blueprintQuality(id: string): BlueprintQuality {
 
 /** Every blueprint at one tier, sorted so rolls over it stay reproducible. */
 export function blueprintsOfQuality(quality: BlueprintQuality): readonly string[] {
-  return BLUEPRINT_ITEM_IDS.filter((id) => blueprintQuality(id) === quality).slice().sort();
+  // Spell scrolls are found, never drafted from parchment.
+  return BLUEPRINT_ITEM_IDS.filter((id) => !isFoundOnlyMagicPaper(id) && blueprintQuality(id) === quality).slice().sort();
 }

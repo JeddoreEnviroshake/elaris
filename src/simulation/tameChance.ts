@@ -1,3 +1,5 @@
+import { dungeonBossFor, inDungeonBossArena } from '../content/dungeons';
+
 /**
  * Taming in the world (taming-chance-plan.md).
  *
@@ -40,6 +42,7 @@ import { reconcileResourceStacks } from './inventoryStacks';
 import { activeSnare } from './supplyCrafting';
 import type { CommandResult } from './gameplayCommands';
 import type { GameState, ResourceId, WildCreatureState } from './state';
+import { spendSpellMark } from './spellStatus';
 
 export type TameChancePartId = 'base' | 'hp' | 'stagger' | 'fed' | 'unnoticed' | 'pity' | 'luck';
 
@@ -60,7 +63,7 @@ export interface TameThrowResult extends CommandResult {
 }
 
 export const TAME_PART_LABELS: Readonly<Record<TameChancePartId, string>> = {
-  base: 'Base', hp: 'Worn down', stagger: 'Staggered', fed: 'Fed', unnoticed: 'Unnoticed', pity: 'Persistence', luck: 'Luck',
+  base: 'Base', hp: 'Worn down', stagger: 'Staggered', fed: 'Fed', unnoticed: 'Unnoticed', pity: 'Persistence', luck: 'Gear',
 };
 
 export function isStaggered(state: GameState, wild: WildCreatureState): boolean {
@@ -112,10 +115,13 @@ export function tameChance(state: GameState, wild: WildCreatureState, snareItemI
  * cannot be skipped by a damage source that forgot about it. A hit also ends a
  * meal — food is not worth standing still for while being struck.
  */
-export function damageWildCreature(state: GameState, wild: WildCreatureState, damage: number): { staggered: boolean } {
-  wild.hp = Math.max(0, wild.hp - damage);
+export function damageWildCreature(state: GameState, wild: WildCreatureState, damage: number, spendsMark = true): { staggered: boolean } {
+  const boss = dungeonBossFor(state.currentArea.key, wild.id);
+  if (boss && !inDungeonBossArena(boss, state.player.y)) return { staggered: false };
+  // A spell Mark makes the next hit from any source land harder (spellStatus.ts).
+  wild.hp = Math.max(0, wild.hp - (spendsMark ? spendSpellMark(state, 'creature', wild.id, damage) : damage));
   if (wild.eatingUntilTick) wild.eatingUntilTick = 0;
-  if (wild.hp === 0 || wild.staggerSpent) return { staggered: false };
+  if (boss || wild.hp === 0 || wild.staggerSpent) return { staggered: false };
   if (wild.hp * 10_000 > wild.maxHp * TAME_STAGGER_HP_BPS) return { staggered: false };
   wild.staggerSpent = 1;
   wild.staggerUntilTick = state.tick + TAME_STAGGER_TICKS;
@@ -148,10 +154,12 @@ function rosterBlockedReason(state: GameState, wild: WildCreatureState): string 
 export function snareThrowBlockedReason(
   state: GameState, creatureId: string, range = SNARE_THROW_RANGE_PX, snareItemId?: SnareItemId,
 ): string | null {
-  if (state.pendingRespawn) return 'Not right now';
+  if (state.pendingRespawn) return 'Respawn first';
   if (snareItemId ? state.inventory[snareItemId] <= 0 : !activeSnare(state)) return 'Craft a Taming Snare first';
   const wild = findWild(state, creatureId);
   if (!wild || wild.hp <= 0) return 'Move closer to a wild creature';
+  const boss = dungeonBossFor(state.currentArea.key, wild.id);
+  if (boss) return `${boss.name} cannot be tamed.`;
   if (isOpeningTuftle(state, wild.id)) return 'Choose Help Tuftle to earn its trust.';
   if (distanceTo(state, wild) > range) return 'Move closer to a wild creature';
   return rosterBlockedReason(state, wild);
@@ -171,9 +179,11 @@ export function acceptsOffer(state: GameState, wild: WildCreatureState, item: Re
 }
 
 export function offerBlockedReason(state: GameState, creatureId: string, range = OFFER_RANGE_PX, item?: ResourceId): string | null {
-  if (state.pendingRespawn) return 'Not right now';
+  if (state.pendingRespawn) return 'Respawn first';
   const wild = findWild(state, creatureId);
   if (!wild || wild.hp <= 0) return 'Move closer to a wild creature';
+  const boss = dungeonBossFor(state.currentArea.key, wild.id);
+  if (boss) return `${boss.name} ignores food.`;
   if (isOpeningTuftle(state, wild.id)) return 'Choose Help Tuftle to earn its trust.';
   if (distanceTo(state, wild) > range) return 'Move closer to offer food';
   if (wild.fleeUntilTick > state.tick) return 'It is too spooked to eat';

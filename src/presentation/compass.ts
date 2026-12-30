@@ -8,7 +8,8 @@
  * the heading or the player's position changes, which is the comfort rule.
  */
 
-export type CompassTargetKind = 'site' | 'cache' | 'bed';
+/** `tracked` is the pinned (or Up next) quest and `hunt` the tracked Hollow: drawn larger, captioned, never dropped. */
+export type CompassTargetKind = 'site' | 'cache' | 'bed' | 'quest' | 'tracked' | 'hunt';
 
 export interface CompassTarget {
   readonly id: string;
@@ -27,6 +28,8 @@ export interface CompassPip {
   readonly offset: number;
   /** Whole tiles to the target, for the pip's caption. */
   readonly distanceTiles: number;
+  /** A tracked target behind the player, held at the edge it is nearer to. */
+  readonly behind?: 'left' | 'right';
 }
 
 export interface CompassMark {
@@ -74,14 +77,23 @@ export function compassPips(
     const dx = target.x - origin.x;
     const dy = target.y - origin.y;
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
-    const offset = stripOffset(bearingDegrees(dx, dy), heading, halfSpan);
-    if (offset === null) continue;
+    const bearing = bearingDegrees(dx, dy);
+    const offset = stripOffset(bearing, heading, halfSpan);
+    const distanceTiles = Math.round(Math.hypot(dx, dy) / tileSize);
+    if (offset === null) {
+      // What the player tracks never leaves the strip: behind you it waits at
+      // the edge you would turn towards, so the way to it is always shown.
+      if (target.kind !== 'tracked' && target.kind !== 'hunt') continue;
+      const right = relativeBearing(bearing, heading) > 0;
+      pips.push({ id: target.id, kind: target.kind, label: target.label, offset: right ? 1 : -1, distanceTiles, behind: right ? 'right' : 'left' });
+      continue;
+    }
     pips.push({
       id: target.id,
       kind: target.kind,
       label: target.label,
       offset,
-      distanceTiles: Math.round(Math.hypot(dx, dy) / tileSize),
+      distanceTiles,
     });
   }
   return pips.sort((a, b) => b.distanceTiles - a.distanceTiles);

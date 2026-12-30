@@ -15,7 +15,7 @@ async function stagePlayerX(page: import('@playwright/test').Page): Promise<void
   await expect(x).toBeVisible();
   await x.fill('');
   await x.pressSequentially(String(MOVED_X));
-  await page.getByRole('button', { name: 'Push Local Values' }).click();
+  await page.getByRole('button', { name: 'Push Character' }).click();
   await expectSavedState(page, (state) => Math.round(state.player.x) === MOVED_X);
 }
 

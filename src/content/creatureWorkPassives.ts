@@ -59,7 +59,7 @@ export const CREATURE_WORK_PASSIVES: Readonly<Record<CreatureWorkPassiveId, Crea
    */
   'defend-base': {
     id: 'defend-base',
-    description: 'Attacks raiders that reach its worksite.',
+    description: 'Attacks Hollow that reach its worksite.',
     intervalTicks: 90,
     rangeTiles: 4,
     amount: 9,
@@ -84,7 +84,7 @@ export const CREATURE_WORK_PASSIVES: Readonly<Record<CreatureWorkPassiveId, Crea
    */
   'purified-zone': {
     id: 'purified-zone',
-    description: 'Keeps a 2x2 square of clean air around its worksite during poison fog.',
+    description: 'Keeps a 2x2 square of clean air around its worksite during the Whiteout.',
     intervalTicks: 60,
     rangeTiles: 2,
     amount: 4,

@@ -1,3 +1,4 @@
+import { spareEquipment, type EquipmentInstance } from '../simulation/equipment';
 import { INVENTORY_SLOTS } from '../config/balance';
 import { resourceStacksForAmount } from '../simulation/inventoryStacks';
 import { storageBoxContents, storageContainerSlots } from '../simulation/storageBox';
@@ -12,6 +13,7 @@ export type SlotEntry =
   | { kind: 'resource'; resource: ResourceId; amount: number; stackIndex: number }
   | { kind: 'tool'; tool: ToolInstance; equipped: boolean }
   | { kind: 'blueprint'; carried: CarriedBlueprint }
+  | { kind: 'equipment'; item: EquipmentInstance }
   | { kind: 'empty' };
 
 /** All inventory slots in stable order: resource stacks, tools, then empties. */
@@ -25,6 +27,7 @@ export function inventorySlotEntries(state: GameState): SlotEntry[] {
   for (const tool of state.tools) {
     entries.push({ kind: 'tool', tool, equipped: tool.instanceId === state.equippedToolId });
   }
+  for (const item of spareEquipment(state)) entries.push({ kind: 'equipment', item });
   for (const carried of state.carriedBlueprints) entries.push({ kind: 'blueprint', carried });
   while (entries.length < INVENTORY_SLOTS) entries.push({ kind: 'empty' });
   return entries;
@@ -41,6 +44,7 @@ export function storageBoxSlotEntries(box: BuildingState): SlotEntry[] {
   }
   for (const tool of contents.tools) entries.push({ kind: 'tool', tool, equipped: false });
   for (const carried of contents.blueprints) entries.push({ kind: 'blueprint', carried });
+  for (const item of contents.equipment) entries.push({ kind: 'equipment', item });
   const capacity = storageContainerSlots(box);
   while (entries.length < capacity) entries.push({ kind: 'empty' });
   return entries.slice(0, capacity);

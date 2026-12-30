@@ -1,3 +1,11 @@
+import { SUPPLY_BANDS } from '../content/supplyRuns';
+import { createSupplyRuns, isSupplyRunCart } from '../simulation/supplyRuns';
+import { WARDEN_PILLARS } from '../content/earthTemple';
+import { EQUIPMENT, EQUIPMENT_BONUS_KEYS, EQUIPMENT_CRAFT_RESOURCES, EQUIPMENT_RECIPES, EQUIPMENT_SLOTS, type EquipmentSlot } from '../content/equipment';
+import { createResidentChapters, RESIDENT_CHAPTERS } from '../content/residentRestoration';
+import { createElementalTempleState, TEMPLE_IDS, templeDefinition } from '../content/temples';
+import { initialPartState } from '../simulation/templeParts';
+import { LYRA_TEMPLE_STEPS } from '../content/lyraTempleChapter';
 import { createArcaneStormState, createCartDockState, createInitialState, createLogisticsHubState, createNpcMemoryState, createQuestProgressState, createRegionalProgressState, createWorkerHousingState, createWorkerProducerState, createWoodlotPlanterState, type Facing } from '../simulation/state';
 import { AREA_TIERS } from '../config/areaGates';
 import { BUILDING_DEFINITION_IDS, buildableById } from '../content/buildingParts';
@@ -7,11 +15,12 @@ import { REGIONAL_IDENTITIES } from '../content/regions';
 import { CREATURE_DEFINITIONS, MAX_ACTIVE_FOLLOWERS, MAX_CREATURE_ROSTER, creatureDefinition, isSpeciesId } from '../content/creatures';
 import { RAIDER_KIND_IDS, isRaiderKindId, raiderDefinition } from '../content/raiders';
 import { companionAbility, isCompanionAbilityId, signatureCompanionAbility } from '../content/companionAbilities';
+import { BOW_DRAW_MAX_RANK } from '../content/economy';
 import type { PortableSave } from './types';
 import { SAVE_VERSION } from './types';
 import {
-  createDefaultGameBalance, DANGER_PHASE_SECONDS, RESOURCE_BALANCE, RESOURCE_NODE_KINDS, RESOURCE_STACK_SIZE,
-  STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, WALL_MATERIAL_IDS,
+  BAG_ITEM_IDS, createDefaultGameBalance, DANGER_PHASE_SECONDS, HEALTH_TRICKLE_HUNDREDTHS, RESOURCE_BALANCE, RESOURCE_NODE_KINDS, RESOURCE_STACK_SIZE,
+  RAIDER_TARGET_PRIORITIES, STRIKE_TARGETS, STRUCTURE_FACILITY_IDS, TOOL_DEFINITIONS, WALL_MATERIAL_IDS, fillAttackWindups, separateBowDamage, toolDefinition, upgradeDrifterTiming, upgradeSpellDamage,
 } from '../config/balance';
 import { DANGER_THREAT_IDS } from '../content/dangerThreats';
 import {
@@ -22,16 +31,66 @@ import { generateAreaContainers, generateAreaResourceNodes, generateWildCreature
 import { townBuildingsInArea } from '../content/townBuildings';
 import { isWithinTownSafeZoneWorldPosition } from '../content/townDefences';
 import { isExpeditionRouteId } from '../content/expeditions';
+import { TUTORIAL_BEAT_COUNT } from '../content/tutorial';
+import { createElarisPublicStorage, ELARIS_PUBLIC_STORAGE_ID } from '../simulation/elarisStorage';
 import { createOpeningChapter, createOpeningThreat, createOpeningProduction, createOpeningSupplyRun, createOpeningGarden, OPENING_NEXT_GOALS, OPENING_CHAPTER_VERSION, OPENING_MILESTONES, starterTuftleId } from '../content/onboarding';
 import { ATTRIBUTE_GAIN_FIELDS, ATTRIBUTE_IDS } from '../simulation/characterProgression';
 import { CONSUMABLE_BLUEPRINT_IDS, isBlueprintItemId } from '../simulation/blueprintKnowledge';
 import { blueprintsGrantedUpToLevel } from '../content/blueprintGates';
 import { predicateSatisfied } from '../simulation/unlocks';
-import type { AreaThemeId, GameState } from '../simulation/state';
+import { hollowHuntInArea, isHollowHuntKind, SPITTERS_PER_ELARIUM } from '../content/hollowHunts';
+import { survivalCycleIndex } from '../simulation/survivalCycle';
+import { createHollowHuntState, type AreaThemeId, type GameState, type HollowHuntState, type ToolDefinitionId } from '../simulation/state';
 import { isNpcId } from '../content/npcs';
-import { MAX_FACILITY_LEVEL, isLeveledFacilityId } from '../content/facilityLevels';
-import { storageSlotsForLevel } from '../simulation/facilityLevels';
+import { FURNACE_QUEUE_BY_LEVEL, MAX_FACILITY_LEVEL, isLeveledFacilityId } from '../content/facilityLevels';
+import { furnaceQueueCapacity, storageSlotsForLevel } from '../simulation/facilityLevels';
+import { createRestorationState, MARA_STAGES } from '../content/restoration';
+import { ELARIS_LAST_SAFE_LEVEL } from '../simulation/elarisFall';
+import { RUINS_ARRIVAL_DONE } from '../content/ruinsArrival';
+import { KEEPER_DONE } from '../content/keeperChapter';
 import type { BuildingState } from '../simulation/state';
+import { protectSilverfallProperty, reconcileSilverfall } from '../simulation/silverfall';
+import { validMillSite } from '../content/verdantMill';
+import { reconcileWildernessGeography } from '../simulation/wildernessMigration';
+import { createNpcConsequencesState } from '../simulation/state';
+import { NPC_VITALS } from '../simulation/npcCombat';
+import { FISH_DEFINITIONS, FISH_IDS } from '../content/fish';
+import { QUEST_CHALLENGE_IDS } from '../content/questChallenges';
+import { TOWN_SUPPLY_IDS } from '../content/townSupplies';
+import {
+  CHARTER_DISTRICT_IDS, CHARTER_PLEDGE_TARGET, CIVIC_BUILDINGS, CIVIC_BUILDING_IDS, civicBuildingTotalLays, createCivicProgressState,
+  CORNERSTONE_RAIDER_KILLS,
+} from '../content/civicBuild';
+import { createTownServicesState, KAEL_TRIALS } from '../content/townServices';
+import { legacyCharterOrder, reconcileDistrictGround } from '../simulation/civicBuild';
+import { PROTECTION_CHAPTERS, createProtectionChapters } from '../content/elarisProtections';
+
+const PROTECTION_CIVIC_IDS = PROTECTION_CHAPTERS.map(chapter => chapter.civicId);
+import { MAGIC_ABILITY_IDS } from '../simulation/magicStatus';
+import { AREA_SPELL_IDS, SPELL_SCROLL_FOR, isAreaSpell } from '../content/spells';
+import { SPELL_STATUS_KINDS } from '../simulation/spellStatus';
+import { SPELL_MASTERY, isMasterySpell } from '../content/spellPaths';
+import { GLYPHS, GLYPH_IDS, GLYPH_STASH_CAP, REATTUNE_COINS_PER_PATH, isGlyphId } from '../content/glyphs';
+import { MASTERWORK_IDS, isMasterworkId, parseCombo } from '../content/masterworks';
+import { MAX_WANDS, MAX_WAND_CHARGES, WAND_BALANCE_KEYS, WAND_CHARGE_KEYS, WAND_MODIFIER_COUNT, WAND_SPELLS, wandModifiers } from '../content/wands';
+import { GRIMOIRE_MAX_COMBOS, GRIMOIRE_MAX_COUNT } from '../simulation/grimoire';
+import {
+  CORE_MODIFIER_IDS, ELEMENT_MODIFIERS, MAX_LINGER_ZONES, MAX_SPELL_MINES, MODIFIER_NUMBERS, MODIFIER_POSITIVE_KEYS, PATH_TO_MODIFIER, SPELL_MODIFIER_IDS, isSpellModifierId, modifierDefinition, type SpellModifierId,
+} from '../content/spellModifiers';
+import {
+  MAGIC_BAR_MAX_XP, MAGIC_SLOTS, MODIFIER_TO_RUNE, RUNES_PER_SLOT, RUNE_CHOICE_XP, RUNE_IDS, RUNE_LEVEL_XP, RUNE_MAX_LEVEL, RUNE_MAX_XP, RUNE_NUMBERS,
+  createDefaultRuneBalance, isRuneId, runeFits, type RuneId,
+} from '../content/runes';
+import { SPELL_ELEMENTS } from '../simulation/spellPacket';
+import {
+  SPELL_LEVEL_BALANCE_KEYS, createDefaultSpellLevelBalance, levelForXp, slotsAtLevel, xpFromRankUses,
+} from '../content/spellLevels';
+import { HIGHLAND_TRIAL_AREA } from '../content/highlandFormations';
+import { isStillwaterCausewayArea, STILLWATER_CAUSEWAY } from '../content/stillwaterCauseway';
+import { SOUTHWATCH_BREAKER, SOUTHWATCH_VAULT } from '../content/dungeons';
+import { globeRimTiles, isBeyondGlobeRim } from '../content/snowGlobe';
+import { createSouthwatchBreaker } from '../simulation/areas';
+import { areaGiantObject, giantObjectClearingKey, giantObjectCovers, type GiantObjectPlacement } from '../simulation/giantObjects';
 
 /**
  * Save migrations. Each entry upgrades a save from version N to N+1. The chain
@@ -43,7 +102,725 @@ import type { BuildingState } from '../simulation/state';
  */
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
 
+/**
+ * Blueprints that became free earlier in save 170 (docs/building-materials-and-hollow-hunts.md),
+ * with the level each is now due at. Frozen here so a later retune never
+ * changes what an old save was owed.
+ */
+const GRANTS_DUE_SINCE_170: ReadonlyArray<readonly [level: number, ids: readonly string[]]> = [
+  [6, ['wood-floor', 'wood-wall', 'wood-door', 'wood-ceiling', 'wood-ground', 'wood-fence', 'wood-gate']],
+  [7, ['stone-pick']],
+  [8, ['furnace']],
+  [12, ['stone-floor', 'stone-wall', 'stone-door', 'stone-ceiling', 'stone-ground', 'stone-fence', 'stone-gate', 'stone-pillar']],
+  [18, ['metal-floor', 'metal-wall', 'metal-door', 'metal-ceiling', 'metal-ground', 'metal-fence', 'metal-gate']],
+];
+
+/**
+ * Hunt records for a save from before the regional Hollow. Every hostile it
+ * holds stays exactly as it was. A ruin that still has guards, or lost some
+ * this refill, keeps that roster until the next one.
+ */
+function hollowHuntsForOlderSave(state: Record<string, unknown>): HollowHuntState {
+  const balance = state['gameBalance'] as GameState['gameBalance'];
+  const cycles = Math.max(1, balance.outlands.restockCycles);
+  const restockIndex = Math.floor(survivalCycleIndex(state['tick'] as number, balance.raid) / cycles);
+  const huntSite = (id: unknown): id is string => typeof id === 'string'
+    && /:site-\d+$/.test(id) && hollowHuntInArea(id.slice(0, id.indexOf(':'))) !== null;
+  const siteIds = new Set<string>();
+  const areas = Object.values(asRecord(state['visitedAreas'])).map((area) => asRecord(area)['raiders']);
+  for (const roster of [state['raiders'], ...areas]) {
+    if (!Array.isArray(roster)) continue;
+    for (const raider of roster) if (huntSite(asRecord(raider)['siteId'])) siteIds.add(asRecord(raider)['siteId'] as string);
+  }
+  for (const [id, record] of Object.entries(asRecord(state['siteProgress']))) {
+    const progress = asRecord(record);
+    if (huntSite(id) && progress['restockIndex'] === restockIndex && Number(progress['guardsDefeated']) > 0) siteIds.add(id);
+  }
+  return { ...createHollowHuntState(), ...(siteIds.size ? { legacySites: { restockIndex, siteIds: [...siteIds].sort() } } : {}) };
+}
+
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Earlier free building sets, Workbench lessons and regional Hollow hunts.
+  169: raw => {
+    const state = asRecord(raw['state']);
+    const known = Array.isArray(state['unlockedItemIds']) ? state['unlockedItemIds'] as string[] : [];
+    const pending = Array.isArray(state['pendingBlueprintGrantIds']) ? [...state['pendingBlueprintGrantIds'] as string[]] : [];
+    const level = Number(asRecord(state['player'])['level']) || 1;
+    for (const [due, ids] of GRANTS_DUE_SINCE_170) for (const id of ids) {
+      if (level >= due && !known.includes(id) && !pending.includes(id)) pending.push(id);
+    }
+    // A raid under way keeps its wave: each Hollow already up can still pay the
+    // night's first bundle, except the crowned boss.
+    const boss = asRecord(asRecord(state['homesteadDefense'])['active'])['bossId'];
+    const raiders = Array.isArray(state['raiders']) ? state['raiders'].map((entry: unknown) => {
+      const raider = asRecord(entry);
+      return raider['roaming'] === true || raider['id'] === boss ? entry : { ...raider, encounter: 'wave' };
+    }) : state['raiders'];
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 170, contentVersion: 132 },
+      state: { ...state, raiders, pendingBlueprintGrantIds: pending, hollowHunts: hollowHuntsForOlderSave(state) } };
+  },
+  // Wild creatures, Breakers and Poachers warn before they hit (enemyWindup).
+  168: raw => {
+    const state = asRecord(raw['state']), balance = structuredClone(asRecord(state['gameBalance']));
+    fillAttackWindups(balance as unknown as GameState['gameBalance']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 169 }, state: { ...state, gameBalance: balance } };
+  },
+  // Each bow has its own shot damage and multipliers, starting from the ones they shared.
+  167: raw => {
+    const state = asRecord(raw['state']), balance = asRecord(state['gameBalance']);
+    const { playerShotDamage, ...defense } = asRecord(balance['defense']);
+    const tools = structuredClone(asRecord(balance['tools']));
+    separateBowDamage(tools as unknown as GameState['gameBalance']['tools'], playerShotDamage);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 168 }, state: { ...state, gameBalance: { ...balance, defense, tools } } };
+  },
+  // Spell colours, their small effects and custom spell names are gone; runes took their place.
+  166: raw => {
+    const state = asRecord(raw['state']), balance = asRecord(state['gameBalance']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 167 }, state: { ...state,
+      spellMastery: Object.fromEntries(Object.entries(asRecord(state['spellMastery'])).map(([spell, entry]) => {
+        const { tint: _tint, name: _name, ...kept } = asRecord(entry);
+        return [spell, kept];
+      })),
+      gameBalance: { ...balance, glyphs: Object.fromEntries(Object.entries(asRecord(balance['glyphs'])).map(([glyph, tuning]) =>
+        [glyph, Object.fromEntries(Object.entries(asRecord(tuning)).filter(([key]) => !key.startsWith('echo')))])) } } };
+  },
+  // Double Shot fires again a moment later instead of side by side, so its numbers changed.
+  165: raw => {
+    const state = asRecord(raw['state']), balance = asRecord(state['gameBalance']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 166 },
+      state: { ...state, gameBalance: { ...balance, runes: { ...asRecord(balance['runes']), 'double-shot': createDefaultRuneBalance()['double-shot'] } } } };
+  },
+  // Runes (runes-plan.md): modifiers move from the spell to the hotbar slot.
+  164: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 165, contentVersion: 131 }, state: migrateRunes(asRecord(raw['state'])) }),
+  // The Teleporter (simulation/teleporter.ts) joins the bag, empty.
+  163: raw => {
+    const state = asRecord(raw['state']);
+    const balance = asRecord(state['gameBalance']);
+    const bagWeight = asRecord(balance['bagWeight']);
+    const weight = createDefaultGameBalance().bagWeight.itemHundredths.teleporter;
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 164, contentVersion: 130 }, state: { ...state,
+      inventory: { teleporter: 0, ...asRecord(state['inventory']) },
+      inventoryStacks: { teleporter: [], ...asRecord(state['inventoryStacks']) },
+      gameBalance: { ...balance, bagWeight: { ...bagWeight,
+        itemHundredths: { teleporter: weight, ...asRecord(bagWeight['itemHundredths']) } } },
+    } };
+  },
+  // Repeatable supply runs (simulation/supplyRuns.ts).
+  162: raw => ({ ...raw, state: { ...asRecord(raw['state']), supplyRuns: createSupplyRuns() },
+    meta: { ...asRecord(raw['meta']), saveVersion: 163, contentVersion: 129 } }),
+  // Journal starter quests (content/journal.ts) add quest ids an older build
+  // would refuse; nothing in the save itself changes.
+  161: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 162, contentVersion: 128 } }),
+  // Pillars hold up ceilings and the span drops to 3 tiles. Existing characters
+  // are past the level-up that grants them, so the Wood Pillar (level 1) and,
+  // from level 15, the Stone Pillar wait in the blueprint banner. Ceilings
+  // already longer than 3 stay up while still linked to a support.
+  160: raw => {
+    const state = asRecord(raw['state']);
+    const player = asRecord(state['player']);
+    const known = Array.isArray(state['unlockedItemIds']) ? state['unlockedItemIds'] as string[] : [];
+    const pending = Array.isArray(state['pendingBlueprintGrantIds']) ? [...state['pendingBlueprintGrantIds'] as string[]] : [];
+    const level = typeof player['level'] === 'number' ? player['level'] : 1;
+    for (const id of level >= 15 ? ['wood-pillar', 'stone-pillar'] : ['wood-pillar']) {
+      if (!known.includes(id) && !pending.includes(id)) pending.push(id);
+    }
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 161, contentVersion: 127 },
+      state: { ...state, pendingBlueprintGrantIds: pending } };
+  },
+  // The public Storage Box in front of the Elaris Market (tutorial-plan.md
+  // Phase 4): every character gets their own empty one.
+  159: raw => {
+    const state = asRecord(raw['state']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 160 },
+      state: { ...state, publicStorage: createElarisPublicStorage() } };
+  },
+  // The opening tutorial (tutorial-plan.md Phase 1). Existing characters
+  // are past the start, so they never run it.
+  158: raw => {
+    const state = asRecord(raw['state']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 159 },
+      state: { ...state, onboarding: { ...asRecord(state['onboarding']), tutorial: null } } };
+  },
+  // Selene's "Letters on the Pane" (snow-globe-plan.md Phase 6): the questline
+  // starts unstarted and the Globe Key joins the civic ledger unbuilt.
+  157: raw => {
+    const state = asRecord(raw['state']);
+    const civic = asRecord(state['civic']);
+    const withKey = (record: unknown, value: number | null) => ({ ...asRecord(record), 'globe-key': value });
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 158, contentVersion: 126 },
+      state: { ...state, keeper: { step: 0 },
+        civic: { ...civic, lays: withKey(civic['lays'], 0), yourLays: withKey(civic['yourLays'], 0),
+          filledOnDay: withKey(civic['filledOnDay'], null) } } };
+  },
+  // Giant fallen objects (snow-globe-plan.md Phase 5) lie solid in about one
+  // wilderness area in three. Where a save's building, or the player, already
+  // stands in or beside one, the giant's anchor joins the area's clearings and
+  // that giant never appears; elsewhere the resource nodes and caches under it
+  // are dropped.
+  156: raw => {
+    const state = asRecord(raw['state']);
+    const player = asRecord(state['player']);
+    const seed = state['seed'];
+    if (typeof seed !== 'number') return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 157, worldGenVersion: 25 } };
+    const tileOf = (px: unknown, py: unknown) => typeof px === 'number' && typeof py === 'number'
+      ? { x: Math.floor(px / TILE_SIZE), y: Math.floor(py / TILE_SIZE) } : null;
+    const near = (placement: GiantObjectPlacement, x: number, y: number, margin: number) => {
+      for (let dy = -margin; dy <= margin; dy += 1) {
+        for (let dx = -margin; dx <= margin; dx += 1) if (giantObjectCovers(placement, x + dx, y + dy)) return true;
+      }
+      return false;
+    };
+    const keepsLand = (placement: GiantObjectPlacement, rawBuildings: unknown, playerHere: boolean): boolean => {
+      const at = playerHere ? tileOf(player['x'], player['y']) : null;
+      if (at && near(placement, at.x, at.y, 1)) return true;
+      for (const rawBuilding of Array.isArray(rawBuildings) ? rawBuildings : []) {
+        const building = asRecord(rawBuilding);
+        const id = building['definitionId']; const tileX = building['tileX']; const tileY = building['tileY'];
+        if (typeof id !== 'string' || !BUILDING_DEFINITION_IDS.has(id) || typeof tileX !== 'number' || typeof tileY !== 'number') continue;
+        const definition = buildableById(id as Parameters<typeof buildableById>[0]);
+        const width = building['rotated'] === true ? definition.tilesHigh : definition.tilesWide;
+        const height = building['rotated'] === true ? definition.tilesWide : definition.tilesHigh;
+        for (let y = tileY - 1; y <= tileY + height; y += 1) {
+          for (let x = tileX - 1; x <= tileX + width; x += 1) if (giantObjectCovers(placement, x, y)) return true;
+        }
+      }
+      return false;
+    };
+    const settle = (area: Record<string, unknown>, holder: Record<string, unknown>, playerHere: boolean) => {
+      const ax = area['x'], ay = area['y'];
+      if (typeof ax !== 'number' || typeof ay !== 'number') return { area, holder };
+      const placement = areaGiantObject(seed, ax, ay);
+      if (!placement) return { area, holder };
+      if (keepsLand(placement, holder['buildings'], playerHere)) {
+        const existing = Array.isArray(area['landClearingTiles']) ? area['landClearingTiles'] as string[] : [];
+        const tiles = [...new Set([...existing, giantObjectClearingKey(placement)])]
+          .sort((left, right) => left.localeCompare(right, 'en', { numeric: true }));
+        return { area: { ...area, landClearingTiles: tiles }, holder };
+      }
+      const keep = (list: unknown) => (Array.isArray(list) ? list : []).filter(entry => {
+        const record = asRecord(entry);
+        const at = tileOf(record['x'], record['y']);
+        return !at || !near(placement, at.x, at.y, 1);
+      });
+      return { area, holder: { ...holder, resourceNodes: keep(holder['resourceNodes']), containers: keep(holder['containers']) } };
+    };
+    const current = settle(asRecord(state['currentArea']), state, true);
+    const visitedAreas = Object.fromEntries(Object.entries(asRecord(current.holder['visitedAreas'])).map(([key, value]) => {
+      const snapshot = asRecord(value);
+      const settled = settle(snapshot, snapshot, false);
+      return [key, settled.holder === snapshot ? settled.area : settled.holder];
+    }));
+    return { ...raw, state: { ...current.holder, currentArea: current.area, visitedAreas },
+      meta: { ...asRecord(raw['meta']), saveVersion: 157, worldGenVersion: 25 } };
+  },
+  // The snow globe's rounded corners (snow-globe-plan.md Phase 2). Tiles past
+  // the curve become rim rock. A corner tip that already holds a building, or
+  // the player, stays land through saved clearings; elsewhere the resource
+  // nodes and caches left stranded in a tip are dropped.
+  155: raw => {
+    const state = asRecord(raw['state']);
+    const player = asRecord(state['player']);
+    const inRim = (ax: number, ay: number, px: unknown, py: unknown) => typeof px === 'number' && typeof py === 'number'
+      && isBeyondGlobeRim(ax, ay, Math.floor(px / TILE_SIZE), Math.floor(py / TILE_SIZE));
+    const keepsTip = (ax: number, ay: number, rawBuildings: unknown, playerHere: boolean): boolean => {
+      if (playerHere && inRim(ax, ay, player['x'], player['y'])) return true;
+      for (const rawBuilding of Array.isArray(rawBuildings) ? rawBuildings : []) {
+        const building = asRecord(rawBuilding);
+        const id = building['definitionId']; const tileX = building['tileX']; const tileY = building['tileY'];
+        if (typeof id !== 'string' || !BUILDING_DEFINITION_IDS.has(id) || typeof tileX !== 'number' || typeof tileY !== 'number') continue;
+        const definition = buildableById(id as Parameters<typeof buildableById>[0]);
+        const width = building['rotated'] === true ? definition.tilesHigh : definition.tilesWide;
+        const height = building['rotated'] === true ? definition.tilesWide : definition.tilesHigh;
+        for (let y = tileY - 1; y <= tileY + height; y += 1) {
+          for (let x = tileX - 1; x <= tileX + width; x += 1) if (isBeyondGlobeRim(ax, ay, x, y)) return true;
+        }
+      }
+      return false;
+    };
+    const settle = (area: Record<string, unknown>, holder: Record<string, unknown>, playerHere: boolean) => {
+      const ax = area['x'], ay = area['y'];
+      if (typeof ax !== 'number' || typeof ay !== 'number') return { area, holder };
+      const rim = globeRimTiles(ax, ay);
+      if (rim.length === 0) return { area, holder };
+      if (keepsTip(ax, ay, holder['buildings'], playerHere)) {
+        const existing = Array.isArray(area['landClearingTiles']) ? area['landClearingTiles'] as string[] : [];
+        const tiles = [...new Set([...existing, ...rim])].sort((left, right) => left.localeCompare(right, 'en', { numeric: true }));
+        return { area: { ...area, landClearingTiles: tiles }, holder };
+      }
+      const keep = (list: unknown) => (Array.isArray(list) ? list : []).filter(entry => {
+        const record = asRecord(entry);
+        return !inRim(ax, ay, record['x'], record['y']);
+      });
+      return { area, holder: { ...holder, resourceNodes: keep(holder['resourceNodes']), containers: keep(holder['containers']) } };
+    };
+    const current = settle(asRecord(state['currentArea']), state, true);
+    const visitedAreas = Object.fromEntries(Object.entries(asRecord(current.holder['visitedAreas'])).map(([key, value]) => {
+      const snapshot = asRecord(value);
+      const settled = settle(snapshot, snapshot, false);
+      // A snapshot is both: only one of the two changed.
+      return [key, settled.holder === snapshot ? settled.area : settled.holder];
+    }));
+    return { ...raw, state: { ...current.holder, currentArea: current.area, visitedAreas },
+      meta: { ...asRecord(raw['meta']), saveVersion: 156, worldGenVersion: 24 } };
+  },
+  // The Warden's constructs (Sentinel, Watcher) gain balance rows. Standing
+  // vault guards keep their old kinds until the site refills.
+  154: raw => {
+    const state = asRecord(raw['state']);
+    const balance = asRecord(state['gameBalance']);
+    const defaults = createDefaultGameBalance();
+    const raiders: Record<string, unknown> = { ...asRecord(balance['raiders']) };
+    for (const kindId of ['sentinel', 'watcher'] as const) {
+      if (raiders[kindId] === undefined) raiders[kindId] = structuredClone(defaults.raiders[kindId]);
+    }
+    return { ...raw, state: { ...state, gameBalance: { ...balance, raiders } },
+      meta: { ...asRecord(raw['meta']), saveVersion: 155, contentVersion: 125 } };
+  },
+  // Hollow Heat, Warden Vaults and the Recall Flare (heat-and-vaults-plan.md):
+  // every area starts Quiet, no flare is lit, and the new field values come
+  // from the defaults. Vaults are derived, so nothing in the world moves.
+  153: raw => {
+    const state = asRecord(raw['state']);
+    const balance = asRecord(state['gameBalance']);
+    const defaults = createDefaultGameBalance();
+    return { ...raw, state: { ...state, regionHeat: {}, activeRecall: null,
+      gameBalance: { ...balance, outlands: { ...defaults.outlands, ...asRecord(balance['outlands']) } } },
+    meta: { ...asRecord(raw['meta']), saveVersion: 154, contentVersion: 124 } };
+  },
+  // The Buried Kingdom replaces the three Earth wings. Keep the old progress
+  // record and credit the miners’ crossing for any completed wing.
+  152: raw => {
+    const state = structuredClone(asRecord(raw['state']));
+    const earth = asRecord(asRecord(asRecord(state['elementalTemples'])['temples'])['earth']);
+    const solved = earth['solvedChambers'];
+    const instance = asRecord(state['templeInstance']);
+    if (Array.isArray(solved)) {
+      if ((earth['bossDefeated'] || solved.some(id => ['far-sight-chasm', 'far-sight-weight', 'held-breath', 'roots', 'shaft'].includes(id))) && !solved.includes('street')) solved.push('street');
+      if (earth['bossDefeated'] && !solved.includes('hub')) solved.push('hub');
+      if (earth['lastShrine'] === 'shrine-entry' || earth['lastShrine'] === 'shrine-roots') earth['lastShrine'] = 'shrine-hub';
+      if (earth['lastShrine'] === 'shrine-warden' && !earth['bossDefeated']) earth['lastShrine'] = 'shrine-hub';
+      if (instance['templeId'] === 'earth' && 'entry-fog' in asRecord(instance['parts'])) {
+        const temple = templeDefinition('earth');
+        const layout = temple.layout!;
+        const parts: Record<string, unknown> = {};
+        for (const def of layout.parts) {
+          const part = initialPartState(def, solved.includes(def.chamber), Number(state['tick']));
+          if (part.kind === 'attunement-shrine') part.attuned = earth['lastShrine'] === def.id;
+          if (part.kind === 'reward-altar') part.claimed = !!earth['rewardClaimed'];
+          if (part.kind === 'secret-relic') part.claimed = !!earth['secretClaimed'];
+          parts[def.id] = part;
+        }
+        Object.assign(instance, { parts, companionPlateId: null, companionHolderId: null, fogExposureTicks: 0, fogDamageDealt: 0 });
+        const area = asRecord(state['currentArea']);
+        if (area['key'] === '64,64') {
+          area['name'] = temple.name + ' · ' + temple.title;
+          const player = asRecord(state['player']);
+          // The arena and sanctum retain their coordinates, including live fights.
+          const x = Math.floor(Number(player['x']) / TILE_SIZE), y = Math.floor(Number(player['y']) / TILE_SIZE);
+          if (!(x >= 62 && x <= 98 && y >= 26 && y <= 52) && !(earth['bossDefeated'] && x >= 74 && x <= 86 && y >= 12 && y <= 24)) {
+            player['x'] = (layout.spawn.x + .5) * TILE_SIZE;
+            player['y'] = (layout.spawn.y + .5) * TILE_SIZE;
+            delete player['elevation']; delete player['verticalVelocity']; delete player['hoverElevation'];
+            state['playerArrowFlight'] = null;
+          }
+        }
+      }
+    }
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 153, contentVersion: 123 } };
+  },
+  // Spell levels: uses toward three ranks become XP toward ten levels, keeping every slot
+  // and the share of progress made. The level numbers join Admin → Global Values.
+  151: raw => {
+    const state = asRecord(raw['state']);
+    const balance = asRecord(state['gameBalance']);
+    const spellMastery = Object.fromEntries(Object.entries(asRecord(state['spellMastery'])).map(([spell, entry]) => {
+      const { uses, ...rest } = asRecord(entry);
+      return [spell, isMasterySpell(spell) ? { ...rest, xp: xpFromRankUses(Number(uses ?? 0), SPELL_MASTERY[spell].rankUses) } : entry];
+    }));
+    return { ...raw, state: { ...state, spellMastery, gameBalance: { ...balance, spellLevels: createDefaultSpellLevelBalance() } },
+      meta: { ...asRecord(raw['meta']), saveVersion: 152, contentVersion: 122 } };
+  },
+  // Magic damage pass: Bolt, Flame Nova and Meteor hit harder, Fireball gains its enemy
+  // multiplier, and modifiers stop adding MP. Only the old shipped figures move.
+  // Save 150 grew while it was live, so whatever an early one lacks is filled here first.
+  150: raw => {
+    const completed = completeSave150(raw);
+    const state = asRecord(completed['state']);
+    const balance = structuredClone(asRecord(state['gameBalance']));
+    const spells = asRecord(balance['spells']);
+    const fireball = asRecord(spells['fireball']);
+    if (fireball['enemyDamageBps'] === undefined) fireball['enemyDamageBps'] = createDefaultGameBalance().spells.fireball.enemyDamageBps;
+    if (isRecord(asRecord(balance['lightning'])['damageByTarget']) && AREA_SPELL_IDS.every(id => isRecord(asRecord(spells['area'])[id]))) {
+      upgradeSpellDamage(balance as unknown as GameState['gameBalance']);
+    }
+    for (const tuning of Object.values(asRecord(balance['modifiers']))) if (isRecord(tuning)) delete tuning['manaBps'];
+    return { ...completed, state: { ...state, gameBalance: balance },
+      meta: { ...asRecord(completed['meta']), saveVersion: 151, contentVersion: 121 } };
+  },
+  // Spell modifiers (spell-modifiers-plan.md, Phase 3): paths, glyphs and Chain Lightning become modifiers.
+  // Their numbers join Admin → Global Values as `gameBalance.modifiers`, at the shipped values.
+  // Phase 6 adds an empty Grimoire and wand belt, with the Masterwork and wand numbers.
+  149: raw => {
+    const state = migrateSpellModifiers(asRecord(raw['state']));
+    const balance = asRecord(state['gameBalance']);
+    return { ...raw, state: { ...state, gameBalance: { ...balance,
+      modifiers: isRecord(balance['modifiers']) ? balance['modifiers'] : createDefaultGameBalance().modifiers,
+      masterworks: isRecord(balance['masterworks']) ? balance['masterworks'] : createDefaultGameBalance().masterworks,
+      wands: isRecord(balance['wands']) ? balance['wands'] : createDefaultGameBalance().wands,
+    } }, meta: { ...asRecord(raw['meta']), saveVersion: 150, contentVersion: 120 } };
+  },
+  // Equipment bonuses and glyph numbers became tunable Global Values: the save's
+  // balance gains the shipped tables, so nothing plays differently.
+  148: raw => {
+    const state = asRecord(raw['state']);
+    const balance = asRecord(state['gameBalance']);
+    const defaults = createDefaultGameBalance();
+    return { ...raw, state: { ...state, gameBalance: { ...balance,
+      equipment: isRecord(balance['equipment']) ? balance['equipment'] : defaults.equipment,
+      glyphs: isRecord(balance['glyphs']) ? balance['glyphs'] : defaults.glyphs,
+    } }, meta: { ...asRecord(raw['meta']), saveVersion: 149, contentVersion: 119 } };
+  },
+  // The first return to the Ruins of Elaris (content/ruinsArrival.ts): saves that
+  // already began rebuilding skip the walk-through; everyone else starts at Nell.
+  147: raw => {
+    const state = asRecord(raw['state']);
+    const restoration = asRecord(state['restoration']);
+    const begun = restoration['maraStage'] !== 'unmet'
+      || Object.values(asRecord(restoration['residents'])).some(progress => Number(asRecord(progress)['step']) > 0)
+      || Object.values(asRecord(restoration['protections'])).some(progress => Number(asRecord(progress)['step']) > 0);
+    return { ...raw, state: { ...state, ruinsArrival: { step: begun ? RUINS_ARRIVAL_DONE : 0 } },
+      meta: { ...asRecord(raw['meta']), saveVersion: 148, contentVersion: 118 } };
+  },
+  // Crafted cloth equipment: six new definition ids; nothing in a save changes.
+  146: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 147, contentVersion: 117 } }),
+  // Ark-style stats: the regeneration attributes retired, so health gains a
+  // small out-of-combat base trickle where it had none. Spent points stay put.
+  145: raw => {
+    const state = asRecord(raw['state']);
+    const balance = asRecord(state['gameBalance']);
+    const defaults = asRecord(balance['characterDefaults']);
+    return { ...raw, state: { ...state, gameBalance: { ...balance, characterDefaults: {
+      ...defaults, hpRegenBaseHundredths: defaults['hpRegenBaseHundredths'] === 0 ? HEALTH_TRICKLE_HUNDREDTHS : defaults['hpRegenBaseHundredths'],
+    } } }, meta: { ...asRecord(raw['meta']), saveVersion: 146, contentVersion: 116 } };
+  },
+  // Timed quest challenges (quest-clarity-plan.md, Phase 5): none running, none won.
+  144: raw => ({ ...raw, state: { ...asRecord(raw['state']), questChallenges: { active: null, won: [], lastResult: null } },
+    meta: { ...asRecord(raw['meta']), saveVersion: 145, contentVersion: 115 } }),
+  // Lyra's finale appends two steps; the previous ending is now the worksite step.
+  143: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 144, contentVersion: 114 } }),
+  // The backtrack secrets (elemental-temples-plan.md, step 8b): Earth, Fire and
+  // Water each gain a secret room. A save standing inside one of those temples
+  // gets the new parts in their starting state; nothing else changes.
+  142: raw => {
+    const state = asRecord(raw['state']);
+    const instance = state['templeInstance'];
+    let templeInstance = instance;
+    if (isRecord(instance) && TEMPLE_ID_SET.has(String(instance['templeId'])) && isRecord(instance['parts'])) {
+      const layout = templeDefinition(instance['templeId'] as typeof TEMPLE_IDS[number]).layout;
+      const parts: Record<string, unknown> = { ...instance['parts'] };
+      const tick = Number.isSafeInteger(state['tick']) ? state['tick'] as number : 0;
+      for (const def of layout?.parts ?? []) if (!(def.id in parts)) parts[def.id] = initialPartState(def, false, tick);
+      templeInstance = { ...instance, parts };
+    }
+    return { ...raw, state: { ...state, templeInstance },
+      meta: { ...asRecord(raw['meta']), saveVersion: 143, contentVersion: 113 } };
+  },
+  // The Air Temple's grey version and Gale (elemental-temples-plan.md, step 8):
+  // a stamp. No save can hold an Air instance or a Gale dash yet.
+  141: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 142, contentVersion: 112 } }),
+  // The Water Temple's grey version (elemental-temples-plan.md, step 7): a stamp.
+  // No save can hold a Water instance yet, since its layout did not exist.
+  140: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 141, contentVersion: 111 } }),
+  // Magic Phase 3b (magic-and-tools-plan.md): an empty glyph stash. Socketed
+  // glyphs, tints and names are optional on each spell's mastery entry.
+  139: raw => ({ ...raw, state: { ...asRecord(raw['state']), glyphStash: {} },
+    meta: { ...asRecord(raw['meta']), saveVersion: 140, contentVersion: 110 } }),
+  // Magic Phase 3 (magic-and-tools-plan.md): no spell has mastery yet, and a
+  // spell already earned marks its scroll known so no pool hands it over again.
+  138: raw => {
+    const state = asRecord(raw['state']);
+    const unlockedMagic = Array.isArray(state['unlockedMagic']) ? state['unlockedMagic'] as string[] : [];
+    const unlockedItemIds = Array.isArray(state['unlockedItemIds']) ? [...state['unlockedItemIds'] as string[]] : [];
+    for (const spell of unlockedMagic) {
+      const scroll = SPELL_SCROLL_FOR[spell];
+      if (scroll && !unlockedItemIds.includes(scroll)) unlockedItemIds.push(scroll);
+    }
+    return { ...raw, state: { ...state, spellMastery: {}, unlockedItemIds },
+      meta: { ...asRecord(raw['meta']), saveVersion: 139, contentVersion: 109 } };
+  },
+  137: raw => {
+    const state = asRecord(raw['state']);
+    const gameBalance = asRecord(state['gameBalance']);
+    const raiders = asRecord(gameBalance['raiders']);
+    return { ...raw,
+      state: { ...state, gameBalance: { ...gameBalance, raiders: { ...raiders, spitter: createDefaultGameBalance().raiders.spitter } } },
+      meta: { ...asRecord(raw['meta']), saveVersion: 138, contentVersion: 108 },
+    };
+  },
+  // Update old default Drifter timing and add the optional east archive fight.
+  136: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    upgradeDrifterTiming(state.gameBalance.raiders.drifter);
+    const vaultKey = SOUTHWATCH_VAULT.instance.key;
+    const addBreaker = (raiders: GameState['raiders']) => {
+      if (!raiders.some(raider => raider.id === SOUTHWATCH_BREAKER.id)) raiders.push(createSouthwatchBreaker(state));
+    };
+    if (state.currentArea.key === vaultKey) addBreaker(state.raiders);
+    if (state.visitedAreas[vaultKey]) addBreaker(state.visitedAreas[vaultKey].raiders);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 137, contentVersion: 107 } };
+  },
+  // Shape Stillwater's crossing around existing structures and ground salvage.
+  135: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileWildernessGeography(state, STILLWATER_CAUSEWAY.areaKey, isStillwaterCausewayArea);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 136, contentVersion: 106, worldGenVersion: 23 } };
+  },
+  // Keep each wounded resident at the same proportion of their expanded health.
+  134: raw => {
+    const state = asRecord(raw['state']);
+    const consequences = state['npcConsequences'];
+    if (isRecord(consequences) && isRecord(consequences['lives'])) {
+      const lives = Object.fromEntries(Object.entries(consequences['lives']).map(([id, life]) => [
+        id, isRecord(life) && Number.isSafeInteger(life['hp']) ? { ...life, hp: (life['hp'] as number) * 5 } : life,
+      ]));
+      return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 135, contentVersion: 105 },
+        state: { ...state, npcConsequences: { ...consequences, lives } } };
+    }
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 135, contentVersion: 105 } };
+  },
+  // Hollow evidence uses the existing journal completion ledger.
+  133: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 134, contentVersion: 104 } }),
+  // Rimegate Bastion is generated on entry. Existing warnings are unchanged.
+  132: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 133, contentVersion: 103 } }),
+  // Moonglass Crypt is generated when first entered.
+  131: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 132, contentVersion: 102 } }),
+  // Briarhold starts fresh on entry. Older creatures have no pending boss slam.
+  130: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 131, contentVersion: 101 } }),
+  // Southwatch is generated on first entry. Existing area snapshots need no changes.
+  129: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 130, contentVersion: 100 } }),
+  // Fire Temple grey version (elemental-temples-plan.md step 6). Nothing to move:
+  // no Fire instance could be saved before its layout existed, and Lyra's chapter
+  // simply carries on past its old end into the Fire steps.
+  128: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 129, contentVersion: 99 } }),
+  // Reunion quests (elaris-protections-plan.md): the three protection projects
+  // join the civic ledger unbuilt, and each quest starts unstarted.
+  127: raw => {
+    const state = asRecord(raw['state']);
+    const civic = asRecord(state['civic']);
+    const withProjects = (record: unknown, value: number | null) => {
+      const next = { ...asRecord(record) };
+      for (const id of PROTECTION_CIVIC_IDS) if (!(id in next)) next[id] = value;
+      return next;
+    };
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 128, contentVersion: 98 },
+      state: { ...state,
+        restoration: { ...asRecord(state['restoration']), protections: createProtectionChapters() },
+        civic: { ...civic, lays: withProjects(civic['lays'], 0), yourLays: withProjects(civic['yourLays'], 0),
+          filledOnDay: withProjects(civic['filledOnDay'], null) } } };
+  },
+  // Old Cinder Quarry preserves existing Cinderpost builds and ground salvage.
+  126: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileWildernessGeography(state, '-3,0');
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 127, contentVersion: 97, worldGenVersion: 22 } };
+  },
+  // Extend the approved terrain language to other wilderness highlands only.
+  125: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileWildernessGeography(state, area => area.theme === 'mountain' && area.key !== HIGHLAND_TRIAL_AREA);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 126, contentVersion: 96, worldGenVersion: 21 } };
+  },
+  // Natural mesa and crags retain old Ironwatch construction and salvage.
+  124: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileWildernessGeography(state, HIGHLAND_TRIAL_AREA);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 125, contentVersion: 95, worldGenVersion: 20 } };
+  },
+  // Splitback's sloping facets and switchback trail replace its terrace stack.
+  123: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileWildernessGeography(state, HIGHLAND_TRIAL_AREA);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 124, contentVersion: 94, worldGenVersion: 19 } };
+  },
+  // Three distinct Ironwatch formations. Protect existing property and salvage,
+  // and move scattered objects off the new faces without resetting their state.
+  122: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileWildernessGeography(state, HIGHLAND_TRIAL_AREA);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 123, contentVersion: 93, worldGenVersion: 18 } };
+  },
+  // Spell values join Global Values (Admin → Global Values → Spells) at their
+  // shipped numbers, so nothing plays differently until someone retunes them.
+  121: raw => {
+    const state = asRecord(raw['state']);
+    const balance = asRecord(state['gameBalance']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 122 },
+      state: { ...state, gameBalance: { ...balance, spells: isRecord(balance['spells']) ? balance['spells'] : createDefaultGameBalance().spells } } };
+  },
+  // Charter vote (shared-elaris-plan.md, Phase 6): districts after Ironwatch
+  // open in the order their charters fill. Districts the old fixed order had
+  // already opened, or that hold laid pieces, start chartered in that order.
+  120: raw => {
+    const state = asRecord(raw['state']);
+    const civic = { ...asRecord(state['civic']) };
+    if (!Array.isArray(civic['charterOrder']) || !isRecord(civic['charterPledges'])) {
+      const order = legacyCharterOrder({ ...state, civic } as unknown as GameState);
+      civic['charterOrder'] = order;
+      civic['charterPledges'] = Object.fromEntries(CHARTER_DISTRICT_IDS.map(id => [id, order.includes(id) ? CHARTER_PLEDGE_TARGET : 0]));
+    }
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 121 }, state: { ...state, civic } };
+  },
+  // Civic rebuild (shared-elaris-plan.md, single player first): Elarium and
+  // potions join the bag empty, and the civic ledger starts. A building whose
+  // resident already came home, or whose chapter already paid the old one-step
+  // repair, starts complete so no restored shop turns back into a ruin.
+  119: raw => {
+    const state = asRecord(raw['state']);
+    const inventory = { ...asRecord(state['inventory']) };
+    const inventoryStacks = { ...asRecord(state['inventoryStacks']) };
+    const balance = asRecord(state['gameBalance']);
+    const bagWeight = asRecord(balance['bagWeight']);
+    const itemHundredths = { ...asRecord(bagWeight['itemHundredths']) };
+    const defaults = createDefaultGameBalance();
+    for (const id of TOWN_SUPPLY_IDS) {
+      if (typeof inventory[id] !== 'number') inventory[id] = 0;
+      if (!Array.isArray(inventoryStacks[id])) inventoryStacks[id] = [];
+      if (typeof itemHundredths[id] !== 'number') itemHundredths[id] = defaults.bagWeight.itemHundredths[id];
+    }
+    const restoration = asRecord(state['restoration']);
+    const residents = asRecord(restoration['residents']);
+    const civic = createCivicProgressState();
+    for (const building of CIVIC_BUILDINGS) {
+      let repaired = false;
+      if (building.chapter === 'mara') repaired = restoration['maraStage'] === 'hearth' || restoration['maraStage'] === 'returned';
+      else if (building.chapter) {
+        const chapter = RESIDENT_CHAPTERS.find(candidate => candidate.id === building.chapter)!;
+        repaired = Number(asRecord(residents[building.chapter])['step'] ?? 0) >= chapter.steps.length - 1;
+      }
+      if (repaired) civic.lays[building.id] = civic.yourLays[building.id] = civicBuildingTotalLays(building);
+    }
+    const next = { ...state, inventory, inventoryStacks, civic, townServices: createTownServicesState(),
+      gameBalance: { ...balance, bagWeight: { ...bagWeight, itemHundredths } } } as unknown as GameState;
+    // District buildings now stand in Cinderpost and Ironwatch: clear their ground.
+    reconcileDistrictGround(next);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 120, contentVersion: 92, worldGenVersion: 17 },
+      state: next as unknown as Record<string, unknown> };
+  },
+  // Commissions (outlands-and-bases-plan.md, Phase 3): no standing, nothing
+  // accepted. Offers are derived, so nothing else needs seeding.
+  118: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 119, contentVersion: 91 },
+    state: { ...asRecord(raw['state']),
+      commissions: { standing: 0, rotationIndex: 0, resolvedOfferKeys: [], active: [], completed: 0 } } }),
+  // Spellbook (magic-and-tools-plan.md, Phase 1): every earned rune starts on
+  // the four-slot bar in its old order, and no area spell is in flight yet.
+  117: raw => {
+    const state = asRecord(raw['state']);
+    const unlocked = Array.isArray(state['unlockedMagic']) ? state['unlockedMagic'] as string[] : [];
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 118, contentVersion: 90 },
+      state: { ...state, equippedMagic: unlocked.slice(0, 4), spellField: null } };
+  },
+  // Fishing Phase 1: empty fish inventory, stacks and weights, the Willow Rod's
+  // tool balance, and a fresh journal. Nothing already in the save changes.
+  116: raw => {
+    const state = asRecord(raw['state']);
+    const inventory = { ...asRecord(state['inventory']) };
+    const inventoryStacks = { ...asRecord(state['inventoryStacks']) };
+    const balance = asRecord(state['gameBalance']);
+    const defaults = createDefaultGameBalance();
+    const bagWeight = asRecord(balance['bagWeight']);
+    const itemHundredths = { ...asRecord(bagWeight['itemHundredths']) };
+    for (const fish of FISH_IDS) {
+      if (typeof inventory[fish] !== 'number') inventory[fish] = 0;
+      if (!Array.isArray(inventoryStacks[fish])) inventoryStacks[fish] = [];
+      if (typeof itemHundredths[fish] !== 'number') itemHundredths[fish] = defaults.bagWeight.itemHundredths[fish];
+    }
+    const tools = { ...asRecord(balance['tools']) };
+    if (tools['willow-rod'] === undefined) tools['willow-rod'] = structuredClone(defaults.tools['willow-rod']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 117, contentVersion: 89 },
+      state: { ...state, inventory, inventoryStacks, fishing: { castIndex: 0, session: null, journal: {} },
+        gameBalance: { ...balance, tools, bagWeight: { ...bagWeight, itemHundredths } } } };
+  },
+  // Ghosts resume the original chapters. All deaths, quest stages, costs and rewards remain intact.
+  115: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 116, contentVersion: 88 },
+    state: { ...asRecord(raw['state']), equipment: [], equippedEquipment: {}, equipmentDrops: [] } }),
+  114: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 115, contentVersion: 87 } }),
+  113: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 114, contentVersion: 86 },
+    state: { ...asRecord(raw['state']), npcConsequences: createNpcConsequencesState() } }),
+  112: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileWildernessGeography(state);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 113, contentVersion: 85, worldGenVersion: 16 } };
+  },
+  111: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    protectSilverfallProperty(state);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 112, contentVersion: 84, worldGenVersion: 15 } };
+  },
+  110: raw => {
+    const state = structuredClone(asRecord(raw['state'])) as unknown as GameState;
+    reconcileSilverfall(state);
+    return { ...raw, state, meta: { ...asRecord(raw['meta']), saveVersion: 111, contentVersion: 83, worldGenVersion: 14 } };
+  },
+  // Authored Earth elevation and optional projectile launch height; progress is unchanged.
+  109: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 110, contentVersion: 82 } }),
+  // Roof stairs: an optional stairLevel; existing stairs stay on the ground.
+  108: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 109, contentVersion: 81 } }),
+  // Jumping and stairs: everyone knows Wood Stairs; heights are optional and default to the ground.
+  107: raw => {
+    const state = asRecord(raw['state']);
+    const unlocked = Array.isArray(state['unlockedItemIds']) ? state['unlockedItemIds'] as string[] : [];
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 108, contentVersion: 80 },
+      state: { ...state, unlockedItemIds: unlocked.includes('wood-stairs') ? unlocked : [...unlocked, 'wood-stairs'] } };
+  },
+  // Bolt is taught on meeting Lyra. Preserve temple rewards and prior meetings.
+  // Night Raid queues are additive; preserve live enemies and every rebuilding flag.
+  106: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 107, contentVersion: 79 },
+    state: { ...asRecord(raw['state']), raidEmergences: [] } }),
+  105: raw => {
+    const state = asRecord(raw['state']);
+    const temples = asRecord(state['elementalTemples']);
+    const visits = asRecord(asRecord(state['npcMemory'])['visits']);
+    const metLyra = Number(visits['lyra-apprentice'] ?? 0) > 0 || Number(temples['lyraStep'] ?? 0) > 0
+      || ((asRecord(state['restoration'])['fallenAtTick'] != null || Number(asRecord(state['player'])['level']) > ELARIS_LAST_SAFE_LEVEL) && Number(visits['selene-arcanist'] ?? 0) > 0);
+    const unlocked = Array.isArray(state['unlockedMagic']) ? state['unlockedMagic'] as string[] : [];
+    const unlockedMagic = metLyra ? [...new Set(['lightning', ...unlocked])] : unlocked.filter(id => id !== 'lightning');
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 106, contentVersion: 78 },
+      state: { ...state, unlockedMagic } };
+  },
+  // Elemental temples: Fireball, Levitation and Shield move behind the temples.
+  // Every existing save resets to Lightning only, with nothing timed still
+  // running (no levitation, no shield, no fireball in flight) and a one-time
+  // notice that points the player to Lyra.
+  104: raw => {
+    const state = asRecord(raw['state']);
+    const flight = state['playerArrowFlight'];
+    const arrows = isRecord(flight) && Array.isArray(flight['arrows']) ? flight['arrows'] : null;
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 105, contentVersion: 77 },
+      state: { ...state, selectedMagic: 'lightning', unlockedMagic: ['lightning'],
+        levitationPaidUntilTick: 0, magicShieldUntilTick: 0,
+        playerArrowFlight: arrows ? { ...flight as Record<string, unknown>, arrows: arrows.filter(arrow => !isRecord(arrow) || arrow['kind'] !== 'fireball') } : flight ?? null,
+        elementalTemples: { ...createElementalTempleState(), fadeNoticePending: true },
+        templeInstance: null } };
+  },
+  103: raw => {
+    const state = asRecord(raw['state']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 104, contentVersion: 76 },
+      state: { ...state, restoration: { ...asRecord(state['restoration']), residents: createResidentChapters() } } };
+  },
+  // Absent magic fields resolve to Lightning with no active effects.
+  102: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 103 } }),
+  // Existing ability IDs remain valid; absent overworld cooldowns mean ready.
+  101: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 102, contentVersion: 75 } }),
+  100: raw => {
+    const state = asRecord(raw['state']);
+    const known = Array.isArray(state['unlockedItemIds']) ? state['unlockedItemIds'] as string[] : [];
+    const ceilings = ['thatch', 'wood', 'stone', 'metal'].filter(material => material === 'thatch' || known.includes(`${material}-wall`))
+      .map(material => `${material}-ceiling`);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 101, contentVersion: 74 },
+      state: { ...state, unlockedItemIds: [...new Set([...known, ...ceilings])] } };
+  },
+  // Existing walls remain at ground level; stacked blocks carry an optional height.
+  99: raw => ({ ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 100 } }),
   0: (raw) => {
     const meta = asRecord(raw['meta']);
     const state = asRecord(raw['state']);
@@ -1257,7 +2034,7 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
-  // v54 â†’ v55: species worksites add Stone Yard output and Cart Dock links.
+  // v54 → v55: species worksites add Stone Yard output and Cart Dock links.
   // New facilities get explicit finite/edge-trigger state; all prior entities
   // are retained verbatim because these definitions did not exist in v54.
   54: (raw) => {
@@ -2282,6 +3059,57 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
       state: { ...state, onboarding: { ...chapter, completedMilestoneIds } },
     };
   },
+  93: (raw) => {
+    const state = asRecord(raw['state']);
+    const restoration = createRestorationState();
+    if (Number(asRecord(state['player'])['level']) > ELARIS_LAST_SAFE_LEVEL) restoration.fallenAtTick = Number(state['tick']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 94, contentVersion: 72 }, state: { ...state, restoration } };
+  },
+  94: (raw) => ({
+    ...raw,
+    meta: { ...asRecord(raw['meta']), saveVersion: 95 },
+    state: { ...asRecord(raw['state']), playerArrowFlight: null },
+  }),
+  95: (raw) => {
+    const state = asRecord(raw['state']), inventory = asRecord(state['inventory']);
+    const collected = asRecord(state['resourcesCollected']);
+    const history = asRecord(asRecord(state['questProgress'])['creatureEncounters']);
+    const owned = Array.isArray(state['ownedCreatures']) ? state['ownedCreatures'] : [];
+    const tamed = Array.isArray(state['firstTamedSpeciesIds']) ? state['firstTamedSpeciesIds'] : [];
+    const buildings = Array.isArray(state['buildings']) ? [...state['buildings']] : [];
+    for (const area of Object.values(asRecord(state['visitedAreas']))) {
+      const previous = asRecord(area)['buildings']; if (Array.isArray(previous)) buildings.push(...previous);
+    }
+    const stored = buildings.map(building => asRecord(asRecord(building)['storage']));
+    const resources = BAG_ITEM_IDS.filter(id => Number(inventory[id]) > 0 || Number(collected[id]) > 0 || stored.some(storage => Number(storage[id]) > 0));
+    const creatures = CREATURE_DEFINITIONS.filter(def => tamed.includes(def.speciesId)
+      || Number(history[def.speciesId]) > 0 || owned.some(creature => asRecord(creature)['speciesId'] === def.speciesId)).map(def => def.speciesId);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 96 },
+      state: { ...state, codex: { resources: resources.sort(), creatures: creatures.sort() } } };
+  },
+  // Elaris gains a magic-shop branch and a distinct apprentice NPC reference.
+  // Buildings are authored content; preserve every saved entity and property.
+  96: (raw) => ({
+    ...raw,
+    meta: { ...asRecord(raw['meta']), saveVersion: 97, contentVersion: 73 },
+  }),
+  98: raw => {
+    const state = asRecord(raw['state']);
+    const balance = asRecord(state['gameBalance']);
+    const addMultipliers = (value: unknown): Record<string, unknown> => ({
+      ...asRecord(value),
+      damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])),
+    });
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 99 }, state: { ...state,
+      gameBalance: { ...balance, hands: addMultipliers(balance['hands']), lightning: addMultipliers(balance['lightning']),
+        tools: Object.fromEntries(Object.entries(asRecord(balance['tools'])).map(([id, tool]) => [id, addMultipliers(tool)])) },
+    } };
+  },
+  97: raw => {
+    const state = asRecord(raw['state']);
+    return { ...raw, meta: { ...asRecord(raw['meta']), saveVersion: 98 },
+      state: { ...state, gameBalance: { ...asRecord(state['gameBalance']), lightning: createDefaultGameBalance().lightning } } };
+  },
 };
 
 /**
@@ -2392,6 +3220,45 @@ export function migrateToCurrent(raw: unknown): MigrationResult {
   return { save: assertValidPortableSave(current), migrated };
 }
 
+/**
+ * Save 150 grew while it was in development: Phases 4-6 of the spell modifiers
+ * added fields after worlds had already been stamped 150, so step 149 never runs
+ * for them. Fills only what is absent, with the values that step gives, and
+ * returns the same object when nothing is. Present but invalid data is left for
+ * the validator to reject.
+ */
+function completeSave150(raw: Record<string, unknown>): Record<string, unknown> {
+  const state = raw['state'];
+  if (!isRecord(state) || !isRecord(state['gameBalance'])) return raw;
+  const balance = state['gameBalance'];
+  const missingState = absentFields(state, {
+    learnedModifiers: [], grimoire: { combos: {}, masterworks: [] }, wands: [], drawnWandId: null, wandsFound: 0,
+  });
+  const defaults = createDefaultGameBalance();
+  const missingBalance: Record<string, unknown> = {};
+  for (const key of ['modifiers', 'masterworks', 'wands'] as const) {
+    const saved = balance[key];
+    if (saved === undefined) { missingBalance[key] = defaults[key]; continue; }
+    if (!isRecord(saved)) continue;
+    const missing = absentFields(saved, { ...defaults[key] });
+    if (key === 'modifiers') {
+      for (const [id, numbers] of Object.entries(defaults.modifiers)) {
+        const tuning = saved[id];
+        if (!isRecord(tuning)) continue;
+        const absent = absentFields(tuning, numbers);
+        if (Object.keys(absent).length) missing[id] = { ...tuning, ...absent };
+      }
+    }
+    if (Object.keys(missing).length) missingBalance[key] = { ...saved, ...missing };
+  }
+  if (!Object.keys(missingState).length && !Object.keys(missingBalance).length) return raw;
+  return { ...raw, state: { ...state, ...missingState, gameBalance: { ...balance, ...missingBalance } } };
+}
+
+function absentFields(record: Record<string, unknown>, defaults: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(defaults).filter(([key]) => record[key] === undefined));
+}
+
 const FACINGS: ReadonlySet<string> = new Set<Facing>(['up', 'down', 'left', 'right']);
 const AREA_TIER_VALUES = new Set<number>([0, ...AREA_TIERS.map((tier) => tier.area)]);
 /** Ids validated field-by-field; kept beside the validator they gate. */
@@ -2411,21 +3278,28 @@ const SALVAGE_IDS = [
   'sealed-satchel', 'vault-key', 'recall-flare',
 ] as const;
 const BAG_ITEM_ID_SET: ReadonlySet<string> = new Set<string>([
-  ...GATHERABLE_RESOURCE_IDS, ...CRAFTED_SUPPLY_IDS, ...CREATURE_TROPHY_IDS, ...SALVAGE_IDS,
+  ...GATHERABLE_RESOURCE_IDS, ...CRAFTED_SUPPLY_IDS, ...CREATURE_TROPHY_IDS, ...SALVAGE_IDS, ...FISH_IDS, ...TOWN_SUPPLY_IDS,
 ]);
-const OUTLANDS_POSITIVE_FIELDS = ['restockCycles', 'searchTicks', 'strongboxSearchTicks', 'guardLeashTiles'] as const;
-const OUTLANDS_NON_NEGATIVE_FIELDS = ['sitesPerArea', 'guardsPerSite', 'strongboxBlueprintBps', 'dangerBonusRolls'] as const;
+const OUTLANDS_POSITIVE_FIELDS = [
+  'restockCycles', 'searchTicks', 'strongboxSearchTicks', 'guardLeashTiles',
+  'heatDecayTicksPerPoint', 'vaultDoorSearchTicks', 'recallChannelTicks', 'recallRadiusTiles',
+] as const;
+const OUTLANDS_NON_NEGATIVE_FIELDS = [
+  'sitesPerArea', 'guardsPerSite', 'strongboxBlueprintBps', 'dangerBonusRolls',
+  'heatPerCrate', 'heatPerStrongbox', 'heatPerVaultDoor', 'heatPerGuardKill', 'heatPerRoamerKill', 'heatPerRecall',
+  'heatLieutenantCooling', 'vaultGuards', 'strongboxesPerVaultKey', 'recallAlertTiles',
+] as const;
 const WORLD_CONTAINER_KINDS: ReadonlySet<string> = new Set([
   'hollow-log', 'supply-cache', 'collapsed-cellar',
   // Transient: only ever present in a save written mid-storm.
-  'storm-cache',
+  'storm-cache', 'dungeon-treasure', 'boss-treasure', 'crypt-treasure', 'bastion-treasure',
 ]);
 const TOOL_DEFINITION_IDS = new Set([
   'wooden-axe', 'wooden-pick', 'wooden-sickle',
   'stone-axe', 'stone-pick', 'stone-sickle',
   'iron-axe', 'iron-pick', 'iron-sickle',
   'wooden-sword', 'stone-sword', 'iron-sword',
-  'bow', 'magic-staff',
+  'bow', 'magic-staff', 'willow-rod',
 ]);
 
 /** Structural validation — the gate that keeps corrupt/foreign data out. */
@@ -2441,7 +3315,17 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   requireNumber(state, 'seed');
   requireNumber(state, 'rngState');
   requireNumber(state, 'tick');
+  const codex = asRecord(state['codex']);
+  for (const [key, valid] of [['resources', (id: unknown) => typeof id === 'string' && BAG_ITEM_ID_SET.has(id)],
+    ['creatures', isSpeciesId]] as const) {
+    const ids = codex[key];
+    if (!Array.isArray(ids) || ids.some(id => !valid(id)) || new Set(ids).size !== ids.length) throw new SaveValidationError('invalid codex discoveries');
+  }
   validateOpeningChapter(state);
+  validateFishing(state['fishing']);
+  validateQuestChallenges(state['questChallenges']);
+  validateRuinsArrival(state['ruinsArrival']);
+  validateKeeper(state['keeper']);
   if (state['dangerExposureStartedAtTick'] !== null) {
     requireNonNegativeInteger(state, 'dangerExposureStartedAtTick');
     if ((state['dangerExposureStartedAtTick'] as number) > (state['tick'] as number)) {
@@ -2451,7 +3335,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   const pendingRespawn = state['pendingRespawn'];
   if (pendingRespawn !== null) {
     if (!isRecord(pendingRespawn)) throw new SaveValidationError('invalid pendingRespawn');
-    if (!['exposure', 'raider', 'creature', 'arcane-storm'].includes(String(pendingRespawn['cause']))) {
+    if (!['exposure', 'raider', 'creature', 'arcane-storm', 'npc'].includes(String(pendingRespawn['cause']))) {
       throw new SaveValidationError('invalid pending respawn cause');
     }
     requireNonNegativeInteger(pendingRespawn, 'lostItemCount');
@@ -2481,7 +3365,12 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       || !Array.isArray(rawArea['raiders']) || !Array.isArray(rawArea['containers'])) {
       throw new SaveValidationError('invalid visited area entities');
     }
+    for (const b of rawArea['buildings']) if (isRecord(b)) validateFitting(b);
     for (const container of rawArea['containers']) validateWorldContainer(container);
+    for (const raider of rawArea['raiders']) validateRaider(raider);
+    for (const creature of rawArea['wildCreatures']) {
+      if (isRecord(creature)) validateBossSlam(creature['bossSlam']);
+    }
   }
 
   const player = state['player'];
@@ -2493,6 +3382,11 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   }
   if (player['traversalMode'] !== 'foot' && player['traversalMode'] !== 'boat') {
     throw new SaveValidationError('invalid player.traversalMode');
+  }
+  if (player['elevation'] !== undefined) requireNonNegativeInteger(player, 'elevation');
+  if (player['hoverElevation'] !== undefined) requireNonNegativeInteger(player, 'hoverElevation');
+  if (player['verticalVelocity'] !== undefined && !Number.isSafeInteger(player['verticalVelocity'])) {
+    throw new SaveValidationError('invalid player.verticalVelocity');
   }
   if (typeof state['rowboatOwned'] !== 'boolean') throw new SaveValidationError('invalid rowboatOwned');
   if (state['clothMaskActiveUntilTick'] !== null) requirePositiveInteger(state, 'clothMaskActiveUntilTick');
@@ -2526,9 +3420,11 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   requireNonNegativeInteger(inventory, 'iron-ingot');
   for (const item of CRAFTED_SUPPLY_IDS) requireNonNegativeInteger(inventory, item);
   for (const item of SALVAGE_IDS) requireNonNegativeInteger(inventory, item);
+  for (const item of FISH_IDS) requireNonNegativeInteger(inventory, item);
+  for (const item of TOWN_SUPPLY_IDS) requireNonNegativeInteger(inventory, item);
   const inventoryStacks = state['inventoryStacks'];
   if (!isRecord(inventoryStacks)) throw new SaveValidationError('missing inventoryStacks');
-  for (const resource of [...GATHERABLE_RESOURCE_IDS, ...CRAFTED_SUPPLY_IDS, ...SALVAGE_IDS]) {
+  for (const resource of [...GATHERABLE_RESOURCE_IDS, ...CRAFTED_SUPPLY_IDS, ...SALVAGE_IDS, ...FISH_IDS, ...TOWN_SUPPLY_IDS]) {
     const stacks = inventoryStacks[resource];
     if (!Array.isArray(stacks) || stacks.some((amount) => !Number.isInteger(amount) || amount <= 0 || amount > RESOURCE_STACK_SIZE)) {
       throw new SaveValidationError('invalid inventory stack');
@@ -2596,6 +3492,11 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     throw new SaveValidationError('invalid pendingBlueprintGrantIds');
   }
   validateSiteState(state);
+  validateHollowHunts(state['hollowHunts']);
+  validateCommissions(state['commissions']);
+  validateSupplyRuns(state['supplyRuns']);
+  validateCivic(state['civic']);
+  validateTownServices(state['townServices']);
   requireNonNegativeInteger(state, 'resourcesSold');
   const firstTamedSpeciesIds = state['firstTamedSpeciesIds'];
   if (!Array.isArray(firstTamedSpeciesIds) || firstTamedSpeciesIds.some((id) => !isSpeciesId(id)) || new Set(firstTamedSpeciesIds).size !== firstTamedSpeciesIds.length) {
@@ -2618,8 +3519,43 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   validateQuestIds(state, 'completedQuestIds');
   validateQuestIds(state, 'claimedQuestRewardIds');
   validateNpcMemory(state['npcMemory']);
+  validateNpcConsequences(state['npcConsequences']);
+  const restoration = state['restoration'];
+  if (!isRecord(restoration) || !MARA_STAGES.includes(restoration['maraStage'] as typeof MARA_STAGES[number])) throw new SaveValidationError('invalid restoration stage');
+  const residents = restoration['residents'];
+  if (!isRecord(residents)) throw new SaveValidationError('invalid resident restoration records');
+  for (const chapter of RESIDENT_CHAPTERS) {
+    const progress = residents[chapter.id];
+    if (!isRecord(progress)) throw new SaveValidationError('missing resident restoration chapter');
+    requireNonNegativeInteger(progress, 'step');
+    if (Number(progress['step']) > chapter.steps.length) throw new SaveValidationError('invalid resident restoration step');
+    if (progress['challengeWinsAtStart'] !== null) requireNonNegativeInteger(progress, 'challengeWinsAtStart');
+    const challengeIndex = chapter.steps.findIndex(step => step.challenge);
+    if (challengeIndex >= 0 && Number(progress['step']) >= challengeIndex && progress['challengeWinsAtStart'] === null)
+      throw new SaveValidationError('missing restoration challenge baseline');
+    if (restoration['fallenAtTick'] === null && progress['step'] !== 0) throw new SaveValidationError('restoration requires the fall of Elaris');
+  }
+  const protections = restoration['protections'];
+  if (!isRecord(protections)) throw new SaveValidationError('invalid protection quest records');
+  for (const chapter of PROTECTION_CHAPTERS) {
+    const progress = protections[chapter.id];
+    if (!isRecord(progress)) throw new SaveValidationError('missing protection quest');
+    requireNonNegativeInteger(progress, 'step');
+    if (Number(progress['step']) > chapter.steps.length) throw new SaveValidationError('invalid protection quest step');
+    if (restoration['fallenAtTick'] === null && progress['step'] !== 0) throw new SaveValidationError('restoration requires the fall of Elaris');
+  }
+  if (restoration['fallenAtTick'] !== null) {
+    requireNonNegativeInteger(restoration, 'fallenAtTick');
+    if (Number(restoration['fallenAtTick']) > Number(state['tick'])) throw new SaveValidationError('invalid restoration fall tick');
+  } else if (restoration['maraStage'] !== 'unmet') throw new SaveValidationError('restoration requires the fall of Elaris');
   validateQuestProgress(state['questProgress']);
   validateRegionalProgress(state['regionalProgress']);
+  if (state['silverfall'] !== undefined) {
+    const adventure = state['silverfall'];
+    if (!isRecord(adventure) || typeof adventure['surveyed'] !== 'boolean' || typeof adventure['shortcutOpen'] !== 'boolean') {
+      throw new SaveValidationError('invalid Silverfall adventure progress');
+    }
+  }
   requireNonNegativeInteger(state, 'workerResourcesProduced');
 
   const groundDrops = state['groundDrops'];
@@ -2649,8 +3585,14 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
 
   const buildings = state['buildings'];
   if (!Array.isArray(buildings)) throw new SaveValidationError('missing buildings');
+  const publicStorage = state['publicStorage'];
+  if (!isRecord(publicStorage) || publicStorage['id'] !== ELARIS_PUBLIC_STORAGE_ID || publicStorage['definitionId'] !== 'field-cache'
+    || publicStorage['level'] !== undefined || (Array.isArray(publicStorage['storedBlueprints']) && publicStorage['storedBlueprints'].length > 0)) {
+    throw new SaveValidationError('invalid public storage');
+  }
   const buildingDefinitionIds = BUILDING_DEFINITION_IDS;
-  for (const building of buildings) {
+  // The public box is validated like any Storage Box, contents included.
+  for (const building of [...buildings, publicStorage]) {
     if (!isRecord(building) || typeof building['id'] !== 'string' || !entityIds.add(building['id'])) {
       throw new SaveValidationError('invalid building id');
     }
@@ -2670,6 +3612,27 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       }
     }
     const definition = buildableById(building['definitionId'] as Parameters<typeof buildableById>[0]);
+    validateFitting(building);
+    if (building['wallLevel'] !== undefined
+      && (definition.boundaryClass !== 'wall' || !Number.isSafeInteger(building['wallLevel']) || (building['wallLevel'] as number) < 0)) {
+      throw new SaveValidationError('invalid wall height');
+    }
+    if (building['span'] !== undefined && (definition.boundaryClass !== 'fence' || building['span'] !== 1)) {
+      throw new SaveValidationError('invalid boundary span');
+    }
+    if (definition.layer === 'ceiling') {
+      requirePositiveInteger(building, 'ceilingLevel');
+    } else if (building['ceilingLevel'] !== undefined) {
+      throw new SaveValidationError('invalid ceiling height');
+    }
+    if (building['stairFacing'] !== undefined
+      && (building['definitionId'] !== 'wood-stairs' || !['north', 'east', 'south', 'west'].includes(building['stairFacing'] as string))) {
+      throw new SaveValidationError('invalid stair facing');
+    }
+    if (building['stairLevel'] !== undefined && (building['definitionId'] !== 'wood-stairs'
+      || !Number.isSafeInteger(building['stairLevel']) || (building['stairLevel'] as number) < 1)) {
+      throw new SaveValidationError('invalid stair level');
+    }
     if (definition.layer === 'boundary' && !['north', 'east', 'south', 'west'].includes(building['boundaryEdge'] as string)) {
       throw new SaveValidationError('invalid building boundary edge');
     }
@@ -2687,7 +3650,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       const storageStacks = building['storageStacks'];
       const storedTools = building['storedTools'];
       if (!isRecord(storageStacks) || !Array.isArray(storedTools)) throw new SaveValidationError('invalid storage box slots');
-      let usedStorageSlots = storedTools.length;
+      let usedStorageSlots = storedTools.length + (Array.isArray(building['storedEquipment']) ? building['storedEquipment'].length : 0);
       for (const resource of ['wood', 'stone', 'fiber', 'iron-ore', 'iron-ingot', 'taming-snare', 'berry', 'arrow', 'cloth-mask']) {
         requireNonNegativeInteger(storage, resource);
         const stacks = storageStacks[resource];
@@ -2735,7 +3698,9 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       if (!isRecord(furnace) || building['definitionId'] !== 'furnace' || !Array.isArray(furnace['queue'])) {
         throw new SaveValidationError('invalid building furnace state');
       }
-      if (furnace['queue'].length > 4) throw new SaveValidationError('furnace queue exceeds capacity');
+      // Sized by level, like storage: an upgraded Furnace holds 6 or 8 ingots.
+      const queueCapacity = furnaceQueueCapacity(building as unknown as Pick<BuildingState, 'level'>);
+      if (furnace['queue'].length > queueCapacity) throw new SaveValidationError('furnace queue exceeds capacity');
       for (const rawItem of furnace['queue']) {
         const item = asRecord(rawItem); const inputs = asRecord(item['reservedInputs']);
         if (item['recipe'] !== 'iron-ingot' || typeof item['blocked'] !== 'boolean') throw new SaveValidationError('invalid furnace queue item');
@@ -2833,40 +3798,106 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     }
     requireNumber(creature, 'x'); requireNumber(creature, 'y');
     requireNonNegativeInteger(creature, 'encounterCooldownUntilTick');
+    validateBossSlam(creature['bossSlam']);
     requirePositiveInteger(creature, 'level');
     for (const field of [
       'hp', 'maxHp', 'homeX', 'homeY',
       'aggroUntilTick', 'nextAttackTick', 'fleeUntilTick', 'captureBonusBps',
     ]) requireNonNegativeInteger(creature, field);
-    for (const field of ['staggerUntilTick', 'staggerSpent', 'eatingUntilTick', 'snareMisses']) {
+    for (const field of ['staggerUntilTick', 'staggerSpent', 'eatingUntilTick', 'snareMisses', 'provokedUntilTick',
+      'windupStartTick', 'impactTick', 'strikeX', 'strikeY', 'openUntilTick']) {
       if (creature[field] !== undefined) requireNonNegativeInteger(creature, field);
     }
     if ((creature['hp'] as number) > (creature['maxHp'] as number)) {
       throw new SaveValidationError('creature hp exceeds maxHp');
     }
   }
+  if (state['selectedMagic'] !== undefined && !MAGIC_IDS.has(state['selectedMagic'] as string)) {
+    throw new SaveValidationError('invalid selected magic');
+  }
+  for (const field of ['levitationPaidUntilTick', 'magicShieldUntilTick']) {
+    if (state[field] !== undefined) requireNonNegativeInteger(state, field);
+  }
+  const gale = state['galeDash'];
+  if (gale !== undefined) {
+    if (!isRecord(gale)) throw new SaveValidationError('invalid Gale dash');
+    for (const field of ['originX', 'originY', 'startTick', 'untilTick']) requireNonNegativeInteger(gale, field);
+    for (const field of ['dx', 'dy']) {
+      if (!Number.isInteger(gale[field]) || Math.abs(gale[field] as number) > 1000) throw new SaveValidationError('invalid Gale dash');
+    }
+  }
+  validateElementalTemples(state);
+  const flight = state['playerArrowFlight'];
+  if (flight !== null) {
+    if (!isRecord(flight) || typeof flight['area'] !== 'string' || !Array.isArray(flight['arrows']) || flight['arrows'].length > 256) {
+      throw new SaveValidationError('invalid player arrow flight');
+    }
+    requireNonNegativeInteger(flight, 'tick');
+    requireNonNegativeInteger(flight, 'nextId');
+    const arrowIds = new Set<number>();
+    for (const arrow of flight['arrows']) {
+      if (!isRecord(arrow)) throw new SaveValidationError('invalid player arrow');
+      if (arrow['kind'] !== undefined && arrow['kind'] !== 'lightning' && arrow['kind'] !== 'fireball') throw new SaveValidationError('invalid projectile kind');
+      if (arrow['bow'] !== undefined && !TOOL_DEFINITIONS.some(tool => tool.definitionId === arrow['bow'] && tool.kind === 'bow')) throw new SaveValidationError('invalid player arrow bow');
+      // A locked projectile re-anchors its launch height as it steers, which can dip below zero.
+      if (arrow['originHeight'] !== undefined && !Number.isSafeInteger(arrow['originHeight'])) throw new SaveValidationError('invalid player arrow originHeight');
+      const homing = arrow['homing'];
+      if (homing !== undefined && (!isRecord(homing) || typeof homing['id'] !== 'string'
+        || !['raider', 'creature', 'resource', 'npc', 'dummy'].includes(homing['kind'] as string)
+        || (homing['kind'] === 'npc' && !isNpcId(homing['id'])))) throw new SaveValidationError('invalid player arrow homing');
+      for (const field of ['id', 'originX', 'originY', 'x', 'y', 'height', 'dx', 'dy', 'slope', 'distance', 'range', 'damage']) {
+        if (!Number.isSafeInteger(arrow[field])) throw new SaveValidationError('invalid player arrow ' + field);
+      }
+      if ((arrow['id'] as number) <= 0 || (arrow['id'] as number) > (flight['nextId'] as number)
+        || arrowIds.has(arrow['id'] as number) || (arrow['range'] as number) <= 0
+        || (arrow['distance'] as number) < 0 || (arrow['damage'] as number) < 0
+        || Math.abs(arrow['dx'] as number) > 1000 || Math.abs(arrow['dy'] as number) > 1000
+        || Math.abs(arrow['slope'] as number) > 1733) throw new SaveValidationError('invalid player arrow bounds');
+      if (arrow['payload'] !== undefined) {
+        if (arrow['kind'] === undefined) throw new SaveValidationError('invalid player arrow payload');
+        validatePacketPayload(arrow['payload']);
+      }
+      const hitIds = arrow['hitIds'];
+      if (hitIds !== undefined && (!Array.isArray(hitIds) || hitIds.length > 32 || hitIds.some(id => typeof id !== 'string'))) {
+        throw new SaveValidationError('invalid player arrow hitIds');
+      }
+      arrowIds.add(arrow['id'] as number);
+    }
+  }
   const raiders = state['raiders'];
   if (!Array.isArray(raiders)) throw new SaveValidationError('missing raiders');
   for (const raider of raiders) {
-    if (!isRecord(raider) || typeof raider['id'] !== 'string' || !entityIds.add(raider['id']) || !isRaiderKindId(raider['kindId'])) {
-      throw new SaveValidationError('invalid raider');
-    }
-    // Integer positions are a hard requirement, not a nicety: a fractional
-    // coordinate would make canonicalizeGameState throw on the next save.
-    requireNonNegativeInteger(raider, 'x'); requireNonNegativeInteger(raider, 'y');
-    requirePositiveInteger(raider, 'hp'); requirePositiveInteger(raider, 'maxHp');
-    requirePositiveInteger(raider, 'level');
-    requireNonNegativeInteger(raider, 'nextAttackTick');
-    if ((raider['hp'] as number) > (raider['maxHp'] as number)) throw new SaveValidationError('raider hp exceeds maxHp');
-    if (raider['targetBuildingId'] !== null && typeof raider['targetBuildingId'] !== 'string') {
-      throw new SaveValidationError('invalid raider target');
-    }
-    if (raider['siteId'] !== undefined && typeof raider['siteId'] !== 'string') {
-      throw new SaveValidationError('invalid raider site');
-    }
+    validateRaider(raider);
+    entityIds.add((raider as Record<string, unknown>)['id'] as string);
   }
   validateArcaneStorm(state, entityIds);
+  if (state['raidEmergences'] !== undefined) {
+    if (!Array.isArray(state['raidEmergences'])) throw new SaveValidationError('invalid raid emergences');
+    for (const entry of state['raidEmergences']) {
+      if (!isRecord(entry) || typeof entry['id'] !== 'string' || !entityIds.add(entry['id'])
+        || typeof entry['areaKey'] !== 'string' || !isRaiderKindId(entry['kindId'])
+        || raiderDefinition(entry['kindId']).roaming) throw new SaveValidationError('invalid raid emergence');
+      for (const key of ['x', 'y', 'cycleIndex', 'warningAtTick', 'emergesAtTick']) requireNonNegativeInteger(entry, key);
+      requirePositiveInteger(entry, 'level');
+      if ((entry['warningAtTick'] as number) >= (entry['emergesAtTick'] as number)) throw new SaveValidationError('invalid raid emergence timing');
+    }
+  }
+  if (state['homesteadDefense'] !== undefined) validateDefense(state['homesteadDefense'], state['raidCycleIndex']);
   if (state['raidCycleIndex'] !== null) requireNonNegativeInteger(state, 'raidCycleIndex');
+  if (state['hollowShards'] !== undefined) {
+    if (!Array.isArray(state['hollowShards'])) throw new SaveValidationError('invalid Hollow shards');
+    const ids = new Set<unknown>();
+    for (const shard of state['hollowShards']) {
+      if (!isRecord(shard) || ids.has(shard['id'])) throw new SaveValidationError('invalid Hollow shard');
+      requirePositiveInteger(shard, 'id');
+      requireNonNegativeInteger(shard, 'damage');
+      requireNonNegativeInteger(shard, 'firedAtTick');
+      if (!['fromX', 'fromY', 'toX', 'toY'].every(key => Number.isSafeInteger(shard[key]))
+        || (shard['fromX'] === shard['toX'] && shard['fromY'] === shard['toY'])) throw new SaveValidationError('invalid Hollow shard path');
+      if (shard['field'] !== undefined && shard['field'] !== true) throw new SaveValidationError('invalid Hollow shard source');
+      ids.add(shard['id']);
+    }
+  }
   if (!Array.isArray(state['raidSettledAreaKeys']) || state['raidSettledAreaKeys'].some((key) => typeof key !== 'string')) {
     throw new SaveValidationError('invalid raidSettledAreaKeys');
   }
@@ -2888,12 +3919,22 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
       throw new SaveValidationError('invalid creature housing');
     }
     requireNonNegativeInteger(creature, 'bondXp');
+    if (creature['nextBattleAbilityTick'] !== undefined) requireNonNegativeInteger(creature, 'nextBattleAbilityTick');
     if (!isCompanionAbilityId(creature['selectedBattleAbilityId'])
       || !companionAbility(creature['speciesId'], creature['selectedBattleAbilityId'])) {
       throw new SaveValidationError('invalid owned creature battle ability');
     }
     if (creature['role'] !== 'rest' && creature['role'] !== 'follow' && creature['role'] !== 'work') {
       throw new SaveValidationError('invalid owned creature role');
+    }
+    const guard = creature['guard'];
+    if (guard !== undefined) {
+      if (!isRecord(guard) || creature['role'] !== 'rest' || typeof guard['area'] !== 'string'
+        || typeof guard['post'] !== 'string' || !['patrol','intercept','guard','heal','repair'].includes(guard['duty'] as string))
+        throw new SaveValidationError('invalid defender assignment');
+      for (const field of ['stamina','bond','next','actions']) requireNonNegativeInteger(guard,field);
+      if (Number(guard['stamina']) > 12 || Number(guard['bond']) > 3 || !Number.isSafeInteger(guard['x']) || !Number.isSafeInteger(guard['y']))
+        throw new SaveValidationError('invalid defender condition');
     }
     if (creature['role'] === 'follow') activeFollowers += 1;
     if (creature['worksiteId'] !== null && typeof creature['worksiteId'] !== 'string') {
@@ -2913,6 +3954,7 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
   if (typeof state['battleCompanionId'] === 'string' && !ownedCreatures.some((item) => isRecord(item)
     && item['id'] === state['battleCompanionId'] && item['role'] === 'follow')) throw new SaveValidationError('battle companion must be a follower');
 
+  validateEquipment(state);
   const tools = state['tools'];
   if (!Array.isArray(tools)) throw new SaveValidationError('missing tools');
   for (const tool of tools) {
@@ -2931,6 +3973,10 @@ export function assertValidPortableSave(raw: unknown): PortableSave {
     requireNonNegativeInteger(tool, 'durabilityRank');
     if ((tool['powerRank'] as number) > 2 || (tool['speedRank'] as number) > 2 || (tool['durabilityRank'] as number) > 2) {
       throw new SaveValidationError('tool upgrade rank exceeds world Weaponsmith limit');
+    }
+    if (tool['drawRank'] !== undefined) {
+      requireNonNegativeInteger(tool, 'drawRank');
+      if ((tool['drawRank'] as number) > BOW_DRAW_MAX_RANK) throw new SaveValidationError('bow Draw rank exceeds its limit');
     }
     if ((tool['durability'] as number) > (tool['maxDurability'] as number)) {
       throw new SaveValidationError('tool durability exceeds maxDurability');
@@ -2995,6 +4041,98 @@ function canonicalizeAuthoredArea(value: unknown): Record<string, unknown> {
     : area;
 }
 
+function validateFitting(b: Record<string, unknown>): void {
+  if (b['defenseSupply'] !== undefined && (typeof b['defenseSupply'] !== 'boolean'
+    || !['field-cache','warehouse'].includes(b['definitionId'] as string))) throw new SaveValidationError('invalid defense supply');
+  if (b['triggerTick'] !== undefined) requireNonNegativeInteger(b,'triggerTick');
+  if (b['fitting'] === undefined) return;
+  const def = buildableById(b['definitionId'] as Parameters<typeof buildableById>[0]);
+  if (def.id === 'turret' && b['fitting'] === 'tower') return;
+  const expected = def.id === 'turret' ? 'ballista' : def.surfaceKind ? 'fire'
+    : def.boundaryClass === 'wall' && !b['wallLevel'] ? 'spikes'
+    : def.boundaryClass === 'gate' || def.boundaryClass === 'door' ? 'gate' : null;
+  if (!expected || expected !== b['fitting']) throw new SaveValidationError('invalid defense fitting');
+}
+
+function validateDefense(book: unknown, cycle: unknown): void {
+  if (!isRecord(book)) throw new SaveValidationError('invalid homestead defense');
+  for (const key of ['fragments', 'streak']) requireNonNegativeInteger(book, key);
+  if (book['wins'] !== undefined) requireNonNegativeInteger(book,'wins');
+  const trophies = book['trophies'];
+  if (trophies !== undefined && (!Array.isArray(trophies) || new Set(trophies).size !== trophies.length
+    || trophies.some(id => !['commander','burrower','colossus'].includes(id)))) throw new SaveValidationError('invalid trophies');
+  if ((book['coverage'] !== undefined && typeof book['coverage'] !== 'boolean')
+    || (book['readyArea'] !== undefined && typeof book['readyArea'] !== 'string')) throw new SaveValidationError('invalid siege readiness');
+  const lists = {
+    support: ['mara','garrick','kael','lyra','elowen','tavi','bram'],
+    honors: ['first','streak','mastery','commander','burrower','colossus'],
+  };
+  for (const [field, allowed] of Object.entries(lists)) {
+    const ids = book[field];
+    if (ids !== undefined && (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.some(id => !allowed.includes(id))))
+      throw new SaveValidationError('invalid defense ' + field);
+  }
+  const displays = book['displays'] ?? [];
+  const seen = new Set<string>(), posts = new Set<string>();
+  if (!Array.isArray(displays)) throw new SaveValidationError('invalid displays');
+  for (const d of displays) {
+    if (!isRecord(d) || typeof d['area'] !== 'string' || typeof d['post'] !== 'string' || typeof d['honor'] !== 'string'
+      || !lists.honors.includes(d['honor']) || seen.has(d['honor']) || posts.has(d['post'])) throw new SaveValidationError('invalid display');
+    seen.add(d['honor']); posts.add(d['post']);
+  }
+  const remote = book['remote'] ?? [];
+  const areas = new Set<string>();
+  if (!Array.isArray(remote)) throw new SaveValidationError('invalid defense reports');
+  for (const r of remote) {
+    if (!isRecord(r) || typeof r['area'] !== 'string' || areas.has(r['area']) || typeof r['held'] !== 'boolean' || typeof r['awarded'] !== 'boolean')
+      throw new SaveValidationError('invalid remote defense');
+    areas.add(r['area']);
+    for (const field of ['cycle','defeated','total','shots','repairs','losses','arrows','fragments']) {
+      requireNonNegativeInteger(r,field);
+      if (!Number.isSafeInteger(r[field])) throw new SaveValidationError('invalid defense total');
+    }
+    if (Number(r['defeated']) > Number(r['total'])) throw new SaveValidationError('invalid remote kills');
+  }
+  const owned = book['owned'];
+  if (!Array.isArray(owned) || new Set(owned).size !== owned.length ||
+      owned.some(id => !['walls', 'mechanism', 'quickDraw'].includes(id))) {
+    throw new SaveValidationError('invalid defense upgrades');
+  }
+  for (const key of ['active', 'last']) {
+    const round = book[key];
+    if (round === undefined) continue;
+    if (!isRecord(round) || typeof round['area'] !== 'string' || typeof round['left'] !== 'boolean') {
+      throw new SaveValidationError('invalid defense round');
+    }
+    if ((round['event'] !== undefined && !['commander','burrower','colossus','moon','frenzy','swarm','siege','long'].includes(round['event'] as string))
+      || (round['bossId'] !== undefined && typeof round['bossId'] !== 'string')
+      || (round['defeated'] !== undefined && typeof round['defeated'] !== 'boolean')
+      || (round['slain'] !== undefined && typeof round['slain'] !== 'boolean')) throw new SaveValidationError('invalid siege event');
+    if (round['secondWave'] !== undefined) requireNonNegativeInteger(round,'secondWave');
+    if (round['needed'] !== undefined) requireNonNegativeInteger(round,'needed');
+    for (const field of ['cycle', 'kills', 'turret', 'companion']) requireNonNegativeInteger(round, field);
+    if (Number(round['turret']) + Number(round['companion']) > Number(round['kills'])) {
+      throw new SaveValidationError('invalid defense kills');
+    }
+    if (key === 'active') {
+      for (const field of ['enemies', 'structures', 'targets', 'purifiers']) {
+        const ids = round[field];
+        if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length) {
+          throw new SaveValidationError('invalid defense roster');
+        }
+      }
+      if (round['cycle'] !== cycle || Number(round['kills']) > (round['enemies'] as string[]).length) {
+        throw new SaveValidationError('invalid active defense');
+      }
+    } else {
+      for (const field of ['total', 'lost', 'stars', 'coins', 'xp', 'fragments']) requireNonNegativeInteger(round, field);
+      if (Number(round['stars']) > 3 || Number(round['kills']) > Number(round['total'])) {
+        throw new SaveValidationError('invalid defense report');
+      }
+    }
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -3006,6 +4144,10 @@ function asRecord(value: unknown): Record<string, unknown> {
 const AREA_THEMES = new Set(['elaris', 'forest', 'mountain', 'meadow', 'thicket', 'marsh']);
 
 function validateAreaDescriptor(area: Record<string, unknown>, label: string): void {
+  if (area['verdantMill'] !== undefined && (area['key'] !== '1,0' ||
+      (area['verdantMill'] !== null && !validMillSite(area['verdantMill'])))) {
+    throw new SaveValidationError('invalid Verdant mill site');
+  }
   if (typeof area['key'] !== 'string' || typeof area['name'] !== 'string' || !AREA_THEMES.has(String(area['theme']))) {
     throw new SaveValidationError(`invalid ${label} identity`);
   }
@@ -3023,6 +4165,9 @@ function validateGameBalance(raw: unknown): void {
   const levelUp = asRecord(balance['levelUp']);
   const hands = asRecord(balance['hands']);
   const handDamage = asRecord(hands['damageByTarget']);
+  for (const loadout of [hands, asRecord(balance['lightning']), ...Object.values(asRecord(balance['tools'])).map(asRecord)]) {
+    for (const target of STRIKE_TARGETS) requireNonNegativeInteger(asRecord(loadout['damageMultiplierBpsByTarget']), target);
+  }
   const objects = asRecord(balance['objects']);
   const tools = asRecord(balance['tools']);
   const bagWeight = asRecord(balance['bagWeight']);
@@ -3050,6 +4195,10 @@ function validateGameBalance(raw: unknown): void {
   for (const key of OUTLANDS_POSITIVE_FIELDS) requirePositiveInteger(outlands, key);
   for (const key of OUTLANDS_NON_NEGATIVE_FIELDS) requireNonNegativeInteger(outlands, key);
   if ((outlands['strongboxBlueprintBps'] as number) > 10_000) throw new SaveValidationError('invalid strongbox blueprint chance');
+  const lightning = asRecord(balance['lightning']);
+  requireNonNegativeInteger(lightning, 'manaCost');
+  for (const key of ['cooldownTicks', 'rangePx', 'speedPxPerSecond']) requirePositiveInteger(lightning, key);
+  for (const target of STRIKE_TARGETS) requireNonNegativeInteger(asRecord(lightning['damageByTarget']), target);
   requirePositiveInteger(hands, 'actionTicks');
   requirePositiveInteger(hands, 'rangePx');
   // Hand damage spans every strike target; only resource nodes carry an
@@ -3096,13 +4245,20 @@ function validateGameBalance(raw: unknown): void {
     for (const key of ['damage', 'playerDamage', 'wallDamagePercent', 'unlockCycle', 'aggroRangePx', 'levelMultiplierBps']) {
       requireNonNegativeInteger(raider, key);
     }
+    // Optional: absent falls back to the shipped telegraph (combat-feel-plan.md).
+    for (const key of ['windupTicks', 'openTicks']) if (raider[key] !== undefined) requireNonNegativeInteger(raider, key);
+    if (raider['speedTenthsPerTick'] !== undefined) requirePositiveInteger(raider, 'speedTenthsPerTick');
+    // Optional: absent is the shipped 'facilities' raid.
+    if (raider['targetPriority'] !== undefined && !(RAIDER_TARGET_PRIORITIES as readonly unknown[]).includes(raider['targetPriority'])) {
+      throw new SaveValidationError(`invalid ${kindId} target priority`);
+    }
   }
   for (const key of [
     'turretCooldownTicks', 'turretRangeTiles', 'turretAmmoCapacity',
     'playerShotCooldownTicks', 'raiderAggroRangeTiles',
     'roamerLeashTiles', 'roamerRespawnTicks',
   ]) requirePositiveInteger(defense, key);
-  for (const key of ['turretDamage', 'turretAbsentRoundShots', 'playerShotDamage', 'roamersPerArea']) {
+  for (const key of ['turretDamage', 'turretAbsentRoundShots', 'roamersPerArea']) {
     requireNonNegativeInteger(defense, key);
   }
   for (const material of WALL_MATERIAL_IDS) requirePositiveInteger(wallHp, material);
@@ -3110,10 +4266,61 @@ function validateGameBalance(raw: unknown): void {
   for (const definition of CREATURE_DEFINITIONS) {
     const creature = asRecord(creatures[definition.speciesId]);
     for (const key of ['maxHp', 'moveSpeed', 'attackRange']) requirePositiveInteger(creature, key);
-    for (const key of ['attackPower', 'defense', 'tameEaseBps', 'dodgeBps', 'levelMultiplierBps']) {
+    for (const key of ['attackPower', 'defense', 'tameEaseBps', 'dodgeBps', 'levelMultiplierBps', 'windupTicks', 'openTicks']) {
       requireNonNegativeInteger(creature, key);
     }
   }
+
+  const spells = asRecord(balance['spells']);
+  const fireball = asRecord(spells['fireball']);
+  for (const key of ['cooldownTicks', 'rangePx', 'speedPxPerSecond']) requirePositiveInteger(fireball, key);
+  for (const key of ['damagePerManaBps', 'enemyDamageBps']) requireNonNegativeInteger(fireball, key);
+  const levitation = asRecord(spells['levitation']);
+  requireNonNegativeInteger(levitation, 'manaPerSecond');
+  for (const key of ['liftMilliblocks', 'cooldownTicks']) requirePositiveInteger(levitation, key);
+  const shield = asRecord(spells['shield']);
+  requireNonNegativeInteger(shield, 'manaCost');
+  for (const key of ['durationTicks', 'cooldownTicks']) requirePositiveInteger(shield, key);
+  const areaSpells = asRecord(spells['area']);
+  for (const id of AREA_SPELL_IDS) {
+    const spell = asRecord(areaSpells[id]);
+    for (const key of ['cooldownTicks', 'radiusPx', 'maxTargets']) requirePositiveInteger(spell, key);
+    for (const key of ['manaCost', 'rangePx', 'baseDamage', 'bonusScaleBps', 'delayTicks', 'hopFalloffBps', 'burnDamage', 'burnPulses', 'stunTicks']) {
+      requireNonNegativeInteger(spell, key);
+    }
+  }
+
+  const equipmentBalance = asRecord(balance['equipment']);
+  for (const definition of EQUIPMENT) {
+    const tuning = asRecord(equipmentBalance[definition.id]);
+    const bonuses = asRecord(tuning['bonuses']);
+    for (const key of EQUIPMENT_BONUS_KEYS) {
+      if (!Number.isSafeInteger(bonuses[key])) throw new SaveValidationError(`invalid equipment bonus ${definition.id}.${key}`);
+    }
+    if (EQUIPMENT_RECIPES.some(recipe => recipe.equipmentId === definition.id)) {
+      const craftCost = asRecord(tuning['craftCost']);
+      for (const resource of EQUIPMENT_CRAFT_RESOURCES) requireNonNegativeInteger(craftCost, resource);
+    }
+  }
+  const glyphBalance = asRecord(balance['glyphs']);
+  for (const id of GLYPH_IDS) {
+    const tuning = asRecord(glyphBalance[id]);
+    const cost = asRecord(tuning['cost']);
+    for (const resource of Object.keys(GLYPHS[id].cost)) requireNonNegativeInteger(cost, resource);
+    for (const [key, value] of Object.entries(tuning)) if (key !== 'cost' && !Number.isSafeInteger(value)) throw new SaveValidationError(`invalid glyph value ${id}.${key}`);
+  }
+
+  const modifierBalance = asRecord(balance['modifiers']);
+  for (const id of CORE_MODIFIER_IDS) {
+    const tuning = asRecord(modifierBalance[id]);
+    for (const key of Object.keys(MODIFIER_NUMBERS[id])) requireNonNegativeInteger(tuning, key);
+    for (const key of MODIFIER_POSITIVE_KEYS[id]) requirePositiveInteger(tuning, key);
+  }
+  for (const id of RUNE_IDS) for (const key of Object.keys(RUNE_NUMBERS[id])) requireNonNegativeInteger(asRecord(asRecord(balance['runes'])[id]), key);
+  for (const id of MASTERWORK_IDS) requireNonNegativeInteger(asRecord(balance['masterworks']), id);
+  for (const key of WAND_BALANCE_KEYS) requireNonNegativeInteger(asRecord(balance['wands']), key);
+  for (const key of WAND_CHARGE_KEYS) requirePositiveInteger(asRecord(balance['wands']), key);
+  for (const key of SPELL_LEVEL_BALANCE_KEYS) requireNonNegativeInteger(asRecord(balance['spellLevels']), key);
 
   const world = asRecord(balance['world']);
   for (const key of ['levelBandTiles', 'maxEnemyLevel']) requirePositiveInteger(world, key);
@@ -3128,6 +4335,7 @@ function validateGameBalance(raw: unknown): void {
     requirePositiveInteger(tool, 'actionTicks');
     requirePositiveInteger(tool, 'rangePx');
     requireNonNegativeInteger(tool, 'wearPerHit');
+    if (toolDefinition(id as ToolDefinitionId).kind === 'bow') requireNonNegativeInteger(tool, 'shotDamage');
     for (const resource of ['wood', 'stone', 'fiber', 'iron-ore', 'iron-ingot']) requireNonNegativeInteger(craftCost, resource);
     for (const target of STRIKE_TARGETS) {
       requireNonNegativeInteger(damage, target);
@@ -3148,6 +4356,83 @@ function requireNumber(obj: Record<string, unknown>, key: string): void {
 
 function requireString(obj: Record<string, unknown>, key: string): void {
   if (typeof obj[key] !== 'string') throw new SaveValidationError(`expected string ${key}`);
+}
+
+/** Both live chasers and saved residents use the existing RaiderState shape. */
+function validateRaider(raider: unknown): void {
+  if (!isRecord(raider) || typeof raider['id'] !== 'string' || !isRaiderKindId(raider['kindId'])) {
+    throw new SaveValidationError('invalid raider');
+  }
+  // Carried positions, homes and waypoints can be outside the current area.
+  for (const key of ['x', 'y', 'homeX', 'homeY']) {
+    if ((key === 'homeX' || key === 'homeY') && raider[key] === undefined) continue;
+    if (!Number.isSafeInteger(raider[key])) throw new SaveValidationError('invalid raider ' + key);
+  }
+  requirePositiveInteger(raider, 'hp'); requirePositiveInteger(raider, 'maxHp');
+  requirePositiveInteger(raider, 'level');
+  requireNonNegativeInteger(raider, 'nextAttackTick');
+  if (raider['emergedAtTick'] !== undefined) requireNonNegativeInteger(raider, 'emergedAtTick');
+  // Telegraphed-attack timers (simulation/enemyWindup); the strike mark is a
+  // world pixel like the raider's own position.
+  for (const key of ['windupStartTick', 'impactTick', 'openUntilTick', 'staggerUntilTick']) {
+    if (raider[key] !== undefined) requireNonNegativeInteger(raider, key);
+  }
+  for (const key of ['strikeX', 'strikeY', 'chargeOriginX', 'chargeOriginY']) {
+    if (raider[key] !== undefined && !Number.isSafeInteger(raider[key])) throw new SaveValidationError('invalid raider ' + key);
+  }
+  if ((raider['chargeOriginX'] !== undefined || raider['chargeOriginY'] !== undefined)
+    && ['chargeOriginX', 'chargeOriginY', 'strikeX', 'strikeY', 'windupStartTick', 'impactTick'].some(key => raider[key] === undefined)) {
+    throw new SaveValidationError('incomplete raider charge');
+  }
+  if (raider['siegeStrike'] !== undefined) {
+    const strike = raider['siegeStrike'];
+    if (!isRecord(strike) || typeof strike['target'] !== 'string') throw new SaveValidationError('invalid siege strike');
+    requireNonNegativeInteger(strike,'tick');
+  }
+  if (raider['raidWaypoint'] !== undefined) {
+    const waypoint = raider['raidWaypoint'];
+    if (!isRecord(waypoint) || !Number.isSafeInteger(waypoint['x']) || !Number.isSafeInteger(waypoint['y'])) {
+      throw new SaveValidationError('invalid raid waypoint');
+    }
+    requireNonNegativeInteger(waypoint, 'untilTick');
+  }
+  if ((raider['hp'] as number) > (raider['maxHp'] as number)) throw new SaveValidationError('raider hp exceeds maxHp');
+  if (raider['targetBuildingId'] !== null && typeof raider['targetBuildingId'] !== 'string') {
+    throw new SaveValidationError('invalid raider target');
+  }
+  for (const key of ['roaming', 'chasingPlayer']) {
+    if (raider[key] !== undefined && typeof raider[key] !== 'boolean') throw new SaveValidationError('invalid raider ' + key);
+  }
+  if (raider['lieutenant'] !== undefined && raider['lieutenant'] !== true) throw new SaveValidationError('invalid raider lieutenant');
+  if (raider['provokedUntilTick'] !== undefined) requireNonNegativeInteger(raider, 'provokedUntilTick');
+  if (raider['siteId'] !== undefined && typeof raider['siteId'] !== 'string') {
+    throw new SaveValidationError('invalid raider site');
+  }
+  // What pays a hunt reward has to be what it says it is, or a save could farm it.
+  const encounter = raider['encounter'];
+  if (encounter !== undefined && !(encounter === 'wave' ? raider['roaming'] !== true
+    : encounter === 'regional' && raider['roaming'] === true && raider['siteId'] !== undefined && isHollowHuntKind(raider['kindId']))) {
+    throw new SaveValidationError('invalid raider encounter');
+  }
+}
+
+/** Raid-night cap, Spitter pair and the guard hand-over from older saves. */
+function validateHollowHunts(raw: unknown): void {
+  if (!isRecord(raw)) throw new SaveValidationError('missing hollowHunts');
+  const paid = raw['raidPaid'];
+  if (raw['raidCycle'] !== null) requireNonNegativeInteger(raw, 'raidCycle');
+  if (!Array.isArray(paid) || paid.some((kind) => !isHollowHuntKind(kind)) || new Set(paid).size !== paid.length
+    || (raw['raidCycle'] === null && paid.length > 0)) throw new SaveValidationError('invalid hollowHunts raid record');
+  requireNonNegativeInteger(raw, 'spitters');
+  if ((raw['spitters'] as number) >= SPITTERS_PER_ELARIUM) throw new SaveValidationError('invalid hollowHunts Spitter count');
+  const legacy = raw['legacySites'];
+  if (legacy === undefined) return;
+  if (!isRecord(legacy)) throw new SaveValidationError('invalid hollowHunts sites');
+  requireNonNegativeInteger(legacy, 'restockIndex');
+  const siteIds = legacy['siteIds'];
+  if (!Array.isArray(siteIds) || siteIds.some((id) => typeof id !== 'string') || new Set(siteIds).size !== siteIds.length) {
+    throw new SaveValidationError('invalid hollowHunts sites');
+  }
 }
 
 function requireNonNegativeInteger(obj: Record<string, unknown>, key: string): void {
@@ -3252,6 +4537,23 @@ function validateSiteState(state: Record<string, unknown>): void {
       || new Set(searched).size !== searched.length) {
       throw new SaveValidationError('invalid siteProgress searched');
     }
+    const regional = record['regionalDefeated'];
+    if (regional !== undefined && (regional !== true || record['guardsDefeated'] === 0)) {
+      throw new SaveValidationError('invalid siteProgress regional guard');
+    }
+  }
+  const heat = state['regionHeat'];
+  if (!isRecord(heat)) throw new SaveValidationError('missing regionHeat');
+  for (const record of Object.values(heat)) {
+    if (!isRecord(record)) throw new SaveValidationError('invalid regionHeat');
+    requireNonNegativeInteger(record, 'heat');
+    requireNonNegativeInteger(record, 'atTick');
+    if ((record['heat'] as number) > 100) throw new SaveValidationError('invalid regionHeat');
+  }
+  const recall = state['activeRecall'];
+  if (recall !== null) {
+    if (!isRecord(recall) || typeof recall['areaKey'] !== 'string') throw new SaveValidationError('invalid activeRecall');
+    for (const key of ['x', 'y', 'completesAtTick']) requireNonNegativeInteger(recall, key);
   }
   const search = state['activeSearch'];
   if (search === null) return;
@@ -3259,6 +4561,161 @@ function validateSiteState(state: Record<string, unknown>): void {
   for (const key of ['containerIndex', 'startX', 'startY', 'hpAtStart', 'completesAtTick']) {
     requireNonNegativeInteger(search, key);
   }
+}
+
+/** Repeatable supply runs: carts recovered, the posted route and the run under way. */
+function validateSupplyRuns(raw: unknown): void {
+  if (!isRecord(raw)) throw new SaveValidationError('missing supplyRuns');
+  for (const key of ['completed', 'route', 'readyAtTick']) requireNonNegativeInteger(raw, key);
+  if (raw['lastAreaKey'] !== null && typeof raw['lastAreaKey'] !== 'string') throw new SaveValidationError('invalid supplyRuns lastAreaKey');
+  const active = raw['active'];
+  if (active === null) return;
+  if (!isRecord(active) || typeof active['id'] !== 'string' || !isSupplyRunCart(active['id'])
+    || !SUPPLY_BANDS.some(band => band.id === active['band'])
+    || typeof active['areaKey'] !== 'string' || !/^-?\d+,-?\d+$/.test(active['areaKey'])) throw new SaveValidationError('invalid supplyRuns active');
+  for (const key of ['tileX', 'tileY']) requireNonNegativeInteger(active, key);
+}
+
+/** Board commissions (Phase 3): standing, the rotation and accepted commissions. */
+function validateCommissions(raw: unknown): void {
+  if (!isRecord(raw)) throw new SaveValidationError('missing commissions');
+  for (const key of ['standing', 'rotationIndex', 'completed']) requireNonNegativeInteger(raw, key);
+  const resolved = raw['resolvedOfferKeys'];
+  if (!Array.isArray(resolved) || resolved.some((key) => typeof key !== 'string') || new Set(resolved).size !== resolved.length) {
+    throw new SaveValidationError('invalid commissions resolvedOfferKeys');
+  }
+  const active = raw['active'];
+  if (!Array.isArray(active)) throw new SaveValidationError('invalid commissions active');
+  const keys = new Set<string>();
+  for (const commission of active) {
+    if (!isRecord(commission) || typeof commission['key'] !== 'string' || keys.has(commission['key'])
+      || !['recover', 'cull', 'deliver', 'survey'].includes(commission['type'] as string)
+      || typeof commission['areaKey'] !== 'string'
+      || (commission['siteId'] !== null && typeof commission['siteId'] !== 'string')) {
+      throw new SaveValidationError('invalid commission');
+    }
+    keys.add(commission['key']);
+    for (const field of ['resource', 'rewardResource']) {
+      const value = commission[field];
+      if (value !== null && !(BAG_ITEM_IDS as readonly unknown[]).includes(value)) throw new SaveValidationError(`invalid commission ${field}`);
+    }
+    for (const field of ['target', 'progress', 'rewardCoins', 'rewardStanding', 'rewardAmount']) requireNonNegativeInteger(commission, field);
+    if ((commission['progress'] as number) > (commission['target'] as number)) throw new SaveValidationError('invalid commission progress');
+  }
+}
+
+/** The civic rebuild's ledger (shared-elaris-plan.md). */
+function validateCivic(raw: unknown): void {
+  if (!isRecord(raw)) throw new SaveValidationError('missing civic');
+  for (const key of ['day', 'laysToday', 'raiderKills']) requireNonNegativeInteger(raw, key);
+  if ((raw['raiderKills'] as number) >= CORNERSTONE_RAIDER_KILLS) throw new SaveValidationError('invalid civic raiderKills');
+  const lays = raw['lays'], yourLays = raw['yourLays'], filledOnDay = raw['filledOnDay'];
+  if (!isRecord(lays) || !isRecord(yourLays) || !isRecord(filledOnDay)) throw new SaveValidationError('invalid civic records');
+  for (const building of CIVIC_BUILDINGS) {
+    requireNonNegativeInteger(lays, building.id);
+    requireNonNegativeInteger(yourLays, building.id);
+    if ((lays[building.id] as number) > civicBuildingTotalLays(building) || (yourLays[building.id] as number) > (lays[building.id] as number))
+      throw new SaveValidationError('invalid civic lays');
+    const filled = filledOnDay[building.id];
+    if (filled !== null && (!Number.isInteger(filled) || (filled as number) < 0)) throw new SaveValidationError('invalid civic filledOnDay');
+  }
+  for (const record of [lays, yourLays, filledOnDay]) {
+    if (Object.keys(record).some((id) => !(CIVIC_BUILDING_IDS as readonly string[]).includes(id))) throw new SaveValidationError('unknown civic building');
+  }
+  // The charter vote: pledges up to the target, and the fill order lists
+  // exactly the filled charters, once each.
+  const pledges = raw['charterPledges'], order = raw['charterOrder'];
+  if (!isRecord(pledges) || !Array.isArray(order)) throw new SaveValidationError('invalid civic charter');
+  if (Object.keys(pledges).some((id) => !(CHARTER_DISTRICT_IDS as readonly string[]).includes(id))) throw new SaveValidationError('unknown charter district');
+  if (new Set(order).size !== order.length || order.some((id) => !(CHARTER_DISTRICT_IDS as readonly string[]).includes(id as string)))
+    throw new SaveValidationError('invalid charter order');
+  for (const id of CHARTER_DISTRICT_IDS) {
+    requireNonNegativeInteger(pledges, id);
+    const filled = (pledges[id] as number) >= CHARTER_PLEDGE_TARGET;
+    if ((pledges[id] as number) > CHARTER_PLEDGE_TARGET || filled !== order.includes(id)) throw new SaveValidationError('invalid charter pledges');
+  }
+}
+
+/** Potion cooldown and Kael's records (shared-elaris-plan.md, Phase 3). */
+function validateTownServices(raw: unknown): void {
+  if (!isRecord(raw)) throw new SaveValidationError('missing townServices');
+  for (const key of ['potionReadyTick', 'unlearned', 'raidersDefeated', 'trialsWon']) requireNonNegativeInteger(raw, key);
+  // District services (SP6). Optional so a local save from before SP6 still loads.
+  for (const key of ['beaconBlessings', 'saddlebagRanks']) if (raw[key] !== undefined) requireNonNegativeInteger(raw, key);
+  const day = raw['trialCornerstoneDay'];
+  if (day !== null && (!Number.isInteger(day) || (day as number) < 0)) throw new SaveValidationError('invalid trialCornerstoneDay');
+  const trial = raw['trial'];
+  if (trial !== null) {
+    if (!isRecord(trial) || !KAEL_TRIALS.some(definition => definition.tier === trial['tier'])) throw new SaveValidationError('invalid Kael trial');
+    requireNonNegativeInteger(trial, 'baseline'); requireNonNegativeInteger(trial, 'deadlineDay');
+    if ((trial['baseline'] as number) > (raw['raidersDefeated'] as number)) throw new SaveValidationError('invalid Kael trial baseline');
+  }
+}
+
+/** Fishing Phase 1: the cast counter, the active cast and the journal. */
+const QUEST_CHALLENGE_FAILURES = new Set(['time', 'left-area', 'defeated', 'collapsed', 'left-ring', 'wrong-means']);
+
+function validateRuinsArrival(raw: unknown): void {
+  const arrival = asRecord(raw);
+  const step = arrival['step'];
+  if (!Number.isInteger(step) || (step as number) < 0 || (step as number) > RUINS_ARRIVAL_DONE) throw new SaveValidationError('invalid ruinsArrival step');
+}
+
+function validateKeeper(raw: unknown): void {
+  const step = asRecord(raw)['step'];
+  if (!Number.isInteger(step) || (step as number) < 0 || (step as number) > KEEPER_DONE) throw new SaveValidationError('invalid keeper step');
+}
+
+function validateQuestChallenges(raw: unknown): void {
+  const challenges = asRecord(raw);
+  const known = new Set(QUEST_CHALLENGE_IDS);
+  const won = challenges['won'];
+  if (!Array.isArray(won) || won.some((id) => !known.has(String(id))) || new Set(won).size !== won.length) {
+    throw new SaveValidationError('invalid questChallenges won');
+  }
+  const active = challenges['active'];
+  if (active !== null) {
+    if (!isRecord(active) || !known.has(String(active['id'])) || typeof active['areaKey'] !== 'string'
+      || !Array.isArray(active['raiderIds']) || active['raiderIds'].some((id) => typeof id !== 'string')) {
+      throw new SaveValidationError('invalid questChallenges active');
+    }
+    for (const key of ['startTick', 'endTick', 'gatheredAtStart']) requireNonNegativeInteger(active, key);
+    const kills = active['kills'];
+    if (kills !== undefined && (!Array.isArray(kills) || kills.some((source) => typeof source !== 'string'))) {
+      throw new SaveValidationError('invalid questChallenges kills');
+    }
+    if ((active['endTick'] as number) < (active['startTick'] as number)) throw new SaveValidationError('invalid questChallenges timer');
+  }
+  const result = challenges['lastResult'];
+  if (result !== null) {
+    if (!isRecord(result) || !known.has(String(result['id'])) || !['won', 'failed'].includes(String(result['outcome']))
+      || typeof result['seen'] !== 'boolean'
+      || (result['outcome'] === 'failed' ? !QUEST_CHALLENGE_FAILURES.has(String(result['failure'])) : result['failure'] !== null)) {
+      throw new SaveValidationError('invalid questChallenges lastResult');
+    }
+  }
+}
+
+function validateFishing(raw: unknown): void {
+  const fishing = asRecord(raw);
+  requireNonNegativeInteger(fishing, 'castIndex');
+  const journal = asRecord(fishing['journal']);
+  for (const [id, entry] of Object.entries(journal)) {
+    if (!(FISH_IDS as readonly string[]).includes(id)) throw new SaveValidationError('invalid fishing journal species');
+    requireNonNegativeInteger(asRecord(entry), 'caught');
+    requireNonNegativeInteger(asRecord(entry), 'bestMm');
+  }
+  const session = fishing['session'];
+  if (session === null) return;
+  if (!isRecord(session) || !['waiting', 'bite', 'fight'].includes(String(session['stage']))
+    || !(FISH_IDS as readonly string[]).includes(String(session['fishId'])) || typeof session['reeling'] !== 'boolean'
+    || typeof session['areaKey'] !== 'string') {
+    throw new SaveValidationError('invalid fishing session');
+  }
+  for (const key of ['startX', 'startY', 'hpAtStart', 'bobberX', 'bobberY', 'sizeMm', 'biteAtTick', 'hookUntilTick',
+    'tensionBps', 'progressBps', 'slackTicks', 'fightTicks']) requireNonNegativeInteger(session, key);
+  const fish = FISH_DEFINITIONS[session['fishId'] as keyof typeof FISH_DEFINITIONS];
+  if ((session['sizeMm'] as number) > fish.maxMm * 2) throw new SaveValidationError('invalid fishing size');
 }
 
 function validateDeathCache(cache: unknown): void {
@@ -3305,12 +4762,19 @@ function validateDeathCache(cache: unknown): void {
     }
   }
 
-  if (tools.length === 0 && Object.keys(resources).length === 0) {
+  if (tools.length === 0 && (!Array.isArray(cache['equipment']) || cache['equipment'].length === 0) && Object.keys(resources).length === 0) {
     throw new SaveValidationError('empty deathCache');
   }
 }
 
 /** Containers persist only identity, position, and whether they were opened. */
+function validateBossSlam(slam: unknown): void {
+  if (slam === undefined) return;
+  if (!isRecord(slam)) throw new SaveValidationError('invalid boss slam');
+  for (const field of ['x', 'y', 'impactTick']) requireNonNegativeInteger(slam, field);
+  if (slam['core'] !== undefined && slam['core'] !== true) throw new SaveValidationError('invalid boss warning phase');
+}
+
 function validateWorldContainer(container: unknown): void {
   if (!isRecord(container) || typeof container['id'] !== 'string') {
     throw new SaveValidationError('invalid container id');
@@ -3327,6 +4791,13 @@ function validateOpeningChapter(state: Record<string, unknown>): void {
   const chapter = state['onboarding'];
   if (!isRecord(chapter) || chapter['version'] !== OPENING_CHAPTER_VERSION
     || !['active', 'complete', 'legacy'].includes(String(chapter['status']))) throw new SaveValidationError('invalid opening chapter');
+  const tutorial = chapter['tutorial'];
+  if (tutorial !== null && (!isRecord(tutorial) || !Number.isSafeInteger(tutorial['beat'])
+    || (tutorial['beat'] as number) < 0 || (tutorial['beat'] as number) > TUTORIAL_BEAT_COUNT
+    || !['active', 'done', 'skipped'].includes(String(tutorial['status']))
+    || tutorial['status'] === 'done' && tutorial['beat'] !== TUTORIAL_BEAT_COUNT
+    || tutorial['status'] === 'active' && tutorial['beat'] === TUTORIAL_BEAT_COUNT
+    || 'replay' in tutorial && (tutorial['replay'] !== true || tutorial['status'] !== 'active'))) throw new SaveValidationError('invalid tutorial');
   const milestones = chapter['completedMilestoneIds'];
   const rewards = chapter['issuedRewardIds'];
   if (!Array.isArray(milestones) || new Set(milestones).size !== milestones.length
@@ -3448,6 +4919,27 @@ function validateQuestIds(state: Record<string, unknown>, key: string): void {
   }
 }
 
+function validateNpcConsequences(value: unknown): void {
+  if (!isRecord(value) || !isRecord(value['lives']) || !isRecord(value['deaths']) || !Array.isArray(value['seenGhosts'])) throw new SaveValidationError('invalid NPC consequences');
+  const lives = value['lives'], deaths = value['deaths'];
+  for (const [id, life] of Object.entries(lives)) {
+    if (!isNpcId(id) || !isRecord(life) || typeof life['hostile'] !== 'boolean') throw new SaveValidationError('invalid NPC life');
+    requireNonNegativeInteger(life, 'hp'); requireNonNegativeInteger(life, 'nextAttackTick');
+    if ((life['hp'] as number) > NPC_VITALS[id].hp || ((life['hp'] === 0) !== !!deaths[id])) throw new SaveValidationError('invalid NPC health');
+  }
+  const orders = new Set<number>();
+  for (const [id, death] of Object.entries(deaths)) {
+    if (!isNpcId(id) || !isRecord(death) || !isRecord(lives[id]) || lives[id]['hp'] !== 0 || lives[id]['hostile'] !== true) throw new SaveValidationError('invalid NPC death');
+    for (const key of ['tick', 'x', 'y', 'order']) requireNonNegativeInteger(death, key);
+    if (typeof death['areaKey'] !== 'string' || !/^-?\d+,-?\d+$/.test(death['areaKey']) || typeof death['weapon'] !== 'string'
+      || !['hands', 'arrow', 'lightning', 'fireball', ...TOOL_DEFINITION_IDS].includes(death['weapon']) || typeof death['afterFall'] !== 'boolean'
+      || (death['order'] as number) < 1 || (death['order'] as number) > Object.keys(deaths).length || orders.has(death['order'] as number)) throw new SaveValidationError('invalid NPC death record');
+    orders.add(death['order'] as number);
+  }
+  const seen = value['seenGhosts'];
+  if (seen.some(id => typeof id !== 'string' || !isNpcId(id) || !deaths[id]) || new Set(seen).size !== seen.length) throw new SaveValidationError('invalid seen ghosts');
+}
+
 function validateNpcMemory(value: unknown): void {
   if (!isRecord(value)) throw new SaveValidationError('invalid npcMemory');
   const visits = value['visits'];
@@ -3506,7 +4998,7 @@ function validateQuestProgress(value: unknown): void {
   requireNonNegativeInteger(progress, 'woodlotWoodHarvested');
   requireNonNegativeInteger(progress, 'storageDeposits');
   requireNonNegativeInteger(progress, 'furnaceQueuePeak');
-  if ((progress['furnaceQueuePeak'] as number) > 4) throw new SaveValidationError('invalid quest Furnace peak');
+  if ((progress['furnaceQueuePeak'] as number) > Math.max(...FURNACE_QUEUE_BY_LEVEL)) throw new SaveValidationError('invalid quest Furnace peak');
   const upgrades = validateCounterRecord(progress['upgradesPurchased'], 'upgradesPurchased');
   if (Object.keys(upgrades).some((key) => !/^(power|speed|durability)-(1|2)$/.test(key))) throw new SaveValidationError('invalid quest upgrade id');
   const roles = asRecord(progress['rolesAssigned']);
@@ -3520,6 +5012,9 @@ function validateQuestProgress(value: unknown): void {
 
 function validateRegionalProgress(value: unknown): void {
   const progress = asRecord(value);
+  const mill = progress['windmill'];
+  if (mill !== undefined && mill !== 'searching' && mill !== 'belt' && mill !== 'repaired')
+    throw new SaveValidationError('invalid windmill repair stage');
   const validLandmarks = new Set(REGIONAL_IDENTITIES.map((definition) => definition.landmark.id));
   const discovered = progress['discoveredLandmarkIds'];
   if (!Array.isArray(discovered)
@@ -3564,5 +5059,505 @@ function validateResourceCounter(value: unknown, label: string): void {
   for (const resource of ['wood', 'stone', 'fiber', 'iron-ore', 'iron-ingot']) requireNonNegativeInteger(record, resource);
   if (Object.keys(record).some((key) => !['wood', 'stone', 'fiber', 'iron-ore', 'iron-ingot'].includes(key))) {
     throw new SaveValidationError(`invalid ${label}`);
+  }
+}
+
+const MAGIC_IDS: ReadonlySet<string> = new Set(MAGIC_ABILITY_IDS);
+const TEMPLE_ID_SET: ReadonlySet<string> = new Set(TEMPLE_IDS);
+const SPELL_STATUS_KIND_SET: ReadonlySet<string> = new Set(SPELL_STATUS_KINDS);
+
+/** Burns, stuns and pending ground spells: bounded lists of whole numbers. */
+function validateSpellField(field: unknown): void {
+  if (field === null) return;
+  if (!isRecord(field) || typeof field['area'] !== 'string' || !Array.isArray(field['effects']) || !Array.isArray(field['impacts'])
+    || field['effects'].length > 256 || field['impacts'].length > 64) throw new SaveValidationError('invalid spell field');
+  requireNonNegativeInteger(field, 'nextId');
+  for (const effect of field['effects'] as unknown[]) {
+    if (!isRecord(effect) || !['raider', 'creature', 'dummy'].includes(effect['target'] as string)
+      || typeof effect['kind'] !== 'string' || !SPELL_STATUS_KIND_SET.has(effect['kind']) || typeof effect['id'] !== 'string') throw new SaveValidationError('invalid spell effect');
+    for (const key of ['untilTick', 'nextTick', 'damage']) requireNonNegativeInteger(effect, key);
+    // Shoves carry a signed whole-pixel step; nothing else does.
+    for (const key of ['dx', 'dy']) {
+      const value = effect[key];
+      if (value !== undefined && (effect['kind'] !== 'shove' || !Number.isSafeInteger(value) || Math.abs(value as number) > 4096)) {
+        throw new SaveValidationError('invalid spell effect');
+      }
+    }
+  }
+  for (const impact of field['impacts'] as unknown[]) {
+    // A Cluster bomblet may come from any damage spell and always carries its payload.
+    const bomblet = isRecord(impact) && impact['cluster'] !== undefined;
+    if (!isRecord(impact) || typeof impact['spell'] !== 'string' || !(bomblet ? PACKET_SPELL_SET.has(impact['spell']) : isAreaSpell(impact['spell']))
+      || (bomblet && (impact['cluster'] !== true || impact['payload'] === undefined))) throw new SaveValidationError('invalid spell impact');
+    for (const key of ['id', 'x', 'y', 'castAtTick', 'landsAtTick', 'radiusPx', 'damage']) requireNonNegativeInteger(impact, key);
+    if (impact['payload'] !== undefined) validatePacketPayload(impact['payload']);
+  }
+  const casts = field['casts'];
+  if (casts !== undefined) {
+    if (!Array.isArray(casts) || casts.length === 0 || casts.length > 16) throw new SaveValidationError('invalid spell casts');
+    for (const cast of casts as unknown[]) {
+      if (!isRecord(cast) || !['echo', 'carry', 'double'].includes(cast['from'] as string) || typeof cast['spell'] !== 'string'
+        || !PACKET_SPELL_SET.has(cast['spell'])) throw new SaveValidationError('invalid spell cast');
+      for (const key of ['id', 'atTick', 'x', 'y']) requireNonNegativeInteger(cast, key);
+      for (const key of ['aimX', 'aimY', 'pitch']) {
+        if (!Number.isSafeInteger(cast[key]) || Math.abs(cast[key] as number) > 1000) throw new SaveValidationError('invalid spell cast');
+      }
+      if (cast['hp'] !== undefined) requirePositiveInteger(cast, 'hp');
+      validateComboField(cast);
+      if (cast['damageBps'] !== undefined) requirePositiveInteger(cast, 'damageBps');
+      const lock = cast['lock'], runes = cast['runes'];
+      if (lock !== undefined && (!isRecord(lock) || typeof lock['kind'] !== 'string' || typeof lock['id'] !== 'string')) throw new SaveValidationError('invalid spell cast');
+      if (runes !== undefined && (!Array.isArray(runes) || runes.length > RUNES_PER_SLOT || !runes.every(rune => isRecord(rune) && isRuneId(rune['id'])
+        && Number.isInteger(rune['level']) && (rune['level'] as number) >= 1 && (rune['level'] as number) <= RUNE_MAX_LEVEL))) throw new SaveValidationError('invalid spell cast');
+      const skip = cast['skip'];
+      if (skip !== undefined && (!Array.isArray(skip) || skip.length === 0 || skip.length > 16 || skip.some(key => typeof key !== 'string'))) {
+        throw new SaveValidationError('invalid spell cast');
+      }
+    }
+  }
+  const mines = field['mines'];
+  if (mines !== undefined) {
+    if (!Array.isArray(mines) || mines.length === 0 || mines.length > MAX_SPELL_MINES) throw new SaveValidationError('invalid spell mines');
+    for (const mine of mines as unknown[]) {
+      if (!isRecord(mine) || typeof mine['spell'] !== 'string' || !PACKET_SPELL_SET.has(mine['spell'])) throw new SaveValidationError('invalid spell mine');
+      for (const key of ['id', 'x', 'y', 'armTick', 'untilTick']) requireNonNegativeInteger(mine, key);
+      requirePositiveInteger(mine, 'radiusPx');
+      for (const key of ['hp', 'damageBps']) if (mine[key] !== undefined) requireNonNegativeInteger(mine, key);
+      if (mine['hp'] === 0) throw new SaveValidationError('invalid spell mine');
+      validateComboField(mine);
+    }
+  }
+  const zones = field['zones'];
+  if (zones !== undefined) {
+    if (!Array.isArray(zones) || zones.length === 0 || zones.length > MAX_LINGER_ZONES) throw new SaveValidationError('invalid spell zones');
+    for (const zone of zones as unknown[]) {
+      if (!isRecord(zone)) throw new SaveValidationError('invalid spell zone');
+      for (const key of ['id', 'x', 'y', 'radiusPx', 'damage', 'nextTick', 'untilTick']) requireNonNegativeInteger(zone, key);
+      requirePositiveInteger(zone, 'pulseTicks');
+      if (zone['reaction'] !== undefined && zone['reaction'] !== 'steam') throw new SaveValidationError('invalid spell zone reaction');
+      validatePacketPayload(zone['payload']);
+    }
+  }
+}
+
+/**
+ * Save 150 (spell-modifiers-plan.md): mastery paths are retired, glyphs are
+ * modifiers learned once, and Chain Lightning is Bolt with Chain and Storm.
+ * - Each picked path that lives on as a modifier is learned and slotted; every
+ *   other pick refunds the re-attune price.
+ * - Every glyph the player knew, held or had socketed is learned and slotted
+ *   where it was socketed. The stash is emptied.
+ * - Chain Lightning leaves the spellbook: Bolt is learned (taking its rune-bar
+ *   slot when Bolt was not on the bar), Bolt keeps the higher of the two
+ *   ranks, and Chain then Storm take Bolt's free slots.
+ */
+export function migrateSpellModifiers(state: Record<string, unknown>): Record<string, unknown> {
+  const mastery: Record<string, Record<string, unknown>> = Object.fromEntries(Object.entries(asRecord(state['spellMastery']))
+    .map(([spell, entry]) => [spell, { ...asRecord(entry) }]));
+  const unlockedItems = Array.isArray(state['unlockedItemIds']) ? state['unlockedItemIds'] as string[] : [];
+  const learned = new Set<string>();
+  for (const glyph of GLYPH_IDS) if (unlockedItems.includes(`${glyph}-glyph`)) learned.add(glyph);
+  for (const [glyph, count] of Object.entries(asRecord(state['glyphStash']))) if (isGlyphId(glyph) && Number(count) > 0) learned.add(glyph);
+  let refund = 0;
+  const reachedRank = (spell: string, uses: number) => isMasterySpell(spell)
+    ? 1 + (uses >= SPELL_MASTERY[spell].rankUses[0] ? 1 : 0) + (uses >= SPELL_MASTERY[spell].rankUses[1] ? 1 : 0) : 1;
+  const slots = new Map<string, string[]>();
+  for (const [spell, entry] of Object.entries(mastery)) {
+    if (!isMasterySpell(spell)) continue;
+    const wanted: string[] = [];
+    const paths = Array.isArray(entry['paths']) ? entry['paths'] as number[] : [];
+    paths.forEach((choice, index) => {
+      const option = SPELL_MASTERY[spell].ranks[index]?.[choice];
+      const modifier = option ? PATH_TO_MODIFIER[spell]?.[option.id] : undefined;
+      if (modifier) { learned.add(modifier); wanted.push(modifier); } else refund += REATTUNE_COINS_PER_PATH;
+    });
+    const glyphs = Array.isArray(entry['glyphs']) ? (entry['glyphs'] as string[]).filter(isGlyphId) : [];
+    for (const glyph of glyphs) { learned.add(glyph); wanted.push(glyph); }
+    slots.set(spell, wanted);
+    entry['paths'] = [];
+    delete entry['glyphs'];
+  }
+  let unlocked = Array.isArray(state['unlockedMagic']) ? [...state['unlockedMagic'] as string[]] : [];
+  let equipped = Array.isArray(state['equippedMagic']) ? [...state['equippedMagic'] as string[]] : [];
+  if (unlocked.includes('chain-lightning')) {
+    learned.add('chain'); learned.add('storm');
+    if (!unlocked.includes('lightning')) unlocked.push('lightning');
+    equipped = equipped.includes('lightning') ? equipped.filter(id => id !== 'chain-lightning')
+      : equipped.map(id => id === 'chain-lightning' ? 'lightning' : id);
+    const bolt = mastery['lightning'] ?? { uses: 0, paths: [] };
+    const chain = mastery['chain-lightning'];
+    bolt['uses'] = Math.min(SPELL_MASTERY.lightning.rankUses[1], Math.max(Number(bolt['uses'] ?? 0), Number(chain?.['uses'] ?? 0)));
+    mastery['lightning'] = bolt;
+    slots.set('lightning', ['chain', ...(slots.get('lightning') ?? []), 'storm', ...(slots.get('chain-lightning') ?? [])]);
+  }
+  unlocked = unlocked.filter(id => id !== 'chain-lightning');
+  equipped = equipped.filter(id => id !== 'chain-lightning');
+  delete mastery['chain-lightning'];
+  for (const [spell, wanted] of slots) {
+    const entry = mastery[spell];
+    if (!entry || !isMasterySpell(spell)) continue;
+    const rank = reachedRank(spell, Number(entry['uses'] ?? 0));
+    const kept: string[] = [];
+    for (const id of wanted) {
+      if (kept.length >= rank || kept.includes(id) || !isSpellModifierId(id) || !modifierDefinition(id).fits.includes(spell)) continue;
+      if (ELEMENT_MODIFIERS.has(id) && kept.some(other => ELEMENT_MODIFIERS.has(other as SpellModifierId))) continue;
+      kept.push(id);
+    }
+    if (kept.length) entry['modifiers'] = kept; else delete entry['modifiers'];
+  }
+  const order = MAGIC_ABILITY_IDS as readonly string[];
+  return { ...state, spellMastery: mastery, glyphStash: {},
+    learnedModifiers: SPELL_MODIFIER_IDS.filter(id => learned.has(id)),
+    grimoire: { combos: {}, masterworks: [] }, wands: [], drawnWandId: null, wandsFound: 0,
+    unlockedMagic: unlocked.sort((a, b) => order.indexOf(a) - order.indexOf(b)), equippedMagic: equipped,
+    coins: Number(state['coins'] ?? 0) + refund };
+}
+
+/** Modifiers learned for good: unique, known ids. */
+function validateLearnedModifiers(raw: unknown): void {
+  if (!Array.isArray(raw) || raw.some(id => typeof id !== 'string' || !isSpellModifierId(id)) || new Set(raw).size !== raw.length) {
+    throw new SaveValidationError('invalid learned modifiers');
+  }
+}
+
+/** Combo pages (canonical keys, two counts each) and the Masterworks found. */
+function validateGrimoire(raw: unknown): void {
+  const fail = () => { throw new SaveValidationError('invalid grimoire'); };
+  if (!isRecord(raw) || !isRecord(raw['combos']) || !Array.isArray(raw['masterworks'])) return fail();
+  const pages = Object.entries(raw['combos']);
+  if (pages.length > GRIMOIRE_MAX_COMBOS) fail();
+  for (const [key, page] of pages) {
+    if (!parseCombo(key) || !Array.isArray(page) || page.length !== 2
+      || page.some(count => !Number.isSafeInteger(count) || count < 0 || count > GRIMOIRE_MAX_COUNT)) fail();
+  }
+  if (!raw['masterworks'].every(isMasterworkId) || new Set(raw['masterworks']).size !== raw['masterworks'].length) fail();
+}
+
+/** The wand belt: known spells and modifiers that fit, whole charges, and a drawn wand that is on it. */
+function validateWands(state: Record<string, unknown>): void {
+  const fail = () => { throw new SaveValidationError('invalid wands'); };
+  const wands = state['wands'];
+  requireNonNegativeInteger(state, 'wandsFound');
+  if (!Array.isArray(wands) || wands.length > MAX_WANDS) return fail();
+  for (const wand of wands as unknown[]) {
+    if (!isRecord(wand) || typeof wand['id'] !== 'string') return fail();
+    const spell = WAND_SPELLS.find(id => id === wand['spell']);
+    const modifiers = wand['modifiers'];
+    if (!spell || !Array.isArray(modifiers) || modifiers.length !== WAND_MODIFIER_COUNT || new Set(modifiers).size !== modifiers.length
+      || modifiers.some(id => !wandModifiers(spell).includes(id)) || modifiers.filter(id => ELEMENT_MODIFIERS.has(id)).length > 1) return fail();
+    requirePositiveInteger(wand, 'charges');
+    if ((wand['charges'] as number) > MAX_WAND_CHARGES) fail();
+  }
+  if (new Set(wands.map(wand => (wand as Record<string, unknown>)['id'])).size !== wands.length) fail();
+  if (state['drawnWandId'] !== null && !wands.some(wand => (wand as Record<string, unknown>)['id'] === state['drawnWandId'])) fail();
+}
+
+/** A combo key on something in flight: canonical, and for the spell that carries it. */
+function validateComboField(record: Record<string, unknown>): void {
+  if (record['combo'] !== undefined && (typeof record['combo'] !== 'string' || parseCombo(record['combo'])?.spell !== record['spell'])) {
+    throw new SaveValidationError('invalid spell combo');
+  }
+}
+
+const PACKET_SPELL_SET: ReadonlySet<string> = new Set(['lightning', 'fireball', ...AREA_SPELL_IDS]);
+const PACKET_EFFECT_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  burn: ['damage', 'pulses'], stun: ['ticks'], 'heal-caster': ['hp'], chill: ['ticks'], root: ['ticks'], soak: ['ticks'],
+  shock: ['ticks'], mark: ['ticks'], weaken: ['ticks'], stagger: ['ticks'], blind: ['ticks'], knockback: ['px'], pull: ['px'],
+};
+/** What a projectile, meteor or zone carries from its cast: bounded whole numbers only. */
+function validatePacketPayload(raw: unknown): void {
+  const fail = () => { throw new SaveValidationError('invalid spell payload'); };
+  if (!isRecord(raw) || typeof raw['spell'] !== 'string' || !PACKET_SPELL_SET.has(raw['spell'])
+    || typeof raw['element'] !== 'string' || !(SPELL_ELEMENTS as readonly string[]).includes(raw['element'])) fail();
+  const record = raw as Record<string, unknown>;
+  const bounded = (value: unknown, max: number) => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= max;
+  if (!bounded(record['damageBps'], 1_000_000) || (record['damageBps'] as number) < 1) fail();
+  const onHit = record['onHit'];
+  if (!Array.isArray(onHit) || onHit.length > 16) fail();
+  for (const effect of onHit as unknown[]) {
+    if (!isRecord(effect) || typeof effect['kind'] !== 'string') fail();
+    const fields = PACKET_EFFECT_FIELDS[(effect as Record<string, unknown>)['kind'] as string];
+    if (!fields || Object.keys(effect as object).length !== fields.length + 1
+      || fields.some(field => !bounded((effect as Record<string, unknown>)[field], 100_000))) fail();
+  }
+  const parts: Readonly<Record<string, readonly string[]>> = {
+    chain: ['hops', 'radiusPx', 'falloffBps'], arc: ['radiusPx', 'damageBps'], burst: ['radiusPx', 'damageBps'],
+    linger: ['ticks', 'pulseTicks', 'radiusPx', 'damageBps'], cluster: ['count', 'radiusPx', 'spreadPx', 'damageBps', 'delayTicks'],
+  };
+  for (const [part, fields] of Object.entries(parts)) {
+    const value = record[part];
+    if (value !== undefined && (!isRecord(value) || fields.some(field => !bounded(value[field], 100_000)))) fail();
+  }
+  if (isRecord(record['linger']) && (record['linger']['pulseTicks'] as number) < 1) fail();
+  validateComboField(record);
+  if (record['masterwork'] !== undefined && !isMasterworkId(record['masterwork'])) fail();
+  const carry = record['carry'];
+  if (isRecord(carry)) validateComboField(carry);
+  if (carry !== undefined && (!isRecord(carry) || typeof carry['spell'] !== 'string' || !PACKET_SPELL_SET.has(carry['spell'])
+    || (carry['hp'] !== undefined && (!bounded(carry['hp'], 1_000_000) || (carry['hp'] as number) < 1)))) fail();
+  const runes = record['runes'];
+  if (runes !== undefined && (!Array.isArray(runes) || runes.length > RUNES_PER_SLOT || !runes.every(isRuneId))) fail();
+  const gravity = record['gravity'];
+  if (gravity !== undefined && (!isRecord(gravity) || !bounded(gravity['radiusPx'], 100_000) || !bounded(gravity['px'], 100_000))) fail();
+  if (record['livingBps'] !== undefined && (!bounded(record['livingBps'], 1_000_000) || (record['livingBps'] as number) < 1)) fail();
+  for (const counter of ['pierce', 'bounces']) {
+    if (record[counter] !== undefined && (!bounded(record[counter], 16) || (record[counter] as number) < 1)) fail();
+  }
+}
+
+/** Three: one to start and one at each slot level. */
+const MAX_SPELL_SLOTS = slotsAtLevel(Number.POSITIVE_INFINITY);
+
+/** Per-spell XP and path picks; a pick must name a real option of a slot already open. */
+function validateSpellMastery(raw: unknown): void {
+  if (!isRecord(raw)) throw new SaveValidationError('invalid spell mastery');
+  for (const [spell, entry] of Object.entries(raw)) {
+    // Mastery outlives an Admin un-grant, so an entry need not name a spell still known.
+    if (!isMasterySpell(spell) || !isRecord(entry)) throw new SaveValidationError('invalid spell mastery');
+    requireNonNegativeInteger(entry, 'xp');
+    const paths = entry['paths'];
+    const definition = SPELL_MASTERY[spell];
+    const reached = slotsAtLevel(levelForXp(Number(entry['xp']))) - 1;
+    if (!Array.isArray(paths) || paths.length > reached
+      || paths.some((choice, index) => !Number.isInteger(choice) || choice < 0 || choice >= definition.ranks[index]!.length)) {
+      throw new SaveValidationError('invalid spell paths');
+    }
+    // Slotted modifiers: unique, known, at most one per slot and one element.
+    if (entry['glyphs'] !== undefined) throw new SaveValidationError('invalid spell glyphs');
+    const modifiers = entry['modifiers'];
+    if (modifiers !== undefined && (!Array.isArray(modifiers) || modifiers.length === 0 || modifiers.length > MAX_SPELL_SLOTS
+      || modifiers.some(id => typeof id !== 'string' || !isSpellModifierId(id)) || new Set(modifiers).size !== modifiers.length
+      || modifiers.filter(id => ELEMENT_MODIFIERS.has(id as SpellModifierId)).length > 1)) {
+      throw new SaveValidationError('invalid spell modifiers');
+    }
+  }
+}
+
+/** Crafted glyphs waiting in the stash: a positive count per known glyph, capped. */
+function validateGlyphStash(raw: unknown): void {
+  if (!isRecord(raw)) throw new SaveValidationError('invalid glyph stash');
+  for (const [glyph, count] of Object.entries(raw)) {
+    if (!isGlyphId(glyph) || !Number.isSafeInteger(count) || (count as number) < 1 || (count as number) > GLYPH_STASH_CAP) throw new SaveValidationError('invalid glyph stash');
+  }
+}
+
+/**
+ * Save 165: each spell on the bar takes a slot, with the modifiers it held as
+ * runes. A learned modifier that is now a rune is unlocked at level 2; every
+ * other one, and the XP spells already have, becomes free rune choices.
+ */
+function migrateRunes(state: Record<string, unknown>): Record<string, unknown> {
+  const mastery = asRecord(state['spellMastery']);
+  const toRunes = (ids: unknown, spell?: string): RuneId[] => [...new Set((Array.isArray(ids) ? ids as SpellModifierId[] : [])
+    .flatMap(id => MODIFIER_TO_RUNE[id] ?? []))].filter(rune => spell === undefined || runeFits(rune, spell));
+  const learned = Array.isArray(state['learnedModifiers']) ? state['learnedModifiers'] as string[] : [];
+  const known = toRunes(learned);
+  const equipped = Array.isArray(state['equippedMagic']) ? state['equippedMagic'] as string[] : [];
+  const magicSlots = Array.from({ length: MAGIC_SLOTS }, (_, index) => {
+    const spell = equipped[index];
+    return spell === undefined ? null
+      : { spell, runes: toRunes(asRecord(mastery[spell])['modifiers'], spell).filter(rune => known.includes(rune)).slice(0, RUNES_PER_SLOT) };
+  });
+  const earned = Object.values(mastery).reduce<number>((sum, entry) => sum + Number(asRecord(entry)['xp'] ?? 0), 0);
+  const owed = learned.length ? RUNE_CHOICE_XP[Math.min(learned.length, RUNE_CHOICE_XP.length) - 1]! : 0;
+  const { equippedMagic: _equipped, ...rest } = state;
+  const balance = asRecord(state['gameBalance']);
+  return { ...rest, magicSlots,
+    runeBook: { xp: Math.min(MAGIC_BAR_MAX_XP, Math.max(earned, owed)), chosen: known.length,
+      learned: Object.fromEntries(known.map(rune => [rune, RUNE_LEVEL_XP[1]!])) },
+    spellMastery: Object.fromEntries(Object.entries(mastery).map(([spell, entry]) => {
+      const { modifiers: _modifiers, ...kept } = asRecord(entry);
+      return [spell, kept];
+    })),
+    learnedModifiers: [], drawnWandId: null,
+    gameBalance: { ...balance, runes: isRecord(balance['runes']) ? balance['runes'] : createDefaultRuneBalance() } };
+}
+
+function validateRunes(state: Record<string, unknown>, unlocked: readonly unknown[]): void {
+  const fail = (): never => { throw new SaveValidationError('invalid runes'); };
+  const book = state['runeBook'];
+  if (!isRecord(book) || !isRecord(book['learned'])) return fail();
+  requireNonNegativeInteger(book, 'xp');
+  requireNonNegativeInteger(book, 'chosen');
+  for (const [rune, xp] of Object.entries(book['learned'])) {
+    if (!isRuneId(rune) || !Number.isSafeInteger(xp) || (xp as number) < 0 || (xp as number) > RUNE_MAX_XP) fail();
+  }
+  const slots = state['magicSlots'];
+  if (!Array.isArray(slots) || slots.length !== MAGIC_SLOTS) return fail();
+  for (const slot of slots) {
+    if (slot === null) continue;
+    if (!isRecord(slot) || typeof slot['spell'] !== 'string' || !unlocked.includes(slot['spell'])) throw new SaveValidationError('invalid magic slot');
+    const runes = slot['runes'];
+    if (!Array.isArray(runes) || runes.length > RUNES_PER_SLOT || !runes.every(isRuneId) || new Set(runes).size !== runes.length) fail();
+  }
+  const selected = state['selectedMagicSlot'];
+  if (selected !== undefined && (!Number.isInteger(selected) || (selected as number) < 0 || (selected as number) >= MAGIC_SLOTS)) fail();
+}
+
+/** Spell unlocks, per-player temple progress, and the temple instance (if any). */
+function validateElementalTemples(state: Record<string, unknown>): void {
+  const unlocked = state['unlockedMagic'];
+  if (!Array.isArray(unlocked) || unlocked.some(id => typeof id !== 'string' || !MAGIC_IDS.has(id))
+    || new Set(unlocked).size !== unlocked.length) throw new SaveValidationError('invalid unlocked magic');
+  validateRunes(state, unlocked);
+  validateSpellField(state['spellField']);
+  validateSpellMastery(state['spellMastery']);
+  validateGlyphStash(state['glyphStash']);
+  validateLearnedModifiers(state['learnedModifiers']);
+  validateGrimoire(state['grimoire']);
+  validateWands(state);
+  const temples = state['elementalTemples'];
+  if (!isRecord(temples) || typeof temples['fadeNoticePending'] !== 'boolean') throw new SaveValidationError('invalid elemental temples');
+  requireNonNegativeInteger(temples, 'lyraStep');
+  if (Number(temples['lyraStep']) > LYRA_TEMPLE_STEPS.length) throw new SaveValidationError('invalid Lyra temple step');
+  const progress = temples['temples'];
+  if (!isRecord(progress)) throw new SaveValidationError('invalid temple progress');
+  for (const id of TEMPLE_IDS) {
+    const entry = progress[id];
+    if (!isRecord(entry)) throw new SaveValidationError('missing temple progress');
+    for (const flag of ['discovered', 'entered', 'gateOpen', 'bossDefeated', 'rewardClaimed', 'secretClaimed']) {
+      if (typeof entry[flag] !== 'boolean') throw new SaveValidationError(`invalid temple ${flag}`);
+    }
+    const chambers = entry['solvedChambers'];
+    if (!Array.isArray(chambers) || chambers.some(chamber => typeof chamber !== 'string') || new Set(chambers).size !== chambers.length)
+      throw new SaveValidationError('invalid solved chambers');
+    if (entry['lastShrine'] !== null && typeof entry['lastShrine'] !== 'string') throw new SaveValidationError('invalid temple shrine');
+  }
+  const rings = temples['airStormRings'];
+  if (!Array.isArray(rings) || rings.length > 64) throw new SaveValidationError('invalid storm rings');
+  for (const ring of rings) {
+    if (!isRecord(ring)) throw new SaveValidationError('invalid storm ring');
+    for (const field of ['x', 'y', 'impactAtTick']) requireNonNegativeInteger(ring, field);
+  }
+  const instance = state['templeInstance'];
+  if (instance === null) return;
+  if (!isRecord(instance) || !TEMPLE_ID_SET.has(String(instance['templeId']))) throw new SaveValidationError('invalid temple instance');
+  const layout = templeDefinition(instance['templeId'] as typeof TEMPLE_IDS[number]).layout;
+  if (!layout) throw new SaveValidationError('temple instance has no layout');
+  requireString(instance, 'returnAreaKey');
+  for (const field of ['returnX', 'returnY', 'fogExposureTicks', 'fogDamageDealt', 'addsSpawned']) requireNonNegativeInteger(instance, field);
+  if (instance['companionPlateId'] !== null && typeof instance['companionPlateId'] !== 'string') throw new SaveValidationError('invalid companion plate');
+  if (instance['companionHolderId'] !== undefined && instance['companionHolderId'] !== null && typeof instance['companionHolderId'] !== 'string') throw new SaveValidationError('invalid companion holder');
+  const parts = instance['parts'];
+  if (!isRecord(parts)) throw new SaveValidationError('invalid temple parts');
+  for (const def of layout.parts) {
+    const part = parts[def.id];
+    if (!isRecord(part) || part['kind'] !== def.kind) throw new SaveValidationError('invalid temple part');
+    for (const [key, value] of Object.entries(part)) {
+      if (typeof value === 'number' && !Number.isSafeInteger(value)) throw new SaveValidationError(`invalid temple part ${key}`);
+    }
+  }
+  const keeper = instance['keeper'];
+  if (keeper !== undefined) {
+    if (instance['templeId'] !== 'earth' || !isRecord(keeper) || typeof keeper['id'] !== 'string' || !['watch','foreman'].includes(keeper['id'])
+      || typeof keeper['phase'] !== 'string' || !['raising','exposed','landed','recovering'].includes(keeper['phase'])) throw new SaveValidationError('invalid Earth keeper');
+    for (const field of ['broken','until','targetX','targetY']) requireNonNegativeInteger(keeper, field);
+    if (Number(keeper['broken']) >= (keeper['id'] === 'watch' ? 1 : 3)
+      || Number(keeper['targetX']) >= WORLD_TILES*TILE_SIZE || Number(keeper['targetY']) >= WORLD_TILES*TILE_SIZE)
+      throw new SaveValidationError('invalid keeper strike');
+  }
+  const boss = instance['boss'];
+  if (isRecord(boss) && boss['kind'] === 'storm-sovereign') {
+    if (!['storm', 'islands', 'fog', 'stuck', 'defeated'].includes(String(boss['phase'])) || typeof boss['awake'] !== 'boolean')
+      throw new SaveValidationError('invalid temple boss');
+    for (const field of ['x', 'y', 'stuckUntilTick', 'nextStrikeTick']) requireNonNegativeInteger(boss, field);
+    const anchors = boss['anchors'];
+    if (!Array.isArray(anchors) || anchors.length > 8 || anchors.some(anchor => typeof anchor !== 'boolean')) throw new SaveValidationError('invalid storm anchors');
+    const strikes = boss['strikes'];
+    if (!Array.isArray(strikes) || strikes.length > 8) throw new SaveValidationError('invalid storm strikes');
+    for (const strike of strikes) {
+      if (!isRecord(strike)) throw new SaveValidationError('invalid storm strike');
+      for (const field of ['x', 'y', 'impactAtTick']) requireNonNegativeInteger(strike, field);
+    }
+  } else if (isRecord(boss) && boss['kind'] === 'tide-serpent') {
+    if (!['submerged', 'stranded', 'defeated'].includes(String(boss['phase'])) || typeof boss['awake'] !== 'boolean' || typeof boss['gillOpen'] !== 'boolean')
+      throw new SaveValidationError('invalid temple boss');
+    for (const field of ['x', 'y', 'wounds', 'circuitPx', 'nextJetTick', 'nextThrashTick']) requireNonNegativeInteger(boss, field);
+    if (boss['thrashAtTick'] !== null) requireNonNegativeInteger(boss, 'thrashAtTick');
+    const jets = boss['jets'];
+    if (!Array.isArray(jets) || jets.length > 8) throw new SaveValidationError('invalid water-jets');
+    for (const jet of jets) {
+      if (!isRecord(jet)) throw new SaveValidationError('invalid water-jet');
+      for (const field of ['x', 'y', 'impactAtTick']) requireNonNegativeInteger(jet, field);
+    }
+  } else if (isRecord(boss) && boss['kind'] === 'cinder-colossus') {
+    if (!['armored', 'overheated', 'defeated'].includes(String(boss['phase'])) || typeof boss['awake'] !== 'boolean')
+      throw new SaveValidationError('invalid temple boss');
+    for (const field of ['x', 'y', 'phaseUntilTick', 'cracks', 'nextSlagTick', 'contactReadyTick']) requireNonNegativeInteger(boss, field);
+    const slag = boss['slag'];
+    if (!Array.isArray(slag) || slag.length > 8) throw new SaveValidationError('invalid slag rings');
+    for (const ring of slag) {
+      if (!isRecord(ring)) throw new SaveValidationError('invalid slag ring');
+      for (const field of ['x', 'y', 'impactAtTick']) requireNonNegativeInteger(ring, field);
+    }
+  } else if (boss !== null) {
+    if (!isRecord(boss) || !['idle', 'windup', 'charge', 'stunned', 'recover', 'defeated'].includes(String(boss['phase'])))
+      throw new SaveValidationError('invalid temple boss');
+    for (const field of ['x', 'y', 'phaseUntilTick', 'seamsBroken', 'nextSlamTick']) requireNonNegativeInteger(boss, field);
+    for (const field of ['fallen','kindled']) if (boss[field] !== undefined) {
+      requireNonNegativeInteger(boss,field);
+      if (Number(boss[field]) >= 1<<WARDEN_PILLARS.length) throw new SaveValidationError('invalid Warden pillars');
+    }
+    if (Number(boss['seamsBroken'])>3 || (Number(boss['kindled']) & ~Number(boss['fallen']))!==0)
+      throw new SaveValidationError('invalid Warden armour');
+    const fall=boss['rockfall'];
+    if (fall!==undefined) {
+      if (!isRecord(fall) || boss['seamsBroken']!==2) throw new SaveValidationError('invalid Warden collapse');
+      for (const field of ['x','y','at']) requireNonNegativeInteger(fall,field);
+      if (Number(fall['x'])>=WORLD_TILES*TILE_SIZE || Number(fall['y'])>=WORLD_TILES*TILE_SIZE)
+        throw new SaveValidationError('invalid Warden rockfall position');
+    }
+    for (const field of ['dirX', 'dirY']) if (!Number.isSafeInteger(boss[field])) throw new SaveValidationError('invalid temple boss direction');
+  }
+}
+
+/** Reject missing, duplicated, or mismatched wearables before accepting a save. */
+function validateEquipment(state: Record<string, unknown>): void {
+  const owned = state['equipment'], worn = state['equippedEquipment'], drops = state['equipmentDrops'];
+  if (!Array.isArray(owned) || !isRecord(worn) || !Array.isArray(drops)) throw new SaveValidationError('invalid equipment');
+  const ids = new Set<string>();
+  const validateItem = (item: unknown): Record<string, unknown> => {
+    if (!isRecord(item) || typeof item['instanceId'] !== 'string' || !item['instanceId']
+      || !EQUIPMENT.some(def => def.id === item['definitionId']) || ids.has(item['instanceId'])) throw new SaveValidationError('invalid equipment instance');
+    if (item['reinforced'] !== undefined && (!Number.isInteger(item['reinforced']) || (item['reinforced'] as number) < 0 || (item['reinforced'] as number) > 3))
+      throw new SaveValidationError('invalid equipment reinforcement');
+    ids.add(item['instanceId']); return item;
+  };
+  for (const item of owned) validateItem(item);
+  const cache = state['deathCache'];
+  if (isRecord(cache) && cache['equipment'] !== undefined) {
+    if (!Array.isArray(cache['equipment'])) throw new SaveValidationError('invalid death cache equipment');
+    for (const item of cache['equipment']) validateItem(item);
+  }
+  const validateBuildings = (buildings: unknown) => {
+    if (!Array.isArray(buildings)) return;
+    for (const building of buildings) {
+      if (!isRecord(building) || building['storedEquipment'] === undefined) continue;
+      if (!Array.isArray(building['storedEquipment'])) throw new SaveValidationError('invalid stored equipment');
+      // Builds before Nov 27, 2026 left an empty list on non-containers (blueprint
+      // heat normalized every building); empty leftovers are harmless, items are not.
+      if (!['field-cache', 'warehouse'].includes(building['definitionId'] as string)) {
+        if (building['storedEquipment'].length === 0) continue;
+        throw new SaveValidationError('invalid stored equipment');
+      }
+      for (const item of building['storedEquipment']) validateItem(item);
+    }
+  };
+  validateBuildings(state['buildings']);
+  for (const [key, area] of Object.entries(asRecord(state['visitedAreas']))) {
+    if (key !== asRecord(state['currentArea'])['key'] && isRecord(area)) validateBuildings(area['buildings']);
+  }
+  const wornIds = new Set<string>();
+  for (const [slot, id] of Object.entries(worn)) {
+    const item = owned.find(candidate => isRecord(candidate) && candidate['instanceId'] === id);
+    if (!EQUIPMENT_SLOTS.includes(slot as EquipmentSlot) || !isRecord(item) || wornIds.has(id as string)
+      || !EQUIPMENT.some(def => def.id === item['definitionId'] && def.slot === slot)) throw new SaveValidationError('invalid equipped equipment');
+    wornIds.add(id as string);
+  }
+  const dropIds = new Set<string>();
+  for (const drop of drops) {
+    if (!isRecord(drop) || typeof drop['id'] !== 'string' || !drop['id'] || dropIds.has(drop['id'])
+      || typeof drop['areaKey'] !== 'string' || !/^-?\d+,-?\d+$/.test(drop['areaKey'])) throw new SaveValidationError('invalid equipment drop');
+    dropIds.add(drop['id']); requireNonNegativeInteger(drop, 'x'); requireNonNegativeInteger(drop, 'y'); validateItem(drop['item']);
   }
 }

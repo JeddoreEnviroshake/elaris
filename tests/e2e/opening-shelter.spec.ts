@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { befriendOpeningTuftle } from '../helpers/openingJourney';
 import { openApp, reloadApp } from './app';
-import { openMenuTab } from './menu';
+import { openTabGuide } from './menu';
 import { releaseSaveWriter, readSavedState } from './save';
 import { createInitialState, type GameState } from '../../src/simulation/state';
 import { recordOpeningGatherAssistance } from '../../src/simulation/onboardingProgress';
@@ -38,20 +38,21 @@ async function loadBuilder(page: Page) {
     });
   }, state);
   await reloadApp(page);
-  await expect(page.getByRole('button', { name: 'Shelter guide', exact: true })).toBeVisible();
+  await openTabGuide(page, 'Shelter');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
   return site;
 }
 
 test('3D shelter guide previews grouped costs, undoes floors, and saves a protected home', async ({ page, isMobile }, testInfo) => {
   const site = await loadBuilder(page);
-  await page.getByRole('button', { name: 'Shelter guide', exact: true }).click();
+  await openTabGuide(page, 'Shelter');
   await expect(page.getByRole('tabpanel', { name: 'Shelter', exact: true })).toContainText('33 fiber');
   await page.getByRole('button', { name: 'Collect building supplies', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Building supplies collected', exact: true })).toBeDisabled();
   const counts = [8, 4, 3, 2, 2, 1, 1, 1];
   let total = 0;
   for (const [index, label] of SHELTER_STAGE_LABELS.entries()) {
-    if (index > 0) await page.getByRole('button', { name: 'Shelter guide', exact: true }).click();
+    if (index > 0) await openTabGuide(page, 'Shelter');
     await page.getByRole('button', { name: `Preview ${label}`, exact: true }).click();
     const build = page.getByRole('button', { name: `Build ${counts[index]}`, exact: true });
     await expect(build).toBeEnabled();
@@ -75,13 +76,13 @@ test('3D shelter guide previews grouped costs, undoes floors, and saves a protec
   try {
     await expect.poll(async () => Math.floor((await saved(page)).player.y / 16)).toBeLessThan(site.tileY + 2);
   } finally { await page.keyboard.up('w'); }
-  await openMenuTab(page, 'Shelter');
+  await openTabGuide(page, 'Shelter');
   await expect(page.getByRole('tabpanel', { name: 'Shelter', exact: true })).toContainText('Shelter ready');
   await expect(page.getByRole('tabpanel', { name: 'Shelter', exact: true })).toContainText('You are protected here.');
   await page.screenshot({ path: `tmp/opening-shelter-${testInfo.project.name}.png` });
   const before = await saved(page);
   await reloadApp(page);
-  await openMenuTab(page, 'Shelter');
+  await openTabGuide(page, 'Shelter');
   await expect(page.getByRole('tabpanel', { name: 'Shelter', exact: true })).toContainText('Shelter ready');
   const after = await saved(page);
   expect(after.onboarding.shelterHome).toEqual(before.onboarding.shelterHome);

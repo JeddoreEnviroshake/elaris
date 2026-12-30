@@ -1,5 +1,5 @@
+import { bagItemLabel } from '../config/balance';
 import {
-  FURNACE_OUTPUT_CAPACITY,
   IRON_SMELT_INPUTS,
   IRON_SMELT_WORK_MS,
 } from '../config/balance';
@@ -39,7 +39,8 @@ export function furnaceOperationGate(state: GameState, furnace: BuildingState): 
 }
 
 /**
- * Atomically reserves recipe inputs and one queue/output slot. Every check is
+ * Atomically reserves recipe inputs and one queue slot, which the finished
+ * ingot then holds until it is collected. Every check is
  * repeated against authoritative state before any resource is consumed.
  */
 export function enqueueIronSmelt(state: GameState, furnaceId: string, quantity = 1): CommandResult {
@@ -58,7 +59,7 @@ export function enqueueIronSmelt(state: GameState, furnaceId: string, quantity =
   for (const [resource, perBatch] of Object.entries(IRON_SMELT_INPUTS) as Array<[ResourceId, number]>) {
     const required = perBatch * quantity;
     if (state.inventory[resource] < required) {
-      return { ok: false, message: `Need ${required - state.inventory[resource]} more ${resource}` };
+      return { ok: false, message: `Need ${required - state.inventory[resource]} more ${bagItemLabel(resource)}` };
     }
   }
 
@@ -88,7 +89,7 @@ export function collectFurnaceOutput(state: GameState, furnaceId: string): Comma
   if (completed <= 0) return { ok: false, message: 'No iron ingots ready' };
   if (!tryAddProcessedOutput(state, 'iron-ingot', completed)) return { ok: false, message: 'Inventory full' };
   furnace.furnace.queue = furnace.furnace.queue.filter((item) => item.completedOutput === 0);
-  updateBlockedFlags(furnace.furnace);
+  clearBlockedFlags(furnace.furnace);
   return { ok: true, message: `Collected ${completed} iron ingot${completed === 1 ? '' : 's'}` };
 }
 
@@ -107,8 +108,9 @@ function tryAddProcessedOutput(state: GameState, resource: ResourceId, amount: n
 }
 
 /**
- * Decrement Furnace work by whole milliseconds. Work advances in queue order
- * only while the indoor operation gate passes and output has room.
+ * Decrement Furnace work by whole milliseconds. Work advances one item at a
+ * time in queue order while the indoor operation gate passes. A finished ingot
+ * keeps its own queue slot until collected, so a paid batch always finishes.
  */
 export interface FurnaceAdvanceResult { progressed: boolean; completed: number }
 
@@ -134,16 +136,10 @@ export function advanceFurnaces(state: GameState, elapsedMs: number): FurnaceAdv
 export function advanceFurnaceQueue(furnace: FurnaceState, elapsedMs: number): number {
   let availableMs = elapsedMs;
   let completed = 0;
-  updateBlockedFlags(furnace);
+  clearBlockedFlags(furnace);
   while (availableMs > 0) {
-    const outputCount = furnace.queue.reduce((sum, item) => sum + item.completedOutput, 0);
     const active = furnace.queue.find((item) => item.completedOutput === 0);
     if (!active) break;
-    if (outputCount >= FURNACE_OUTPUT_CAPACITY) {
-      active.blocked = true;
-      break;
-    }
-    active.blocked = false;
     const applied = Math.min(active.remainingWorkMs, availableMs);
     active.remainingWorkMs -= applied;
     availableMs -= applied;
@@ -151,15 +147,12 @@ export function advanceFurnaceQueue(furnace: FurnaceState, elapsedMs: number): n
     active.completedOutput = 1;
     completed += 1;
   }
-  updateBlockedFlags(furnace);
   return completed;
 }
 
-function updateBlockedFlags(furnace: FurnaceState): void {
+/** Older saves can hold a queue stopped behind one finished ingot. Nothing blocks a queue now. */
+function clearBlockedFlags(furnace: FurnaceState): void {
   for (const item of furnace.queue) item.blocked = false;
-  const outputCount = furnace.queue.reduce((sum, item) => sum + item.completedOutput, 0);
-  const active = furnace.queue.find((item) => item.completedOutput === 0);
-  if (active && outputCount >= FURNACE_OUTPUT_CAPACITY) active.blocked = true;
 }
 
 export function furnaceQueueItemIsValid(item: FurnaceQueueItem): boolean {

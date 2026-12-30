@@ -9,6 +9,14 @@ import {
   type BlueprintQuality,
 } from '../content/blueprintQuality';
 import { reconcileResourceStacks } from './inventoryStacks';
+import { SCROLL_SPELL, isSpellScrollId } from '../content/spells';
+import { glyphForRecipe, isGlyphRecipeId } from '../content/glyphs';
+import { isModifierPageId, modifierForPage } from '../content/modifierPages';
+import { modifierDefinition } from '../content/spellModifiers';
+import { learnModifier } from './spellModifierSlots';
+import { grantRuneXp } from './runes';
+import { OLD_MODIFIERS_ENABLED } from '../content/runes';
+import { magicAbility, spellTaught, unlockMagic } from './magicStatus';
 import { createRng } from './rng';
 import {
   FACILITY_INTERACTION_RANGE_PX, addGroundDrop, tryAddResource, usedInventorySlots,
@@ -79,9 +87,12 @@ export function removeCarriedBlueprint(state: GameState, instanceId: string): Ca
 export function registerBlockedReason(state: GameState, instanceId: string): string | null {
   const carried = state.carriedBlueprints.find((candidate) => candidate.instanceId === instanceId);
   if (!carried) return 'You are not carrying that blueprint';
-  if (!canRegisterHere(state)) return 'Register at a workbench';
+  if (!canRegisterHere(state)) return 'Blueprints must be registered while standing in front of a Workbench';
   return null;
 }
+
+/** Magic bar XP for filing an old rune page or glyph recipe. */
+const OLD_PAGE_RUNE_XP = 100;
 
 /**
  * File one carried blueprint at a workbench. This is the only way a
@@ -98,6 +109,30 @@ export function registerCarriedBlueprint(state: GameState, instanceId: string): 
 
   const carried = removeCarriedBlueprint(state, instanceId)!;
   const name = carried.blueprintId.replace(/-/g, ' ');
+  if (isSpellScrollId(carried.blueprintId)) {
+    const taught = SCROLL_SPELL[carried.blueprintId];
+    // Chain Lightning's scroll teaches the Ricochet rune (runes.ts).
+    const spell = taught === 'chain-lightning' ? 'the Ricochet rune' : magicAbility(taught).label;
+    if (knowsBlueprint(state, carried.blueprintId) && spellTaught(state, taught)) return { ok: true, message: `Filed a duplicate ${name} — you already know ${spell}` };
+    learnBlueprint(state, carried.blueprintId);
+    unlockMagic(state, taught);
+    return { ok: true, message: `Studied the ${name} — ${spell} is in your spellbook` };
+  }
+  // Glyph recipes and modifier pages teach a modifier for good (spell-modifiers-plan.md).
+  const modifier = isGlyphRecipeId(carried.blueprintId) ? glyphForRecipe(carried.blueprintId)
+    : isModifierPageId(carried.blueprintId) ? modifierForPage(carried.blueprintId) : null;
+  if (modifier && !OLD_MODIFIERS_ENABLED) {
+    // Paper found before runes replaced modifiers still pays: it feeds the magic bar.
+    learnBlueprint(state, carried.blueprintId);
+    grantRuneXp(state, OLD_PAGE_RUNE_XP, []);
+    return { ok: true, message: `Studied the ${name} · +${OLD_PAGE_RUNE_XP} XP toward your next rune` };
+  }
+  if (modifier) {
+    learnBlueprint(state, carried.blueprintId);
+    const label = modifierDefinition(modifier).label;
+    if (!learnModifier(state, modifier)) return { ok: true, message: `Filed a duplicate ${name} — you already know ${label}` };
+    return { ok: true, message: `Learned ${label} — slot it into a spell from the Magic tab, anywhere` };
+  }
   if (knowsBlueprint(state, carried.blueprintId)) {
     return { ok: true, message: `Filed a duplicate ${name} blueprint` };
   }
@@ -110,7 +145,9 @@ export function registerAllCarriedBlueprints(state: GameState): CommandResult {
   if (state.carriedBlueprints.length === 0) {
     return { ok: false, message: 'No blueprints to register' };
   }
-  if (!canRegisterHere(state)) return { ok: false, message: 'Register at a workbench' };
+  if (!canRegisterHere(state)) return {
+    ok: false, message: 'Blueprints must be registered while standing in front of a Workbench',
+  };
 
   const learned: string[] = [];
   let duplicates = 0;
@@ -163,7 +200,7 @@ export function stashBlueprintInBox(
   contents.blueprints.push(carried);
   return {
     ok: true,
-    message: `Stashed ${carried.blueprintId.replace(/-/g, ' ')} — the box draws raiders while it holds it`,
+    message: `Stashed ${carried.blueprintId.replace(/-/g, ' ')} · the box draws the Hollow while it holds the blueprint`,
   };
 }
 

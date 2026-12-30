@@ -65,8 +65,8 @@ describe('the fall of Elaris', () => {
   it('breaches the perimeter fence', () => {
     // A step across the eastern fence run, clear of both its gate and every
     // building footprint (ruins stay solid).
-    const from = { x: center(112), y: center(78) };
-    const to = { x: center(108), y: center(78) };
+    const from = { x: center(120), y: center(78) };
+    const to = { x: center(116), y: center(78) };
 
     const standing = stateAtLevel(ELARIS_LAST_SAFE_LEVEL);
     expect(resolveTownMovement(standing, from.x, from.y, to.x, to.y).x).toBe(from.x);
@@ -87,7 +87,7 @@ describe('the fall of Elaris', () => {
     expect(townBuildingAroundPlayer(fallen)).toBeNull();
     expect(servingTownBuildings(fallen)).toEqual([]);
     expect(ruinedTownBuildings(fallen).map((building) => building.id).sort()).toEqual(
-      ['arena', 'armoury', 'church', 'market', 'tavern', 'weaponsmith'],
+      ['arena', 'armoury', 'church', 'magic-shop', 'market', 'tavern', 'weaponsmith'],
     );
 
     // The arena the player must travel to instead.

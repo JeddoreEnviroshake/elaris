@@ -88,3 +88,9 @@ __pycache__/
 
 # dataconnect generated files
 .dataconnect
+
+# Original purchased/downloaded asset packs; only converted picks ship from public/.
+assets-src/*
+# Our own model scripts are source, not packs.
+!assets-src/blender/
+assets-src/blender/__pycache__/

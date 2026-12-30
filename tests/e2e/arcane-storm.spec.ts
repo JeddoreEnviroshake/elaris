@@ -75,7 +75,8 @@ interface StormNightOptions {
 
 /** Move the clock to a storm night and stand the player somewhere. */
 async function enterStormNight(page: Page, options: StormNightOptions = {}): Promise<void> {
-  const { tileX = 30, tileY = 30, offsetTicks = -2 * 60 } = options;
+  // Open ground south of the Water Temple's lake, with room to step out of a ring.
+  const { tileX = 24, tileY = 43, offsetTicks = -2 * 60 } = options;
   await page.evaluate(({ tick, x, y }) => {
     const scene = (globalThis as unknown as {
       __game: { scene: { getScene: (key: string) => QaWorldScene } };
@@ -96,9 +97,9 @@ test('the HUD predicts an Arcane Storm and counts its impacts down', async ({ pa
   await waitForDebugHandles(page);
   await enterStormNight(page);
 
-  await expect(timerBadge(page)).toHaveText(/ARCANE STORM IN/);
+  await expect(timerBadge(page)).toHaveText(/THE SHAKE IN/);
   // The storm brings no wave: nothing about it should read as a raid.
-  await expect(timerBadge(page)).not.toHaveText(/NIGHT RAID|POISON FOG/);
+  await expect(timerBadge(page)).not.toHaveText(/NIGHT RAID|WHITEOUT/);
 
   await expect
     .poll(async () => (await stormState(page)).strikes, {
@@ -107,9 +108,9 @@ test('the HUD predicts an Arcane Storm and counts its impacts down', async ({ pa
     })
     .toBeGreaterThan(0);
 
-  await expect(timerBadge(page)).toHaveText(/^ARCANE STORM {2}0:\d\d$/);
+  await expect(timerBadge(page)).toHaveText(/^THE SHAKE {2}0:\d\d$/);
   await expect(impactBadge(page)).toHaveText(/IMPACT {2}0:0\d/);
-  await expect(impactBadge(page)).toHaveAttribute('aria-label', /Arcane impact in \d seconds/);
+  await expect(impactBadge(page)).toHaveAttribute('aria-label', /Glitter strike in \d seconds/);
 });
 
 test('walking out of the ring costs no health, and standing in one does', async ({ page }) => {
@@ -190,7 +191,7 @@ test('the Elaris sanctuary is never given a marker to dodge', async ({ page }) =
   // The permanent sanctuary tile: protected ground, in the protected town.
   await enterStormNight(page, { tileX: 70, tileY: 90 });
 
-  await expect(timerBadge(page)).toHaveText(/ARCANE STORM/);
+  await expect(timerBadge(page)).toHaveText(/THE SHAKE/);
   await expect
     .poll(async () => (await stormState(page)).nextStrikeIndex, {
       message: 'the storm never spent a strike slot',

@@ -1,3 +1,4 @@
+import { dungeonBossFor } from '../content/dungeons';
 import type {
   AreaThemeId,
   BagItemId, BuildingDefinitionId, DangerThreat, EditableArcaneStormBalance, EditableBlueprintBalance,
@@ -11,7 +12,17 @@ import { scaleByLevel } from '../simulation/enemyLevels';
 import type { NonEmptyEfficiencyAxes } from '../content/efficiency';
 import type { BuildingMaterialId } from '../content/buildingParts';
 import { CREATURE_DEFINITIONS, creatureDefinition, type CreatureDefinition } from '../content/creatures';
-import { RAIDER_DEFINITIONS, raiderDefinition, type RaiderDefinition } from '../content/raiders';
+import { DRIFTER_OPEN_TICKS, DRIFTER_WINDUP_TICKS, RAIDER_DEFINITIONS, raiderDefinition, type RaiderDefinition } from '../content/raiders';
+import { FISH_DEFINITIONS, FISH_IDS } from '../content/fish';
+import { AREA_SPELLS, createDefaultSpellBalance } from '../content/spells';
+import { createDefaultEquipmentBalance } from '../content/equipment';
+import { createDefaultGlyphBalance } from '../content/glyphs';
+import { createDefaultModifierBalance } from '../content/spellModifiers';
+import { createDefaultMasterworkBalance } from '../content/masterworks';
+import { createDefaultRuneBalance } from '../content/runes';
+import { createDefaultWandBalance } from '../content/wands';
+import { createDefaultSpellLevelBalance } from '../content/spellLevels';
+import { TOWN_SUPPLY_DEFINITIONS, TOWN_SUPPLY_IDS } from '../content/townSupplies';
 import { ELARIS_CAMERA_DEFAULT_TENTHS } from '../three/cameraControls';
 import {
   FIXED_STEP_MS, PLAYER_SPEED_PX_PER_S, SPRINT_SPEED_TENTHS, SPRINT_STAMINA_PER_SECOND, TILE_SIZE,
@@ -51,6 +62,8 @@ export const BAG_ITEM_IDS: readonly BagItemId[] = [
   'tuftle-down', 'craghopper-shell', 'stag-antler', 'snarlfox-pelt',
   'masonmole-claw', 'boar-tusk', 'quillfinch-quill', 'mistmoth-scale', 'slingtail-stone',
   'scrap-iron', 'clockwork', 'lens', 'arcane-dust', 'construct-core', 'ancient-alloy', 'sealed-satchel', 'vault-key', 'recall-flare',
+  ...FISH_IDS,
+  ...TOWN_SUPPLY_IDS,
 ];
 /** Display names for every Bag item; ids stay kebab-case in the simulation. */
 export const BAG_ITEM_LABELS: Readonly<Record<BagItemId, string>> = {
@@ -66,7 +79,13 @@ export const BAG_ITEM_LABELS: Readonly<Record<BagItemId, string>> = {
   'scrap-iron': 'Scrap Iron', clockwork: 'Clockwork', lens: 'Glass Lens', 'arcane-dust': 'Arcane Dust',
   'construct-core': 'Construct Core', 'ancient-alloy': 'Ancient Alloy',
   'sealed-satchel': 'Sealed Satchel', 'vault-key': 'Vault Key', 'recall-flare': 'Recall Flare',
+  ...Object.fromEntries(FISH_IDS.map((id) => [id, FISH_DEFINITIONS[id].label])) as Record<(typeof FISH_IDS)[number], string>,
+  ...Object.fromEntries(TOWN_SUPPLY_IDS.map((id) => [id, TOWN_SUPPLY_DEFINITIONS[id].label])) as Record<(typeof TOWN_SUPPLY_IDS)[number], string>,
 };
+/** A Bag item's display name for player-facing messages; unknown ids pass through. */
+export function bagItemLabel(id: string): string {
+  return (BAG_ITEM_LABELS as Readonly<Record<string, string>>)[id] ?? id;
+}
 export const DEFAULT_ITEM_WEIGHT_HUNDREDTHS: Readonly<Record<BagItemId, number>> = {
   'taming-snare': 100,
   'reinforced-snare': 125,
@@ -105,6 +124,10 @@ export const DEFAULT_ITEM_WEIGHT_HUNDREDTHS: Readonly<Record<BagItemId, number>>
   'sealed-satchel': 300,
   'vault-key': 25,
   'recall-flare': 100,
+  // Fish weigh what their table says: a bag of eels is a real haul home.
+  ...Object.fromEntries(FISH_IDS.map((id) => [id, FISH_DEFINITIONS[id].weightHundredths])) as Record<(typeof FISH_IDS)[number], number>,
+  // Elarium is heavy on purpose: carrying a stack home is a run worth guarding.
+  ...Object.fromEntries(TOWN_SUPPLY_IDS.map((id) => [id, TOWN_SUPPLY_DEFINITIONS[id].weightHundredths])) as Record<(typeof TOWN_SUPPLY_IDS)[number], number>,
 };
 
 export const RESOURCE_BALANCE: Readonly<Record<ResourceNodeKind, EditableResourceBalance>> = {
@@ -153,6 +176,26 @@ export const WALL_MAX_HP: Readonly<Record<BuildingMaterialId, number>> = {
   stone: 450,
   metal: 900,
 };
+/**
+ * Every other material part's health, as a percentage of a wall of the same
+ * material. Reading the (Admin-tunable) wall pool keeps the whole kit in step
+ * when walls are retuned: a stone door is always sturdier than a wood one.
+ */
+export const PART_HP_PERCENT_OF_WALL = {
+  door: 60,
+  gate: 60,
+  fence: 40,
+  floor: 50,
+  ceiling: 50,
+  stairs: 100,
+  bridge: 150,
+} as const;
+/** Pool for a player-built thing with no material and no facility entry. */
+export const DEFAULT_PART_MAX_HP = 60;
+/** How far a first-person swing reaches along the crosshair, in tiles from the eye. */
+export const STRUCTURE_STRIKE_REACH_TILES = 2.5;
+/** Every value Admin offers for a Hollow kind's target priority, in menu order. */
+export const RAIDER_TARGET_PRIORITIES = ['facilities', 'player', 'wall', 'fence', 'door', 'ceiling', 'pillar'] as const;
 /** Melee reach for striking a wall; deliberately shorter than gathering reach. */
 export const WALL_ATTACK_RANGE_PX = TILE_SIZE * 3 / 2;
 /** Bare hands chip a wall slowly; any tool is meaningfully faster. */
@@ -198,10 +241,13 @@ export const TURRET_AMMO_CAPACITY = 60;
 /** Shots an idle turret can contribute when its base is raided off-screen. */
 export const TURRET_ABSENT_ROUND_SHOTS = 40;
 
+/** Shipped base for every bow; each one is tuned on its own (`tools[bow].shotDamage`). */
 export const PLAYER_SHOT_DAMAGE = 18;
 export const PLAYER_SHOT_COOLDOWN_TICKS = 24;
 export const PLAYER_SHOT_RANGE_TILES = 6;
 export const PLAYER_SHOT_RANGE_PX = TILE_SIZE * PLAYER_SHOT_RANGE_TILES;
+/** Gravity lowers a level shot this many tiles by its effective bow range. */
+export const PLAYER_ARROW_DROP_AT_RANGE_TILES = 0.8;
 
 /**
  * How close an unsheltered player has to be before raiders drop the base and
@@ -395,7 +441,7 @@ export const RAID_WAVE_MAX_SIZE = 14;
  * this the curve would have flattened to half its old slope.
  */
 export const RAID_WAVE_GROWTH_TENTHS = 8;
-/** Extra raiders per point of Homestead Rating, in fixed-point tenths. */
+/** Extra raiders per square root of Homestead Rating, in fixed-point tenths. */
 export const RAID_WAVE_RATING_TENTHS = 2;
 /**
  * Warning window. Raiders used to appear on the map edge the instant the danger
@@ -403,6 +449,14 @@ export const RAID_WAVE_RATING_TENTHS = 2;
  * now spend the first stretch of the minute approaching from off-map.
  */
 export const RAID_SPAWN_DELAY_SECONDS = 15;
+/**
+ * The end of a raid night is for finishing the fight: every Hollow is up by the
+ * time this much is left. A night too short for that keeps half of what remains.
+ */
+export const RAID_FINISH_SECONDS = 60;
+/** Hollow beyond the count a live defense asks for, so one stray never costs it. */
+export const RAID_SPARE_PERCENT = 25;
+export const RAID_SPARE_MIN = 2;
 /** Raiders chew through the rest of a base before the Air Purifier. */
 export const RAID_TARGET_PRIORITY: RaidTargetPriority = 'purifier-last';
 
@@ -458,7 +512,7 @@ export const WOODLOT_YIELD_WOOD = 4;
 export const WOODLOT_READY_CAP = 12;
 export const WOODLOT_GROWTH_STEP_TICKS = 60;
 
-export type ToolKind = 'axe' | 'pick' | 'sickle' | 'sword' | 'bow' | 'staff';
+export type ToolKind = 'axe' | 'pick' | 'sickle' | 'sword' | 'bow' | 'staff' | 'rod';
 
 /** Tool material tiers as numeric ranks for minimum-tier gates (hands are 0). */
 export const TOOL_TIER_RANK: Readonly<Record<'wooden' | 'stone' | 'iron', number>> = {
@@ -504,6 +558,9 @@ export const TOOL_USE_COST_BY_KIND: Readonly<Record<ToolKind, ToolUseCost>> = {
   // falls back to the bare-hand stamina cost — see `strikeUseCost`, which is
   // what keeps a player with no arrows left weak rather than unable to act.
   bow: { resource: 'arrow', amount: 1 },
+  // A rod never strikes: casting is free, and a bare-handed shove with it is
+  // billed like any other swing.
+  rod: { resource: 'stamina', amount: 2 },
 };
 
 export interface ToolDefinition {
@@ -511,7 +568,7 @@ export interface ToolDefinition {
   displayName: string;
   kind: ToolKind;
   /** Omitted for ordinary recipes; shop tools can only enter play through their named service. */
-  shopService?: 'magic-shop';
+  shopService?: 'magic-shop' | 'market';
   tier: 'wooden' | 'stone' | 'iron';
   /**
    * Set on the rare above-Wooden recipe that is still made in the hands, so the
@@ -573,9 +630,8 @@ const BASE_TOOL_DEFINITIONS: readonly ToolRow[] = [
   { definitionId: 'iron-sword', displayName: 'Iron Sword', kind: 'sword', tier: 'iron', craftCost: { wood: 2, 'iron-ingot': 5 }, maxDurability: 230, damage: 24, actionTicks: 12, wearPerHit: 1, rangePx: INTERACTION_RANGE_PX, baseDamageByTarget: { tree: 10, stone: 8, plant: 12, 'berry-bush': 12, raider: 24, creature: 24, structure: 12 }, wearMultiplierByTarget: { tree: 2, stone: 2, plant: 2, 'berry-bush': 2, raider: 1, creature: 1, structure: 2 }, repairBasisCost: { wood: 2, 'iron-ingot': 5 }, efficiencyAxes: ['break', 'uptime'] },
   // The Bow is a tool like everything else: it takes a bag slot, wears out, and
   // has to be held to be used. Its *shot* damage is deliberately not in this
-  // table — a shot is fired, not swung, and stays `defense.playerShotDamage`,
-  // the Admin dial already labelled "Bow damage" and shared with the arrow
-  // presentation. Its *range*, though, is an ordinary tool Range: how far an
+  // table — a shot is fired, not swung, and is each bow's
+  // own `shotDamage`, edited on its Admin card. Its *range*, though, is an ordinary tool Range: how far an
   // arrow reaches is a property of the bow, so it sits beside every other
   // weapon's reach rather than in a separate defense dial.
   // The raider row here is the desperate close-range bash, kept
@@ -586,6 +642,11 @@ const BASE_TOOL_DEFINITIONS: readonly ToolRow[] = [
   // Selene's shop-exclusive universal weapon. Its material cost is used only
   // for repairs; the staff itself is purchased with coins, never crafted.
   { definitionId: 'magic-staff', displayName: 'Magic Staff', kind: 'staff', shopService: 'magic-shop', tier: 'iron', craftCost: { wood: 2, 'iron-ingot': 5 }, maxDurability: 240, damage: 18, actionTicks: 14, wearPerHit: 1, rangePx: INTERACTION_RANGE_PX, baseDamageByTarget: { tree: 12, stone: 12, metal: 12, plant: 12, 'berry-bush': 12, raider: 18, creature: 18 }, wearMultiplierByTarget: { tree: 2, stone: 2, metal: 2, plant: 2, 'berry-bush': 2, raider: 1, creature: 1 }, repairBasisCost: { wood: 2, 'iron-ingot': 5 }, efficiencyAxes: ['break', 'uptime'] },
+  // Tavi's fishing rod (fishing-and-cooking-plan.md). It strikes nothing: in
+  // hand, the action button casts at water in reach instead. Wear is spent per
+  // fish landed or line snapped, never per cast. Bought, so its material cost
+  // only prices repairs.
+  { definitionId: 'willow-rod', displayName: 'Willow Rod', kind: 'rod', shopService: 'market', tier: 'wooden', craftCost: { wood: 6, fiber: 4 }, maxDurability: 60, damage: 0, actionTicks: 30, wearPerHit: 1, rangePx: TILE_SIZE * 4, baseDamageByTarget: {}, wearMultiplierByTarget: {}, repairBasisCost: { wood: 6, fiber: 4 }, efficiencyAxes: ['uptime'] },
 ];
 
 /**
@@ -695,9 +756,8 @@ export const CRAFTABLE_TOOL_DEFINITIONS: readonly ToolDefinition[] = TOOL_DEFINI
   (definition) => definition.shopService === undefined,
 );
 
-/** Furnace queue/output bounds and the one processing recipe in this slice. */
+/** Base Furnace queue bound and the one processing recipe in this slice. A finished ingot keeps its queue slot. */
 export const FURNACE_QUEUE_CAPACITY = 4;
-export const FURNACE_OUTPUT_CAPACITY = 1;
 export const IRON_SMELT_WORK_MS = 5_000;
 export const IRON_SMELT_INPUTS = { 'iron-ore': 2, wood: 1 } as const;
 
@@ -741,7 +801,7 @@ export const TAME_PITY_PER_MISS_BPS = 750;
 export const SNARE_THROW_RANGE_PX = 96;
 export const OFFER_RANGE_PX = 72;
 
-/** Eat Berry restores this share of max HP (capped at full health). */
+/** A berry eaten from the hotbar restores this share of max HP (capped at full health). */
 export const BERRY_HEAL_BPS = 3_000;
 
 /** Capped forward-only offline settlement window for respawns and growers. */
@@ -795,7 +855,9 @@ export function createDefaultGameBalance(): GameBalanceState {
       actionTicks: definition.actionTicks,
       wearPerHit: definition.wearPerHit,
       rangePx: definition.rangePx,
+      ...(definition.kind === 'bow' ? { shotDamage: PLAYER_SHOT_DAMAGE } : {}),
       damageByTarget,
+      damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number>,
       wearMultiplierByTarget,
     }];
   })) as GameBalanceState['tools'];
@@ -807,7 +869,7 @@ export function createDefaultGameBalance(): GameBalanceState {
       startingStamina: 100,
       startingMana: 30,
       startingAttributePoints: 0,
-      hpRegenBaseHundredths: 0,
+      hpRegenBaseHundredths: HEALTH_TRICKLE_HUNDREDTHS,
       staminaRegenBaseHundredths: 5 * 100,
       manaRegenBaseHundredths: 2 * 100,
       walkSpeed: PLAYER_SPEED_PX_PER_S,
@@ -848,7 +910,18 @@ export function createDefaultGameBalance(): GameBalanceState {
       itemHundredths: { ...DEFAULT_ITEM_WEIGHT_HUNDREDTHS },
     },
     camera: { ...ELARIS_CAMERA_DEFAULT_TENTHS },
-    hands: { actionTicks: HANDS_ACTION_TICKS, rangePx: INTERACTION_RANGE_PX, damageByTarget: handDamage },
+    hands: { actionTicks: HANDS_ACTION_TICKS, rangePx: INTERACTION_RANGE_PX, damageByTarget: handDamage, damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number> },
+    lightning: { manaCost: 2, cooldownTicks: 15, rangePx: TILE_SIZE * 3, speedPxPerSecond: TILE_SIZE * 30,
+      damageByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, target === 'raider' || target === 'creature' ? BOLT_ENEMY_DAMAGE : 1])) as Record<StrikeTarget, number>,
+      damageMultiplierBpsByTarget: Object.fromEntries(STRIKE_TARGETS.map(target => [target, 10_000])) as Record<StrikeTarget, number> },
+    spells: createDefaultSpellBalance(),
+    equipment: createDefaultEquipmentBalance(),
+    glyphs: createDefaultGlyphBalance(),
+    modifiers: createDefaultModifierBalance(),
+    runes: createDefaultRuneBalance(),
+    masterworks: createDefaultMasterworkBalance(),
+    wands: createDefaultWandBalance(),
+    spellLevels: createDefaultSpellLevelBalance(),
     objects: structuredClone(RESOURCE_BALANCE),
     tools,
     raiders: Object.fromEntries(RAIDER_DEFINITIONS.map((definition) => [definition.kindId, {
@@ -857,6 +930,10 @@ export function createDefaultGameBalance(): GameBalanceState {
       damage: definition.damage,
       playerDamage: definition.playerDamage,
       attackCooldownTicks: definition.attackCooldownTicks,
+      // Only kinds that telegraph carry these, so a level 1 enemy of any other
+      // kind still reads back exactly as it shipped.
+      ...(definition.windupTicks ? { windupTicks: definition.windupTicks } : {}),
+      ...(definition.openTicks ? { openTicks: definition.openTicks } : {}),
       wallDamagePercent: definition.wallDamagePercent,
       unlockCycle: definition.unlockCycle,
       aggroRangePx: definition.aggroRangePx,
@@ -883,7 +960,6 @@ export function createDefaultGameBalance(): GameBalanceState {
       turretRangeTiles: TURRET_RANGE_TILES,
       turretAmmoCapacity: TURRET_AMMO_CAPACITY,
       turretAbsentRoundShots: TURRET_ABSENT_ROUND_SHOTS,
-      playerShotDamage: PLAYER_SHOT_DAMAGE,
       playerShotCooldownTicks: PLAYER_SHOT_COOLDOWN_TICKS,
       raiderAggroRangeTiles: RAIDER_AGGRO_RANGE_TILES,
       roamerLeashTiles: ROAMER_LEASH_TILES,
@@ -907,6 +983,8 @@ export function createDefaultGameBalance(): GameBalanceState {
       speedPxPerTick: definition.encounter.speedPxPerTick,
       attackRangePx: definition.encounter.attackRangePx,
       attackIntervalTicks: definition.encounter.attackIntervalTicks,
+      windupTicks: definition.encounter.windupTicks,
+      openTicks: definition.encounter.openTicks,
       aggroRangePx: definition.encounter.aggroRangePx,
       leashPx: definition.encounter.leashPx,
       preferredRangePx: definition.encounter.preferredRangePx,
@@ -932,7 +1010,91 @@ export const OUTLANDS_BALANCE: Readonly<EditableOutlandsBalance> = {
   guardLeashTiles: 8,
   strongboxBlueprintBps: 3500,
   dangerBonusRolls: 1,
+  heatPerCrate: 8,
+  heatPerStrongbox: 15,
+  heatPerVaultDoor: 30,
+  heatPerGuardKill: 4,
+  heatPerRoamerKill: 2,
+  heatPerRecall: 10,
+  heatDecayTicksPerPoint: 360,
+  heatLieutenantCooling: 40,
+  vaultGuards: 4,
+  vaultDoorSearchTicks: 240,
+  strongboxesPerVaultKey: 6,
+  recallChannelTicks: 600,
+  recallRadiusTiles: 3,
+  recallAlertTiles: 20,
 };
+
+/** Recall Flare recipe: handcrafted from salvage, no blueprint. */
+export const RECALL_FLARE_CRAFT_COST = { 'arcane-dust': 2, lens: 1, fiber: 2 } as const;
+
+/**
+ * The small out-of-combat health trickle (0.5 HP/s) that replaced the retired
+ * Health Regeneration attribute. Combat and the 10 s after any hit pause it.
+ */
+export const HEALTH_TRICKLE_HUNDREDTHS = 50;
+
+/** Balance published or saved before the trickle had no base health regen at all. */
+export function upgradeHealthTrickle(defaults: GameBalanceState['characterDefaults']): void {
+  if (defaults.hpRegenBaseHundredths === 0) defaults.hpRegenBaseHundredths = HEALTH_TRICKLE_HUNDREDTHS;
+}
+
+/** Bolt against raiders and creatures before gear and staff; it stays at 1 against scenery and structures. */
+export const BOLT_ENEMY_DAMAGE = 8;
+
+/**
+ * Balance saved or published before content 121 had spells that only a Magic
+ * Staff made worth casting. Raises the old shipped figures; a number Admin had
+ * already retuned is left as it was set.
+ */
+export function upgradeSpellDamage(balance: Pick<GameBalanceState, 'lightning' | 'spells'>): void {
+  const bolt = balance.lightning.damageByTarget;
+  if (bolt.raider === 1) bolt.raider = BOLT_ENEMY_DAMAGE;
+  if (bolt.creature === 1) bolt.creature = BOLT_ENEMY_DAMAGE;
+  const { 'flame-nova': nova, meteor } = balance.spells.area;
+  if (nova.baseDamage === 8) nova.baseDamage = AREA_SPELLS['flame-nova'].baseDamage;
+  if (meteor.baseDamage === 20) meteor.baseDamage = AREA_SPELLS.meteor.baseDamage;
+}
+
+/**
+ * Before save 168 every bow shot for one shared `defense.playerShotDamage` and
+ * the plain Bow's target multipliers. Hands both to each bow, so splitting them
+ * changes nothing until Admin retunes one.
+ */
+export function separateBowDamage(tools: GameBalanceState['tools'], sharedDamage: unknown): void {
+  for (const { definitionId, kind } of TOOL_DEFINITIONS) {
+    if (kind !== 'bow') continue;
+    const bow = tools[definitionId];
+    if (typeof sharedDamage !== 'number') { bow.shotDamage ??= PLAYER_SHOT_DAMAGE; continue; }
+    bow.shotDamage = sharedDamage;
+    bow.damageMultiplierBpsByTarget = { ...tools.bow.damageMultiplierBpsByTarget };
+  }
+}
+
+/**
+ * Before save 169 creatures, Breakers and Poachers hit with no warning. Only
+ * missing values are filled, and never as long as a cadence Admin shortened.
+ */
+export function fillAttackWindups(balance: Pick<GameBalanceState, 'creatures' | 'raiders'>): void {
+  for (const { speciesId, encounter } of CREATURE_DEFINITIONS) {
+    const creature = balance.creatures[speciesId];
+    creature.windupTicks ??= Math.min(encounter.windupTicks, creature.attackIntervalTicks - 1);
+    creature.openTicks ??= encounter.openTicks;
+  }
+  for (const kindId of ['breaker', 'poacher'] as const) {
+    const raider = balance.raiders[kindId], shipped = raiderDefinition(kindId);
+    raider.windupTicks ??= Math.min(shipped.windupTicks!, raider.attackCooldownTicks - 1);
+    raider.openTicks ??= shipped.openTicks!;
+  }
+}
+
+export function upgradeDrifterTiming(drifter: GameBalanceState['raiders']['drifter']): void {
+  if (drifter.windupTicks === 30 && drifter.attackCooldownTicks > DRIFTER_WINDUP_TICKS) {
+    drifter.windupTicks = DRIFTER_WINDUP_TICKS;
+  }
+  if (drifter.openTicks === 45) drifter.openTicks = DRIFTER_OPEN_TICKS;
+}
 
 /** Immutable raider identity plus the save-backed numbers the Admin panel edits. */
 export function gameRaiderDefinition(state: GameState, kindId: RaiderKindId): RaiderDefinition {
@@ -958,17 +1120,19 @@ export function gameCreatureDefinition(state: GameState, speciesId: SpeciesId): 
  */
 export function leveledCreatureDefinition(
   state: GameState,
-  creature: Pick<WildCreatureState, 'speciesId' | 'level'>,
+  creature: Pick<WildCreatureState, 'speciesId' | 'level'> & Partial<Pick<WildCreatureState, 'id'>>,
 ): CreatureDefinition {
-  const base = gameCreatureDefinition(state, creature.speciesId);
+  const species = gameCreatureDefinition(state, creature.speciesId);
+  const boss = dungeonBossFor(state.currentArea.key, creature.id);
+  const base = boss ? { ...species, displayName: boss.name } : species;
   const level = Math.max(1, creature.level);
-  if (level === 1) return base;
+  if (level === 1 && !boss?.bonusHp) return base;
   const bps = base.encounter.levelMultiplierBps;
   return {
     ...base,
     encounter: {
       ...base.encounter,
-      maxHp: scaleByLevel(base.encounter.maxHp, level, bps),
+      maxHp: scaleByLevel(base.encounter.maxHp, level, bps) + (boss?.bonusHp ?? 0),
       attackPower: scaleByLevel(base.encounter.attackPower, level, bps),
       defense: scaleByLevel(base.encounter.defense, level, bps),
     },
@@ -1000,10 +1164,10 @@ export function gameToolDefinition(state: GameState, id: ToolDefinitionId): Tool
   // 'structure' here would silently zero a tool's combat and wall rows the
   // moment the definition was read back through save-backed balance.
   const baseDamageByTarget = Object.fromEntries(STRIKE_TARGETS
-    .filter((target) => editable.damageByTarget[target] > 0)
+    .filter((target) => editable.damageByTarget[target] > 0 && editable.damageMultiplierBpsByTarget[target] > 0)
     .map((target) => [target, editable.damageByTarget[target]])) as Partial<Record<StrikeTarget, number>>;
   const wearMultiplierByTarget = Object.fromEntries(STRIKE_TARGETS
-    .filter((target) => editable.damageByTarget[target] > 0)
+    .filter((target) => editable.damageByTarget[target] > 0 && editable.damageMultiplierBpsByTarget[target] > 0)
     .map((target) => [target, editable.wearMultiplierByTarget[target]])) as Partial<Record<StrikeTarget, number>>;
   const craftCost = Object.fromEntries(GATHERABLE_RESOURCE_IDS
     .filter((resource) => editable.craftCost[resource] > 0)

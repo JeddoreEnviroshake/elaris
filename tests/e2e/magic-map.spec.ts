@@ -1,0 +1,35 @@
+import { expect, test } from '@playwright/test';
+import { openApp } from './app';
+
+test('magic map selects regions, focuses a quest and separates drags from taps', async ({ page }, info) => {
+  test.setTimeout(100_000);
+  await openApp(page);
+  await page.getByRole('button', { name: 'Open full-screen map' }).click();
+  const map = page.locator('.magic-map');
+  const details = map.locator('aside');
+  await expect(details).toBeHidden();
+  expect(await map.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+  await page.screenshot({ path: info.outputPath('overview.png') });
+  const cell = map.locator('[data-region="-2,-2"]');
+  if (info.project.use.hasTouch) await cell.tap();
+  else await cell.click();
+  await expect(details).toContainText('Uncharted');
+  await expect(map.locator('.atlas-thread')).toBeVisible();
+  await map.getByRole('button', { name: '✦ Quest' }).click();
+  await expect(details).toContainText('Orin');
+  await page.screenshot({ path: info.outputPath('quest.png') });
+  await map.getByRole('button', { name: 'Dismiss map details' }).click();
+  const box = (await map.locator('.atlas-stage').boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 30, { steps: 5 });
+  await page.mouse.up();
+  await expect(details).toBeHidden();
+  await page.mouse.click(x + 60, y + 30);
+  await expect(details).toBeVisible();
+  await map.getByText('Fit', { exact: true }).click();
+  await expect(details).toBeHidden();
+  await map.getByText('Waystones', { exact: true }).click();
+  await expect(map.getByLabel('Waystone network')).toBeInViewport();
+});

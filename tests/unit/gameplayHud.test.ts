@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { installHudFocusGuard } from '../../src/ui/hudFocus';
 import { GameplayHud, type GameplayHudActions } from '../../src/ui/gameplayHud';
 import { createOrdinaryState as createInitialState } from './helpers/ordinaryWorld';
 import { InventoryPanel } from '../../src/ui/inventoryPanel';
 import { BlueprintsPanel } from '../../src/ui/blueprintsPanel';
 import { spendAttributePoints } from '../../src/simulation/characterProgression';
+import { tryCarryBlueprint } from '../../src/simulation/carriedBlueprints';
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -89,6 +91,35 @@ describe('click-to-open crafting facility interaction', () => {
       ...overrides,
     };
   };
+
+  it('does not show a proximity banner when a raider is in range', () => {
+    const state = createInitialState(123);
+    state.raiders = [{ id: 'nearby', kindId: 'scavenger', x: state.player.x, y: state.player.y,
+      hp: 30, maxHp: 30, level: 1, targetBuildingId: null, nextAttackTick: 0 }];
+    const hud = new GameplayHud(document.body, state, actions());
+    hud.refresh(null);
+    expect(document.querySelector<HTMLElement>('[data-target-hint]')!.style.display).toBe('none');
+    hud.destroy();
+  });
+
+  it('keeps selected creature details quiet and shows a tame bar only after an offer', () => {
+    const state = createInitialState(123);
+    const wild = state.wildCreatures[0]!;
+    const hud = new GameplayHud(document.body, state, actions());
+    hud.refreshTargets(null, null, wild, null, wild);
+    const hint = document.querySelector<HTMLElement>('[data-target-hint]')!;
+    const tame = document.querySelector<HTMLElement>('[data-creature-tame]')!;
+    expect(hint.style.display).toBe('none');
+    expect(tame.style.display).toBe('none');
+    wild.captureBonusBps = 2000;
+    hud.refreshTargets(null, null, wild, null, wild);
+    expect(hint.style.display).toBe('none');
+    expect(tame.style.display).toBe('flex');
+    expect(tame.getAttribute('aria-label')).toContain('capture chance');
+    hud.refreshTargets(null);
+    expect(tame.style.display).toBe('none');
+    hud.destroy();
+  });
 
   it('opens the nearby Furnace in the center and targets that furnace', () => {
     const state = createInitialState(123);
@@ -177,10 +208,46 @@ describe('click-to-open crafting facility interaction', () => {
 
     hud.destroy();
   });
+
+  it('lists held blueprints at the Workbench, marked New or Already known, and registers on tap', () => {
+    const state = createInitialState(123);
+    const workbench = { id: 'workbench-near', definitionId: 'workbench' as const, tileX: 1, tileY: 1 };
+    state.buildings.push(workbench);
+    state.player.x = 48; state.player.y = 48;
+    const fresh = tryCarryBlueprint(state, 'furnace')!;
+    state.unlockedItemIds.push('stone-pick');
+    tryCarryBlueprint(state, 'stone-pick');
+    const onRegisterBlueprint = vi.fn();
+    const onScrapBlueprint = vi.fn();
+    const hud = new GameplayHud(document.body, state, actions({ onRegisterBlueprint, onScrapBlueprint }));
+
+    hud.openFacility(workbench);
+    const panel = document.querySelector<HTMLElement>('[aria-label="Facility actions"]')!;
+    const section = panel.querySelector<HTMLElement>('[data-facility-held-blueprints]')!;
+    expect(section.style.display).toBe('block');
+    const furnace = section.querySelector<HTMLButtonElement>('[data-held-blueprint="furnace"]')!;
+    const pick = section.querySelector<HTMLButtonElement>('[data-held-blueprint="stone-pick"]')!;
+    expect(furnace.dataset.blueprintStatus).toBe('new');
+    expect(furnace.textContent).toContain('New');
+    expect(pick.dataset.blueprintStatus).toBe('known');
+    expect(pick.textContent).toContain('Already known');
+    expect(furnace.disabled).toBe(false);
+    furnace.click();
+    expect(onRegisterBlueprint).toHaveBeenCalledWith(fresh.instanceId);
+    const scrap = section.querySelector<HTMLButtonElement>('[data-held-blueprint-scrap="furnace"]')!;
+    expect(scrap.disabled).toBe(false);
+    scrap.click();
+    expect(onScrapBlueprint).toHaveBeenCalledWith(fresh.instanceId);
+
+    state.carriedBlueprints = [];
+    hud.openFacility(workbench);
+    expect(section.style.display).toBe('none');
+    hud.destroy();
+  });
 });
 
 describe('character menu', () => {
-  it('opens the Character tab when the XP bar is clicked', () => {
+  it('opens the Stats tab when the XP bar is clicked', () => {
     const state = createInitialState(123);
     const noop = (): void => {};
     const actions: GameplayHudActions = {
@@ -240,27 +307,20 @@ describe('character menu', () => {
     };
 
     const hud = new GameplayHud(document.body, state, actions);
-    const stats = document.querySelector('[aria-label="Maximum stats and attributes"]')!;
-    const labels = Array.from(stats.children).map((stat) => stat.getAttribute('aria-label'));
-
-    expect(labels).toHaveLength(12);
-    expect(labels).toEqual(expect.arrayContaining([
+    const labels = Array.from(document.querySelector('[aria-label="Stats"]')!.children)
+      .map((stat) => stat.getAttribute('aria-label') ?? '');
+    // One list: Ark's names, Mana under Stamina; the retired stats are gone.
+    expect(labels).toEqual([
+      expect.stringContaining('Health, attribute 3. Health 130'),
+      expect.stringContaining('Stamina, attribute 2. Stamina 120'),
+      expect.stringContaining('Mana, attribute 2. Mana 50'),
+      expect.stringContaining('Weight, attribute 2. Weight 104'),
       // The weapon is the base and the attribute is the bonus, so the sheet
       // shows the part the attribute owns rather than a total that would be
       // wrong the moment the player equipped something else.
-      expect.stringContaining('Strength, attribute 2. Melee Damage +4'),
-      expect.stringContaining('Dexterity, attribute 3. Ranged Damage +6'),
-      expect.stringContaining('Magic, attribute 4. Magic Damage +8'),
-      expect.stringContaining(`Speed, attribute 2. Walk Speed ${state.gameBalance.characterDefaults.walkSpeed + 20} px/s`),
-      expect.stringContaining('Health, attribute 3. Health 130'),
-      // A quarter a second per point, on top of the base rate for that vital.
-      expect.stringContaining('Health Regeneration, attribute 1. Health Regen 0.25 HP/s'),
-      expect.stringContaining('Stamina, attribute 2. Stamina 120'),
-      expect.stringContaining('Stamina Regeneration, attribute 1. Stamina Regen 5.25 SP/s'),
-      expect.stringContaining('Carry Weight, attribute 2. Carry Weight 104'),
-      expect.stringContaining('Mana, attribute 2. Mana 50'),
-      expect.stringContaining('Mana Regeneration, attribute 1. Mana Regen 2.25 MP/s'),
-    ]));
+      expect.stringContaining('Melee Damage, attribute 2. Melee Damage +4'),
+      expect.stringContaining(`Movement Speed, attribute 2. Walk Speed ${state.gameBalance.characterDefaults.walkSpeed + 20} px/s`),
+    ]);
     expect(document.querySelector('[aria-label="Character stats"]')!.textContent).not.toContain('Unlock points');
 
     hud.destroy();
@@ -345,7 +405,7 @@ describe('character menu', () => {
 });
 
 describe('top-right status stack', () => {
-  it('locks XP below the timer and stacks every transient vital beneath it', () => {
+  it('keeps one event panel above transient vitals and XP inside Character', () => {
     const state = createInitialState(123);
     const noop = (): void => {};
     const actions: GameplayHudActions = {
@@ -366,7 +426,7 @@ describe('top-right status stack', () => {
     const hud = new GameplayHud(document.body, state, actions);
     const stack = document.querySelector<HTMLElement>('[data-hud-status-stack]')!;
     // Gold lives above the mini map now, so the navigator mounts it instead.
-    const badge = hud.coinBadge;
+    expect(document.querySelector('[data-coin-score]')).toBeNull();
 
     expect(stack.style.top).toContain('safe-area-inset-top');
     expect(stack.style.right).toContain('safe-area-inset-right');
@@ -374,26 +434,25 @@ describe('top-right status stack', () => {
       .find((attribute) => attribute.name.startsWith('data-'))?.name)).toEqual([
       // The blueprint claim strip rides under the XP bar that announced the
       // level, ahead of the vitals that come and go.
-      'data-survival-timer', 'data-player-xp', 'data-testid', 'data-player-health',
-      'data-player-stamina', 'data-player-mana',
+      'data-testid', 'data-player-xp', 'data-creature-tame', 'data-player-health', 'data-player-stamina', 'data-player-mana', 'data-flight-stamina',
+      'data-hud-rewards', 'data-resource-total-flash',
     ]);
     expect(stack.style.flexDirection).toBe('column');
     expect(stack.querySelector<HTMLElement>('[data-player-health]')!.style.minHeight).toBe('');
     expect(stack.querySelector<HTMLElement>('[data-player-health]')!.style.height).toBe('34px');
-    expect(badge.textContent).toBe('Gold0');
-    expect(badge.getAttribute('aria-label')).toBe('Gold: 0');
-
-    state.coins = 1_234;
-    hud.refresh(null);
-    expect(badge.textContent).toBe('Gold1,234');
-    expect(badge.getAttribute('aria-label')).toBe('Gold: 1234');
-
-    hud.showResourceTotals(['34 wood']);
+    hud.showResourceCollection([{ resource: 'wood', amount: 3, total: 34 }]);
     const resourceFlash = document.querySelector<HTMLElement>('[data-resource-total-flash]')!;
-    expect(resourceFlash.textContent).toBe('34 wood');
+    expect(resourceFlash.textContent).toBe('+3 wood · 34 in bag');
     expect(resourceFlash.style.display).toBe('flex');
-    expect(resourceFlash.style.top).toContain('safe-area-inset-top');
-    expect(resourceFlash.style.right).toContain('safe-area-inset-right');
+    expect(stack.lastElementChild).toBe(resourceFlash);
+    expect(resourceFlash.style.position).toBe('relative');
+    hud.showResourceCollection([
+      { resource: 'wood', amount: 2, total: 36 },
+      { resource: 'iron-ore', amount: 1, total: 8 },
+    ]);
+    expect(Array.from(resourceFlash.children, (row) => row.textContent)).toEqual([
+      '+2 wood · 36 in bag', '+1 iron ore · 8 in bag',
+    ]);
 
     hud.destroy();
   });
@@ -415,6 +474,7 @@ describe('player health bar', () => {
     const fill = bar.querySelector<HTMLElement>('[data-player-health-fill]')!;
 
     expect(bar.textContent).toBe('HP80/160');
+    expect(bar.dataset.healthLevel).toBe('low');
     expect(bar.getAttribute('role')).toBe('progressbar');
     expect(bar.getAttribute('aria-valuenow')).toBe('80');
     expect(bar.getAttribute('aria-valuemax')).toBe('160');
@@ -423,9 +483,13 @@ describe('player health bar', () => {
     state.player.hp = 32;
     hud.refresh(null);
     expect(bar.textContent).toBe('HP32/160');
+    expect(bar.dataset.healthLevel).toBe('critical');
     expect(bar.getAttribute('aria-label')).toBe('Health 32 of 160');
     expect(fill.style.width).toBe('20%');
     expect(fill.style.background).toBe('rgb(239, 100, 100)');
+    state.player.hp = 145;
+    hud.refresh(null);
+    expect(bar.dataset.healthLevel).toBe('normal');
 
     hud.destroy();
   });
@@ -446,10 +510,12 @@ describe('player XP bar', () => {
     const bar = document.querySelector<HTMLElement>('[data-player-xp]')!;
     const fill = bar.querySelector<HTMLElement>('[data-player-xp-fill]')!;
 
+    expect(bar.closest('[data-hud-status-stack]')).not.toBeNull();
+    expect(bar.style.display).toBe('none');
     expect(bar.textContent).toBe('XP75/150');
     expect(bar.getAttribute('aria-valuenow')).toBe('75');
     expect(bar.getAttribute('aria-valuemax')).toBe('150');
-    expect(bar.getAttribute('aria-label')).toBe('Level 2 experience 75 of 150 · open Character');
+    expect(bar.getAttribute('aria-label')).toBe('Level 2 experience 75 of 150 · open Stats');
     expect(fill.style.width).toBe('50%');
     expect(bar.classList.contains('elaris-xp-points-ready')).toBe(false);
 
@@ -457,14 +523,15 @@ describe('player XP bar', () => {
     state.player.attributePoints = 2;
     hud.refresh(null);
     expect(fill.style.width).toBe('80%');
+    expect(bar.style.display).toBe('flex');
     expect(bar.classList.contains('elaris-xp-points-ready')).toBe(true);
     expect(bar.dataset.unspentAttributePoints).toBe('2');
-    expect(bar.title).toBe('2 attribute points ready to spend · opens Character');
+    expect(bar.title).toBe('2 attribute points ready to spend · opens Stats');
 
     state.player.attributePoints = 0;
     hud.refresh(null);
     expect(bar.classList.contains('elaris-xp-points-ready')).toBe(false);
-    expect(bar.title).toBe('Opens Character');
+    expect(bar.title).toBe('Opens Stats');
     hud.destroy();
   });
 });
@@ -503,9 +570,9 @@ describe('context action override', () => {
     const button = document.querySelector<HTMLButtonElement>('[data-action-button]')!;
     const hint = document.querySelector<HTMLElement>('[data-target-hint]')!;
 
-    hud.setContextActionOverride('Enter Weaponsmith', "Mara's forge · E / Space");
+    hud.setContextActionOverride('Enter Weaponsmith', "Mara's forge · E");
     expect(button.textContent).toBe('Enter Weaponsmith');
-    expect(hint.textContent).toBe("Mara's forge · E / Space");
+    expect(hint.textContent).toBe("Mara's forge · E");
 
     hud.setContextActionOverride(null);
     expect(button.textContent).toBe('Gather');
@@ -514,6 +581,36 @@ describe('context action override', () => {
 });
 
 describe('survival timer badge', () => {
+  it('folds purified protection into the event panel during fog and clears it on leaving coverage', () => {
+    const state = createInitialState(123);
+    state.currentArea = { key: '1,1', x: 1, y: 1, name: 'Away', theme: 'forest', seed: 9 };
+    state.buildings = [{ id: 'purifier', definitionId: 'air-purifier', tileX: 20, tileY: 20 }];
+    state.player.x = 20 * 16 + 8;
+    state.player.y = 20 * 16 + 8;
+    const noop = (): void => {};
+    const actions: GameplayHudActions = {
+      onAction: noop, onCraftTool: noop, onCraftSnare: noop, onCraftReinforcedSnare: noop, onCraftArrows: noop, onCraftClothMask: noop,
+      onEnqueueIronSmelt: noop, onCollectFurnace: noop, onEquipTool: noop, onSetCreatureRole: noop, onSetBattleCompanion: noop,
+      onSelectCompanionAbility: noop, onWithdrawFromCache: noop, onSpendAttribute: noop, onClaimQuestReward: () => false, onCraftOpened: noop,
+    };
+    const hud = new GameplayHud(document.body, state, actions);
+    const timer = document.querySelector<HTMLElement>('[data-survival-timer]')!;
+    expect(document.querySelector('[data-purified-air]')).toBeNull();
+    state.tick = 10 * 60 * 60;
+    hud.refresh(null);
+    expect(timer.textContent).toContain('SHELTERED');
+    state.player.x = 24 * 16;
+    hud.refresh(null);
+    expect(timer.textContent).not.toContain('SHELTERED');
+    state.player.x = 20 * 16 + 8;
+    hud.refresh(null);
+    expect(timer.textContent).toContain('SHELTERED');
+    state.buildings = [];
+    hud.refresh(null);
+    expect(timer.textContent).not.toContain('SHELTERED');
+    hud.destroy();
+  });
+
   it('shows the alternating safe and danger countdown states', () => {
     const state = createInitialState(123);
     // Exercise exposed/sheltered badge states away from Elaris's permanent
@@ -531,18 +628,18 @@ describe('survival timer badge', () => {
 
     // The badge names the threat during the safe phase, because which one is
     // coming decides whether the player should be stocking filters or arrows.
-    expect(timer.textContent).toBe('POISON FOG IN  9:59');
-    expect(timer.getAttribute('aria-label')).toBe('Safe phase, poison fog in 9:59');
+    expect(timer.textContent).toBe('WHITEOUT IN  9:59');
+    expect(timer.getAttribute('aria-label')).toBe('Safe phase, the Whiteout in 9:59');
 
     state.tick = 10 * 60 * 60;
     state.dangerExposureStartedAtTick = state.tick;
     hud.refresh(null);
-    expect(timer.textContent).toBe('POISON FOG  0:59');
+    expect(timer.textContent).toBe('WHITEOUT  0:59');
     expect(timer.getAttribute('aria-label')).toContain('exposed');
     const grace = document.querySelector<HTMLElement>('[data-danger-grace-timer]')!;
     expect(grace.textContent).toBe('GET TO SAFETY  0:10');
     expect(grace.style.display).toBe('grid');
-    expect(grace.style.color).toBe('rgb(255, 107, 107)');
+    expect(grace.closest('[data-event-display]')).toBe(timer.parentElement);
 
     state.tick += 10 * 60 + 1;
     hud.refresh(null);
@@ -568,7 +665,7 @@ describe('survival timer badge', () => {
     hud.destroy();
   });
 
-  it('names the arcane storm, counts its impacts, and calls out charged ore', () => {
+  it('names the Shake, counts its impacts, and calls out charged ore', () => {
     const state = createInitialState(124);
     state.currentArea = { key: '1,1', x: 1, y: 1, name: 'Away', theme: 'forest', seed: 9 };
     const noop = (): void => {};
@@ -585,13 +682,13 @@ describe('survival timer badge', () => {
     const cycleTicks = 11 * 60 * 60;
     state.tick = cycleTicks * 4;
     hud.refresh(null);
-    expect(timer.textContent).toBe('ARCANE STORM IN  9:59');
-    expect(timer.getAttribute('aria-label')).toBe('Safe phase, arcane storm in 9:59');
+    expect(timer.textContent).toBe('THE SHAKE IN  9:59');
+    expect(timer.getAttribute('aria-label')).toBe('Safe phase, the Shake in 9:59');
 
     state.tick = cycleTicks * 4 + 10 * 60 * 60;
     hud.refresh(null);
-    expect(timer.textContent).toBe('ARCANE STORM  0:59');
-    expect(timer.getAttribute('aria-label')).toBe('Arcane storm, 0:59 remaining, exposed');
+    expect(timer.textContent).toBe('THE SHAKE  0:59');
+    expect(timer.getAttribute('aria-label')).toBe('The Shake, 0:59 remaining, exposed');
     // No marker has been scheduled yet, so no impact badge either.
     expect(grace.style.display).toBe('none');
 
@@ -615,7 +712,7 @@ describe('survival timer badge', () => {
     expect(grace.style.display).toBe('grid');
     expect(grace.textContent).toBe('IMPACT  0:03  ·  MOVE OUT OF THE RING  ·  CHARGED ORE');
     expect(grace.getAttribute('aria-label'))
-      .toBe('Arcane impact in 3 seconds, you are inside the ring, move out, drops 1 charged iron ore');
+      .toBe('Glitter strike in 3 seconds, you are inside the ring, move out, drops 1 charged iron ore');
 
     // Walking clear changes what the badge says without hiding the countdown.
     state.player.x += 5 * 16;
@@ -712,5 +809,142 @@ describe('blueprint unlock notifications', () => {
 
     menu.destroy();
     hud.destroy();
+  });
+});
+
+describe('drag up from the action button to jump', () => {
+  function pointer(type: string, x: number, y: number, pointerId = 7, isPrimary = true, timeStamp?: number): Event {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, detail: 1 });
+    Object.defineProperty(event, 'pointerId', { value: pointerId });
+    Object.defineProperty(event, 'isPrimary', { value: isPrimary });
+    if (timeStamp !== undefined) Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+    return event;
+  }
+
+  function setup() {
+    const noop = (): void => {};
+    const onAction = vi.fn();
+    const onJump = vi.fn();
+    const onHeldLook = vi.fn();
+    const onMagicAttack = vi.fn();
+    const actions = {
+      onAction, onJump, onHeldLook, onMagicAttack, onCraftTool: noop, onCraftSnare: noop, onCraftReinforcedSnare: noop,
+      onCraftArrows: noop, onCraftClothMask: noop, onEnqueueIronSmelt: noop, onCollectFurnace: noop,
+      onEquipTool: noop, onSetCreatureRole: noop, onSetBattleCompanion: noop, onSelectCompanionAbility: noop,
+      onWithdrawFromCache: noop, onWithdrawResourceFromCache: noop, onSpendAttribute: noop,
+      onClaimQuestReward: () => false, onCraftOpened: noop,
+    } as GameplayHudActions;
+    const hud = new GameplayHud(document.body, createInitialState(5), actions);
+    const button = document.querySelector<HTMLButtonElement>('[data-action-button]')!;
+    const magic = document.querySelector<HTMLButtonElement>('[data-magic-attack]')!;
+    return { hud, button, magic, onAction, onJump, onHeldLook, onMagicAttack };
+  }
+
+  it('a held action dragged sideways keeps swinging and steers the look', () => {
+    const { hud, button, onAction, onJump, onHeldLook } = setup();
+    button.dispatchEvent(pointer('pointerdown', 100, 100, 7, true, 0));
+    button.dispatchEvent(pointer('pointermove', 104, 100, 7, true, 20));
+    expect(onHeldLook).not.toHaveBeenCalled(); // inside the dead zone
+    button.dispatchEvent(pointer('pointermove', 160, 110, 7, true, 40));
+    button.dispatchEvent(pointer('pointermove', 220, 120, 7, true, 60));
+    expect(hud.actionPressed).toBe(true);
+    expect(onJump).not.toHaveBeenCalled();
+    expect(onHeldLook).toHaveBeenNthCalledWith(1, 60, 10);
+    expect(onHeldLook).toHaveBeenNthCalledWith(2, 60, 10);
+    button.dispatchEvent(pointer('pointerup', 220, 120, 7, true, 80));
+    expect(hud.actionPressed).toBe(false);
+    // The press aimed, so its trailing click adds no stray swing.
+    button.dispatchEvent(pointer('click', 220, 120));
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it('dragging up after the flick window looks up instead of jumping', () => {
+    const { hud, button, onJump, onHeldLook } = setup();
+    button.dispatchEvent(pointer('pointerdown', 100, 100, 7, true, 0));
+    button.dispatchEvent(pointer('pointermove', 100, 40, 7, true, 600));
+    expect(onJump).not.toHaveBeenCalled();
+    expect(onHeldLook).toHaveBeenCalledWith(0, -60);
+    // Once looking, a later quick upward move still never jumps.
+    button.dispatchEvent(pointer('pointermove', 100, 0, 7, true, 620));
+    expect(onJump).not.toHaveBeenCalled();
+    expect(hud.actionPressed).toBe(true);
+  });
+
+  it('a jump flick never tips the camera', () => {
+    const { button, onJump, onHeldLook } = setup();
+    button.dispatchEvent(pointer('pointerdown', 100, 100, 7, true, 0));
+    button.dispatchEvent(pointer('pointermove', 101, 85, 7, true, 30));
+    button.dispatchEvent(pointer('pointermove', 102, 60, 7, true, 60));
+    expect(onJump).toHaveBeenCalledTimes(1);
+    expect(onHeldLook).not.toHaveBeenCalled();
+  });
+
+  it('a second finger brushing the action button does not let go of the swing', () => {
+    const { hud, button } = setup();
+    button.dispatchEvent(pointer('pointerdown', 100, 100, 7));
+    button.dispatchEvent(pointer('pointerup', 100, 100, 9));
+    expect(hud.actionPressed).toBe(true);
+  });
+
+  it('a held spell keeps casting while its thumb slides off and aims', () => {
+    const { hud, magic, onHeldLook } = setup();
+    magic.dispatchEvent(pointer('pointerdown', 50, 100, 3));
+    expect(hud.magicPressed).toBe(true);
+    magic.dispatchEvent(pointer('pointerleave', 50, 100, 3));
+    magic.dispatchEvent(pointer('pointermove', 10, 130, 3));
+    expect(hud.magicPressed).toBe(true);
+    expect(onHeldLook).toHaveBeenCalledWith(-40, 30);
+    magic.dispatchEvent(pointer('pointerup', 10, 130, 3));
+    expect(hud.magicPressed).toBe(false);
+  });
+
+  it('the focus guard taking focus off the button does not end a held cast; leaving the window does', () => {
+    const { hud, magic } = setup();
+    const dispose = installHudFocusGuard();
+    magic.dispatchEvent(pointer('pointerdown', 50, 100, 3));
+    magic.focus();
+    expect(document.activeElement).not.toBe(magic);
+    expect(hud.magicPressed).toBe(true);
+    window.dispatchEvent(new Event('blur'));
+    expect(hud.magicPressed).toBe(false);
+    dispose();
+  });
+
+  it('has no dedicated Jump button', () => {
+    setup();
+    expect(document.querySelector('[data-jump-button]')).toBeNull();
+    expect(document.querySelector('[aria-label="Jump"]')).toBeNull();
+  });
+
+  it('a drag upward jumps once and the trailing click does not also act', () => {
+    const { button, onAction, onJump } = setup();
+    button.dispatchEvent(pointer('pointerdown', 100, 100));
+    button.dispatchEvent(pointer('pointermove', 102, 80));
+    expect(onJump).not.toHaveBeenCalled();
+    button.dispatchEvent(pointer('pointermove', 103, 60));
+    button.dispatchEvent(pointer('pointermove', 103, 30));
+    expect(onJump).toHaveBeenCalledTimes(1);
+    button.dispatchEvent(pointer('pointerup', 103, 30));
+    button.dispatchEvent(pointer('click', 103, 30));
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it('a plain tap still acts and a sideways slide never jumps', () => {
+    const { button, onAction, onJump } = setup();
+    button.dispatchEvent(pointer('pointerdown', 100, 100));
+    button.dispatchEvent(pointer('pointerup', 100, 100));
+    button.dispatchEvent(pointer('click', 100, 100));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    button.dispatchEvent(pointer('pointerdown', 100, 100));
+    button.dispatchEvent(pointer('pointermove', 140, 85));
+    expect(onJump).not.toHaveBeenCalled();
+  });
+
+  it('jumps while running: the action thumb is a second, non-primary touch', () => {
+    const { button, onJump } = setup();
+    // Thumb one is on the movement stick (the primary touch); thumb two swipes.
+    button.dispatchEvent(pointer('pointerdown', 100, 100, 12, false));
+    button.dispatchEvent(pointer('pointermove', 101, 60, 12, false));
+    expect(onJump).toHaveBeenCalledTimes(1);
   });
 });

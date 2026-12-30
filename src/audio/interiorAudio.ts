@@ -1,3 +1,5 @@
+import { soundSettings } from './soundSettings';
+
 export interface InteriorSoundscapeBus {
   rampTo(gain: number, durationMs: number): void;
   stop(): void;
@@ -18,6 +20,11 @@ export interface InteriorAudioSnapshot {
 const CROSSFADE_MS = 420;
 const ROOM_VOLUME = 0.105;
 
+/** Room tone level after the player's sound setting; 0 when muted or hidden. */
+function roomVolume(): number {
+  return documentHidden() ? 0 : ROOM_VOLUME * soundSettings.gain();
+}
+
 /**
  * Routes the semantic soundscape authored on each interior definition. The
  * router owns crossfades and visibility muting; the backend owns Web Audio
@@ -26,21 +33,23 @@ const ROOM_VOLUME = 0.105;
 export class InteriorAudioRouter {
   private active: { soundscape: string; bus: InteriorSoundscapeBus } | null = null;
   private readonly fadingOut = new Set<InteriorSoundscapeBus>();
+  private readonly unsubscribeSettings: () => void;
   private readonly stopTimers = new Map<InteriorSoundscapeBus, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly backend: InteriorAudioBackend = new BrowserInteriorAudioBackend()) {
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisibilityChange);
+    this.unsubscribeSettings = soundSettings.subscribe(() => this.active?.bus.rampTo(roomVolume(), 120));
   }
 
   enter(soundscape: string): void {
     if (this.active?.soundscape === soundscape) {
-      this.active.bus.rampTo(documentHidden() ? 0 : ROOM_VOLUME, CROSSFADE_MS);
+      this.active.bus.rampTo(roomVolume(), CROSSFADE_MS);
       return;
     }
     if (this.active) this.retire(this.active.bus);
     const bus = this.backend.start(soundscape);
     this.active = bus ? { soundscape, bus } : null;
-    if (bus) bus.rampTo(documentHidden() ? 0 : ROOM_VOLUME, CROSSFADE_MS);
+    if (bus) bus.rampTo(roomVolume(), CROSSFADE_MS);
   }
 
   leave(): void {
@@ -59,6 +68,7 @@ export class InteriorAudioRouter {
 
   dispose(): void {
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.unsubscribeSettings();
     if (this.active) this.active.bus.stop();
     this.active = null;
     for (const timer of this.stopTimers.values()) clearTimeout(timer);
@@ -82,7 +92,7 @@ export class InteriorAudioRouter {
   }
 
   private readonly onVisibilityChange = (): void => {
-    this.active?.bus.rampTo(documentHidden() ? 0 : ROOM_VOLUME, documentHidden() ? 120 : CROSSFADE_MS);
+    this.active?.bus.rampTo(roomVolume(), documentHidden() ? 120 : CROSSFADE_MS);
   };
 }
 
@@ -99,7 +109,9 @@ const DEFAULT_PROFILE: SoundscapeProfile = {
 };
 
 const PROFILES: Readonly<Record<string, SoundscapeProfile>> = {
+  'haunted-shop': { noiseCutoff: 250, noiseGain: .09, humFrequency: 47, humGain: .065, modulationHz: .07 },
   'interior-forge': { noiseCutoff: 1_450, noiseGain: 0.34, humFrequency: 58, humGain: 0.1, modulationHz: 2.4 },
+  'quiet-forge': { noiseCutoff: 480, noiseGain: 0.1, humFrequency: 58, humGain: 0.025, modulationHz: 0.15 },
   'interior-stockhouse': { noiseCutoff: 520, noiseGain: 0.2, humFrequency: 118, humGain: 0.035, modulationHz: 0.18 },
   'interior-market': { noiseCutoff: 980, noiseGain: 0.28, humFrequency: 164, humGain: 0.025, modulationHz: 0.46 },
   'interior-sanctuary': { noiseCutoff: 360, noiseGain: 0.1, humFrequency: 196, humGain: 0.07, modulationHz: 0.08 },

@@ -1,4 +1,4 @@
-import { storageBoxContents } from './storageBox';
+import { isStorageContainer } from './storageBox';
 import type { BuildingState, GameState } from './state';
 
 /**
@@ -33,7 +33,9 @@ export function carriesBlueprint(state: GameState): boolean {
  * moves the danger to the base rather than removing it from the world.
  */
 export function boxHoldsBlueprint(box: BuildingState): boolean {
-  return storageBoxContents(box).blueprints.length > 0;
+  // Read-only, and containers only: normalizing every building here once gave
+  // beds and walls empty storage lists, which the save validator rejected.
+  return isStorageContainer(box) && (box.storedBlueprints?.length ?? 0) > 0;
 }
 
 /** Any blueprint in the area still unregistered — carried or stashed. */

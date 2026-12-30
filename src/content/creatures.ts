@@ -28,8 +28,13 @@ export interface CreatureDefinition {
   followEfficiencyAxes: NonEmptyEfficiencyAxes;
   /** How the creature accompanies the player and modifies travel. */
   followMode: 'companion' | 'mount';
-  /** Multiplicative travel modifier while this creature is assigned to follow. */
-  travelSpeedMultiplier: number;
+  /**
+   * Its own riding speed, for mounts only. The rider's Speed points and gear do
+   * not change it; the bond does (simulation/mounts.ts). Whole pixels a second.
+   */
+  mount?: { startSpeedPxPerSecond: number; speedPerBondPxPerSecond: number };
+  /** Carries a rider through the air (simulation/flight.ts): its speeds, and how many seconds it cruises on full stamina. */
+  readonly flight?: { readonly cruisePxPerSecond: number; readonly sprintPxPerSecond: number; readonly cruiseSeconds: number };
   /** Typed, strongest-per-group overworld bonus sources. */
   followerModifiers: readonly FollowerModifierDefinition[];
   rosterLimit: number;
@@ -73,6 +78,13 @@ export interface CreatureDefinition {
     attackRangePx: number;
     /** Ticks between contact hits. Cadence, not attack power, sets world DPS. */
     attackIntervalTicks: number;
+    /**
+     * Warning before each hit (simulation/enemyWindup), counted inside the
+     * interval: a player who never dodges is hit as often as without it.
+     */
+    windupTicks: number;
+    /** How long a dodged attack leaves the creature open to a counter. */
+    openTicks: number;
     /** How close before the creature turns hostile unprovoked; 0 means never. */
     aggroRangePx: number;
     /**
@@ -81,15 +93,14 @@ export interface CreatureDefinition {
      * numbers only — see leveledCreatureDefinition.
      */
     levelMultiplierBps: number;
-    /** How far it will travel from its spawn before losing interest. */
+    /** How far the player must get from the creature before it loses interest. */
     leashPx: number;
     /** Distance a `kite` creature backs off to; ignored by `chase`. */
     preferredRangePx: number;
     /**
      * How far from its spawn an unbothered creature ambles. This is what makes
      * the roster look alive rather than placed: a grazer keeps to a small patch
-     * while a stag ranges. Always well inside `leashPx`, or a creature would
-     * wander itself out of its own territory and immediately turn around.
+     * while a stag ranges. Independent of the player-relative escape distance.
      */
     wanderRadiusPx: number;
     /** Chance in basis points that a wander segment is spent standing still. */
@@ -134,10 +145,9 @@ export const CREATURE_DEFINITIONS: readonly CreatureDefinition[] = [{
   followRole: 'Improves nearby plant gathering',
   followEfficiencyAxes: ['yield'],
   followMode: 'companion',
-  travelSpeedMultiplier: 1,
   followerModifiers: [{ stat: 'gatherYield', targets: ['fiber'], amountBps: 2_500, rangePx: 48, stackingGroup: 'companion-plant-yield' }],
   rosterLimit: 1,
-  encounter: { maxHp: 36, attackPower: 5, defense: 1, tameEaseBps: 7000, weakTo: 'melee', resistTo: 'ranged', dodgeBps: 500, moveSpeed: 5, attackRange: 8, behavior: 'chase', speedPxPerTick: 1, attackRangePx: 24, attackIntervalTicks: 180, aggroRangePx: 0, levelMultiplierBps: 2_500, leashPx: 160, preferredRangePx: 0, wanderRadiusPx: 48, wanderRestBps: 6_000, loot: { fiber: 5, berry: 2 }, trophy: 'tuftle-down', battleAbilities: companionAbilities('tuftle') },
+  encounter: { maxHp: 36, attackPower: 5, defense: 1, tameEaseBps: 7000, weakTo: 'melee', resistTo: 'ranged', dodgeBps: 500, moveSpeed: 5, attackRange: 8, behavior: 'chase', speedPxPerTick: 1, attackRangePx: 24, attackIntervalTicks: 180, windupTicks: 40, openTicks: 60, aggroRangePx: 0, levelMultiplierBps: 2_500, leashPx: 160, preferredRangePx: 0, wanderRadiusPx: 48, wanderRestBps: 6_000, loot: { fiber: 5, berry: 2 }, trophy: 'tuftle-down', battleAbilities: companionAbilities('tuftle') },
   work: {
     eligibleWorksites: ['small-pen', 'barn'],
     resource: 'fiber',
@@ -156,10 +166,9 @@ export const CREATURE_DEFINITIONS: readonly CreatureDefinition[] = [{
   followRole: 'Speeds up mining actions',
   followEfficiencyAxes: ['break'],
   followMode: 'companion',
-  travelSpeedMultiplier: 1,
   followerModifiers: [{ stat: 'actionSpeed', targets: ['stone', 'metal'], amountBps: 5_000, stackingGroup: 'companion-mining-speed' }],
   rosterLimit: 1,
-  encounter: { maxHp: 54, attackPower: 8, defense: 4, tameEaseBps: 5200, weakTo: 'magic', resistTo: 'melee', dodgeBps: 300, moveSpeed: 8, attackRange: 10, behavior: 'chase', speedPxPerTick: 1, attackRangePx: 28, attackIntervalTicks: 150, aggroRangePx: 72, levelMultiplierBps: 2_500, leashPx: 192, preferredRangePx: 0, wanderRadiusPx: 64, wanderRestBps: 5_000, loot: { stone: 6, 'iron-ore': 1 }, trophy: 'craghopper-shell', battleAbilities: companionAbilities('craghopper') },
+  encounter: { maxHp: 54, attackPower: 8, defense: 4, tameEaseBps: 5200, weakTo: 'magic', resistTo: 'melee', dodgeBps: 300, moveSpeed: 8, attackRange: 10, behavior: 'chase', speedPxPerTick: 1, attackRangePx: 28, attackIntervalTicks: 150, windupTicks: 38, openTicks: 55, aggroRangePx: 72, levelMultiplierBps: 2_500, leashPx: 192, preferredRangePx: 0, wanderRadiusPx: 64, wanderRestBps: 5_000, loot: { stone: 6, 'iron-ore': 1 }, trophy: 'craghopper-shell', battleAbilities: companionAbilities('craghopper') },
   work: {
     eligibleWorksites: ['stone-yard'], resource: 'stone', intervalTicks: 3_600, damage: 0,
     passive: null, efficiencyAxes: ['yield', 'pickup'],
@@ -174,10 +183,10 @@ export const CREATURE_DEFINITIONS: readonly CreatureDefinition[] = [{
   followRole: 'Mount for faster travel',
   followEfficiencyAxes: ['travel'],
   followMode: 'mount',
-  travelSpeedMultiplier: 1.7,
+  mount: { startSpeedPxPerSecond: 160, speedPerBondPxPerSecond: 8 },
   followerModifiers: [],
   rosterLimit: 1,
-  encounter: { maxHp: 46, attackPower: 6, defense: 2, tameEaseBps: 4500, weakTo: 'ranged', resistTo: 'magic', dodgeBps: 2200, moveSpeed: 10, attackRange: 10, behavior: 'chase', speedPxPerTick: 2, attackRangePx: 28, attackIntervalTicks: 150, aggroRangePx: 0, levelMultiplierBps: 2_500, leashPx: 224, preferredRangePx: 0, wanderRadiusPx: 160, wanderRestBps: 3_000, loot: { wood: 5, fiber: 4 }, trophy: 'stag-antler', battleAbilities: companionAbilities('glade-stag') },
+  encounter: { maxHp: 46, attackPower: 6, defense: 2, tameEaseBps: 4500, weakTo: 'ranged', resistTo: 'magic', dodgeBps: 2200, moveSpeed: 10, attackRange: 10, behavior: 'chase', speedPxPerTick: 2, attackRangePx: 28, attackIntervalTicks: 150, windupTicks: 30, openTicks: 45, aggroRangePx: 0, levelMultiplierBps: 2_500, leashPx: 224, preferredRangePx: 0, wanderRadiusPx: 160, wanderRestBps: 3_000, loot: { wood: 5, fiber: 4 }, trophy: 'stag-antler', battleAbilities: companionAbilities('glade-stag') },
   work: {
     eligibleWorksites: ['cart-dock'], resource: null, intervalTicks: 0, damage: 0,
     passive: null, efficiencyAxes: ['carry', 'pickup'],
@@ -192,10 +201,9 @@ export const CREATURE_DEFINITIONS: readonly CreatureDefinition[] = [{
   followRole: 'Reduces dangerous interruptions',
   followEfficiencyAxes: ['safety'],
   followMode: 'companion',
-  travelSpeedMultiplier: 1,
   followerModifiers: [],
   rosterLimit: 1,
-  encounter: { maxHp: 42, attackPower: 10, defense: 2, tameEaseBps: 3800, weakTo: 'magic', resistTo: 'ranged', dodgeBps: 1500, moveSpeed: 12, attackRange: 25, behavior: 'kite', preferredRange: 22, speedPxPerTick: 2, attackRangePx: 96, attackIntervalTicks: 120, aggroRangePx: 144, levelMultiplierBps: 2_500, leashPx: 224, preferredRangePx: 80, wanderRadiusPx: 128, wanderRestBps: 2_000, loot: { fiber: 6, 'taming-snare': 1 }, trophy: 'snarlfox-pelt', battleAbilities: companionAbilities('snarlfox') },
+  encounter: { maxHp: 42, attackPower: 10, defense: 2, tameEaseBps: 3800, weakTo: 'magic', resistTo: 'ranged', dodgeBps: 1500, moveSpeed: 12, attackRange: 25, behavior: 'kite', preferredRange: 22, speedPxPerTick: 2, attackRangePx: 96, attackIntervalTicks: 120, windupTicks: 32, openTicks: 40, aggroRangePx: 144, levelMultiplierBps: 2_500, leashPx: 224, preferredRangePx: 80, wanderRadiusPx: 128, wanderRestBps: 2_000, loot: { fiber: 6, 'taming-snare': 1 }, trophy: 'snarlfox-pelt', battleAbilities: companionAbilities('snarlfox') },
   work: {
     eligibleWorksites: ['small-pen', 'barn'], resource: null, intervalTicks: 0, damage: 0,
     passive: null, efficiencyAxes: ['safety'],
@@ -215,10 +223,9 @@ export const CREATURE_DEFINITIONS: readonly CreatureDefinition[] = [{
   followRole: 'Keeps structures standing longer',
   followEfficiencyAxes: ['uptime'],
   followMode: 'companion',
-  travelSpeedMultiplier: 1,
   followerModifiers: [],
   rosterLimit: 1,
-  encounter: { maxHp: 78, attackPower: 9, defense: 7, tameEaseBps: 3200, weakTo: 'magic', resistTo: 'melee', dodgeBps: 200, moveSpeed: 6, attackRange: 9, behavior: 'chase', speedPxPerTick: 1, attackRangePx: 26, attackIntervalTicks: 165, aggroRangePx: 64, levelMultiplierBps: 2_500, leashPx: 200, preferredRangePx: 0, wanderRadiusPx: 56, wanderRestBps: 5_500, loot: { stone: 8, wood: 4 }, trophy: 'masonmole-claw', battleAbilities: companionAbilities('masonmole') },
+  encounter: { maxHp: 78, attackPower: 9, defense: 7, tameEaseBps: 3200, weakTo: 'magic', resistTo: 'melee', dodgeBps: 200, moveSpeed: 6, attackRange: 9, behavior: 'chase', speedPxPerTick: 1, attackRangePx: 26, attackIntervalTicks: 165, windupTicks: 42, openTicks: 60, aggroRangePx: 64, levelMultiplierBps: 2_500, leashPx: 200, preferredRangePx: 0, wanderRadiusPx: 56, wanderRestBps: 5_500, loot: { stone: 8, wood: 4 }, trophy: 'masonmole-claw', battleAbilities: companionAbilities('masonmole') },
   work: {
     eligibleWorksites: ['war-table'], resource: null, intervalTicks: 0, damage: 0,
     passive: 'rebuild-walls', efficiencyAxes: ['uptime'],
@@ -234,13 +241,13 @@ export const CREATURE_DEFINITIONS: readonly CreatureDefinition[] = [{
   temperament: 'aggressive',
   tame: { favourite: 'berry', hpWeightBps: 5_500, foodCapBps: 3_600, unnoticedBps: 500 },
   habitat: 'grassland',
-  followRole: 'Fights back when something closes in',
+  followRole: 'Fights back when anything closes in',
   followEfficiencyAxes: ['safety'],
   followMode: 'mount',
-  travelSpeedMultiplier: 1.3,
+  mount: { startSpeedPxPerSecond: 128, speedPerBondPxPerSecond: 8 },
   followerModifiers: [],
   rosterLimit: 1,
-  encounter: { maxHp: 92, attackPower: 14, defense: 5, tameEaseBps: 2600, weakTo: 'ranged', resistTo: 'melee', dodgeBps: 400, moveSpeed: 9, attackRange: 11, behavior: 'chase', speedPxPerTick: 2, attackRangePx: 30, attackIntervalTicks: 130, aggroRangePx: 160, levelMultiplierBps: 2_500, leashPx: 240, preferredRangePx: 0, wanderRadiusPx: 96, wanderRestBps: 3_500, loot: { fiber: 8, berry: 4 }, trophy: 'boar-tusk', battleAbilities: companionAbilities('bulwark-boar') },
+  encounter: { maxHp: 92, attackPower: 14, defense: 5, tameEaseBps: 2600, weakTo: 'ranged', resistTo: 'melee', dodgeBps: 400, moveSpeed: 9, attackRange: 11, behavior: 'chase', speedPxPerTick: 2, attackRangePx: 30, attackIntervalTicks: 130, windupTicks: 45, openTicks: 60, aggroRangePx: 160, levelMultiplierBps: 2_500, leashPx: 240, preferredRangePx: 0, wanderRadiusPx: 96, wanderRestBps: 3_500, loot: { fiber: 8, berry: 4 }, trophy: 'boar-tusk', battleAbilities: companionAbilities('bulwark-boar') },
   work: {
     eligibleWorksites: ['war-table'], resource: null, intervalTicks: 0, damage: 0,
     passive: 'defend-base', efficiencyAxes: ['safety', 'uptime'],
@@ -254,6 +261,8 @@ export const CREATURE_DEFINITIONS: readonly CreatureDefinition[] = [{
    * rather than by what happened to be loaded when they left.
    */
   speciesId: 'quillfinch',
+  // The quick one: 14 tiles a second, and the mount cap sprinting.
+  flight: { cruisePxPerSecond: 224, sprintPxPerSecond: 256, cruiseSeconds: 18 },
   displayName: 'Quillfinch',
   temperament: 'skittish',
   tame: { favourite: 'fiber', hpWeightBps: 3_000, foodCapBps: 4_800, unnoticedBps: 2_000 },
@@ -261,10 +270,9 @@ export const CREATURE_DEFINITIONS: readonly CreatureDefinition[] = [{
   followRole: 'Keeps defences supplied',
   followEfficiencyAxes: ['carry'],
   followMode: 'companion',
-  travelSpeedMultiplier: 1,
   followerModifiers: [],
   rosterLimit: 1,
-  encounter: { maxHp: 52, attackPower: 8, defense: 2, tameEaseBps: 4000, weakTo: 'melee', resistTo: 'ranged', dodgeBps: 2800, moveSpeed: 13, attackRange: 22, behavior: 'kite', preferredRange: 20, speedPxPerTick: 2, attackRangePx: 88, attackIntervalTicks: 110, aggroRangePx: 0, levelMultiplierBps: 2_500, leashPx: 240, preferredRangePx: 72, wanderRadiusPx: 144, wanderRestBps: 2_500, loot: { fiber: 5, arrow: 4 }, trophy: 'quillfinch-quill', battleAbilities: companionAbilities('quillfinch') },
+  encounter: { maxHp: 52, attackPower: 8, defense: 2, tameEaseBps: 4000, weakTo: 'melee', resistTo: 'ranged', dodgeBps: 2800, moveSpeed: 13, attackRange: 22, behavior: 'kite', preferredRange: 20, speedPxPerTick: 2, attackRangePx: 88, attackIntervalTicks: 110, windupTicks: 28, openTicks: 36, aggroRangePx: 0, levelMultiplierBps: 2_500, leashPx: 240, preferredRangePx: 72, wanderRadiusPx: 144, wanderRestBps: 2_500, loot: { fiber: 5, arrow: 4 }, trophy: 'quillfinch-quill', battleAbilities: companionAbilities('quillfinch') },
   work: {
     eligibleWorksites: ['turret'], resource: null, intervalTicks: 0, damage: 0,
     passive: 'restock-turrets', efficiencyAxes: ['uptime', 'carry'],
@@ -277,6 +285,8 @@ export const CREATURE_DEFINITIONS: readonly CreatureDefinition[] = [{
    * a reason to stop building purified rooms.
    */
   speciesId: 'mistmoth',
+  // The long-distance one: 10 tiles a second, 12 sprinting, but it stays up longer.
+  flight: { cruisePxPerSecond: 160, sprintPxPerSecond: 192, cruiseSeconds: 30 },
   displayName: 'Mistmoth',
   temperament: 'passive',
   tame: { favourite: 'fiber', hpWeightBps: 3_000, foodCapBps: 6_000, unnoticedBps: 1_500 },
@@ -284,10 +294,9 @@ export const CREATURE_DEFINITIONS: readonly CreatureDefinition[] = [{
   followRole: 'Filters the air it settles in',
   followEfficiencyAxes: ['safety'],
   followMode: 'companion',
-  travelSpeedMultiplier: 1,
   followerModifiers: [],
   rosterLimit: 1,
-  encounter: { maxHp: 48, attackPower: 6, defense: 3, tameEaseBps: 2200, weakTo: 'ranged', resistTo: 'magic', dodgeBps: 3200, moveSpeed: 11, attackRange: 14, behavior: 'kite', preferredRange: 18, speedPxPerTick: 2, attackRangePx: 64, attackIntervalTicks: 175, aggroRangePx: 0, levelMultiplierBps: 2_500, leashPx: 208, preferredRangePx: 64, wanderRadiusPx: 120, wanderRestBps: 4_500, loot: { fiber: 6, 'cloth-mask': 1 }, trophy: 'mistmoth-scale', battleAbilities: companionAbilities('mistmoth') },
+  encounter: { maxHp: 48, attackPower: 6, defense: 3, tameEaseBps: 2200, weakTo: 'ranged', resistTo: 'magic', dodgeBps: 3200, moveSpeed: 11, attackRange: 14, behavior: 'kite', preferredRange: 18, speedPxPerTick: 2, attackRangePx: 64, attackIntervalTicks: 175, windupTicks: 38, openTicks: 45, aggroRangePx: 0, levelMultiplierBps: 2_500, leashPx: 208, preferredRangePx: 64, wanderRadiusPx: 120, wanderRestBps: 4_500, loot: { fiber: 6, 'cloth-mask': 1 }, trophy: 'mistmoth-scale', battleAbilities: companionAbilities('mistmoth') },
   work: {
     eligibleWorksites: ['small-pen', 'barn'], resource: null, intervalTicks: 0, damage: 0,
     passive: 'purified-zone', efficiencyAxes: ['safety'],
@@ -307,10 +316,9 @@ export const CREATURE_DEFINITIONS: readonly CreatureDefinition[] = [{
   followRole: 'Harries hostiles from a distance',
   followEfficiencyAxes: ['safety'],
   followMode: 'companion',
-  travelSpeedMultiplier: 1,
   followerModifiers: [{ stat: 'actionSpeed', targets: ['stone'], amountBps: 2_500, stackingGroup: 'companion-mining-speed' }],
   rosterLimit: 1,
-  encounter: { maxHp: 64, attackPower: 11, defense: 4, tameEaseBps: 3000, weakTo: 'melee', resistTo: 'ranged', dodgeBps: 1200, moveSpeed: 10, attackRange: 28, behavior: 'kite', preferredRange: 26, speedPxPerTick: 1, attackRangePx: 112, attackIntervalTicks: 140, aggroRangePx: 128, levelMultiplierBps: 2_500, leashPx: 232, preferredRangePx: 96, wanderRadiusPx: 88, wanderRestBps: 4_000, loot: { stone: 10, 'iron-ore': 2 }, trophy: 'slingtail-stone', battleAbilities: companionAbilities('slingtail') },
+  encounter: { maxHp: 64, attackPower: 11, defense: 4, tameEaseBps: 3000, weakTo: 'melee', resistTo: 'ranged', dodgeBps: 1200, moveSpeed: 10, attackRange: 28, behavior: 'kite', preferredRange: 26, speedPxPerTick: 1, attackRangePx: 112, attackIntervalTicks: 140, windupTicks: 40, openTicks: 50, aggroRangePx: 128, levelMultiplierBps: 2_500, leashPx: 232, preferredRangePx: 96, wanderRadiusPx: 88, wanderRestBps: 4_000, loot: { stone: 10, 'iron-ore': 2 }, trophy: 'slingtail-stone', battleAbilities: companionAbilities('slingtail') },
   work: {
     eligibleWorksites: ['stone-yard'], resource: null, intervalTicks: 0, damage: 0,
     passive: 'throw-rocks', efficiencyAxes: ['safety', 'uptime'],

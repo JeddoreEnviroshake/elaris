@@ -1,5 +1,20 @@
 import type { RaiderKindId, ResourceId } from '../simulation/state';
 
+export const DRIFTER_WINDUP_TICKS = 45;
+export const DRIFTER_OPEN_TICKS = 75;
+
+/** Body dimensions in tiles, shared by art, aiming and swept projectile hits. */
+export const RAIDER_BODY = {
+  scavenger: { radius: .25, top: .74, chest: .46 },
+  breaker: { radius: .78, top: 3.55, chest: 2.02 },
+  stalker: { radius: .36, top: 1.85, chest: 1.02 },
+  spitter: { radius: .42, top: 1.18, chest: .74 },
+  drifter: { radius: .3, top: 1.6, chest: .78 },
+  poacher: { radius: .3, top: 1.6, chest: .96 },
+  sentinel: { radius: .7, top: 2.45, chest: 1.6 },
+  watcher: { radius: .42, top: 1.75, chest: 1.28 },
+} as const satisfies Record<RaiderKindId, { radius: number; top: number; chest: number }>;
+
 /**
  * Raid-night raider catalog. Raiders are hostile, real-time, and never enter
  * the turn-based encounter system, so they carry a much smaller profile than a
@@ -15,6 +30,13 @@ export interface RaiderDefinition {
   maxHp: number;
   speedPxPerTick: number;
   /**
+   * Admin speed in tenths of a pixel per tick, for Hollow slower than 1 px/tick.
+   * Positions stay whole pixels: the walk is spread over ticks (5 = a 1 px step
+   * every other tick). Absent means `speedPxPerTick` × 10, so older saves move
+   * exactly as before. See `raiderStepPx` in simulation/raids.ts.
+   */
+  speedTenthsPerTick?: number;
+  /**
    * Damage per landed hit against a wall or facility. Deliberately low: a
    * player who sits out the raid behind a sealed wall should lose some
    * structure health, not their base. Fighting is meant to be worth doing, not
@@ -28,6 +50,15 @@ export interface RaiderDefinition {
    */
   playerDamage: number;
   attackCooldownTicks: number;
+  /**
+   * Telegraph before a hit on the player, in ticks (combat-feel-plan.md).
+   * Absent or 0 keeps the old instant contact hit. With a wind-up the raider
+   * stops, marks the player's spot, and strikes it at impact — step off the
+   * mark and it misses.
+   */
+  windupTicks?: number;
+  /** After a dodged swing, how long a player hit counts as a counter. */
+  openTicks?: number;
   /**
    * Whole percent applied to damage against boundary parts; 100 leaves it
    * unchanged. A percent rather than a multiplier so the Admin panel can tune
@@ -59,6 +90,11 @@ export interface RaiderDefinition {
    * feed the supply line rather than only the purse.
    */
   loot?: Readonly<Partial<Record<ResourceId, number>>>;
+  /**
+   * A built Warden guard (heat-and-vaults-plan.md). Constructs stand only at
+   * Warden Vaults: they never join a raid wave or the ambient roamer quota.
+   */
+  construct?: boolean;
 }
 
 export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
@@ -71,6 +107,9 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     damage: 2,
     playerDamage: 6,
     attackCooldownTicks: 45,
+    // Phase 1 of combat-feel-plan.md: half a second to read, 0.75 s to punish.
+    windupTicks: 30,
+    openTicks: 45,
     wallDamagePercent: 100,
     unlockCycle: 0,
     aggroRangePx: 96,
@@ -86,13 +125,16 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     damage: 3,
     playerDamage: 10,
     attackCooldownTicks: 60,
+    // Slow and heavy: a long read, and a long opening for whoever steps aside.
+    windupTicks: 50,
+    openTicks: 70,
     wallDamagePercent: 300,
     unlockCycle: 3,
     aggroRangePx: 80,
     levelMultiplierBps: 2_500,
   },
   {
-    // Fast and fragile: reaches the facilities first if the outer ring is thin.
+    // Fast hunter: detects farther out and approaches the player from a flank.
     kindId: 'stalker',
     displayName: 'Stalker',
     maxHp: 45,
@@ -100,9 +142,26 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     damage: 4,
     playerDamage: 12,
     attackCooldownTicks: 30,
+    windupTicks: 24,
+    openTicks: 36,
     wallDamagePercent: 100,
     unlockCycle: 6,
     aggroRangePx: 128,
+    levelMultiplierBps: 2_500,
+  },
+  {
+    kindId: 'spitter',
+    displayName: 'Spitter',
+    maxHp: 38,
+    speedPxPerTick: 1,
+    damage: 0,
+    playerDamage: 9,
+    attackCooldownTicks: 150,
+    windupTicks: 48,
+    openTicks: 42,
+    wallDamagePercent: 0,
+    unlockCycle: 8,
+    aggroRangePx: 256,
     levelMultiplierBps: 2_500,
   },
   {
@@ -115,6 +174,9 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     damage: 0,
     playerDamage: 4,
     attackCooldownTicks: 60,
+    // Time to react on the movement pad, then step back in and swing.
+    windupTicks: DRIFTER_WINDUP_TICKS,
+    openTicks: DRIFTER_OPEN_TICKS,
     wallDamagePercent: 0,
     unlockCycle: 0,
     // Short zone: a Drifter is something a new player can walk past and choose
@@ -134,6 +196,8 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     damage: 0,
     playerDamage: 7,
     attackCooldownTicks: 45,
+    windupTicks: 28,
+    openTicks: 40,
     wallDamagePercent: 0,
     unlockCycle: 0,
     // Wider than a Drifter's, and it moves twice as fast: a Poacher is the one
@@ -143,15 +207,53 @@ export const RAIDER_DEFINITIONS: readonly RaiderDefinition[] = [
     roaming: true,
     loot: { arrow: 6, fiber: 2, 'cloth-mask': 1 },
   },
+  {
+    // A Warden construct: slow, three Breakers of health, and a slam you see
+    // coming. Step off the mark during the long wind-up and punish the opening.
+    kindId: 'sentinel',
+    displayName: 'Sentinel',
+    maxHp: 270,
+    speedPxPerTick: 1,
+    // 0.6 px a tick: you can always walk away from one.
+    speedTenthsPerTick: 6,
+    damage: 0,
+    playerDamage: 20,
+    attackCooldownTicks: 90,
+    windupTicks: 54,
+    openTicks: 60,
+    wallDamagePercent: 0,
+    unlockCycle: 0,
+    aggroRangePx: 96,
+    levelMultiplierBps: 2_500,
+    construct: true,
+    loot: { 'construct-core': 1 },
+  },
+  {
+    // The vault's eye: fragile and fast, it sees far, and when it spots the
+    // player every guard of its vault wakes with it.
+    kindId: 'watcher',
+    displayName: 'Watcher',
+    maxHp: 28,
+    speedPxPerTick: 2,
+    damage: 0,
+    playerDamage: 6,
+    attackCooldownTicks: 36,
+    windupTicks: 22,
+    openTicks: 34,
+    wallDamagePercent: 0,
+    unlockCycle: 0,
+    aggroRangePx: 224,
+    levelMultiplierBps: 2_500,
+    construct: true,
+    loot: { clockwork: 2, 'arcane-dust': 1 },
+  },
 ];
 
 /**
  * Coins paid for putting a raider down, as half its health rounded down.
  *
- * Coins are also the run's score (see coinScore), so a bounty is not a resource
- * trickle — it moves the number that measures the whole save. That is what pays
- * for the risk of unsealing the door, and pricing it off health means a tougher
- * raider is automatically worth more without a second table to keep in sync.
+ * The bounty is what pays for the risk of unsealing the door, and pricing it
+ * off health means a tougher raider is automatically worth more without a second table to keep in sync.
  *
  * Takes the effective definition rather than a kind id so an Admin-edited maxHp
  * moves the bounty with it.

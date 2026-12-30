@@ -1,4 +1,20 @@
+import { RESIDENT_CHAPTERS } from './residentRestoration';
+import { HOMESTEAD_STARTERS, homesteadTabOpen, isHomesteadTab, journalPlace, type HomesteadTab } from './journal';
+import { activeOpeningMilestone } from './onboarding';
+import { SUPPLY_RUN_QUEST_ID, supplyBand } from './supplyRuns';
+import type { NpcId } from './npcs';
+import { LYRA_ELARIS, LYRA_SHOP_REBUILD, LYRA_TEMPLE_STEPS, lyraTempleChapterOpen } from './lyraTempleChapter';
 import { CRAFTABLE_TOOL_DEFINITIONS, TOOL_DEFINITIONS } from '../config/balance';
+import { MARA_CHAPTER_STEPS, MARA_STAGES } from './restoration';
+import { maraChapterStepAt, protectionChapterOpen, protectionChapterStepAt, residentChapterStepAt } from '../simulation/restoration';
+import { PROTECTION_CHAPTERS } from './elarisProtections';
+import { lyraMissionObjective, lyraMissionTarget, npcCounterTarget } from '../simulation/npcQuestLocations';
+import { hasElarisFallen } from '../simulation/elarisFall';
+import { hollowEvidenceQuests } from './hollowQuestEvidence';
+import { RUINS_ARRIVAL_STEPS } from './ruinsArrival';
+import { ruinsArrivalStepDone } from '../simulation/ruinsArrival';
+import { KEEPER_STEPS } from './keeperChapter';
+import { keeperChapterOpen, keeperStepAt } from '../simulation/keeperChapter';
 import { BUILDABLES, buildableById } from './buildingParts';
 import { COMPANION_ABILITIES, creatureBondLevel } from './companionAbilities';
 import { CREATURE_DEFINITIONS } from './creatures';
@@ -30,6 +46,10 @@ export type QuestReward = {
 };
 
 export interface QuestDefinition {
+  requiredNpc?: NpcId;
+  ghostPlayable?: boolean;
+  /** Where the step happens now; tileX/tileY let the compass point at the exact spot. */
+  destination?: (state: GameState) => { areaKey: string; label: string; tileX?: number; tileY?: number } | null;
   id: QuestId;
   title: string;
   category: QuestCategory;
@@ -37,10 +57,37 @@ export interface QuestDefinition {
   /** Optional atlas destination for authored travel objectives. */
   mapAreaKey?: string;
   locationLabel?: string;
+  /** The authored tile inside `mapAreaKey`, used when `destination` has no live spot. */
+  mapTile?: { x: number; y: number };
   objective: (state: GameState) => string;
   complete: (state: GameState) => boolean;
+  available?: (state: GameState) => boolean;
   reward?: QuestReward;
+  /**
+   * How a quest with no fixed place leads the player (quest-clarity-plan.md
+   * Phase 2): the compass finds the nearest match, or the card's Go button
+   * opens the page where the work happens. Re-read with state, so a quest
+   * with two parts points at whichever part is still short.
+   */
+  guide?: (state: GameState) => QuestGuide | null;
 }
+
+/** The menu pages a Go button can open (ids match the menu's tab ids). */
+export type QuestPage = 'craft' | 'build' | 'blueprints' | 'creatures' | 'character' | 'equipment' | 'garden' | 'paddock' | 'supply-run';
+
+export type QuestGuide =
+  /** Compass: the nearest live node that yields one of these, in this region. */
+  | { kind: 'gather'; resources: readonly ResourceId[] }
+  /** Compass: the nearest wild creature of this species (any species when null). */
+  | { kind: 'creature'; species: SpeciesId | null }
+  /** Compass: the nearest of your own buildings of this kind, in this region. */
+  | { kind: 'building'; definitionId: BuildingDefinitionId }
+  /** Compass: the NPC's counter, when they are in town. */
+  | { kind: 'npc'; npc: NpcId }
+  /** Compass: the nearest region you have not visited. */
+  | { kind: 'explore' }
+  /** Go button: open a menu page, searched for `query` when given. */
+  | { kind: 'page'; page: QuestPage; query?: string; label: string };
 
 export const QUEST_CATEGORY_LABELS: Readonly<Record<QuestCategory, string>> = {
   main: 'Main Journey',
@@ -56,6 +103,18 @@ export const QUEST_CATEGORY_LABELS: Readonly<Record<QuestCategory, string>> = {
 const coins = (amount: number): QuestReward => ({ kind: 'coins', amount });
 const progress = (value: number, target: number): string => `${Math.min(value, target)}/${target}`;
 const count = (record: Record<string, number>, key: string): number => record[key] ?? 0;
+
+function returnedFromEasternJourney(state: GameState): boolean {
+  return state.questProgress.areaKeysVisited.includes('1,0')
+    && state.questProgress.areaKeysVisited.includes('2,0')
+    && state.currentArea.key === '0,0';
+}
+
+/** A travel quest's place: the NPC it sends you to, at their counter (quest-clarity-plan.md Phase 2). */
+function counterOf(id: NpcId): Pick<QuestDefinition, 'mapAreaKey' | 'locationLabel' | 'mapTile'> {
+  const target = npcCounterTarget(id);
+  return target ? { mapAreaKey: target.areaKey, locationLabel: target.label, mapTile: { x: target.tileX, y: target.tileY } } : {};
+}
 
 const mainQuests: QuestDefinition[] = [
   {
@@ -88,7 +147,7 @@ const mainQuests: QuestDefinition[] = [
   },
   {
     id: 'build-air-purifier', title: 'Clean Air', category: 'main', tier: 1,
-    objective: () => 'Build an Air Purifier to protect yourself from poison fog',
+    objective: () => 'Build an Air Purifier to protect yourself from the Whiteout',
     complete: (state) => buildingCount(state, 'air-purifier') >= 1, reward: coins(3),
   },
   {
@@ -119,7 +178,7 @@ const mainQuests: QuestDefinition[] = [
   },
   {
     id: 'tame-tuftle', title: 'Make a New Friend', category: 'main', tier: 2,
-    objective: () => 'Add a Berry and your Taming Snare to your hotbar, then feed and snare your first Tuftle',
+    objective: () => 'Switch your hotbar to Items, then feed and snare your first Tuftle',
     complete: (state) => state.firstTamedSpeciesIds.includes('tuftle'), reward: coins(8),
   },
   {
@@ -155,8 +214,11 @@ const mainQuests: QuestDefinition[] = [
     tier: 3,
     mapAreaKey: '1,0',
     locationLabel: 'Verdant Reach',
+    ...counterOf('orin-stockkeeper'),
     reward: coins(8),
-    objective: () => 'Follow the eastern road to Verdant Reach and find Orin’s farm',
+    objective: (state) => state.questProgress.areaKeysVisited.includes('1,0')
+      ? 'Tavi’s wagon was found with the grain untouched and the Elarium crate dug open from below. Ask Orin at Verdant Reach about his blackened crops.'
+      : 'Take the east road to Verdant Reach (region 1, 0). A wagon of grain and Elarium from Orin’s farm never reached Tavi.',
     complete: (state) => state.questProgress.areaKeysVisited.includes('1,0'),
   },
   {
@@ -166,8 +228,11 @@ const mainQuests: QuestDefinition[] = [
     tier: 3,
     mapAreaKey: '2,0',
     locationLabel: 'Sylvaren',
+    ...counterOf('selene-arcanist'),
     reward: coins(10),
-    objective: () => 'Continue east to seek Selene’s counsel in the elven city of Sylvaren',
+    objective: (state) => state.questProgress.areaKeysVisited.includes('2,0')
+      ? 'Selene says the ward stones relay Elaris’s Ward. The pulse that burned Orin’s crops came from the Ward itself.'
+      : 'Find Selene at the Sylvaren Arcanum (region 2, 0). Orin’s crops died in a ring around a cracked ward stone, and she knows what those stones do.',
     complete: (state) => state.questProgress.areaKeysVisited.includes('2,0'),
   },
   {
@@ -177,11 +242,18 @@ const mainQuests: QuestDefinition[] = [
     tier: 3,
     mapAreaKey: '0,0',
     locationLabel: 'Elaris',
+    ...counterOf('lyra-apprentice'),
     reward: coins(13),
-    objective: () => 'Return to Elaris after reaching Verdant Reach and Sylvaren',
-    complete: (state) => state.questProgress.areaKeysVisited.includes('1,0')
-      && state.questProgress.areaKeysVisited.includes('2,0')
-      && state.currentArea.key === '0,0',
+    objective: (state) => {
+      if (!state.completedQuestIds.includes('news-for-elaris') && !returnedFromEasternJourney(state)) {
+        return 'Go back to Elaris and warn Lyra: the Ward is sending out pulses strong enough to burn crops two regions away.';
+      }
+      if (hasElarisFallen(state)) {
+        return 'You were too late. The Ward flared, the north gate fell, and the Hollow, the things that feed on magic, dragged the keystone out of town. Find the residents who fled.';
+      }
+      return 'Lyra confirms it: the Ward’s Elarium keystone is failing. Every flash is followed by a tremor.';
+    },
+    complete: returnedFromEasternJourney,
   },
 ];
 
@@ -196,11 +268,11 @@ const unlockSpecs: readonly UnlockQuestSpec[] = [
   ['wood-ground', 'The Wooden Yard', 5, 8], ['wood-wall', 'Stronger Walls', 5, 8],
   ['wood-door', "Carpenter's Door", 4, 1], ['wood-fence', 'Sturdy Perimeter', 5, 8],
   ['wood-gate', 'The Main Gate', 4, 1], ['stone-axe', 'Stone Woodcutter', 6, 1],
-  ['wood-bridge', 'Bridge the Gap', 6, 1], ['water', 'Shape the Shore', 4, 4],
+  ['wood-bridge', 'Bridge the Gap', 6, 1], ['wood-stairs', 'Taking the High Road', 2, 1], ['wood-pillar', 'Holding Up the Roof', 2, 1], ['water', 'Shape the Shore', 4, 4],
   ['stone-floor', 'Stone Foundations', 8, 8], ['stone-ground', 'Flagstone Yard', 8, 8],
   ['stone-wall', 'Masonry Walls', 9, 8], ['stone-door', 'Mason’s Door', 8, 1],
   ['stone-fence', 'Stone Perimeter', 9, 8], ['stone-gate', 'Stone Gateway', 8, 1],
-  ['stone-bridge', 'Bridge of Stone', 10, 1],
+  ['stone-bridge', 'Bridge of Stone', 10, 1], ['stone-pillar', 'Stone Columns', 8, 1],
   ['metal-floor', 'Iron Foundations', 15, 8], ['metal-ground', 'Iron Yard', 15, 8],
   ['metal-wall', 'Fortified Walls', 18, 8], ['metal-door', 'Iron Door', 15, 1],
   ['metal-fence', 'Iron Perimeter', 18, 8], ['metal-gate', 'Iron Gateway', 15, 1],
@@ -214,8 +286,11 @@ const unlockSpecs: readonly UnlockQuestSpec[] = [
   ['iron-axe', 'Iron Woodcutter', 12, 1], ['iron-pick', 'Iron Miner', 12, 1],
   ['iron-sickle', 'Iron Harvester', 12, 1], ['air-purifier', 'Clean Air', 3, 1],
   ['war-table', 'Plans for the Worst', 9, 1], ['turret', 'Hold the Line', 14, 2],
+  ['practice-dummy', 'Target Practice', 4, 1],
   ['wooden-sword', 'First Blade', 4, 1], ['stone-sword', 'Tempered Edge', 7, 1],
   ['iron-sword', 'Iron Blade', 13, 1], ['bow', 'Ready the Bow', 6, 1],
+  ['thatch-ceiling', 'A Roof Overhead', 2, 4], ['wood-ceiling', 'Timber Overhead', 5, 8],
+  ['stone-ceiling', 'Stone Above', 8, 8], ['metal-ceiling', 'Iron Above', 15, 8],
 ];
 
 const toolIds = new Set<string>(TOOL_DEFINITIONS.map((definition) => definition.definitionId));
@@ -503,12 +578,135 @@ const explorationQuests: QuestDefinition[] = [
   },
 ];
 
-export const QUEST_DEFINITIONS: readonly QuestDefinition[] = [
-  ...mainQuests, ...unlockQuests, ...craftingQuests, ...creatureQuests,
-  ...buildingQuests, ...facilityQuests, ...economyQuests, ...explorationQuests,
+const maraQuests: QuestDefinition[] = MARA_CHAPTER_STEPS.map((step, index) => ({
+  requiredNpc: 'mara-smith',
+  ghostPlayable: true,
+  destination: state => maraChapterStepAt(state, step.stage)?.destination ?? null,
+  id: step.id, title: step.title, category: 'main', tier: 3,
+  mapAreaKey: step.destination.areaKey, locationLabel: step.destination.label,
+  mapTile: { x: step.destination.tileX, y: step.destination.tileY },
+  objective: state => maraChapterStepAt(state, step.stage)?.objective ?? step.objective,
+  available: (state) => hasElarisFallen(state)
+    && MARA_STAGES.indexOf(state.restoration.maraStage) >= index,
+  complete: (state) => MARA_STAGES.indexOf(state.restoration.maraStage) > index,
+}));
+
+/** The first return to the ruins (content/ruinsArrival.ts): one quest per step, paid at the board. */
+const ruinsArrivalQuests: QuestDefinition[] = RUINS_ARRIVAL_STEPS.map((step, index) => ({
+  id: `ruins-arrival-${step.id}`, title: step.title, category: 'main', tier: 3,
+  mapAreaKey: step.target.areaKey, locationLabel: step.target.label,
+  mapTile: { x: step.target.tileX, y: step.target.tileY },
+  objective: () => step.objective,
+  available: state => hasElarisFallen(state) && state.ruinsArrival.step >= index,
+  complete: state => ruinsArrivalStepDone(state, index),
+  ...(step.reward ? { reward: coins(step.reward) } : {}),
+}));
+
+/**
+ * One starter per homestead tab of the Journal (content/journal.ts). Finishing
+ * it opens every other quest on that tab.
+ */
+const homesteadStarterQuests: QuestDefinition[] = (Object.keys(HOMESTEAD_STARTERS) as HomesteadTab[]).map((tab) => {
+  const starter = HOMESTEAD_STARTERS[tab];
+  const reached = (state: GameState): boolean => state.onboarding.completedMilestoneIds.includes(starter.after);
+  return {
+    id: starter.questId, title: starter.title, category: 'main', tier: 1, reward: coins(starter.coins),
+    // The cart, the garden and the suggested clearing are all in the home region.
+    mapAreaKey: '0,0', locationLabel: 'Elaris',
+    destination: (state) => tab === 'supply-run' && state.onboarding.supplyRun?.site
+      ? { areaKey: '0,0', label: 'Lost supply cart', tileX: state.onboarding.supplyRun.site.tileX, tileY: state.onboarding.supplyRun.site.tileY }
+      : null,
+    available: (state) => state.onboarding.status !== 'legacy',
+    objective: (state) => {
+      if (reached(state) || homesteadTabOpen(state, tab)) return starter.objective;
+      const step = activeOpeningMilestone(state);
+      return step ? `Keep following your first steps in Quests. You are on “${step.title}”.` : starter.objective;
+    },
+    complete: (state) => state.onboarding.completedMilestoneIds.includes(starter.milestone),
+  };
+});
+
+const supplyRunQuests: QuestDefinition[] = [
+  // The run under way. It never completes as a quest: the cart pays, and the next run reuses the id.
+  {
+    id: SUPPLY_RUN_QUEST_ID, title: 'Find the lost cart', category: 'exploration', tier: 2,
+    available: (state) => state.supplyRuns.active !== null,
+    destination: (state) => {
+      const run = state.supplyRuns.active;
+      return run ? { areaKey: run.areaKey, label: `${supplyBand(run.band).label} supply cart`, tileX: run.tileX, tileY: run.tileY } : null;
+    },
+    objective: (state) => {
+      const run = state.supplyRuns.active;
+      return run ? `Go to region ${run.areaKey}, X ${run.tileX}, Y ${run.tileY}, and open the lost cart to take its cargo.` : 'Pick a cart on the Supply Run page.';
+    },
+    complete: () => false,
+  },
+  eventQuest('cart-finder', 'Cart Finder', 'exploration', 2, 10, (s) => s.supplyRuns.completed, 1, 'Recover lost carts'),
+  eventQuest('cart-runner', 'Cart Runner', 'exploration', 3, 25, (s) => s.supplyRuns.completed, 5, 'Recover lost carts'),
+  eventQuest('road-keeper', 'Keeper of the Roads', 'exploration', 5, 50, (s) => s.supplyRuns.completed, 15, 'Recover lost carts'),
 ];
 
-export const QUEST_IDS = new Set<string>(QUEST_DEFINITIONS.map((quest) => quest.id));
+const baseQuestDefinitions = ([
+  ...ruinsArrivalQuests,
+  ...maraQuests,
+  ...RESIDENT_CHAPTERS.flatMap(chapter => chapter.steps.map((step, index): QuestDefinition => ({
+    requiredNpc: chapter.npcId,
+    ghostPlayable: true,
+    destination: state => residentChapterStepAt(state, chapter.id, index)?.target ?? null,
+    id: `${chapter.id}-restoration-${step.id}`, title: step.title, category: 'main', tier: 3,
+    mapAreaKey: step.target.areaKey, locationLabel: step.target.label,
+    mapTile: { x: step.target.tileX, y: step.target.tileY },
+    objective: state => residentChapterStepAt(state, chapter.id, index)?.objective ?? step.objective,
+    available: state => hasElarisFallen(state) && state.restoration.residents[chapter.id].step >= index,
+    complete: state => state.restoration.residents[chapter.id].step > index,
+    ...(step.reward ? { reward: coins(step.reward) } : {}),
+  }))),
+  // Reunion quests (elaris-protections-plan.md): open once every resident is home.
+  ...PROTECTION_CHAPTERS.flatMap(chapter => chapter.steps.map((step, index): QuestDefinition => ({
+    ghostPlayable: true,
+    requiredNpc: chapter.npcId,
+    destination: state => protectionChapterStepAt(state, chapter.id, index)?.target ?? null,
+    id: `protection-${chapter.id}-${step.id}`, title: step.title, category: 'main', tier: 3,
+    mapAreaKey: step.target.areaKey, locationLabel: step.target.label,
+    mapTile: { x: step.target.tileX, y: step.target.tileY },
+    objective: state => protectionChapterStepAt(state, chapter.id, index)?.objective ?? step.objective,
+    available: state => protectionChapterOpen(state) && state.restoration.protections[chapter.id].step >= index,
+    complete: state => state.restoration.protections[chapter.id].step > index,
+  }))),
+  // Selene's "Letters on the Pane" (snow-globe-plan.md Phase 6): opens after the fall.
+  ...KEEPER_STEPS.map((step, index): QuestDefinition => ({
+    ghostPlayable: true,
+    requiredNpc: 'selene-arcanist',
+    destination: state => keeperStepAt(state, index)?.target ?? null,
+    id: `keeper-${step.id}`, title: step.title, category: 'main', tier: 3,
+    mapAreaKey: step.target.areaKey, locationLabel: step.target.label,
+    mapTile: { x: step.target.tileX, y: step.target.tileY },
+    objective: state => keeperStepAt(state, index)?.objective ?? step.objective,
+    available: state => keeperChapterOpen(state) && state.keeper.step >= index,
+    complete: state => state.keeper.step > index,
+    ...(step.reward ? { reward: coins(step.reward) } : {}),
+  })),
+  // Lyra's temple chapter (elemental temples); the fade notice points here.
+  ...LYRA_TEMPLE_STEPS.map((step, index): QuestDefinition => {
+    const target = step.target === 'lyra' ? LYRA_ELARIS : step.target;
+    return {
+      id: `lyra-temple-${step.id}`, title: step.title, category: 'main', tier: 3,
+      requiredNpc: 'lyra-apprentice',
+      ghostPlayable: true,
+      destination: state => lyraMissionTarget(state, index),
+      ...(step.id === LYRA_SHOP_REBUILD ? {} : { mapAreaKey: target.areaKey, locationLabel: target.label }),
+      objective: state => lyraMissionObjective(state, index),
+      available: state => state.elementalTemples.lyraStep >= index && lyraTempleChapterOpen(state.elementalTemples.lyraStep, state.player.level),
+      complete: state => state.elementalTemples.lyraStep > index,
+    };
+  }),
+  ...mainQuests, ...hollowEvidenceQuests, ...unlockQuests, ...craftingQuests, ...creatureQuests,
+  ...buildingQuests, ...facilityQuests, ...economyQuests.map((quest): QuestDefinition => {
+    if (quest.id.includes('merchant') || quest.id === 'market-regular' || quest.id === 'trading-company') return { ...quest, requiredNpc: 'tavi-trader' };
+    if (quest.id.startsWith('farm-order-') || quest.id === 'trusted-stockkeeper') return { ...quest, requiredNpc: 'orin-stockkeeper' };
+    return quest;
+  }), ...explorationQuests, ...homesteadStarterQuests, ...supplyRunQuests,
+] satisfies QuestDefinition[]);
 
 function eventQuest(
   id: string, title: string, category: QuestCategory, tier: number, gold: number,
@@ -661,3 +859,133 @@ function hasFurnishedMaterialEnvironment(state: GameState, area: number, facilit
     return facilityIds.every((id) => buildings.some((building) => building.definitionId === id && environment.cells.has(`${building.tileX},${building.tileY}`)));
   }));
 }
+
+/** The quest a timed challenge belongs to, for showing its reward up front. */
+export function questIdForChallenge(challengeId: string): QuestId | null {
+  for (const chapter of RESIDENT_CHAPTERS) {
+    const step = chapter.steps.find((candidate) => candidate.trial === challengeId);
+    if (step) return `${chapter.id}-restoration-${step.id}`;
+  }
+  return null;
+}
+
+// ---- Guides (quest-clarity-plan.md Phase 2): every quest leads somewhere. ----
+
+const gather = (...resources: ResourceId[]): QuestGuide => ({ kind: 'gather', resources });
+const creature = (species: SpeciesId | null): QuestGuide => ({ kind: 'creature', species });
+const ownBuilding = (definitionId: BuildingDefinitionId): QuestGuide => ({ kind: 'building', definitionId });
+const npc = (id: NpcId): QuestGuide => ({ kind: 'npc', npc: id });
+const page = (target: QuestPage, label: string, query?: string): QuestGuide =>
+  query === undefined ? { kind: 'page', page: target, label } : { kind: 'page', page: target, label, query };
+const toolName = (id: string): string => TOOL_DEFINITIONS.find((definition) => definition.definitionId === id)?.displayName ?? id;
+/** Open Make on a recipe, or Blueprints when the player has not registered it yet. */
+const makeTool = (state: GameState, id: ToolDefinitionId | 'arrows' | 'taming-snare'): QuestGuide => {
+  const name = id === 'arrows' ? 'Arrow' : id === 'taming-snare' ? 'Snare' : toolName(id);
+  return id !== 'arrows' && id !== 'taming-snare' && !knowsBlueprint(state, id) ? page('blueprints', 'Find the blueprint') : page('craft', `Craft ${name}`, name);
+};
+const makePart = (state: GameState, id: BuildingDefinitionId): QuestGuide => {
+  const name = buildableById(id).displayName;
+  return knowsBlueprint(state, id) ? page('build', `Build ${name}`, name) : page('blueprints', 'Find the blueprint');
+};
+const buildPage = (query: string): QuestGuide => page('build', 'Open Build', query);
+/** The first resource of a stockpile still short of its target. */
+const shortOf = (state: GameState, targets: readonly (readonly [GatherableResourceId, number])[]): QuestGuide =>
+  gather(...(targets.filter(([id, target]) => state.resourcesCollected[id as keyof typeof state.resourcesCollected] < target).map(([id]) => id)));
+const madeAny = (state: GameState, id: string): boolean => count(state.questProgress.crafted, id) > 0 || allTools(state).some((tool) => tool.definitionId === id);
+const furnaceOr = (state: GameState): QuestGuide => buildingCount(state, 'furnace') > 0 ? ownBuilding('furnace') : makePart(state, 'furnace');
+
+const GUIDES: Readonly<Record<string, (state: GameState) => QuestGuide | null>> = {
+  'gather-fiber': () => gather('fiber'),
+  'craft-wooden-sickle': (state) => makeTool(state, 'wooden-sickle'),
+  'lay-floor-tiles': () => buildPage('Floor'),
+  'build-nook': () => buildPage('Wall'),
+  'craft-pick-gather-stone': (state) => madeAny(state, 'wooden-pick') ? gather('stone') : makeTool(state, 'wooden-pick'),
+  'build-air-purifier': (state) => makePart(state, 'air-purifier'),
+  'craft-workbench': (state) => makePart(state, 'workbench'),
+  'prepare-night-raid': (state) => count(state.questProgress.crafted, 'bow') < 1 ? makeTool(state, 'bow') : makeTool(state, 'arrows'),
+  'build-shelter-workbench': () => buildPage('Floor'),
+  'create-work-yard': () => buildPage('Ground'),
+  'place-worker-infrastructure': (state) => makePart(state, 'small-pen'),
+  'tame-tuftle': () => creature('tuftle'),
+  'put-tuftle-to-work': () => page('creatures', 'Open Creatures'),
+  'basic-stockpile': (state) => shortOf(state, [['wood', 10], ['fiber', 10], ['stone', 6]]),
+  'shelter-from-wilds': (state) => buildingCount(state, 'bed') > 0 ? buildPage('Wall') : makePart(state, 'bed'),
+  'set-up-shop': () => buildPage('Floor'),
+  'working-yard': () => buildPage('Ground'),
+  'craft-snare': (state) => makeTool(state, 'taming-snare'),
+  'craft-arrows': (state) => makeTool(state, 'arrows'),
+  'first-ingot': furnaceOr, 'foundry-runs': furnaceOr, 'production-line': furnaceOr,
+  'wooden-toolkit': () => page('craft', 'Craft Wooden tools', 'Wooden'),
+  'stone-toolkit': () => page('craft', 'Craft Stone tools', 'Stone'),
+  'iron-toolkit': () => page('craft', 'Craft Iron tools', 'Iron'),
+  'handy-repairs': () => page('equipment', 'Open Equipment'),
+  'nothing-wasted': () => page('equipment', 'Open Equipment'),
+  'master-toolmaker': () => page('craft', 'Open Craft'),
+  'well-supplied': (state) => state.inventory['taming-snare'] < 10 ? makeTool(state, 'taming-snare')
+    : state.inventory.arrow < 30 ? makeTool(state, 'arrows') : gather('berry'),
+  'tuftle-companion': () => gather('fiber'),
+  'two-of-a-kind': () => creature(null), 'diverse-roster': () => creature(null), 'four-friends': () => creature(null),
+  'everybody-job': () => page('creatures', 'Open Creatures'),
+  'battle-tested-companions': () => page('creatures', 'Open Creatures'),
+  'signature-moves': () => page('creatures', 'Open Creatures'),
+  'perfect-bonds': () => page('creatures', 'Open Creatures'),
+  'thatch-nook': () => buildPage('Thatch'), 'thatchwright': () => buildPage('Thatch'), 'woven-construction': () => buildPage('Thatch'),
+  'wooden-great-hall': () => buildPage('Wood'), 'carpenter': () => buildPage('Wood'), 'timber-construction': () => buildPage('Wood'),
+  'wooden-cabin': () => buildPage('Wood'), 'timber-homestead': () => buildPage('Wood'), 'defensible-yard': () => buildPage('Wood'),
+  'renovation-project': () => buildPage('Wood'), 'master-builder': () => buildPage(''),
+  'organized-supplies': (state) => buildingCount(state, 'field-cache') > 0 ? ownBuilding('field-cache') : makePart(state, 'field-cache'),
+  'storage-network': (state) => makePart(state, 'field-cache'),
+  'home-comforts': () => buildPage(''),
+  'first-harvest': (state) => buildingCount(state, 'garden-bed') > 0 ? ownBuilding('garden-bed') : makePart(state, 'garden-bed'),
+  'community-garden': (state) => buildingCount(state, 'garden-bed') > 0 ? ownBuilding('garden-bed') : makePart(state, 'garden-bed'),
+  'first-woodlot': (state) => buildingCount(state, 'woodlot-planter') > 0 ? ownBuilding('woodlot-planter') : makePart(state, 'woodlot-planter'),
+  'sustainable-timber': (state) => buildingCount(state, 'woodlot-planter') > 0 ? ownBuilding('woodlot-planter') : makePart(state, 'woodlot-planter'),
+  'self-sufficient': (state) => {
+    const short: BuildingDefinitionId = state.questProgress.gardenFiberHarvested < 100 ? 'garden-bed' : 'woodlot-planter';
+    return buildingCount(state, short) > 0 ? ownBuilding(short) : makePart(state, short);
+  },
+  'industrial-workshop': (state) => buildingCount(state, 'furnace') < 2 ? makePart(state, 'furnace') : ownBuilding('furnace'),
+  'workers-yard': () => page('paddock', 'Open Paddock'),
+  'market-regular': () => npc('tavi-trader'), 'trading-company': () => npc('tavi-trader'),
+  'fully-upgraded': () => npc('mara-smith'),
+  'trusted-stockkeeper': () => npc('orin-stockkeeper'),
+  'leaving-elaris': () => ({ kind: 'explore' }), 'pathfinder': () => ({ kind: 'explore' }), 'cartographer': () => ({ kind: 'explore' }),
+  'cart-finder': () => page('supply-run', 'Pick a cart'), 'cart-runner': () => page('supply-run', 'Pick a cart'), 'road-keeper': () => page('supply-run', 'Pick a cart'),
+  'well-rounded': () => page('character', 'Open Stats'), 'specialist': () => page('character', 'Open Stats'),
+};
+
+/** Guides for generated families (rows of a table rather than one id each). */
+function familyGuide(id: string): ((state: GameState) => QuestGuide | null) | undefined {
+  const unlock = /^unlock-(.+)$/.exec(id)?.[1];
+  if (unlock) return (state) => toolIds.has(unlock) ? makeTool(state, unlock as ToolDefinitionId) : makePart(state, unlock as BuildingDefinitionId);
+  const species = /^(?:meet|defeat|tame)-(.+?)(?:-species)?$/.exec(id)?.[1];
+  if (species && CREATURE_DEFINITIONS.some((definition) => definition.speciesId === species)) return () => creature(species as SpeciesId);
+  if (/^(?:specialist|bond-\d)-/.test(id)) return () => page('creatures', 'Open Creatures');
+  if (id.endsWith('-merchant')) return () => npc('tavi-trader');
+  if (id.startsWith('farm-order-')) return () => npc('orin-stockkeeper');
+  if (id.startsWith('blacksmith-')) return () => npc('mara-smith');
+  if (/^area-|^rating-/.test(id)) return () => buildPage('');
+  if (id.startsWith('level-')) return () => page('character', 'Open Stats');
+  return undefined;
+}
+
+function withGuide(quest: QuestDefinition): QuestDefinition {
+  if (quest.guide) return quest;
+  const guide = GUIDES[quest.id] ?? familyGuide(quest.id);
+  return guide ? { ...quest, guide } : quest;
+}
+
+/**
+ * A homestead tab's quests wait for its starter. Progress is counted from the
+ * start, so work already done pays out when the tab opens, and a quest
+ * finished before the tabs existed stays finished.
+ */
+function withStarterGate(quest: QuestDefinition): QuestDefinition {
+  const { tab } = journalPlace(quest);
+  if (!isHomesteadTab(tab) || quest.id === HOMESTEAD_STARTERS[tab].questId) return quest;
+  const available = quest.available;
+  return { ...quest, available: (state) => (homesteadTabOpen(state, tab) || state.completedQuestIds.includes(quest.id)) && (!available || available(state)) };
+}
+
+export const QUEST_DEFINITIONS: readonly QuestDefinition[] = baseQuestDefinitions.map(withGuide).map(withStarterGate);
+export const QUEST_IDS = new Set<string>(QUEST_DEFINITIONS.map((quest) => quest.id));

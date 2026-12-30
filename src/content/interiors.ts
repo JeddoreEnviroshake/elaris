@@ -24,9 +24,27 @@ export type InteriorId =
   | 'elaris-market'
   | 'elaris-church'
   | 'elaris-armoury'
+  | 'elaris-magic-shop'
   | 'sylvaren-arcanum'
   | 'elaris-tavern'
-  | 'elaris-arena';
+  | 'elaris-arena'
+  // District rooms: an existing room's layout with its own keeper.
+  | 'cinderpost-forgeworks'
+  | 'cinderpost-proving-hall'
+  | 'ironwatch-armour-hall'
+  | 'ironwatch-quartermaster'
+  | 'stillwater-infirmary'
+  | 'stillwater-cloister'
+  | 'sylvaren-apothecary'
+  | 'sylvaren-lyceum'
+  | 'hollowmarch-training-yard'
+  | 'hollowmarch-fencing-hall'
+  | 'fallowmere-guild-hall'
+  | 'fallowmere-map-room'
+  | 'kestrel-outfitters'
+  | 'kestrel-caravanserai'
+  | 'verdant-stockyards'
+  | 'verdant-feed-barn';
 
 export type InteriorPropPrefab =
   | 'forge' | 'anvil' | 'workbench' | 'tool-rack'
@@ -89,6 +107,7 @@ export type InteriorHotspot = InteriorServiceHotspot | InteriorExamineHotspot;
 export interface InteriorNpcSpawn extends RoomPose {
   readonly npcId: NpcId;
   readonly activity: InteriorNpcActivity;
+  readonly ghost?: boolean;
 }
 
 /** A townsperson who only adds life to the room; solid like the keeper. */
@@ -112,6 +131,7 @@ export interface InteriorDefinition {
   readonly npcSpawns: readonly InteriorNpcSpawn[];
   readonly patrons: readonly InteriorPatron[];
   readonly ambience: InteriorAmbience;
+  readonly elementalSigils?: boolean;
 }
 
 /**
@@ -157,7 +177,7 @@ export const INTERIOR_PROP_FOOTPRINTS: Readonly<Record<InteriorPropPrefab, { wid
 /** Keepers and patrons are as solid as the counter they stand behind. */
 export const INTERIOR_PERSON_SIZE = 0.5;
 
-export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
+const BASE_INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
   {
     id: 'weaponsmith-forge', buildingId: 'weaponsmith', displayName: "Mara's Forge",
     props: [
@@ -169,7 +189,7 @@ export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'mara-service', kind: 'service', label: 'Present a tool to Mara', npcId: 'mara-smith', service: 'weaponsmith', x: 3.6, y: 3.3 },
-      { id: 'inspect-anvil', kind: 'examine', label: 'Inspect anvil', text: 'The face is polished by years of deliberate blows.', x: 2.3, y: 3.3 },
+      { id: 'inspect-anvil', kind: 'examine', label: 'Inspect anvil', text: 'The forge anvil. Set a broken tool on it and the smith mends it for coin.', x: 2.3, y: 3.3 },
     ],
     npcSpawns: [{ npcId: 'mara-smith', activity: 'hammering', x: 3.2, y: 2.7, facing: 'left' }],
     patrons: [],
@@ -185,7 +205,7 @@ export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'orin-service', kind: 'service', label: "Review Orin's ledger", npcId: 'orin-stockkeeper', service: 'farm', x: 4.7, y: 3.0 },
-      { id: 'inspect-pen', kind: 'examine', label: 'Inspect training pen', text: 'Fresh bedding and patient routines keep the animals calm.', x: 2.0, y: 3.25 },
+      { id: 'inspect-pen', kind: 'examine', label: 'Inspect training pen', text: 'The training pen. Trained copies of species you’ve tamed are raised here.', x: 2.0, y: 3.25 },
     ],
     npcSpawns: [{ npcId: 'orin-stockkeeper', activity: 'checking-ledger', x: 4.7, y: 1.35, facing: 'down' }],
     patrons: [],
@@ -202,7 +222,7 @@ export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'tavi-service', kind: 'service', label: 'Place goods on the counter', npcId: 'tavi-trader', service: 'market', x: 4.5, y: 3.0 },
-      { id: 'inspect-scale', kind: 'examine', label: 'Inspect merchant scale', text: 'The brass weights are marked with the seal of Elaris.', x: 2.6, y: 4.5 },
+      { id: 'inspect-scale', kind: 'examine', label: 'Inspect merchant scale', text: 'The brass weights carry the seal of Elaris. Everything is weighed where you can see it.', x: 2.6, y: 4.5 },
     ],
     npcSpawns: [{ npcId: 'tavi-trader', activity: 'arranging-stock', x: 4.5, y: 4.6, facing: 'up' }],
     patrons: [{ x: 2.9, y: 2.2, facing: 'left' }],
@@ -221,7 +241,7 @@ export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'elowen-service', kind: 'service', label: 'Reflect with Elowen', npcId: 'elowen-caretaker', service: 'church', x: 4.9, y: 2.7 },
-      { id: 'inspect-window', kind: 'examine', label: 'Study the stained glass', text: 'Colored light gathers around a path through a painted storm.', x: 3.0, y: 2.1 },
+      { id: 'inspect-window', kind: 'examine', label: 'Study the stained glass', text: 'The window shows the Ward turning a storm aside over Elaris, as it did for a century.', x: 3.0, y: 2.1 },
     ],
     npcSpawns: [{ npcId: 'elowen-caretaker', activity: 'quiet-reflection', x: 5.05, y: 1.95, facing: 'down' }],
     patrons: [],
@@ -238,11 +258,27 @@ export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'garrick-service', kind: 'service', label: 'Begin a drill with Garrick', npcId: 'garrick-armourer', service: 'armoury', x: 4.3, y: 3.2 },
-      { id: 'inspect-dummy', kind: 'examine', label: 'Inspect practice dummy', text: 'Its smallest painted targets carry the deepest dents.', x: 2.1, y: 3.9 },
     ],
     npcSpawns: [{ npcId: 'garrick-armourer', activity: 'armour-drill', x: 4.3, y: 1.55, facing: 'down' }],
     patrons: [],
     ambience: { soundscape: 'interior-armoury', ambientColor: 0x778486, ambientIntensity: 0.65, keyLightColor: 0xdde6e3, keyLightIntensity: 1, effects: ['dust-motes', 'metal-glints'] },
+  },
+  {
+    id: 'elaris-magic-shop', buildingId: 'magic-shop', displayName: 'Elaris Magic Shop',
+    props: [
+      { id: 'west-books', prefab: 'bookcase', x: 0.84, y: 2.4, rotationDegrees: 90 },
+      { id: 'east-books', prefab: 'bookcase', x: 6.16, y: 2.4, rotationDegrees: 270 },
+      { id: 'rune', prefab: 'rune-circle', x: 3.5, y: 2.75, rotationDegrees: 0, scale: 0.7 },
+      { id: 'books', prefab: 'floating-books', x: 5.0, y: 1.4, rotationDegrees: 0, scale: 0.7 },
+      { id: 'staff-case', prefab: 'staff-display', x: 5.0, y: 4.3, rotationDegrees: 0, scale: 0.8 },
+    ],
+    hotspots: [
+      { id: 'lyra-service', kind: 'service', label: 'Browse magic wares and training', npcId: 'lyra-apprentice', service: 'magic-shop', x: 3.5, y: 2.75 },
+      { id: 'inspect-staff', kind: 'examine', label: 'Inspect Magic Staff', text: 'The Magic Staff, 3,000 coins. Training and Arcane Study will get you strong enough to use it.', x: 5.0, y: 4.3 },
+    ],
+    npcSpawns: [{ npcId: 'lyra-apprentice', activity: 'arcane-study', x: 3.5, y: 1.45, facing: 'down' }],
+    patrons: [],
+    ambience: { soundscape: 'interior-arcanum', ambientColor: 0x5f4b87, ambientIntensity: 0.55, keyLightColor: 0x77e5f0, keyLightIntensity: 1.3, effects: ['rune-drift', 'floating-pages'] },
   },
   {
     id: 'sylvaren-arcanum', buildingId: 'magic-shop', displayName: 'Sylvaren Arcanum',
@@ -255,7 +291,7 @@ export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'selene-service', kind: 'service', label: 'Channel the service rune', npcId: 'selene-arcanist', service: 'magic-shop', x: 3.5, y: 2.75 },
-      { id: 'inspect-staff', kind: 'examine', label: 'Inspect Magic Staff', text: 'Its focus crystal hums in sympathy with every nearby material.', x: 5.0, y: 4.3 },
+      { id: 'inspect-staff', kind: 'examine', label: 'Inspect Magic Staff', text: 'The Magic Staff, 3,000 coins. Selene sells it here.', x: 5.0, y: 4.3 },
     ],
     npcSpawns: [{ npcId: 'selene-arcanist', activity: 'arcane-study', x: 3.5, y: 1.45, facing: 'down' }],
     patrons: [],
@@ -271,7 +307,7 @@ export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'bram-service', kind: 'service', label: 'Ask Bram for a story', npcId: 'bram-innkeeper', service: 'tavern', x: 4.6, y: 3.2 },
-      { id: 'inspect-notice-board', kind: 'examine', label: 'Read local notices', text: 'Half the notices are jobs. The other half warn against taking them.', x: 5.8, y: 2.2 },
+      { id: 'inspect-notice-board', kind: 'examine', label: 'Read local notices', text: 'Commission notices. New ones go up each time the field sites refill.', x: 5.8, y: 2.2 },
     ],
     npcSpawns: [{ npcId: 'bram-innkeeper', activity: 'serving-patrons', x: 4.6, y: 4.7, facing: 'up' }],
     patrons: [{ x: 1.65, y: 1.75, facing: 'right' }],
@@ -288,7 +324,7 @@ export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
     ],
     hotspots: [
       { id: 'kael-service', kind: 'service', label: 'Choose a drill with Kael', npcId: 'kael-arena-master', service: 'arena', x: 9.5, y: 3.3 },
-      { id: 'inspect-ring', kind: 'examine', label: 'Inspect the arena ring', text: 'The sand records every hesitation more faithfully than any audience.', x: 6.5, y: 4.4 },
+      { id: 'inspect-ring', kind: 'examine', label: 'Inspect the arena ring', text: 'The arena ring. The first trial you win here each day pays an Elarium.', x: 6.5, y: 4.4 },
     ],
     npcSpawns: [{ npcId: 'kael-arena-master', activity: 'coaching', x: 10.2, y: 2.9, facing: 'left' }],
     patrons: [{ x: 1.7, y: 3.3, facing: 'right' }, { x: 11.3, y: 4.7, facing: 'left' }],
@@ -296,13 +332,72 @@ export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
   },
 ] as const;
 
+/**
+ * A district room reuses an Elaris room's furniture and walls (the footprints
+ * match) with its own keeper at the counter.
+ */
+function districtRoom(baseId: InteriorId, id: InteriorId, displayName: string, npcId: NpcId,
+  activity: InteriorNpcActivity, serviceLabel: string, service?: NpcService, buildingId?: TownBuildingId): InteriorDefinition {
+  const base = BASE_INTERIOR_DEFINITIONS.find((interior) => interior.id === baseId)!;
+  const keeper = base.npcSpawns[0]!;
+  return {
+    ...base, id, displayName, buildingId: buildingId ?? base.buildingId,
+    hotspots: base.hotspots.map((hotspot) => hotspot.kind === 'service'
+      ? { ...hotspot, id: `${npcId}-service`, npcId, label: serviceLabel, service: service ?? hotspot.service } : hotspot),
+    npcSpawns: [{ ...keeper, npcId, activity }],
+  };
+}
+
+export const INTERIOR_DEFINITIONS: readonly InteriorDefinition[] = [
+  ...BASE_INTERIOR_DEFINITIONS,
+  districtRoom('weaponsmith-forge', 'cinderpost-forgeworks', 'Cinderpost Forgeworks', 'dorran-forgemaster', 'hammering', 'Present a tool to Dorran'),
+  districtRoom('elaris-armoury', 'cinderpost-proving-hall', 'Cinderpost Proving Hall', 'hesta-drillmaster', 'armour-drill', 'Train with Hesta'),
+  districtRoom('elaris-armoury', 'ironwatch-armour-hall', 'Ironwatch Armour Hall', 'brannoc-armourer', 'armour-drill', 'Be fitted by Brannoc'),
+  districtRoom('verdant-reach-farm', 'ironwatch-quartermaster', 'Ironwatch Quartermaster', 'sefa-quartermaster', 'checking-ledger', 'Sign Sefa’s ledger', 'armoury', 'armoury'),
+  districtRoom('elaris-church', 'stillwater-infirmary', 'Stillwater Infirmary', 'maelis-infirmarian', 'quiet-reflection', 'Ask Maelis for a remedy'),
+  districtRoom('elaris-church', 'stillwater-cloister', 'Stillwater Cloister', 'ondine-contemplative', 'quiet-reflection', 'Sit with Ondine'),
+  districtRoom('elaris-magic-shop', 'sylvaren-apothecary', 'Sylvaren Apothecary', 'ithren-alchemist', 'arcane-study', 'Browse Ithren’s shelves'),
+  districtRoom('sylvaren-arcanum', 'sylvaren-lyceum', 'Sylvaren Lyceum', 'vaela-lector', 'arcane-study', 'Study with Vaela'),
+  districtRoom('elaris-armoury', 'hollowmarch-training-yard', 'Hollowmarch Training Yard', 'corvin-champion', 'coaching', 'Drill with Corvin'),
+  districtRoom('elaris-armoury', 'hollowmarch-fencing-hall', 'Hollowmarch Fencing Hall', 'isolde-fencer', 'armour-drill', 'Fence with Isolde'),
+  districtRoom('elaris-tavern', 'fallowmere-guild-hall', 'Fallowmere Guild Hall', 'wren-guildmistress', 'checking-ledger', 'Read Wren’s board'),
+  districtRoom('verdant-reach-farm', 'fallowmere-map-room', 'Fallowmere Map Room', 'pell-cartographer', 'checking-ledger', 'Study Pell’s charts', 'tavern', 'tavern'),
+  districtRoom('elaris-market', 'kestrel-outfitters', 'Kestrel Outfitters', 'juno-outfitter', 'arranging-stock', 'Browse Juno’s wall'),
+  districtRoom('elaris-market', 'kestrel-caravanserai', 'Kestrel Caravanserai', 'marek-caravan-master', 'checking-ledger', 'Trade with Marek'),
+  districtRoom('verdant-reach-farm', 'verdant-stockyards', 'Verdant Stockyards', 'hollis-drover', 'arranging-stock', 'Ask Hollis for a fitting'),
+  districtRoom('verdant-reach-farm', 'verdant-feed-barn', 'Verdant Feed Barn', 'tamsin-trapper', 'arranging-stock', 'Buy from Tamsin'),
+];
+
 const INTERIORS_BY_ID = new Map(INTERIOR_DEFINITIONS.map((interior) => [interior.id, interior]));
-const INTERIORS_BY_BUILDING = new Map(INTERIOR_DEFINITIONS.map((interior) => [interior.buildingId, interior]));
+// The building's own room: district rooms share a blueprint but never replace it.
+const INTERIORS_BY_BUILDING = new Map(BASE_INTERIOR_DEFINITIONS.map((interior) => [interior.buildingId, interior]));
 
 export function interiorDefinitionById(id: InteriorId): InteriorDefinition {
   const interior = INTERIORS_BY_ID.get(id);
   if (!interior) throw new Error(`unknown interior ${id}`);
   return interior;
+}
+
+const MARA_HOME_INTERIOR: InteriorDefinition = {
+  ...interiorDefinitionById('weaponsmith-forge'),
+  props: [
+    { id: 'forge', prefab: 'forge', x: 5.05, y: 1.55, rotationDegrees: 0, scale: 0.86 },
+    { id: 'anvil', prefab: 'anvil', x: 5.35, y: 3.15, rotationDegrees: 0 },
+    { id: 'tool-rack', prefab: 'tool-rack', x: 1.02, y: 2.1, rotationDegrees: 90 },
+    { id: 'coal-barrel', prefab: 'barrel', x: 1.55, y: 1.18, rotationDegrees: 0, scale: 0.8 },
+    { id: 'stock', prefab: 'crate', x: 2.55, y: 1.18, rotationDegrees: 0 },
+  ],
+  hotspots: [
+    { id: 'mara-service', kind: 'service', label: 'Present a tool to Mara', npcId: 'mara-smith', service: 'weaponsmith', x: 3.85, y: 3.32 },
+    { id: 'inspect-anvil', kind: 'examine', label: 'Inspect anvil', text: 'The forge anvil. Set a broken tool on it and the smith mends it for coin.', x: 5.35, y: 3.15 },
+  ],
+  npcSpawns: [{ npcId: 'mara-smith', activity: 'hammering', x: 4.35, y: 2.65, facing: 'right' }],
+};
+
+export function townInteriorDefinition(building: TownBuildingDefinition): InteriorDefinition {
+  return building.areaKey === '0,0' && building.id === 'weaponsmith'
+    ? MARA_HOME_INTERIOR
+    : interiorDefinitionById(building.interiorId);
 }
 
 export function interiorDefinitionForBuilding(buildingId: TownBuildingId): InteriorDefinition {
@@ -412,7 +507,7 @@ export function interiorColliders(interior: InteriorDefinition): RoomRect[] {
     const turned = prop.rotationDegrees === 90 || prop.rotationDegrees === 270;
     push(prop.x, prop.y, (turned ? size.depth : size.width) * scale, (turned ? size.width : size.depth) * scale);
   }
-  for (const person of [...interior.npcSpawns, ...interior.patrons]) {
+  for (const person of [...interior.npcSpawns.filter(spawn => !spawn.ghost), ...interior.patrons]) {
     push(person.x, person.y, INTERIOR_PERSON_SIZE, INTERIOR_PERSON_SIZE);
   }
   return rects;

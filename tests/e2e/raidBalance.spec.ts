@@ -1,4 +1,4 @@
-import { openAdmin } from './menu';
+import { adminCategory, openAdmin } from './menu';
 import { expect, test, type Locator } from '@playwright/test';
 import { openApp } from './app';
 
@@ -28,13 +28,12 @@ async function expectWholeNumber(field: Locator): Promise<number> {
 
 test('Admin exposes raid timing, wave size, and exposure tuning', async ({ page }) => {
   await openApp(page);
-  await openAdmin(page);
-  await page.getByRole('tab', { name: 'Global Values' }).click();
+  await openAdmin(page, 'Balance', 'Danger & raids');
 
   // Every danger element carries its own length, and each one has to be reachable.
-  await expectWholeNumber(page.getByLabel('Poison Fog phase (seconds)'));
+  await expectWholeNumber(page.getByLabel('Whiteout phase (seconds)'));
   const raidNight = await expectWholeNumber(page.getByLabel('Night Raid phase (seconds)'));
-  const delay = await expectWholeNumber(page.getByLabel('Raider spawn delay (seconds)'));
+  const delay = await expectWholeNumber(page.getByLabel('Hollow spawn delay (seconds)'));
   // The warning window has to fit inside the raid night, or no wave ever lands.
   expect(delay).toBeLessThan(raidNight);
 
@@ -45,16 +44,15 @@ test('Admin exposes raid timing, wave size, and exposure tuning', async ({ page 
   const ceiling = await expectWholeNumber(page.getByLabel('Exposure HP/s maximum'));
   expect(first).toBeLessThanOrEqual(ceiling);
 
-  const base = await expectWholeNumber(page.getByLabel('Raiders in the first wave'));
-  const max = await expectWholeNumber(page.getByLabel('Maximum raiders per wave'));
+  const base = await expectWholeNumber(page.getByLabel('Hollow in the first wave'));
+  const max = await expectWholeNumber(page.getByLabel('Maximum regular Hollow per wave'));
   expect(base).toBeLessThanOrEqual(max);
   await expect(page.getByLabel('Target priority')).toHaveValue(/purifier-last|purifier-first|nearest/);
 });
 
 test('Admin exposes per-raider, defence, structure, and creature stats', async ({ page }) => {
   await openApp(page);
-  await openAdmin(page);
-  await page.getByRole('tab', { name: 'Global Values' }).click();
+  await openAdmin(page, 'Balance', 'The Hollow');
 
   await page.getByText(/^Breaker ·/).click();
   const breaker = page.locator('details', { has: page.getByText(/^Breaker ·/) });
@@ -64,10 +62,12 @@ test('Admin exposes per-raider, defence, structure, and creature stats', async (
     'Aggro range (px, 0 = never)', 'Level Multiplier (bps)',
   ]) await expectWholeNumber(breaker.getByLabel(label));
 
+  await adminCategory(page, 'Danger & raids');
+
   for (const label of [
     'Turret damage', 'Turret cooldown (ticks)', 'Turret range (tiles)', 'Turret arrow capacity',
-    'Turret shots when away', 'Your shot damage', 'Your shot cooldown (ticks)', 'Your shot range (tiles)',
-    'Raider aggro range (tiles)',
+    'Turret shots when away', 'Your shot cooldown (ticks)',
+    'Hollow detection range (tiles)',
   ]) await expectWholeNumber(page.getByLabel(label));
 
   const wood = await expectWholeNumber(page.getByLabel('Wood wall HP'));
@@ -76,6 +76,7 @@ test('Admin exposes per-raider, defence, structure, and creature stats', async (
   await expectWholeNumber(page.getByLabel('Air Purifier HP'));
   await expectWholeNumber(page.getByLabel('Turret HP'));
 
+  await adminCategory(page, 'Creatures');
   await page.getByText(/^Snarlfox ·/).click();
   const snarlfox = page.locator('details', { has: page.getByText(/^Snarlfox ·/) });
   for (const label of [
@@ -85,6 +86,7 @@ test('Admin exposes per-raider, defence, structure, and creature stats', async (
 
   // The bands that decide what level a player meets where, and how thickly the
   // world is stocked, are dials like any other.
+  await adminCategory(page, 'World');
   for (const label of [
     'Tiles per level band', 'Levels per area ring', 'Maximum enemy level', 'Creatures per area',
   ]) await expectWholeNumber(page.getByLabel(label));

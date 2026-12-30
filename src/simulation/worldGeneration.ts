@@ -17,8 +17,10 @@ import { starterBiomeAt, type StarterBiome } from './biomes';
 import { isTownFootprintWorldPosition, isWithinTownPrecinct } from '../content/townBuildings';
 import { isWithinTownSafeZoneWorldPosition } from '../content/townDefences';
 import { isTerrainSpawnable, type LandscapeContext } from './landscape';
+import { giantObjectReserved } from './giantObjects';
 import { isRegionalLandmarkTileClear, regionalIdentityForArea } from '../content/regions';
 import { isResourceClearOfRoad } from '../content/roads';
+import { SILVERFALL, silverfallTrees } from '../content/silverfall';
 
 /**
  * Where the starter fixtures sit relative to their anchor. The two nearest
@@ -173,9 +175,11 @@ export function generateAreaResourceNodes(
     Math.floor(node.x / TILE_SIZE),
     Math.floor(node.y / TILE_SIZE),
   ));
-  return landscape
-    ? landmarkFiltered.filter((node) => isTerrainSpawnable(landscapeSeed, landscape, node.x, node.y))
+  const generated = landscape
+    ? landmarkFiltered.filter((node) => isTerrainSpawnable(landscapeSeed, landscape, node.x, node.y)
+      && !giantObjectReserved(landscapeSeed, landscape, Math.floor(node.x / TILE_SIZE), Math.floor(node.y / TILE_SIZE)))
     : landmarkFiltered;
+  return townAreaKey === SILVERFALL.areaKey ? [...generated, ...silverfallTrees(objects, landscape?.landClearingTiles)] : generated;
 }
 
 /**
@@ -218,6 +222,7 @@ export function generateAreaContainers(
     if (townAreaKey === '0,0' && isWithinTownSafeZoneWorldPosition(x, y)) continue;
     if (isRegionalLandmarkTileClear(townAreaKey, Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE), 3)) continue;
     if (landscape && !isTerrainSpawnable(landscapeSeed, landscape, x, y)) continue;
+    if (landscape && giantObjectReserved(landscapeSeed, landscape, Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))) continue;
     const suffix = `container-${String(containers.length + 1).padStart(3, '0')}`;
     containers.push({
       id: idPrefix ? `${idPrefix}-${suffix}` : suffix,
@@ -331,9 +336,9 @@ export function newWildCreature(
   y: number,
   world: EditableWorldBalance = DEFAULT_WORLD_BALANCE,
   areaKey = '0,0',
+  level = spawnLevel(areaKey, x, y, world),
 ): WildCreatureState {
   const { encounter } = creatureDefinition(speciesId);
-  const level = spawnLevel(areaKey, x, y, world);
   const maxHp = scaleByLevel(encounter.maxHp, level, encounter.levelMultiplierBps);
   return {
     id,
@@ -398,7 +403,8 @@ function scatterCreatures(
     const y = rng.nextInt(TILE_SIZE * 6, WORLD_PX - TILE_SIZE * 6);
     if (isWithinTownPrecinct(x, y, areaKey)
       || isRegionalLandmarkTileClear(areaKey, Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE), 5)
-      || (landscape && !isTerrainSpawnable(landscapeSeed, landscape, x, y))) continue;
+      || (landscape && !isTerrainSpawnable(landscapeSeed, landscape, x, y))
+      || (landscape && giantObjectReserved(landscapeSeed, landscape, Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE), 3))) continue;
     const index = idOffset + creatures.length;
     const speciesId = species[creatures.length % species.length]!;
     const suffix = `wild-${speciesId}-${String(index + 1).padStart(3, '0')}`;

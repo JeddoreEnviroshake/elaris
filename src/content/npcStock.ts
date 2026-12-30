@@ -28,6 +28,9 @@ export const RESTOCK_ITEM_IDS: readonly ResourceId[] = ['arrow', 'taming-snare',
  */
 export const SAFEGUARD_CHARM_COST = 400;
 
+/** Lyra's and Selene's Teleporter: bought once, kept, and never used up. */
+export const TELEPORTER_COST = 2_500;
+
 /**
  * Garrick's Reinforced Pack. Each rank adds real carry weight and costs one
  * step more than the last, so it absorbs coins indefinitely without ever

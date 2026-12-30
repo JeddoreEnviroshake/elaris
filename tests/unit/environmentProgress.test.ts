@@ -133,6 +133,23 @@ describe('environment progress', () => {
     });
   });
 
+  it('names the first open edge when a fenced yard has a hole or a Floor tile', () => {
+    const barn = PLACEABLES.find((placeable) => placeable.id === 'barn')!;
+    const yard = enclosedEnvironment(10, 10, 4, 4, 'workYard');
+    const holeIndex = yard.findIndex((building) => building.definitionId === 'wood-ground' && building.tileX === 12 && building.tileY === 11);
+    const withHole = yard.filter((_, index) => index !== holeIndex);
+    expect(evaluateFacilityGate(yard, barn, 10, 12, 3, 2)).toEqual({ ok: true });
+    expect(evaluateFacilityGate(withHole, barn, 10, 12, 3, 2)).toEqual({
+      ok: false,
+      reason: 'Enclose the space fully with fences and gates — open south edge at X 12, Y 10: build a fence or gate there, or lay Ground on the next tile if it is inside your fence',
+    });
+    const withFloor = [...withHole, { id: 'floor', definitionId: 'wood-floor' as const, tileX: 12, tileY: 11 }];
+    expect(evaluateFacilityGate(withFloor, barn, 10, 12, 3, 2)).toEqual({
+      ok: false,
+      reason: 'Enclose the space fully with fences and gates — the tile at X 12, Y 11 is Wood Floor, not Ground: remove it and lay Ground, or put a fence or gate on the edge between',
+    });
+  });
+
   it('treats doors and gates as logical flood boundaries and protects marked-region merges', () => {
     const buildings = [
       { id: 'left', definitionId: 'wood-floor' as const, tileX: 10, tileY: 10 },

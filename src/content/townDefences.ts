@@ -11,33 +11,36 @@ export interface TownPerimeterSegment {
   readonly kind: 'fence' | 'gate';
 }
 
+export const ELARIS_EAST_FENCE_X = 118;
+
 /** The authored perimeter requested for Elaris, in tile-grid coordinates. */
 export const TOWN_PERIMETER_POINTS: readonly TownPerimeterPoint[] = [
-  { x: 61, y: 70 },
-  { x: 110, y: 70 },
-  { x: 110, y: 92 },
-  { x: 87, y: 92 },
-  { x: 87, y: 103 },
-  { x: 63, y: 103 },
+  { x: 61, y: 64 },
+  { x: ELARIS_EAST_FENCE_X, y: 64 },
+  { x: ELARIS_EAST_FENCE_X, y: 96 },
+  { x: 94, y: 96 },
+  { x: 94, y: 107 },
+  { x: 63, y: 107 },
 ] as const;
 
-/** Municipal purifiers; these are scenery, and they go cold when Elaris falls. */
-export const TOWN_AIR_PURIFIERS: readonly TownPerimeterPoint[] = [
-  { x: 70, y: 87 },
-  { x: 98, y: 87 },
-] as const;
+/** Elaris has one permanent purifier, beside the eastern waystone plaza. */
+export const TOWN_AIR_PURIFIERS: readonly TownPerimeterPoint[] = [];
+export const ELARIS_WAYSTONE_TILE = { x: 114, y: 77 } as const;
+export const PERMANENT_AIR_PURIFIER: TownPerimeterPoint = { x: ELARIS_WAYSTONE_TILE.x - 3, y: ELARIS_WAYSTONE_TILE.y + 3 } as const;
 
-/**
- * The one purifier that never goes cold. The municipal pair above is part of the
- * town's protection and dies with it, which leaves a high-level character caught
- * outdoors on a fog night with nothing to run to but their own build. This
- * column keeps breathing whether Elaris stands or lies in ruins, so there is
- * always one fixed point on the map that saves someone who is simply roaming.
- *
- * It sits beside the sanctuary waystone at (70, 90) deliberately: a player who
- * respawns there lands inside its air rather than back in the fog.
- */
-export const PERMANENT_AIR_PURIFIER: TownPerimeterPoint = { x: 69, y: 90 } as const;
+// Plants are placed at fractional world positions. Leave room for their leaves
+// beyond the edges of the terrace and the separate purifier footing.
+export function inWaystoneClearing(x: number, z: number): boolean {
+  return isElarisWaystonePlaza(Math.floor(x), Math.floor(z))
+    || (Math.abs(x - (PERMANENT_AIR_PURIFIER.x + .5)) < 1.45
+      && Math.abs(z - (PERMANENT_AIR_PURIFIER.y + .5)) < 1.45);
+}
+
+/** The monument's walkable plaza, including its southern approach. */
+export function isElarisWaystonePlaza(tileX: number, tileY: number): boolean {
+  return Math.abs(tileX - ELARIS_WAYSTONE_TILE.x) <= 3
+    && Math.abs(tileY - ELARIS_WAYSTONE_TILE.y) <= 3;
+}
 
 /**
  * Reach of the permanent purifier, in tiles from its own tile. Wider than a
@@ -63,10 +66,10 @@ export function isWithinPermanentPurifierWorldPosition(worldX: number, worldY: n
 export const ELARIS_WEST_ENTRANCE = { x: 62, top: 83, bottom: 87 } as const;
 const WEST_GATE_TOP = { x: ELARIS_WEST_ENTRANCE.x, y: ELARIS_WEST_ENTRANCE.top } as const;
 const WEST_GATE_BOTTOM = { x: ELARIS_WEST_ENTRANCE.x, y: ELARIS_WEST_ENTRANCE.bottom } as const;
-const NORTH_GATE_LEFT = { x: 103.5, y: 70 } as const;
-const NORTH_GATE_RIGHT = { x: 105.5, y: 70 } as const;
-const EAST_GATE_TOP = { x: 110, y: 84 } as const;
-const EAST_GATE_BOTTOM = { x: 110, y: 86 } as const;
+const NORTH_GATE_LEFT = { x: 103.5, y: 64 } as const;
+const NORTH_GATE_RIGHT = { x: 105.5, y: 64 } as const;
+const EAST_GATE_TOP = { x: ELARIS_EAST_FENCE_X, y: 84 } as const;
+const EAST_GATE_BOTTOM = { x: ELARIS_EAST_FENCE_X, y: 86 } as const;
 
 /**
  * The closing western run passes through the requested gate coordinates. This

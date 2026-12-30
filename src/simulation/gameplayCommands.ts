@@ -1,3 +1,9 @@
+import { itemWord } from '../content/townSupplies';
+import { bagItemLabel } from '../config/balance';
+import { elarisPublicStorage, isElarisPublicStorageId } from './elarisStorage';
+import { TUTORIAL_TREE_RESPAWN_TICKS, tutorialRunning } from './tutorial';
+import { isStairs, stairFacingFromPlayer, stairPlacementLevel, strandedStairs } from './verticalMovement';
+import { addEquipmentDrop, nearestEquipmentDrop, recoverEquipmentDrop, spareEquipment } from './equipment';
 import {
   INTERACTION_RANGE_PX,
   TAMING_RANGE_PX,
@@ -6,15 +12,19 @@ import {
   WALL_ATTACK_RANGE_PX,
   FACILITY_MAX_HP,
   WALL_MAX_HP,
+  PART_HP_PERCENT_OF_WALL,
+  DEFAULT_PART_MAX_HP,
   gameToolDefinition,
   isHandcraftTool,
   toolDefinition,
   WOODEN_PICK,
 } from '../config/balance';
+import { equipmentDefinition } from '../content/equipment';
 import { PLACEABLES, type PlaceableDefinition } from '../config/areaGates';
-import { BUILDABLES, buildableById, type BuildableDefinition } from '../content/buildingParts';
+import { BUILDABLES, buildableById, isPillar, type BuildableDefinition } from '../content/buildingParts';
 import { MAX_ACTIVE_FOLLOWERS, creatureDefinition } from '../content/creatures';
 import { companionAbility, creatureBondLevel } from '../content/companionAbilities';
+import { mountSpeed, tilesPerSecond } from './mounts';
 import { isTownFootprintTile, townBuildingsInArea } from '../content/townBuildings';
 import { TILE_SIZE, WORLD_TILES } from '../config/platform';
 import {
@@ -31,8 +41,13 @@ import type { BasicResourceId, GatherableResourceId, BoundaryEdge, BuildingDefin
 import { resourceStacksForAmount } from './inventoryStacks';
 import { payStrikeCost, strikeCostShortfall, strikeProfile, strikeReachPx } from './strike';
 import { doubleDropChanceBps, gatheringPowerBonus, grantXp, inventoryCapacity } from './characterProgression';
-import { boundarySegmentAnchors, boundarySpan, buildingCenterPx, effectiveBoundaryEdge, effectiveBuildingDimensions, effectiveDimensions, placementDimensions } from './buildingGeometry';
+import { boundarySegmentAnchors, boundarySpan, buildingBoundarySpan, buildingCenterPx, effectiveBoundaryEdge, effectiveBuildingDimensions, effectiveDimensions, placementDimensions } from './buildingGeometry';
 import { terrainAt, terrainAtWithBuildings, terrainCapabilities } from './landscape';
+import { isSilverfallConstructionReserved } from '../content/silverfall';
+import { isStillwaterCausewayArea } from '../content/stillwaterCauseway';
+import { dungeonForInstance, isDungeonApproach } from '../content/dungeons';
+import { wildernessReserved } from '../content/wildernessLandforms';
+import { millReserved } from '../content/verdantMill';
 import { blueprintLockedReason, knowsBlueprint, learnBlueprint } from './blueprintKnowledge';
 import { describeFind, rollNodeBlueprint } from './blueprintFinds';
 import { dropBlueprintAt, nearestBlueprintDrop, recoverBlueprintDrop } from './carriedBlueprints';
@@ -55,9 +70,13 @@ import { recordRegionalGather } from './regionalProgress';
 import { advanceWorkerProduction, assignCreatureHousing, availableHousing } from './workerHousing';
 import { creatureWorksiteOperationGate, activeFollowerGatherAssistance } from './creatureRoles';
 import { recordOpeningBerryPick, recordOpeningGatherAssistance } from './onboardingProgress';
+import { releaseDisplay } from './defenseLegacy';
+import { FITTINGS } from './siege';
 import { isCreatureAway } from './expeditions';
 import { liveSiteBlockingRect, SITE_HALF_TILES } from './sites';
 import { leveledMaxHp } from './facilityLevels';
+import { settleWallStack, strandedWalls, wallPlacementLevel } from './wallStacking';
+import { ceilingBelowPillarTop, ceilingPlacementLevel, ceilingsBroughtDown, MAX_CEILING_SPAN } from './ceilingSupport';
 
 export interface CommandResult {
   ok: boolean;
@@ -88,7 +107,13 @@ export interface PlacementCheck {
   blockedCells?: readonly PlacementBlockedCell[];
 }
 export interface PlaceResult extends PlacementCheck { building?: BuildingState }
-export interface PlacementOptions { boundaryEdge?: BoundaryEdge; environmentKind?: EnvironmentKind; rotated?: boolean }
+export interface PlacementOptions {
+  boundaryEdge?: BoundaryEdge; environmentKind?: EnvironmentKind; rotated?: boolean;
+  /** Short fence only: 1. Absent means the catalog length. */
+  span?: number;
+  /** Ceilings only: the wall level aimed at. Absent means the highest connected free level. */
+  ceilingLevel?: number;
+}
 // Player coordinates sit on tile boundaries, while placement is measured from
 // structure centers. The extra tile keeps six full surrounding tiles in range.
 export const BUILD_RANGE_PX = TILE_SIZE * 7;
@@ -106,14 +131,15 @@ function footprintConflict(
 ): BuildingState | null {
   if (def.layer === 'boundary') {
     const edge = effectiveBoundaryEdge({ boundaryEdge: options.boundaryEdge, rotated: options.rotated });
-    const keys = new Set(boundarySegmentAnchors(tileX, tileY, edge, boundarySpan(def)).map(
+    const keys = new Set(boundarySegmentAnchors(tileX, tileY, edge, options.span ?? boundarySpan(def)).map(
       (segment) => boundaryEdgeKey(segment.tileX, segment.tileY, segment.edge),
     ));
     return buildings.find((other) => {
       const otherDef = buildableById(other.definitionId);
       if (otherDef.layer !== 'boundary') return false;
+      if (def.boundaryClass === 'wall' && (otherDef.boundaryClass === 'wall' || otherDef.boundaryClass === 'door')) return false;
       const otherEdge = effectiveBoundaryEdge(other);
-      return boundarySegmentAnchors(other.tileX, other.tileY, otherEdge, boundarySpan(otherDef)).some(
+      return boundarySegmentAnchors(other.tileX, other.tileY, otherEdge, buildingBoundarySpan(other)).some(
         (segment) => keys.has(boundaryEdgeKey(segment.tileX, segment.tileY, segment.edge)),
       );
     }) ?? null;
@@ -122,6 +148,9 @@ function footprintConflict(
   for (const other of buildings) {
     const otherDef = buildableById(other.definitionId);
     if (otherDef.layer === 'boundary') continue;
+    if (def.layer === 'ceiling' || otherDef.layer === 'ceiling') {
+      if (def.layer !== otherDef.layer || other.ceilingLevel !== ceilingPlacementLevel(buildings, tileX, tileY, options.ceilingLevel)) continue;
+    }
     const otherDimensions = effectiveBuildingDimensions(other);
     if (!rectsOverlap(tileX, tileY, dimensions.tilesWide, dimensions.tilesHigh, other.tileX, other.tileY, otherDimensions.tilesWide, otherDimensions.tilesHigh)) continue;
     // Compatibility-only markers are metadata, not physical furniture. Existing
@@ -142,8 +171,48 @@ function footprintConflict(
   return null;
 }
 
+/** The level new stairs here would stand on, climbing away from the builder. */
+export function newStairLevel(state: GameState, tileX: number, tileY: number, rotated: boolean): number | null {
+  return stairPlacementLevel(state.buildings, tileX, tileY, rotated, state.player.elevation ?? 0,
+    stairFacingFromPlayer(state.player.x, state.player.y, tileX, tileY, rotated));
+}
+
 function blockedPlacement(message: string, tileX: number, tileY: number, reason = message): PlacementCheck {
   return { ok: false, message, blockedCells: [{ tileX, tileY, reason }] };
+}
+
+/**
+ * The aimed edge is a fence's first edge, so aiming at the far half of a
+ * two-edge gap pushes the fence onto its neighbour. When the aimed fence
+ * overlaps another boundary on exactly one edge, it first slides one edge back
+ * so the full fence fills the gap; if that pair is taken too (a one-edge gap,
+ * e.g. on any odd-length side) it shrinks to a short fence on the free edge.
+ * Returns the resolved anchor and options; unchanged when no fit applies.
+ */
+export function fitFenceToGap(
+  buildings: readonly BuildingState[], def: BuildableDefinition, tileX: number, tileY: number, options: PlacementOptions,
+): { tileX: number; tileY: number; options: PlacementOptions } {
+  const unchanged = { tileX, tileY, options };
+  if (def.boundaryClass !== 'fence' || options.span !== undefined || boundarySpan(def) !== 2) return unchanged;
+  if (!footprintConflict(buildings, def, tileX, tileY, options)) return unchanged;
+  const edge = effectiveBoundaryEdge({ boundaryEdge: options.boundaryEdge, rotated: options.rotated });
+  const segments = boundarySegmentAnchors(tileX, tileY, edge, 2);
+  const first = segments[0]!, second = segments[1]!;
+  const freeEdge = (at: { tileX: number; tileY: number }): boolean =>
+    !footprintConflict(buildings, def, at.tileX, at.tileY, { ...options, span: 1 });
+  const firstFree = freeEdge(first), secondFree = freeEdge(second);
+  if (firstFree === secondFree) return unchanged;
+  // Slide so the free aimed edge becomes the fence's other half.
+  const horizontal = edge === 'north' || edge === 'south';
+  const slid = firstFree
+    ? { tileX: first.tileX - (horizontal ? 1 : 0), tileY: first.tileY - (horizontal ? 0 : 1) }
+    : second;
+  if (slid.tileX >= 0 && slid.tileY >= 0
+    && !footprintConflict(buildings, def, slid.tileX, slid.tileY, options)) {
+    return { tileX: slid.tileX, tileY: slid.tileY, options };
+  }
+  const free = firstFree ? first : second;
+  return { tileX: free.tileX, tileY: free.tileY, options: { ...options, span: 1 } };
 }
 
 export function defaultBoundaryEdgeFromFacing(facing: GameState['player']['facing']): BoundaryEdge {
@@ -157,12 +226,38 @@ export function defaultBoundaryEdgeFromFacing(facing: GameState['player']['facin
 
 /** Presentation-compatible pure validation; persisted state is authoritative. */
 export function validatePlacement(state: GameState, _placed: readonly BuildingState[], def: BuildableDefinition, tileX: number, tileY: number, options: PlacementOptions = {}): PlacementCheck {
+  if (def.layer === 'boundary' && options.span === undefined) {
+    const fit = fitFenceToGap(state.buildings, def, tileX, tileY,
+      { ...options, boundaryEdge: options.boundaryEdge ?? defaultBoundaryEdgeFromFacing(state.player.facing) });
+    if (fit.options.span !== undefined) return validatePlacement(state, _placed, def, fit.tileX, fit.tileY, fit.options);
+    if (fit.tileX !== tileX || fit.tileY !== tileY) {
+      return validatePlacement(state, _placed, def, fit.tileX, fit.tileY, fit.options);
+    }
+  }
+  if (options.span !== undefined && (def.boundaryClass !== 'fence' || options.span !== 1)) {
+    return { ok: false, message: 'Only fences come in a short length' };
+  }
   const resolvedOptions: PlacementOptions = def.layer === 'boundary'
     ? { ...options, boundaryEdge: options.boundaryEdge ?? defaultBoundaryEdgeFromFacing(state.player.facing) }
     : options;
   const dimensions = placementDimensions(def, resolvedOptions);
   if (!Number.isInteger(tileX) || !Number.isInteger(tileY) || tileX < 0 || tileY < 0 || tileX + dimensions.tilesWide > WORLD_TILES || tileY + dimensions.tilesHigh > WORLD_TILES)
     return { ok: false, message: 'Out of bounds' };
+  if (dungeonForInstance(state.currentArea.key)) return blockedPlacement(`Building is unavailable inside ${state.currentArea.name}`, tileX, tileY);
+  for (let y = tileY; y < tileY + dimensions.tilesHigh; y++) {
+    for (let x = tileX; x < tileX + dimensions.tilesWide; x++) {
+      if (state.currentArea.verdantMill && millReserved(state.currentArea.verdantMill, x, y))
+        return blockedPlacement('Keep the windmill and sails clear', x, y);
+      if (isDungeonApproach(state.currentArea.key, x, y)) return blockedPlacement('Keep the entrance clear', x, y);
+    }
+  }
+  if (def.layer === 'ceiling' && ceilingPlacementLevel(state.buildings, tileX, tileY, options.ceilingLevel) === null) {
+    return blockedPlacement(`Connect the ceiling to a wall or pillar within ${MAX_CEILING_SPAN} tile steps`, tileX, tileY);
+  }
+  if (isPillar(def.id)) {
+    const low = ceilingBelowPillarTop(state.buildings, tileX, tileY);
+    if (low) return blockedPlacement(`${buildableById(low.definitionId).displayName} is too low for a pillar`, tileX, tileY);
+  }
   if (townBuildingsInArea(state.currentArea.key).length > 0) {
     for (let y = tileY; y < tileY + dimensions.tilesHigh; y += 1) {
       for (let x = tileX; x < tileX + dimensions.tilesWide; x += 1) {
@@ -182,9 +277,26 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
       Math.min(Math.max(tileY, ruin.anchorTileY - SITE_HALF_TILES), tileY + dimensions.tilesHigh - 1),
     );
   }
-  for (let y = tileY; y < tileY + dimensions.tilesHigh; y += 1) {
+  // Stairs stand on open ground or on one flat roof; roof stairs skip the ground checks below.
+  const stairLevel = isStairs(def.id) ? newStairLevel(state, tileX, tileY, resolvedOptions.rotated === true) : 0;
+  if (stairLevel === null) {
+    return blockedPlacement('Stairs need open ground, or their bottom step on the roof you stand on', tileX, tileY, 'Uneven footing');
+  }
+  const onRoof = stairLevel > 0
+    // A wall raised onto a ceiling or a wall below stands on that, not on the ground.
+    || wallPlacementLevel(state.buildings, def, tileX, tileY, resolvedOptions, state.player.elevation ?? 0) > 0;
+  for (let y = tileY; def.layer !== 'ceiling' && !onRoof && y < tileY + dimensions.tilesHigh; y += 1) {
     for (let x = tileX; x < tileX + dimensions.tilesWide; x += 1) {
       const generatedTerrain = terrainAt(state.seed, state.currentArea, x, y);
+      if (wildernessReserved(state.seed, state.currentArea, x, y, 0) && !state.currentArea.landClearingTiles?.includes(`${x},${y}`)) {
+        return blockedPlacement('The natural cliff is in the way', x, y, 'Requires open ground');
+      }
+      if (isSilverfallConstructionReserved(state.currentArea.key, x, y) && !state.currentArea.landClearingTiles?.includes(`${x},${y}`)) {
+        return blockedPlacement('Keep the Silverfall trail and ruins clear', x, y, 'Protected adventure route');
+      }
+      if (isStillwaterCausewayArea(state.currentArea.key, x, y) && !state.currentArea.landClearingTiles?.includes(`${x},${y}`)) {
+        return blockedPlacement('Keep the Stillwater causeway clear', x, y, 'Protected adventure route');
+      }
       const resolvedTerrain = terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, x, y);
       if (def.landscapeKind === 'bridge') {
         if (resolvedTerrain !== 'shallow-water' && resolvedTerrain !== 'deep-water' && resolvedTerrain !== 'bridge') {
@@ -197,7 +309,11 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
       }
     }
   }
-  const conflictingBuilding = footprintConflict(state.buildings, def, tileX, tileY, resolvedOptions);
+  const conflictingBuilding = onRoof && def.layer === 'boundary' ? null : onRoof
+    ? state.buildings.find((other) => isStairs(other.definitionId) && (other.stairLevel ?? 0) === stairLevel
+      && rectsOverlap(tileX, tileY, dimensions.tilesWide, dimensions.tilesHigh, other.tileX, other.tileY,
+        effectiveBuildingDimensions(other).tilesWide, effectiveBuildingDimensions(other).tilesHigh)) ?? null
+    : footprintConflict(state.buildings, def, tileX, tileY, resolvedOptions);
   if (conflictingBuilding) {
     const conflictingDefinition = buildableById(conflictingBuilding.definitionId);
     const message = def.layer === 'boundary'
@@ -210,7 +326,7 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
   // Only standing resources block a footprint. A knocked-down node is cleared
   // ground the player earned: building over it is allowed, and `placeBuilding`
   // removes it so it can never renew under the structure.
-  for (const node of def.layer === 'boundary' ? [] : state.resourceNodes) {
+  for (const node of def.layer === 'boundary' || def.layer === 'ceiling' || onRoof ? [] : state.resourceNodes) {
     if (node.hp <= 0) continue;
     const x = Math.floor(node.x / TILE_SIZE); const y = Math.floor(node.y / TILE_SIZE);
     if (x >= tileX && x < tileX + dimensions.tilesWide && y >= tileY && y < tileY + dimensions.tilesHigh) {
@@ -219,7 +335,7 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
     }
   }
   // Standing on a new floor tile is fine; solid parts cannot appear under you.
-  if (def.layer === 'footprint') {
+  if (def.layer === 'footprint' && !onRoof) {
     const playerX = Math.floor(state.player.x / TILE_SIZE); const playerY = Math.floor(state.player.y / TILE_SIZE);
     if (playerX >= tileX && playerX < tileX + dimensions.tilesWide && playerY >= tileY && playerY < tileY + dimensions.tilesHigh) {
       return blockedPlacement("You're standing there", playerX, playerY, 'Player');
@@ -229,6 +345,7 @@ export function validatePlacement(state: GameState, _placed: readonly BuildingSt
     ? buildingCenterPx({
       id: '', definitionId: def.id, tileX, tileY, rotated: resolvedOptions.rotated === true,
       ...(resolvedOptions.boundaryEdge ? { boundaryEdge: resolvedOptions.boundaryEdge } : {}),
+      ...(resolvedOptions.span !== undefined ? { span: resolvedOptions.span } : {}),
     })
     : { x: (tileX + dimensions.tilesWide / 2) * TILE_SIZE, y: (tileY + dimensions.tilesHigh / 2) * TILE_SIZE };
   const centerX = center.x; const centerY = center.y;
@@ -270,14 +387,17 @@ export function checkPlacement(state: GameState, placed: readonly BuildingState[
   const check = validatePlacement(state, placed, def, tileX, tileY, options);
   if (!check.ok) return check;
   const missing = firstMissingResource(state, def.cost);
-  return missing ? { ok: false, message: `Need ${missing.amount} more ${missing.resource}` } : check;
+  return missing ? { ok: false, message: `Need ${missing.amount} more ${bagItemLabel(missing.resource)}` } : check;
 }
 
 /** Atomically validates, pays for, and persists a building. */
-export function placeBuilding(state: GameState, placed: BuildingState[], def: BuildableDefinition, tileX: number, tileY: number, options: PlacementOptions = {}): PlaceResult {
-  const resolvedOptions: PlacementOptions = def.layer === 'boundary'
-    ? { ...options, boundaryEdge: options.boundaryEdge ?? defaultBoundaryEdgeFromFacing(state.player.facing) }
-    : options;
+export function placeBuilding(state: GameState, placed: BuildingState[], def: BuildableDefinition, aimedTileX: number, aimedTileY: number, options: PlacementOptions = {}): PlaceResult {
+  const fit = def.layer === 'boundary'
+    ? fitFenceToGap(state.buildings, def, aimedTileX, aimedTileY,
+      { ...options, boundaryEdge: options.boundaryEdge ?? defaultBoundaryEdgeFromFacing(state.player.facing) })
+    : { tileX: aimedTileX, tileY: aimedTileY, options };
+  const { tileX, tileY } = fit;
+  const resolvedOptions: PlacementOptions = fit.options;
   const check = checkPlacement(state, placed, def, tileX, tileY, resolvedOptions);
   if (!check.ok) return check;
   for (const [resource, amount] of Object.entries(def.cost) as Array<[ResourceId, number]>) state.inventory[resource] -= amount;
@@ -288,6 +408,12 @@ export function placeBuilding(state: GameState, placed: BuildingState[], def: Bu
     tileY,
     rotated: resolvedOptions.rotated === true,
     ...(def.layer === 'boundary' ? { boundaryEdge: resolvedOptions.boundaryEdge } : {}),
+    ...(resolvedOptions.span !== undefined ? { span: resolvedOptions.span } : {}),
+    ...(def.boundaryClass === 'wall' ? { wallLevel: wallPlacementLevel(state.buildings, def, tileX, tileY, resolvedOptions, state.player.elevation ?? 0) } : {}),
+    ...(def.layer === 'ceiling' ? { ceilingLevel: ceilingPlacementLevel(state.buildings, tileX, tileY, resolvedOptions.ceilingLevel)! } : {}),
+    ...(isStairs(def.id) ? { stairFacing: stairFacingFromPlayer(state.player.x, state.player.y, tileX, tileY, resolvedOptions.rotated === true) } : {}),
+    ...(isStairs(def.id) && (newStairLevel(state, tileX, tileY, resolvedOptions.rotated === true) ?? 0) > 0
+      ? { stairLevel: newStairLevel(state, tileX, tileY, resolvedOptions.rotated === true)! } : {}),
     ...(def.footprintKind === 'marker' ? {
       environmentKind: resolvedOptions.environmentKind ?? markerKindForPlacement(state, tileX, tileY),
     } : {}),
@@ -334,9 +460,19 @@ export function undoBuildingPlacement(state: GameState, buildingId: string): Com
   const index = state.buildings.findIndex((building) => building.id === buildingId);
   if (index < 0) return { ok: false, message: 'Nothing to undo' };
   const pending = state.buildings[index]!;
+  if (pending.fitting) return { ok: false, message: 'Demolish the fitted structure to salvage materials' };
+  const supportBlocked = ceilingRemovalBlocked(state, pending);
+  if (supportBlocked) return { ok: false, message: supportBlocked, targetId: pending.id };
+  if ((pending.storedEquipment?.length ?? 0) > 0) return { ok: false, message: 'Empty the equipment from storage first', targetId: pending.id };
   if ((pending.storedBlueprints?.length ?? 0) > 0) return { ok: false, message: `Empty the ${buildableById(pending.definitionId).displayName} first`, targetId: pending.id };
   const [building] = state.buildings.splice(index, 1);
   if (!building) return { ok: false, message: 'Nothing to undo' };
+  releaseDisplay(state, building.id);
+  for (const pet of state.ownedCreatures) {
+    if (pet.guard && (pet.guard.post === building.id || pet.housingId === building.id)) delete pet.guard;
+  }
+  settleWallStack(state.buildings, building);
+  const stairsDown = bringDownStrandedStairs(state, 'undo');
   const definition = buildableById(building.definitionId);
   const center = buildingCenterPx(building);
   for (const [resource, amount] of Object.entries(definition.cost) as Array<[ResourceId, number]>) {
@@ -346,7 +482,7 @@ export function undoBuildingPlacement(state: GameState, buildingId: string): Com
   }
   recordBuildingRemoved(state, building.definitionId);
   updateAreaProgress(state);
-  return { ok: true, message: `Undid ${definition.displayName}` };
+  return { ok: true, message: `Undid ${definition.displayName}${stairsDown ? ' · stairs on it came down' : ''}` };
 }
 
 /**
@@ -361,7 +497,7 @@ function clearDepletedNodesUnderFootprint(
   tileY: number,
   options: PlacementOptions,
 ): void {
-  if (def.layer === 'boundary') return;
+  if (def.layer === 'boundary' || def.layer === 'ceiling') return;
   const dimensions = effectiveDimensions(def, options.rotated);
   state.resourceNodes = state.resourceNodes.filter((node) => {
     if (node.hp > 0) return true;
@@ -387,6 +523,26 @@ export function demolitionRefund(def: BuildableDefinition): Array<[ResourceId, n
     .filter(([, refund]) => refund > 0);
 }
 
+/**
+ * Stairs built on a roof come down with it. Demolition refunds them at the
+ * usual half rate, Undo in full, and combat leaves their materials on the
+ * ground as salvage, the same way fallen ceilings are handled.
+ */
+function bringDownStrandedStairs(state: GameState, refund: 'demolish' | 'undo' | 'salvage'): number {
+  const stranded = strandedStairs(state.buildings);
+  for (const stairs of stranded) {
+    state.buildings.splice(state.buildings.indexOf(stairs), 1);
+    const def = buildableById(stairs.definitionId);
+    const center = buildingCenterPx(stairs);
+    const amounts = refund === 'demolish' ? demolitionRefund(def) : Object.entries(def.cost) as Array<[ResourceId, number]>;
+    for (const [resource, amount] of amounts) {
+      if (refund === 'salvage' || !tryAddResource(state, resource, amount)) addGroundDrop(state, resource, amount, center.x, center.y);
+    }
+    recordBuildingRemoved(state, stairs.definitionId);
+  }
+  return stranded.length;
+}
+
 export function removeBuilding(state: GameState, buildingId: string): CommandResult {
   const index = state.buildings.findIndex((building) => building.id === buildingId);
   if (index < 0) return { ok: false, message: 'Building not found' };
@@ -399,6 +555,12 @@ export function removeBuilding(state: GameState, buildingId: string): CommandRes
   if (blocked) return { ok: false, message: blocked, targetId: building.id };
 
   state.buildings.splice(index, 1);
+  releaseDisplay(state, building.id);
+  for (const pet of state.ownedCreatures) {
+    if (pet.guard && (pet.guard.post === building.id || pet.housingId === building.id)) delete pet.guard;
+  }
+  settleWallStack(state.buildings, building);
+  const stairsDown = bringDownStrandedStairs(state, 'demolish');
   for (const creature of state.ownedCreatures) {
     if (creature.housingId !== building.id && creature.worksiteId !== building.id) continue;
     creature.role = 'rest';
@@ -410,26 +572,41 @@ export function removeBuilding(state: GameState, buildingId: string): CommandRes
   }
   recordBuildingRemoved(state, building.definitionId);
   const refunded: string[] = [];
+  if (building.fitting) {
+    const item = FITTINGS[building.fitting];
+    for (const [resource, amount] of [['wood', item.wood], ['iron-ingot', item.iron]] as const) {
+      const refund = Math.floor(amount / 2);
+      if (!refund) continue;
+      if (!tryAddResource(state, resource, refund)) addGroundDrop(state, resource, refund, centerX, centerY);
+      refunded.push(refund + ' ' + resource);
+    }
+  }
   for (const [resource, refund] of demolitionRefund(def)) {
     if (!tryAddResource(state, resource, refund)) addGroundDrop(state, resource, refund, centerX, centerY);
     refunded.push(`${refund} ${resource}`);
   }
   updateAreaProgress(state);
   const refundNote = refunded.length > 0 ? ` (+${refunded.join(', ')})` : '';
-  return { ok: true, message: `Removed ${def.displayName}${refundNote}`, targetId: building.id };
+  return { ok: true, message: `Removed ${def.displayName}${refundNote}${stairsDown ? ' · stairs on it came down' : ''}`, targetId: building.id };
 }
 
 /**
- * Structure health. Walls derive their pool from their material; facilities
- * carry an explicit pool. Doors, fences, gates, and player surfaces have no
- * pool and return null, so they are never targeted or damaged. An absent `hp`
- * means undamaged, so full health is derived rather than written at placement
- * time and an untouched structure costs nothing to persist.
+ * The shipped raid's target set: walls, facilities and fitted mounts. Guards,
+ * offline raid settlement and the 'facilities' priority aim at these. Raiders
+ * can still hit any part with health (structureMaxHp): a raider whose Admin
+ * priority names a part kind walks to that part, and anything in a raider's
+ * way or underfoot takes its hits.
  *
  * The optional balance argument is how the Admin panel retunes these pools;
  * callers without a GameState in hand fall back to the shipped defaults.
  */
-export function structureMaxHp(building: BuildingState, balance?: GameBalanceState): number | null {
+export function raidCanDamage(building: BuildingState, balance?: GameBalanceState): boolean {
+  return raidTargetMaxHp(building, balance) !== null;
+}
+
+function raidTargetMaxHp(building: BuildingState, balance?: GameBalanceState): number | null {
+  if (building.fitting === 'gate') return 180;
+  if (building.fitting === 'fire') return 50;
   const def = buildableById(building.definitionId);
   if (def.footprintKind === 'facility' || def.footprintKind === 'marker') {
     const editable = balance?.structures.facilityHp[building.definitionId as StructureFacilityId];
@@ -439,6 +616,31 @@ export function structureMaxHp(building: BuildingState, balance?: GameBalanceSta
   }
   if (def.boundaryClass !== 'wall' || !def.material) return null;
   return balance?.structures.wallHp[def.material] ?? WALL_MAX_HP[def.material];
+}
+
+/**
+ * Structure health. Every player-built part has a pool: walls by material,
+ * facilities by their own entry, and every other material part as a share of
+ * a wall of its material (PART_HP_PERCENT_OF_WALL). Only the practice dummy
+ * (a training target that never falls) and dug water have none. An absent
+ * `hp` means undamaged, so full health is derived rather than written at
+ * placement time and an untouched structure costs nothing to persist.
+ */
+export function structureMaxHp(building: BuildingState, balance?: GameBalanceState): number | null {
+  const raid = raidTargetMaxHp(building, balance);
+  if (raid !== null) return raid;
+  const def = buildableById(building.definitionId);
+  if (building.definitionId === 'practice-dummy' || def.landscapeKind === 'water') return null;
+  if (def.footprintKind === 'facility' || def.footprintKind === 'marker') return DEFAULT_PART_MAX_HP;
+  const percent = def.boundaryClass === 'door' || def.boundaryClass === 'gate' || def.boundaryClass === 'fence'
+    ? PART_HP_PERCENT_OF_WALL[def.boundaryClass]
+    : def.layer === 'surface' ? PART_HP_PERCENT_OF_WALL.floor
+      : def.layer === 'ceiling' ? PART_HP_PERCENT_OF_WALL.ceiling
+        : def.landscapeKind === 'bridge' ? PART_HP_PERCENT_OF_WALL.bridge
+          : PART_HP_PERCENT_OF_WALL.stairs;
+  if (!def.material) return DEFAULT_PART_MAX_HP;
+  const wall = balance?.structures.wallHp[def.material] ?? WALL_MAX_HP[def.material];
+  return Math.max(1, Math.floor(wall * percent / 100));
 }
 
 export function structureHp(building: BuildingState, balance?: GameBalanceState): number | null {
@@ -500,9 +702,37 @@ export function damageStructure(state: GameState, buildingId: string, amount: nu
   const remaining = Math.max(0, structureHp(building, state.gameBalance)! - Math.max(0, Math.floor(amount)));
   building.hp = remaining;
   if (remaining > 0) return { ok: true, remaining, destroyed: false };
+  const standingBefore = state.buildings.map(part => ({ ...part }));
 
   spillStoredContents(state, building);
   state.buildings.splice(index, 1);
+  releaseDisplay(state, building.id);
+  for (const pet of state.ownedCreatures) {
+    if (pet.guard && (pet.guard.post === building.id || pet.housingId === building.id)) delete pet.guard;
+  }
+  settleWallStack(state.buildings, building);
+  const destroyedDef = buildableById(building.definitionId);
+  if (isCeilingSupport(destroyedDef)) {
+    // Combat can remove a support. Return fallen ceilings and the walls that
+    // stood on them as salvage instead of leaving floating parts or silently
+    // losing property. Each fall can strand the next, so repeat until settled.
+    // Ceilings already past the span before this hit (built under an older,
+    // longer limit) stay up while still linked to a support.
+    for (;;) {
+      const fallen = [...ceilingsBroughtDown(standingBefore, state.buildings), ...strandedWalls(state.buildings)];
+      if (!fallen.length) break;
+      for (const part of fallen) {
+        state.buildings.splice(state.buildings.indexOf(part), 1);
+        settleWallStack(state.buildings, part);
+        const center = buildingCenterPx(part);
+        for (const [resource, amount] of Object.entries(buildableById(part.definitionId).cost) as Array<[ResourceId, number]>) {
+          addGroundDrop(state, resource, amount, center.x, center.y);
+        }
+        recordBuildingRemoved(state, part.definitionId);
+      }
+    }
+  }
+  bringDownStrandedStairs(state, 'salvage');
   for (const creature of state.ownedCreatures) {
     if (creature.housingId !== building.id && creature.worksiteId !== building.id) continue;
     creature.role = 'rest';
@@ -530,6 +760,7 @@ function spillStoredContents(state: GameState, building: BuildingState): void {
     if (amount > 0) addGroundDrop(state, resource, amount, centerX, centerY);
   }
   for (const tool of building.storedTools ?? []) state.tools.push(tool);
+  for (const item of building.storedEquipment ?? []) addEquipmentDrop(state, item, centerX, centerY);
   for (const paper of building.storedBlueprints ?? []) dropBlueprintAt(state, paper, centerX, centerY);
   // A Turret's loaded arrows return to the world as well.
   if (building.turret && building.turret.ammo > 0) addGroundDrop(state, 'arrow', building.turret.ammo, centerX, centerY);
@@ -558,7 +789,7 @@ export function repairStructure(state: GameState, buildingId: string): CommandRe
   }
   const cost = repairCost(def.cost);
   const missing = firstMissingResource(state, cost);
-  if (missing) return { ok: false, message: `Need ${missing.amount} more ${missing.resource}`, targetId: target.id };
+  if (missing) return { ok: false, message: `Need ${missing.amount} more ${bagItemLabel(missing.resource)}`, targetId: target.id };
 
   for (const [resource, amount] of Object.entries(cost) as Array<[ResourceId, number]>) {
     state.inventory[resource] -= amount;
@@ -621,27 +852,41 @@ export function nearestFacedWall(
  * it yields no salvage refund.
  */
 export function attackFacedWall(state: GameState, wallId?: string): CommandResult {
+  if (wallId) return attackStructure(state, wallId);
+  const wall = nearestFacedWall(state);
+  if (!wall) return state.tick < state.actionCooldownUntilTick
+    ? { ok: false, message: 'Not ready yet' }
+    : { ok: false, message: 'No wall in reach' };
+  return attackStructure(state, wall.id);
+}
+
+/**
+ * Strike any player-built part (a wall, door, fence, floor, ceiling, stairs,
+ * bridge or facility) with the equipped tool. The caller picks the target:
+ * the scene uses the part under the crosshair within reach.
+ */
+export function attackStructure(state: GameState, buildingId: string): CommandResult {
   if (state.tick < state.actionCooldownUntilTick) return { ok: false, message: 'Not ready yet' };
 
-  const wall = wallId
-    ? state.buildings.find((building) => building.id === wallId && wallMaxHp(building) !== null) ?? null
-    : nearestFacedWall(state);
-  if (!wall) return { ok: false, message: 'No wall in reach' };
+  const wall = state.buildings.find((building) => building.id === buildingId && structureMaxHp(building, state.gameBalance) !== null) ?? null;
+  if (!wall) return { ok: false, message: 'Nothing to break there' };
+  if (standingOnPart(state, wall)) {
+    return { ok: false, message: `Step off the ${buildableById(wall.definitionId).displayName} first`, targetId: wall.id };
+  }
   // The loadout's cast value, not a flat stamina figure: a staff pays MP to
   // break a wall exactly as it pays MP to swing at anything else.
   const wallCostShortfall = strikeCostShortfall(state);
   if (wallCostShortfall) return { ok: false, message: wallCostShortfall, targetId: wall.id };
 
   const tool = equippedTool(state);
-  const definition = tool ? gameToolDefinition(state, tool.definitionId) : null;
-  if (tool && tool.durability <= 0) {
-    return { ok: false, message: `Your ${definition!.displayName} is broken`, targetId: wall.id };
-  }
+  const wallRepair = tool ? repairBrokenToolOnUse(state, tool) : null;
+  if (wallRepair) return { ...wallRepair, targetId: wall.id };
 
   // 'structure' is an ordinary strike target now, so a wall reads the same
   // per-target table a tree does instead of the tool's headline damage number.
   const profile = strikeProfile(state, 'structure');
-  const maxHp = wallMaxHp(wall)!;
+  // The balance-aware pool, so the readout matches what damageStructure uses.
+  const maxHp = structureMaxHp(wall, state.gameBalance)!;
   const { remaining, destroyed } = damageStructure(state, wall.id, profile.damage);
   const toolBroke = payStrikeCost(state, profile);
 
@@ -664,7 +909,36 @@ export function attackFacedWall(state: GameState, wallId?: string): CommandResul
   };
 }
 
+/** True when the player stands on this bridge or these stairs, which a swing must never pull out from under them. */
+function standingOnPart(state: GameState, building: BuildingState): boolean {
+  const def = buildableById(building.definitionId);
+  if (def.landscapeKind !== 'bridge' && !isStairs(building.definitionId)) return false;
+  const size = effectiveBuildingDimensions(building);
+  const tileX = Math.floor(state.player.x / TILE_SIZE), tileY = Math.floor(state.player.y / TILE_SIZE);
+  return tileX >= building.tileX && tileX < building.tileX + size.tilesWide
+    && tileY >= building.tileY && tileY < building.tileY + size.tilesHigh;
+}
+
+/** Parts whose loss can leave ceilings (or walls standing on them) floating. */
+function isCeilingSupport(def: BuildableDefinition): boolean {
+  return def.boundaryClass === 'wall' || def.boundaryClass === 'door' || def.layer === 'ceiling' || isPillar(def.id);
+}
+
+/** Why removing this would leave ceilings or raised walls floating, or null. */
+function ceilingRemovalBlocked(state: GameState, building: BuildingState): string | null {
+  if (!isCeilingSupport(buildableById(building.definitionId))) return null;
+  const remaining = state.buildings.filter(candidate => candidate.id !== building.id).map(candidate => ({ ...candidate }));
+  settleWallStack(remaining, building);
+  // Ceilings already past the span (an older, longer limit) never block an unrelated removal.
+  if (ceilingsBroughtDown(state.buildings, remaining).length > 0) return 'Remove the supported ceiling tiles first';
+  if (strandedWalls(remaining).length > 0) return 'Remove the walls on this ceiling first';
+  return null;
+}
+
 function removalBlockedReason(state: GameState, building: BuildingState, def: BuildableDefinition): string | null {
+  const supportBlocked = ceilingRemovalBlocked(state, building);
+  if (supportBlocked) return supportBlocked;
+  if (def.boundaryClass === 'wall' && wallPlacementLevel(state.buildings, def, building.tileX, building.tileY, building) > 1) return null;
   if (def.layer === 'boundary' && boundaryRemovalMergeConflict(state.buildings, building)) {
     return 'This would merge two marked environments';
   }
@@ -683,7 +957,7 @@ function removalBlockedReason(state: GameState, building: BuildingState, def: Bu
   if (def.footprintKind === 'marker') return null;
   if (isStorageContainer(building) && building.storage) {
     const stored = Object.values(building.storage).reduce((sum, amount) => sum + amount, 0);
-    if (stored > 0 || (building.storedTools?.length ?? 0) > 0 || (building.storedBlueprints?.length ?? 0) > 0) return `Empty the ${def.displayName} first`;
+    if (stored > 0 || (building.storedEquipment?.length ?? 0) > 0 || (building.storedTools?.length ?? 0) > 0 || (building.storedBlueprints?.length ?? 0) > 0) return `Empty the ${def.displayName} first`;
   }
   if (building.definitionId === 'furnace' && (building.furnace?.queue.length ?? 0) > 0) {
     return 'Empty the Furnace queue first';
@@ -772,6 +1046,7 @@ function nearestUsableFacilityMatching(
   for (const building of candidates) {
     const definition = buildableById(building.definitionId);
     if (definition.footprintKind !== 'facility' || (definitionId && building.definitionId !== definitionId)) continue;
+    if (building.definitionId === 'workbench' && building.hp === 1) continue;
     const placeable = PLACEABLES.find((candidate) => candidate.id === building.definitionId);
     const dimensions = effectiveBuildingDimensions(building);
     // The town keeps its own bench in repair. Nobody has to floor the square
@@ -824,6 +1099,7 @@ export function eligibleCreatureWorksites(state: GameState, creatureId: string):
 export function setCreatureRole(state: GameState, creatureId: string, role: CreatureRole): CommandResult {
   const creature = state.ownedCreatures.find((candidate) => candidate.id === creatureId);
   if (!creature) return { ok: false, message: 'Creature not found' };
+  if (creature.guard) return { ok: false, message: 'Recall this defender in Stats first' };
   // A creature on an expedition is not in the settlement to be reassigned.
   if (isCreatureAway(state, creatureId)) return { ok: false, message: `${creature.name} is away on an expedition` };
   const definition = creatureDefinition(creature.speciesId);
@@ -867,13 +1143,13 @@ export function setCreatureRole(state: GameState, creatureId: string, role: Crea
     ok: true,
     message: role === 'follow'
       ? definition.followMode === 'mount'
-        ? `${creature.name} mounted · ${definition.travelSpeedMultiplier}× travel speed`
+        ? `${creature.name} mounted · ${tilesPerSecond(mountSpeed(creature))}`
         : `${creature.name} is following`
       : `${creature.name} is resting`,
   };
 }
 
-/** Select one eligible follower to support future encounters, or clear it. */
+/** Select one eligible follower to accompany player attacks, or clear it. */
 export function setBattleCompanion(state: GameState, creatureId: string | null): CommandResult {
   if (creatureId === null) {
     state.battleCompanionId = null;
@@ -887,7 +1163,7 @@ export function setBattleCompanion(state: GameState, creatureId: string | null):
   return { ok: true, message: `${creature.name} is your Battle Companion` };
 }
 
-/** Free deterministic tactic selection. It never advances a turn or consumes RNG. */
+/** Select an attack without firing it or resetting the shared creature cooldown. */
 export function selectCompanionAbility(state: GameState, abilityId: import('./state').CompanionAbilityId, creatureId?: string): CommandResult {
   const companionId = creatureId ?? state.battleCompanionId;
   const creature = state.ownedCreatures.find((candidate) => candidate.id === companionId);
@@ -923,16 +1199,18 @@ export function advanceTuftleWork(state: GameState): boolean {
 /** Move cache goods into the player's inventory without destroying overflow. */
 export function withdrawFromFieldCache(state: GameState, resource: BasicResourceId, cacheId?: string): CommandResult {
   const cache = cacheId
-    ? state.buildings.find((building) => building.id === cacheId && building.definitionId === 'field-cache') ?? null
+    ? (isElarisPublicStorageId(cacheId) ? elarisPublicStorage(state)
+      : state.buildings.find((building) => building.id === cacheId && building.definitionId === 'field-cache') ?? null)
     : fieldCache(state);
   const available = cache ? storageBoxContents(cache).inventory[resource] : 0;
-  if (!cache || available <= 0) return { ok: false, message: `No ${resource} in Storage Box (small)` };
+  if (!cache || available <= 0) return { ok: false, message: `No ${bagItemLabel(resource)} in Storage Box (small)` };
   if (!tryAddResource(state, resource, available)) return { ok: false, message: 'Inventory full' };
   clearStorageResource(cache, resource);
   return { ok: true, message: `Collected ${available} ${resource} from Storage Box (small)` };
 }
 
 function cacheById(state: GameState, cacheId: string): BuildingState | null {
+  if (isElarisPublicStorageId(cacheId)) return elarisPublicStorage(state);
   return state.buildings.find((building) => building.id === cacheId && isStorageContainer(building)) ?? null;
 }
 
@@ -947,14 +1225,14 @@ export function depositResourceStackInFieldCache(
   if (!cache) return { ok: false, message: 'Storage Box (small) not found' };
   const stacks = resourceStacksForAmount(state, resource, state.inventory[resource]);
   const amount = stacks[stackIndex];
-  if (amount === undefined) return { ok: false, message: `${resource} stack not found` };
+  if (amount === undefined) return { ok: false, message: `${itemWord(resource)} stack not found` };
   if (!canAddStorageResource(cache, resource, amount)) return { ok: false, message: 'Storage Box (small) is full' };
   addStorageResource(cache, resource, amount);
   stacks.splice(stackIndex, 1);
   state.inventory[resource] -= amount;
   state.inventoryStacks[resource] = stacks;
   state.questProgress.storageDeposits += amount;
-  return { ok: true, message: `Stored ${amount} ${resource}` };
+  return { ok: true, message: `Stored ${amount} ${itemWord(resource)}` };
 }
 
 /** Move one selected storage stack into the Bag without losing it on overflow. */
@@ -967,10 +1245,10 @@ export function withdrawResourceStackFromFieldCache(
   const cache = cacheById(state, cacheId);
   if (!cache) return { ok: false, message: 'Storage Box (small) not found' };
   const amount = storageBoxContents(cache).stacks[resource][stackIndex];
-  if (amount === undefined) return { ok: false, message: `${resource} stack not found` };
+  if (amount === undefined) return { ok: false, message: `${itemWord(resource)} stack not found` };
   if (!tryAddResource(state, resource, amount)) return { ok: false, message: 'Bag is full' };
   removeStorageResourceStack(cache, resource, stackIndex);
-  return { ok: true, message: `Moved ${amount} ${resource} to Bag` };
+  return { ok: true, message: `Moved ${amount} ${itemWord(resource)} to Bag` };
 }
 
 /** Non-stackable tools consume one space in either inventory. */
@@ -999,6 +1277,28 @@ export function withdrawToolFromFieldCache(state: GameState, toolId: string, cac
   return { ok: true, message: `Moved ${toolDefinition(tool!.definitionId).displayName} to Bag` };
 }
 
+export function depositEquipmentInFieldCache(state: GameState, id: string, cacheId: string): CommandResult {
+  const cache = cacheById(state, cacheId);
+  if (!cache) return { ok: false, message: 'Storage not found' };
+  const item = spareEquipment(state).find(candidate => candidate.instanceId === id);
+  if (!item) return { ok: false, message: 'Remove this equipment before storing it' };
+  if (usedStorageBoxSlots(cache) >= storageContainerSlots(cache)) return { ok: false, message: 'Storage is full' };
+  storageBoxContents(cache).equipment.push(item);
+  state.equipment = state.equipment.filter(candidate => candidate !== item);
+  state.questProgress.storageDeposits += 1;
+  return { ok: true, message: `Stored ${equipmentDefinition(item.definitionId).name}`, critical: true };
+}
+export function withdrawEquipmentFromFieldCache(state: GameState, id: string, cacheId: string): CommandResult {
+  const cache = cacheById(state, cacheId);
+  if (!cache) return { ok: false, message: 'Storage not found' };
+  const items = storageBoxContents(cache).equipment;
+  const index = items.findIndex(candidate => candidate.instanceId === id);
+  if (index < 0) return { ok: false, message: 'Equipment not found' };
+  if (usedInventorySlots(state) >= inventoryCapacity(state)) return { ok: false, message: 'Bag is full' };
+  const [item] = items.splice(index, 1); state.equipment.push(item!);
+  return { ok: true, message: `Moved ${equipmentDefinition(item!.definitionId).name} to Bag`, critical: true };
+}
+
 /** Resolve one context-gather command after atomically revalidating state. */
 export function gatherNearest(state: GameState): CommandResult {
   return gatherNode(state, nearestLiveNode(state, strikeReachPx(state)));
@@ -1025,9 +1325,8 @@ function gatherNode(state: GameState, node: ResourceNodeState | null): CommandRe
   const tool = equippedTool(state);
   const definition = tool ? gameToolDefinition(state, tool.definitionId) : null;
   const balance = state.gameBalance.objects[node.kind];
-  if (tool && tool.durability <= 0) {
-    return { ok: false, message: `Your ${definition!.displayName} is broken`, targetId: node.id };
-  }
+  const gatherRepair = tool ? repairBrokenToolOnUse(state, tool) : null;
+  if (gatherRepair) return { ...gatherRepair, targetId: node.id };
 
   // Per-target eligibility: a missing damage entry means zero, not one. An
   // ineligible action deals no damage, consumes no durability, and names the
@@ -1035,7 +1334,7 @@ function gatherNode(state: GameState, node: ResourceNodeState | null): CommandRe
   const baseDamage = definition
     ? definition.baseDamageByTarget[node.kind] ?? 0
     : state.gameBalance.hands.damageByTarget[node.kind];
-  if (baseDamage <= 0) {
+  if (baseDamage <= 0 || (tool ? state.gameBalance.tools[tool.definitionId] : state.gameBalance.hands).damageMultiplierBpsByTarget[node.kind] <= 0) {
     return { ok: false, message: `${label(node.kind)} needs ${REQUIRED_TOOL_LABEL[node.kind]}`, targetId: node.id };
   }
   const toolTier = definition ? TOOL_TIER_RANK[definition.tier] : 0;
@@ -1052,8 +1351,14 @@ function gatherNode(state: GameState, node: ResourceNodeState | null): CommandRe
     hardness: balance.hardness,
     bonusDamage: gatheringPowerBonus(state),
   });
-  node.hp = Math.max(0, node.hp - profile.damage);
   const toolBroke = payStrikeCost(state, profile);
+  return damageResourceNode(state, node, profile.damage, toolBroke);
+}
+
+/** Damage from a paid action; depletion uses the normal harvest rewards and renewal. */
+export function damageResourceNode(state: GameState, node: ResourceNodeState, damage: number, toolBroke = false): CommandResult {
+  if (node.hp <= 0) return { ok: false, message: 'Resource depleted' };
+  node.hp = Math.max(0, node.hp - Math.max(0, Math.floor(damage)));
 
   if (node.hp > 0) {
     return {
@@ -1065,7 +1370,8 @@ function gatherNode(state: GameState, node: ResourceNodeState | null): CommandRe
   }
 
   const drop = state.gameBalance.objects[node.kind];
-  node.respawnAtTick = state.tick + drop.respawnTicks;
+  // The opening tutorial never runs out of trees (tutorial-plan.md Phase 4).
+  node.respawnAtTick = state.tick + (node.kind === 'tree' && tutorialRunning(state) ? TUTORIAL_TREE_RESPAWN_TICKS : drop.respawnTicks);
   const baseYield = rollBaseYield(state, drop.yieldMin, drop.yieldMax);
   const doubled = rollChanceBps(state, doubleDropChanceBps(state));
   const assistance = activeFollowerGatherAssistance(state, node, drop.resource);
@@ -1131,13 +1437,13 @@ export function craftRowboat(state: GameState): CommandResult {
     return { ok: false, message: 'Craft at a workbench' };
   }
   const missing = firstMissingResource(state, ROWBOAT_CRAFT_COST);
-  if (missing) return { ok: false, message: `Need ${missing.amount} more ${missing.resource}` };
+  if (missing) return { ok: false, message: `Need ${missing.amount} more ${bagItemLabel(missing.resource)}` };
   for (const [resource, amount] of Object.entries(ROWBOAT_CRAFT_COST) as Array<[ResourceId, number]>) {
     state.inventory[resource] -= amount;
   }
   state.rowboatOwned = true;
   grantXp(state, 30);
-  return { ok: true, message: 'Crafted Rowboat · face the water and use E / Space to launch' };
+  return { ok: true, message: 'Crafted Rowboat · face the water and use E to launch' };
 }
 
 /**
@@ -1167,8 +1473,8 @@ export function rowboatActionLabel(state: GameState): string | null {
   const targetY = tileY + (state.player.facing === 'up' ? -1 : state.player.facing === 'down' ? 1 : 0);
   if (targetX < 0 || targetY < 0 || targetX >= WORLD_TILES || targetY >= WORLD_TILES) return null;
   const target = terrainAtWithBuildings(state.seed, state.currentArea, state.buildings, targetX, targetY);
-  if (state.player.traversalMode === 'foot' && terrainCapabilities(target).boatable) return 'Launch Rowboat · E / Space';
-  if (state.player.traversalMode === 'boat' && terrainCapabilities(target).walkable) return 'Step ashore · E / Space';
+  if (state.player.traversalMode === 'foot' && terrainCapabilities(target).boatable) return 'Launch Rowboat · E';
+  if (state.player.traversalMode === 'boat' && terrainCapabilities(target).walkable) return 'Step ashore · E';
   return null;
 }
 
@@ -1208,7 +1514,7 @@ export function craftTool(state: GameState, definitionId: ToolDefinitionId): Com
   const locked = toolUnlockReason(state, definitionId);
   if (locked) return { ok: false, message: locked };
   const missing = firstMissingResource(state, definition.craftCost);
-  if (missing) return { ok: false, message: `Need ${missing.amount} more ${missing.resource}` };
+  if (missing) return { ok: false, message: `Need ${missing.amount} more ${bagItemLabel(missing.resource)}` };
   if (usedInventorySlotsAfterCost(state, definition.craftCost) + 1 > inventoryCapacity(state)) {
     return { ok: false, message: 'Inventory full' };
   }
@@ -1250,7 +1556,7 @@ export function repairToolBlockedReason(state: GameState, toolId: string): strin
   if (!tool) return 'Tool not found';
   if (tool.maxDurability - tool.durability <= 0) return 'Tool is already fully repaired';
   const missingResource = firstMissingResource(state, nextRepairCost(state, tool));
-  return missingResource ? `Need ${missingResource.amount} more ${missingResource.resource}` : null;
+  return missingResource ? `Need ${missingResource.amount} more ${bagItemLabel(missingResource.resource)}` : null;
 }
 
 export function repairTool(state: GameState, toolId: string): CommandResult {
@@ -1262,7 +1568,7 @@ export function repairTool(state: GameState, toolId: string): CommandResult {
   const cost = nextRepairCost(state, tool);
   const missingResource = firstMissingResource(state, cost);
   if (missingResource) {
-    return { ok: false, message: `Need ${missingResource.amount} more ${missingResource.resource}` };
+    return { ok: false, message: `Need ${missingResource.amount} more ${bagItemLabel(missingResource.resource)}` };
   }
 
   for (const [resource, amount] of Object.entries(cost) as Array<[ResourceId, number]>) {
@@ -1284,13 +1590,48 @@ export function repairTool(state: GameState, toolId: string): CommandResult {
   return { ok: true, message: `Repaired ${restored} durability to full` };
 }
 
-/** Equipping is explicit so repairing a broken tool never changes loadout unexpectedly. */
+/**
+ * Reaching for a broken tool fixes it on the spot when the bag covers the
+ * repair: the same half-recipe price `repairTool` charges anywhere, spent
+ * without a trip to the Bag. When the bag is short, the answer lists every
+ * material as carried/required and then exactly what is still to collect, so
+ * the player never has to open a menu to find out what the repair takes.
+ *
+ * Returns null for a tool that is not broken. A repair is the whole action:
+ * the tap that fixes the tool does not also swing it.
+ */
+export function repairBrokenToolOnUse(state: GameState, tool: ToolInstance): CommandResult | null {
+  if (tool.durability > 0) return null;
+  const name = gameToolDefinition(state, tool.definitionId).displayName;
+  const cost = nextRepairCost(state, tool);
+  const lines = Object.entries(cost) as Array<[ResourceId, number]>;
+  const short = lines.filter(([resource, amount]) => state.inventory[resource] < amount);
+  if (short.length > 0) {
+    const have = lines.map(([resource, amount]) => `${state.inventory[resource]}/${amount} ${resource}`).join(' + ');
+    const need = short.map(([resource, amount]) => `${amount - state.inventory[resource]} ${resource}`).join(', ');
+    return { ok: false, message: `${name} is broken. Repair needs ${have}. Collect ${need} more.` };
+  }
+  const repaired = repairTool(state, tool.instanceId);
+  if (!repaired.ok) return repaired;
+  const spent = lines.map(([resource, amount]) => `${amount} ${resource}`).join(' + ');
+  return { ok: true, critical: true, message: `Repaired ${name} with ${spent}` };
+}
+
+/**
+ * Equipping is explicit so repairing a broken tool from the Bag never changes
+ * loadout. Equipping a broken one is the exception that runs the other way: it
+ * repairs the tool first when the bag can pay, and says what is missing when not.
+ */
 export function equipTool(state: GameState, toolId: string): CommandResult {
   const tool = state.tools.find((candidate) => candidate.instanceId === toolId);
   if (!tool) return { ok: false, message: 'Tool not found' };
-  if (tool.durability <= 0) return { ok: false, message: 'Repair this tool before equipping it' };
+  const repair = repairBrokenToolOnUse(state, tool);
+  if (repair && !repair.ok) return repair;
   state.equippedToolId = tool.instanceId;
-  return { ok: true, message: `Equipped ${toolDefinition(tool.definitionId).displayName}` };
+  const name = toolDefinition(tool.definitionId).displayName;
+  return repair
+    ? { ok: true, critical: true, message: `${repair.message} and equipped it` }
+    : { ok: true, message: `Equipped ${name}` };
 }
 
 /** Unequip the active tool so gathering and combat use the bare-hands rules. */
@@ -1312,6 +1653,8 @@ export function collectNearestGroundDrop(state: GameState, range = INTERACTION_R
   // countdown the player cannot restart, and it is what they walked back
   // through a danger phase for.
   if (deathCacheInReach(state, range)) return recoverDeathCache(state, range);
+  const clothing = nearestEquipmentDrop(state, range);
+  if (clothing) return recoverEquipmentDrop(state, clothing.id, range);
   const blueprint = nearestBlueprintDrop(state, range);
   if (blueprint) return recoverBlueprintDrop(state, blueprint.id);
   // A put-down tool outranks loose resources for the same reason: it is the
@@ -1324,7 +1667,7 @@ export function collectNearestGroundDrop(state: GameState, range = INTERACTION_R
     return { ok: false, message: 'Inventory full', targetId: drop.id };
   }
   state.groundDrops = state.groundDrops.filter((item) => item.id !== drop.id);
-  return { ok: true, message: `Picked up ${drop.amount} ${drop.resource}`, targetId: drop.id };
+  return { ok: true, message: `Picked up ${drop.amount} ${itemWord(drop.resource)}`, targetId: drop.id };
 }
 
 /** Split one displayed resource stack into two Bag slots. */
@@ -1340,7 +1683,7 @@ export function splitResourceStack(state: GameState, resource: ResourceId, stack
   }
   stacks.splice(stackIndex, 1, amount, stack - amount);
   state.inventoryStacks[resource] = stacks;
-  return { ok: true, message: `Split ${amount} ${resource} into a new stack` };
+  return { ok: true, message: `Split ${amount} ${itemWord(resource)} into a new stack` };
 }
 
 /** Drop the whole selected stack at the player for five minutes. */
@@ -1352,7 +1695,7 @@ export function dropResourceStack(state: GameState, resource: ResourceId, stackI
   state.inventoryStacks[resource] = stacks;
   state.inventory[resource] -= amount;
   addGroundDrop(state, resource, amount, state.player.x, state.player.y, state.tick + 5 * 60 * 60);
-  return { ok: true, message: `Dropped ${amount} ${resource}` };
+  return { ok: true, message: `Dropped ${amount} ${itemWord(resource)}` };
 }
 
 /**
@@ -1443,13 +1786,13 @@ export function equippedTool(state: GameState): ToolInstance | null {
 export function usedInventorySlots(state: GameState): number {
   // Carried blueprints take one slot each: the space they cost is the pressure
   // to go home and register them.
-  return state.tools.length + state.carriedBlueprints.length + (Object.keys(state.inventory) as ResourceId[]).reduce(
+  return spareEquipment(state).length + state.tools.length + state.carriedBlueprints.length + (Object.keys(state.inventory) as ResourceId[]).reduce(
     (slots, resource) => slots + resourceStacksForAmount(state, resource, state.inventory[resource]).length, 0,
   );
 }
 
-function usedInventorySlotsAfterCost(state: GameState, cost: ResourceAmounts): number {
-  return state.tools.length + state.carriedBlueprints.length + (Object.entries(state.inventory) as Array<[ResourceId, number]>).reduce(
+export function usedInventorySlotsAfterCost(state: GameState, cost: ResourceAmounts): number {
+  return spareEquipment(state).length + state.tools.length + state.carriedBlueprints.length + (Object.entries(state.inventory) as Array<[ResourceId, number]>).reduce(
     (slots, [resource, amount]) => slots + resourceStacksForAmount(
       state, resource, amount - (cost[resource] ?? 0),
     ).length, 0,

@@ -40,7 +40,7 @@ describe('coin economy', () => {
     expect(state.player).toMatchObject({ attributes: { health: 1 }, maxHp: 110, hp: 110, attributePoints: 0 });
 
     const snapshot = structuredClone(state);
-    expect(purchaseSkillPoint(state, 'luck')).toEqual({ ok: false, message: 'Need 50 more coins' });
+    expect(purchaseSkillPoint(state, 'stamina')).toEqual({ ok: false, message: 'Need 50 more coins' });
     expect(state).toEqual(snapshot);
   });
 

@@ -157,6 +157,8 @@ arc could be:
 - [ ] Support broad search regions that become exact markers after
       investigation.
 - [ ] Add settlement story arcs and recurring town contracts.
+- [ ] Build the fall, scattered-resident questlines, and gradual reconstruction
+      of Elaris described in [Elaris Fall and Rebuilding Plan](elaris-rebuilding-plan.md).
 - [ ] Add journey rewards that alter future travel, not only currency.
 
 ## Caves and underground areas

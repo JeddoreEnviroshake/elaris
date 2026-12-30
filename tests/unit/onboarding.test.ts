@@ -50,7 +50,7 @@ describe('opening chapter and early Tuftle partnership', () => {
 
   it('puts the partnership ahead of the ordinary quest guide without removing those quests', () => {
     const state = approach();
-    expect(activeQuest(state)?.id).toBe('opening-pick-berries');
+    expect(activeQuest(state)?.id).toBe('opening-craft-axe');
     expect(openingQuestViews(state).map((quest) => quest.complete)).toEqual(Array(16).fill(false));
     expect(beginOpeningTrust(state).ok).toBe(false);
     prepareOpeningTaming(state);
@@ -80,13 +80,13 @@ describe('opening chapter and early Tuftle partnership', () => {
     const state = approach();
     state.questProgress.crafted['taming-snare'] = 1;
     reconcileOpeningChapter(state);
-    expect(activeOpeningMilestone(state)?.id).toBe('pick-berries');
-    expect(recordOpeningBerryPick(state)).toBe(true);
     expect(activeOpeningMilestone(state)?.id).toBe('craft-axe');
     state.questProgress.crafted['wooden-axe'] = 1;
     reconcileOpeningChapter(state);
     expect(state.unlockedItemIds).toContain('taming-snare');
     reconcileOpeningChapter(state);
+    expect(activeOpeningMilestone(state)?.id).toBe('pick-berries');
+    expect(recordOpeningBerryPick(state)).toBe(true);
     expect(activeOpeningMilestone(state)?.id).toBe('meet-tuftle');
   });
 
@@ -158,7 +158,7 @@ describe('opening chapter and early Tuftle partnership', () => {
   it('records early milestones idempotently, independently of UI or reward collection', () => {
     const state = approach();
     expect(completeOpeningMilestone(state, 'befriend-tuftle')).toBe(true);
-    expect(activeOpeningMilestone(state)?.id).toBe('pick-berries');
+    expect(activeOpeningMilestone(state)?.id).toBe('craft-axe');
     expect(completeOpeningMilestone(state, 'befriend-tuftle')).toBe(false);
     expect(state.onboarding.issuedRewardIds).toEqual([]);
   });
@@ -221,7 +221,11 @@ describe('opening chapter and early Tuftle partnership', () => {
     delete (raw.state as Partial<GameState>).onboarding;
     const { save, migrated } = migrateToCurrent(raw);
     expect(migrated).toBe(true);
-    expect(save.state).toEqual(previous);
+    // v105 resets every older save to Lightning only and queues the one-time fade notice.
+    expect(save.state).toEqual({ ...previous, unlockedMagic: [], codex: save.state.codex, selectedMagic: 'lightning',
+      levitationPaidUntilTick: 0, magicShieldUntilTick: 0,
+      elementalTemples: { ...previous.elementalTemples, fadeNoticePending: true } });
+    expect(save.state.codex.creatures).toContain('tuftle');
     expect(activeQuest(save.state)?.id).not.toMatch(/^opening-/);
     expect(openingQuestViews(save.state)).toEqual([]);
     expect(beginOpeningTrust(save.state).ok).toBe(false);

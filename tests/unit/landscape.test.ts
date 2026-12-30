@@ -46,14 +46,16 @@ describe('authoritative landscape', () => {
   it('wraps the Elaris fence in a moat with gate causeways', () => {
     // Every authored run has water immediately outside it, including the
     // western/southern runs that overlap the town's dry precinct rectangle.
-    expect(terrainAt(SEED, ELARIS, 90, 68)).toBe('deep-water');
-    expect(terrainAt(SEED, ELARIS, 111, 80)).toBe('deep-water');
-    expect(terrainAt(SEED, ELARIS, 100, 93)).toBe('deep-water');
-    expect(terrainAt(SEED, ELARIS, 88, 95)).toBe('deep-water');
-    expect(terrainAt(SEED, ELARIS, 75, 104)).toBe('deep-water');
+    expect(terrainAt(SEED, ELARIS, 90, 62)).toBe('deep-water');
+    expect(terrainAt(SEED, ELARIS, 111, 80)).toBe('ground');
+    expect(terrainAt(SEED, ELARIS, 119, 85)).toBe('bridge');
+    expect(terrainAt(SEED, ELARIS, 119, 80)).toBe('deep-water');
+    expect(terrainAt(SEED, ELARIS, 100, 97)).toBe('deep-water');
+    expect(terrainAt(SEED, ELARIS, 95, 100)).toBe('deep-water');
+    expect(terrainAt(SEED, ELARIS, 75, 108)).toBe('deep-water');
     expect(terrainAt(SEED, ELARIS, 60, 94)).toBe('deep-water');
     expect(terrainAt(SEED, ELARIS, 90, 72)).toBe('ground');
-    expect(terrainAt(SEED, ELARIS, 104, 67)).toBe('bridge');
+    expect(terrainAt(SEED, ELARIS, 104, 61)).toBe('bridge');
   });
 
   it('builds every west-gate bridge as a rectangle exactly the gate wide', () => {

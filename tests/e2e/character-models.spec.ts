@@ -3,7 +3,6 @@ import type * as THREE from 'three';
 import {creatureDefinition} from '../../src/content/creatures';
 import type {GameState,OwnedCreatureState} from '../../src/simulation/state';
 import type {CreatureRig,PlayerRig} from '../../src/three/characterRigs';
-import {mountSeatOffset,RIDER_HIP_HEIGHT} from '../../src/three/characterRigs';
 import {openApp,waitForDebugHandles} from './app';
 
 type Debug={
@@ -21,12 +20,15 @@ test('the new ranger fits both live mounts and returns to the standing pose',asy
     await expect.poll(()=>page.evaluate(()=>(globalThis as unknown as Debug).__renderer3d.mountRig?.speciesId),{timeout:15_000}).toBe(speciesId);
     await expect.poll(()=>page.evaluate(()=>Math.max((globalThis as unknown as Debug).__renderer3d.playerRig.joints.leftLeg.rotation.x,
       (globalThis as unknown as Debug).__renderer3d.playerRig.joints.rightLeg.rotation.x)),{timeout:15_000}).toBeLessThan(-.3);
-    const pose=await page.evaluate(()=>{
+    const pose=await page.evaluate(async speciesId=>{
+      // Load browser-only rig assets through Vite, just as the game does.
+      const modulePath='/src/three/characterRigs.ts';
+      const {mountSeatOffset,RIDER_HIP_HEIGHT}=await import(modulePath);
       const r=(globalThis as unknown as Debug).__renderer3d;
-      return {height:r.actorRoot.position.y,left:r.playerRig.joints.leftLeg.rotation.x,right:r.playerRig.joints.rightLeg.rotation.x,
+      return {expected:mountSeatOffset(speciesId).y-RIDER_HIP_HEIGHT,height:r.actorRoot.position.y,left:r.playerRig.joints.leftLeg.rotation.x,right:r.playerRig.joints.rightLeg.rotation.x,
         saddle:!!r.mountRig?.root.getObjectByName('saddle.woven-blanket-and-leather'),style:r.playerRig.root.userData.visualStyle};
-    });
-    expect(pose.height).toBeCloseTo(mountSeatOffset(speciesId).y-RIDER_HIP_HEIGHT);
+    },speciesId);
+    expect(pose.height).toBeCloseTo(pose.expected);
     expect(pose.left).toBeLessThan(-.3);expect(pose.right).toBeLessThan(-.3);
     expect(pose.saddle).toBe(true);expect(pose.style).toBe('woodland-sculpt');
   }

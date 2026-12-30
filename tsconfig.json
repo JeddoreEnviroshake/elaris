@@ -24,6 +24,6 @@
     "useDefineForClassFields": true,
     "allowJs": false
   },
-  "include": ["src", "tests", "vite.config.ts", "playwright.config.ts"],
+  "include": ["src", "tests", "vite.config.ts", "playwright.config.ts", "playwright.ci.config.ts"],
   "exclude": ["node_modules", "dist"]
 }

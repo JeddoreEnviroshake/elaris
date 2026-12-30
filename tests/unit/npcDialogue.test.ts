@@ -39,15 +39,10 @@ describe('NPC dialogue model', () => {
     const first = controller.start(state, 'mara-smith');
     expect(first.nodeId).toBe('first-meeting');
     expect(first.choices.map((choice) => choice.label)).toEqual([
-      'Let me see your tools', 'Train me', 'What are you working on?', 'Goodbye',
+      'Let me see your tools', 'Goodbye',
     ]);
     expect(state.npcMemory).toEqual({ visits: { 'mara-smith': 1 }, seenMomentIds: ['mara:introduction'] });
-
-    const work = controller.choose('work');
-    expect(work.kind).toBe('view');
-    if (work.kind === 'view') expect(work.view.nodeId).toBe('work');
-    expect(state.npcMemory.seenMomentIds).toContain('mara:current-work');
-    expect(controller.choose('work-tools')).toEqual({ kind: 'open-service', npcId: 'mara-smith', service: 'weaponsmith' });
+    expect(controller.choose('tools')).toEqual({ kind: 'open-service', npcId: 'mara-smith', service: 'weaponsmith' });
   });
 
   it('selects recent-purchase, progression, equipment, and repeat greetings in priority order', () => {
@@ -66,6 +61,23 @@ describe('NPC dialogue model', () => {
     expect(controller.start(state, 'mara-smith').nodeId).toBe('seasoned');
     controller.close();
     expect(controller.start(state, 'mara-smith', { recentPurchaseService: 'weaponsmith' }).nodeId).toBe('recent-purchase');
+  });
+
+  it('keeps opening clues accessible during resident and temple quests after the Fall', () => {
+    const state = createInitialState(403);
+    state.player.level = 8;
+    state.restoration.fallenAtTick = 1;
+    const controller = new NpcDialogueController();
+
+    const tavi = controller.start(state, 'tavi-trader');
+    expect(tavi.choices.map((choice) => choice.id)).toEqual(expect.arrayContaining(['resident-progress', 'ask-about-journey']));
+    expect(controller.choose('ask-about-journey')).toMatchObject({ kind: 'view', view: { text: expect.stringContaining('The grain was untouched') } });
+    controller.close();
+
+    const selene = controller.start(state, 'selene-arcanist');
+    expect(selene.choices.map((choice) => choice.id)).toEqual(expect.arrayContaining(['lyra-temple-progress', 'ask-about-journey']));
+    expect(controller.choose('ask-about-journey')).toMatchObject({ kind: 'view', view: { text: expect.stringContaining('Every spell runs on Elarium') } });
+    expect(controller.choose('service')).toEqual({ kind: 'open-service', npcId: 'selene-arcanist', service: 'magic-shop' });
   });
 });
 

@@ -18,6 +18,7 @@ import {
   TOOL_DROP_TTL_TICKS,
   gatherNearest,
   repairTool,
+  repairBrokenToolOnUse,
   selectCompanionAbility,
   setBattleCompanion,
   setCreatureRole,
@@ -308,7 +309,7 @@ describe('gathering and crafting vertical slice', () => {
     state.ownedCreatures.push({ id: 'creature-1', speciesId: 'glade-stag', name: 'Fern', role: 'rest', assignment: null, worksiteId: null, nextWorkTick: 0, bondXp: 0, selectedBattleAbilityId: 'glade-stag-forward' });
     expect(setCreatureRole(state, 'creature-1', 'follow')).toMatchObject({
       ok: true,
-      message: 'Fern mounted · 1.7× travel speed',
+      message: 'Fern mounted · 10 tiles/s',
     });
     expect(state.ownedCreatures[0]).toMatchObject({ role: 'follow', assignment: null, worksiteId: null });
   });
@@ -356,7 +357,7 @@ describe('gathering and crafting vertical slice', () => {
     state.equippedToolId = null;
     state.inventory.wood = 0;
 
-    expect(repairTool(state, pick.instanceId)).toMatchObject({ ok: false, message: 'Need 3 more wood' });
+    expect(repairTool(state, pick.instanceId)).toMatchObject({ ok: false, message: 'Need 3 more Wood' });
     state.inventory.wood = 3;
     expect(repairTool(state, pick.instanceId)).toMatchObject({ ok: true });
     expect(state.repairsMade).toBe(1);
@@ -364,6 +365,35 @@ describe('gathering and crafting vertical slice', () => {
     expect(state.inventory.wood).toBe(0);
     expect(equipTool(state, pick.instanceId)).toMatchObject({ ok: true });
     expect(state.equippedToolId).toBe(pick.instanceId);
+  });
+
+  it('equipping a broken tool repairs it from the bag, or lists what the repair still needs', () => {
+    const state = createInitialState(123);
+    state.inventory.wood = 5;
+    state.unlockedItemIds.push('wooden-pick');
+    expect(craftWoodenPick(state).ok).toBe(true);
+    const pick = state.tools[0]!;
+    pick.durability = 0;
+    state.equippedToolId = null;
+    state.inventory.wood = 1;
+
+    expect(equipTool(state, pick.instanceId)).toMatchObject({
+      ok: false, message: 'Wooden Pick is broken. Repair needs 1/3 wood. Collect 2 wood more.',
+    });
+    expect(state.equippedToolId).toBeNull();
+    expect(state.inventory.wood).toBe(1);
+    expect(repairBrokenToolOnUse(state, pick)).toMatchObject({ ok: false });
+
+    state.inventory.wood = 4;
+    expect(equipTool(state, pick.instanceId)).toMatchObject({
+      ok: true, critical: true, message: 'Repaired Wooden Pick with 3 wood and equipped it',
+    });
+    expect(pick.durability).toBe(pick.maxDurability);
+    expect(state.equippedToolId).toBe(pick.instanceId);
+    expect(state.inventory.wood).toBe(1);
+    expect(state.repairsMade).toBe(1);
+    // A sound tool is left alone.
+    expect(repairBrokenToolOnUse(state, pick)).toBeNull();
   });
 
   it('drops the equipped tool whole, unequips it, and picks the same instance back up', () => {
@@ -463,7 +493,8 @@ describe('gathering and crafting vertical slice', () => {
   });
 
   it('atomically crafts every Wooden and Stone tool definition', () => {
-    for (const definition of TOOL_DEFINITIONS.filter((candidate) => candidate.tier !== 'iron')) {
+    // Shop tools (the Willow Rod) are bought, never crafted.
+    for (const definition of TOOL_DEFINITIONS.filter((candidate) => candidate.tier !== 'iron' && candidate.shopService === undefined)) {
       const state = createInitialState(123);
       state.inventory.wood = 20;
       state.inventory.stone = 20;
@@ -509,7 +540,7 @@ describe('gathering and crafting vertical slice', () => {
     const sickle = state.tools[0]!;
     sickle.durability = 0;
     state.inventory.wood = 0; state.inventory.stone = 0;
-    expect(repairTool(state, sickle.instanceId).message).toMatch(/Need .* (wood|stone)/);
+    expect(repairTool(state, sickle.instanceId).message).toMatch(/Need .* (Wood|Stone)/);
     state.inventory.wood = 2; state.inventory.stone = 5;
     expect(repairTool(state, sickle.instanceId)).toMatchObject({ ok: true });
     expect(sickle.durability).toBeGreaterThan(0);

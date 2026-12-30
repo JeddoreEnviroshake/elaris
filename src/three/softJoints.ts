@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+const padded = new WeakSet<THREE.BufferGeometry>();
+
 /** Two soft hinges retain the painted, merged limb and its single draw call. */
 export class SoftJoints {
   readonly angles = new THREE.Vector2();
@@ -8,8 +10,13 @@ export class SoftJoints {
 
   constructor(mesh: THREE.Mesh, upperHinge: number, lowerHinge = -100, private readonly coordinate:'y'|'z'='y') {
     this.hinges = new THREE.Vector2(upperHinge, lowerHinge);
-    mesh.geometry.computeBoundingSphere();
-    mesh.geometry.boundingSphere!.radius+=.18;
+    // Pad once per geometry: creature rigs share theirs, and recomputing here
+    // would also wipe the terrain-relief padding a previous rig's dress added.
+    if (!padded.has(mesh.geometry)) {
+      padded.add(mesh.geometry);
+      mesh.geometry.computeBoundingSphere();
+      mesh.geometry.boundingSphere!.radius+=.18;
+    }
     const material = mesh.material as THREE.Material;
     this.install(material);
     mesh.customDepthMaterial = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:THREE.DoubleSide});

@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type {PlayerMotion,GatherToolKind} from './characterRigs';
-import type {buildWarden} from './playerModel';
+import type {buildWardenSteps} from './playerModel';
 import {PoseRig,cycle,ease,envelope,footCycle,solveLeg,type AnimationFrame} from './animationMotion';
 import {SoftJoints} from './softJoints';
 
-type Warden=ReturnType<typeof buildWarden>;
+type Warden=ReturnType<typeof buildWardenSteps> extends Generator<void,infer Model> ? Model : never;
 const TAU=Math.PI*2;
 
 /** Distance-driven locomotion, local action timelines and secondary cloth motion. */
@@ -19,6 +19,9 @@ export class WardenAnimator {
   private readonly pose:PoseRig;
   private readonly eyes:THREE.Object3D|undefined;
   private started=0;private previous='';
+  private fallSpeed=0;
+  private landedAt=-Infinity;
+  private impact=0;
 
   constructor(private readonly w:Warden) {
     const {root,torso,head,leftArm,rightArm,leftLeg,rightLeg,cloak}=w;
@@ -43,7 +46,14 @@ export class WardenAnimator {
   animate(time:number,motion:PlayerMotion,reduced:boolean,tool:GatherToolKind,frame?:AnimationFrame):void {
     this.w.root.userData.animationMotion=motion;
     const {torso,head,leftArm,rightArm,leftLeg,rightLeg,cloak}=this.w;
-    const key=`${motion}:${motion==='gather'?tool:''}`;
+    const jumping=!reduced&&!frame?.mounted&&frame?.jumpSpeed!==undefined
+      &&(motion==='walk'||motion==='run'||motion==='idle');
+    const vertical=jumping?frame.jumpSpeed!:0;
+    if(!jumping||vertical!==0)this.landedAt=-Infinity;
+    else if(this.fallSpeed>.16){this.landedAt=time;this.impact=Math.min(1,this.fallSpeed);}
+    this.fallSpeed=Math.max(0,-vertical);
+    const landing=this.impact*envelope(time-this.landedAt,0,105,300);
+    const key=vertical!==0?'air':`${motion}:${motion==='gather'?tool:''}`;
     if(key!==this.previous){this.started=time;this.previous=key;}
     this.pose.reset(key,frame);
     const t=time/1000,still=reduced?0:1,phase=frame?.phase??cycle(t/ .82);
@@ -53,17 +63,40 @@ export class WardenAnimator {
     const breathe=Math.sin(t*2.2)*still;
     torso.position.y+=breathe*.007;head.rotation.y=Math.sin(t*.63)*.035*still;
     this.leftElbow.rotation.x=-.07*still;this.rightElbow.rotation.x=-.07*still;
-    if(moving&&!reduced) {
-      const p=phase*TAU,bob=(run?-.09:-.045)+Math.cos(p*2)*(run?.018:.007);
+    if(vertical!==0){
+      // The simulation owns height. Draw the lead knee up at the apex and
+      // extend both feet before contact, independent of horizontal speed.
+      const rise=ease(vertical),fall=ease(-vertical),tuck=1-rise-fall;
+      torso.rotation.x=-.13*rise+.07*fall;
+      head.rotation.x=.07*rise+.10*fall;
+      leftLeg.rotation.x=-.51*rise-.92*tuck-.22*fall;
+      rightLeg.rotation.x=.21*rise+.14*tuck-.05*fall;
+      this.leftKnee.rotation.x=.52*rise+1.05*tuck+.27*fall;
+      this.rightKnee.rotation.x=.64*rise+.89*tuck+.20*fall;
+      this.leftAnkle.rotation.x=-.22*tuck;
+      this.rightAnkle.rotation.x=-.24*(1-fall);
+      leftArm.rotation.set(.35*rise+.12*tuck,0,-.25-.38*fall);
+      rightArm.rotation.set(-.58*rise-.29*tuck,0,.25+.38*fall);
+      this.leftElbow.rotation.x=-.28;
+      this.rightElbow.rotation.x=-.54;
+      cloak.rotation.x+=.18*fall;
+    } else if(moving&&!reduced) {
+      const p=phase*TAU,bob=(run?-.09:-.045)+Math.cos(p*2)*(run?.018:.007)-landing*.06;
       this.hips.position.y+=bob;
       this.hips.rotation.z=Math.sin(p)*(run?.045:.025);
-      torso.rotation.y=Math.sin(p)*.075;torso.rotation.x=run?-.13:-.025;
+      // The boot reaches forward at phase zero. Oppose it with the
+      // shoulder, then let the elbows and cloth follow a little later.
+      const swing=Math.cos(p-.21);
+      torso.rotation.y=swing*(run?.13:.085);torso.rotation.x=(run?-.13-sprint*.06:-.025)-landing*.12;
+      torso.rotation.z=-this.hips.rotation.z*.65;
+      head.rotation.x=-torso.rotation.x*.65;
       head.rotation.y=-torso.rotation.y*.5;head.rotation.z=-this.hips.rotation.z*.5;
-      const amplitude=run?.65:.38;
-      leftArm.rotation.x=Math.sin(p)*amplitude;rightArm.rotation.x=-Math.sin(p)*amplitude;
+      const amplitude=run?.62+sprint*.13:.38;
+      leftArm.rotation.x=swing*amplitude;rightArm.rotation.x=-swing*amplitude;
       leftArm.rotation.z=.04;rightArm.rotation.z=-.04;
-      this.leftElbow.rotation.x=-(run?.9:.20)-Math.max(0,-Math.sin(p))*.15;
-      this.rightElbow.rotation.x=-(run?.9:.20)-Math.max(0,Math.sin(p))*.15;
+      const elbow=Math.cos(p-.54);
+      this.leftElbow.rotation.x=-(run?.9:.20)-Math.max(0,-elbow)*.23;
+      this.rightElbow.rotation.x=-(run?.9:.20)-Math.max(0,elbow)*.23;
       for(const [leg,knee,ankle,offset] of [[leftLeg,this.leftKnee,this.leftAnkle,0],[rightLeg,this.rightKnee,this.rightAnkle,.5]] as const){
         const foot=footCycle(phase+offset,run?.25+sprint*.025:.222,run?.17+sprint*.035:.115,run?.28-sprint*.05:.60);
         const solve=solveLeg(-.56-bob+foot.lift,foot.z,.30,.26);
@@ -111,6 +144,11 @@ export class WardenAnimator {
       const p=reduced?1:frame?.progress??cycle((time-this.started)/900);
       this.action(motion,p,reduced);
     } else if(!reduced) {
+      if(landing>0){
+        this.hips.position.y-=landing*.105;
+        torso.rotation.x=-landing*.18;
+        leftArm.rotation.z=-landing*.27;rightArm.rotation.z=landing*.27;
+      }
       // A slow weight shift, breathing and a brief, occasional look around.
       const look=envelope(cycle((t+3.1)/9),.48,.64,.86);
       head.rotation.y+=look*.19;head.rotation.x=-look*.035;
@@ -118,7 +156,7 @@ export class WardenAnimator {
       this.hips.rotation.z=Math.sin(t*.8)*.009;
     }
     if(!reduced){
-      if(!moving&&!frame?.mounted&&motion!=='idle'&&motion!=='ride'&&motion!=='defeat'&&motion!=='ready'){
+      if(vertical===0&&!moving&&!frame?.mounted&&(motion!=='idle'||landing>0)&&motion!=='ride'&&motion!=='defeat'&&motion!=='ready'){
         for(const [leg,knee,ankle] of [[leftLeg,this.leftKnee,this.leftAnkle],[rightLeg,this.rightKnee,this.rightAnkle]] as const){
           const z=-Math.sin(leg.rotation.x)*.56;
           const solve=solveLeg(.12-this.hips.position.y,z,.30,.26);
@@ -127,9 +165,10 @@ export class WardenAnimator {
       }
       const lean=THREE.MathUtils.clamp(frame?.turn??0,-3,3);
       torso.rotation.z-=lean*.012;head.rotation.z+=lean*.008;
-      cloak.rotation.x+=(moving?.10:motion==='ride'?.12:.025)*still;
-      cloak.rotation.z=-lean*.014;
-      this.clothFlex.angles.set(Math.sin(t*(moving?7:2.3)-.6)*(moving?.065:.018),Math.sin(t*(moving?7:2.3)-1.4)*(moving?.10:.026));
+      const flutter=moving?phase*TAU*2:t*2.3;
+      cloak.rotation.x+=run?.16+sprint*.07:moving?.10:motion==='ride'?.12:.025;
+      cloak.rotation.z=-lean*.024+(moving?Math.sin(phase*TAU-.65)*.047:0);
+      this.clothFlex.angles.set(Math.sin(flutter-.6)*(moving?.065:.018),Math.sin(flutter-1.4)*(moving?.10:.026));
     } else this.clothFlex.angles.set(0,0);
     // Upper-body actions stay layered over the seated lower body.
     if(frame?.mounted&&motion!=='ride'){
@@ -137,6 +176,21 @@ export class WardenAnimator {
       leftLeg.rotation.set(-.80,0,-.46);rightLeg.rotation.set(-.80,0,.46);
       this.leftKnee.rotation.x=.45;this.rightKnee.rotation.x=.45;
       this.leftAnkle.rotation.x=.10;this.rightAnkle.rotation.x=.10;
+    }
+    if(this.w.root.userData.townPortrait && !reduced && motion==='idle') {
+      const glance=frame?.glance??0;
+      const offer=envelope(cycle(t/5.3),.28,.44,.72);
+      head.rotation.y=head.rotation.y*.48+glance;
+      head.rotation.x+=.038*Math.sin(t*1.66)+.09*offer;
+      head.rotation.z=.032*Math.sin(t*1.23);
+      torso.rotation.y+=.042*Math.sin(t*1.17);
+      torso.rotation.z+=.019*Math.cos(t*.94);
+      if(tool==='hands') {
+        this.rightElbow.rotation.x-=.25+offer*.86;
+        rightArm.rotation.z+=.07+offer*.14;
+        rightArm.rotation.y-=.25*offer;
+        this.leftElbow.rotation.x-=.26+.09*Math.sin(t*1.1);
+      }
     }
     this.pose.blend(frame,reduced);
     this.leftArmFlex.angles.set(this.leftElbow.rotation.x,0);this.rightArmFlex.angles.set(this.rightElbow.rotation.x,0);
@@ -149,8 +203,13 @@ export class WardenAnimator {
     const {torso,head,leftArm,rightArm,leftLeg,rightLeg}=this.w;
     const wind=envelope(p,0,.24,.40),hit=envelope(p,.25,.43,.75),hold=envelope(p,0,.35,.80);
     if(motion==='melee'){
+      const follow=envelope(p,.42,.61,.96);
+      this.hips.position.y-=wind*.032+hit*.053;
+      torso.rotation.x=-wind*.07+hit*.14+follow*.08;
+      head.rotation.y=wind*.23-hit*.25;
       torso.rotation.y=-wind*.55+hit*.60;rightArm.rotation.x=-.4-wind*1.5-hit*.8;
-      rightArm.rotation.z=-.15-hit*.5;this.rightElbow.rotation.x=-.75*wind-.15;
+      rightArm.rotation.z=-.15-hit*.5;this.rightElbow.rotation.x=-.75*wind-.15-.22*follow;
+      rightArm.rotation.y=wind*.28-hit*.33-follow*.47;
       leftArm.rotation.x=-.25-hit*.25;leftLeg.rotation.x=-hit*.20;rightLeg.rotation.x=hit*.16;
     } else if(motion==='cast'){
       const charge=envelope(p,0,.24,.43),release=envelope(p,.30,.46,.85);

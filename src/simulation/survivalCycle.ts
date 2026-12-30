@@ -1,3 +1,6 @@
+import { spareEquipment } from './equipment';
+import { ELARIS_WAYSTONE_TILE } from '../content/townDefences';
+import { magicShieldActive } from './magicStatus';
 import {
   CLOTH_MASK_PROTECTION_SECONDS,
   DANGER_PHASE_SECONDS,
@@ -13,9 +16,10 @@ import { DANGER_ONBOARDING_THREATS, DANGER_ROTATION_THREATS } from '../content/d
 import { effectiveBuildingDimensions } from './buildingGeometry';
 import { cellKey, environments, type EnvironmentInfo } from './environmentProgress';
 import { enterVisitedArea, enterWorldArea, isElaris } from './areas';
+import { inUndergroundSanctuary, resetTempleAfterDefeat, templeRespawnPoint } from './temples';
 import { creaturePurifiedCells } from './creatureRoles';
 import { hasElarisFallen } from './elarisFall';
-import { isElarisTownSafeZone, isPlayerInsideTownBuilding } from './town';
+import { isInsideElarisProtection, isPlayerInsideTownBuilding } from './town';
 import { isWithinPermanentPurifierWorldPosition } from '../content/townDefences';
 import { reconcileResourceStacks } from './inventoryStacks';
 import { purifierRadiusTiles } from './facilityLevels';
@@ -41,7 +45,7 @@ export const SURVIVAL_CYCLE_TICKS = SURVIVAL_CYCLE_SECONDS * TICKS_PER_SECOND;
 /** An unenclosed purifier protects its own tile and every immediately adjacent tile. */
 export const OUTDOOR_PURIFIER_RADIUS_TILES = 1;
 export const RESPAWN_PROTECTION_SECONDS = 5;
-export const ELARIS_SANCTUARY_TILE = { x: 70, y: 90 } as const;
+export const ELARIS_SANCTUARY_TILE = ELARIS_WAYSTONE_TILE;
 
 /**
  * Cycle timing as the shipped defaults describe it. Every function here accepts
@@ -218,7 +222,7 @@ interface AreaBuildings {
 
 export interface RespawnDestination {
   id: string;
-  kind: 'elaris' | 'bed';
+  kind: 'elaris' | 'bed' | 'shrine';
   label: string;
   areaKey: string;
   areaName: string;
@@ -327,7 +331,7 @@ export interface DangerPhaseSkipResult {
  */
 export function startDangerPhaseNow(state: GameState): DangerPhaseSkipResult {
   const opening = survivalSchedule(state);
-  if (opening.openingPhase !== null) return { ok: false, message: 'Finish the guided fog lesson before skipping threat phases', skippedTicks: 0 };
+  if (opening.openingPhase !== null) return { ok: false, message: 'Finish the guided Whiteout lesson before skipping threat phases', skippedTicks: 0 };
   if (opening.phase === 'danger') {
     return { ok: false, message: 'The danger phase is already running', skippedTicks: 0 };
   }
@@ -397,7 +401,8 @@ export function exposureDamagePerSecond(raid: EditableRaidBalance, exposedSecond
  */
 export function isPlayerSheltered(state: GameState): boolean {
   const cell = worldCellKey(state.player.x, state.player.y);
-  return isElarisTownSafeZone(state)
+  return inUndergroundSanctuary(state)
+    || isInsideElarisProtection(state, 'purifier')
     || isPermanentPurifierShelter(state)
     || airPurifierProtectedCells(state.buildings).has(cell)
     || creaturePurifiedCells(state).has(cell);
@@ -446,7 +451,18 @@ export function enclosedEnvironmentAt(
  * stepping into one is still stepping indoors.
  */
 export function isPlayerEnclosed(state: GameState): boolean {
-  return isElarisTownSafeZone(state)
+  return isInsideElarisProtection(state, 'walls')
+    || isPlayerInsideTownBuilding(state)
+    || enclosedEnvironmentAt(state.buildings, state.player.x, state.player.y) !== null;
+}
+
+/**
+ * Out of the Arcane Storm's aim: under any roof, or inside Elaris while the
+ * Ward holds. The walls alone do not stop a strike from the sky.
+ */
+export function isPlayerStormCovered(state: GameState): boolean {
+  return inUndergroundSanctuary(state)
+    || isInsideElarisProtection(state, 'shield')
     || isPlayerInsideTownBuilding(state)
     || enclosedEnvironmentAt(state.buildings, state.player.x, state.player.y) !== null;
 }
@@ -568,7 +584,7 @@ export function advanceSurvivalCycle(state: GameState): PlayerDefeatResult | nul
   const damagingTicks = exposedTicks - graceTicks;
   if (damagingTicks % TICKS_PER_SECOND !== 0) return null;
   const damage = exposureDamagePerSecond(raid, damagingTicks / TICKS_PER_SECOND);
-  state.player.hp = Math.max(0, state.player.hp - damage);
+  if (!magicShieldActive(state)) state.player.hp = Math.max(0, state.player.hp - damage);
   if (state.player.hp > 0) return null;
 
   state.dangerExposureStartedAtTick = null;
@@ -590,6 +606,8 @@ export function beginPlayerDefeat(
       pendingRespawn: true,
     };
   }
+  const defense = state.homesteadDefense?.active;
+  if (defense?.bossId && !defense.slain) defense.defeated = true;
   // Safeguard Charms are spent for the player, exactly as a Cloth Mask is:
   // being defeated is already the punishment, and someone who paid Elowen in
   // advance should not also have to remember to use what they bought.
@@ -602,8 +620,11 @@ export function beginPlayerDefeat(
   // beaconed on the map. `lostItemCount` is what left the bag, which is still
   // exactly what the respawn screen reports — it is now a countdown rather
   // than an obituary.
-  const lostItemCount = applySafeguardCharms(state);
+  // Inside an elemental temple nothing in the bag is lost: you wake at the last shrine.
+  const lostItemCount = templeRespawnPoint(state) ? 0 : applySafeguardCharms(state);
   state.clothMaskActiveUntilTick = null;
+  state.levitationPaidUntilTick = 0;
+  state.magicShieldUntilTick = 0;
   state.player.hp = 0;
   state.pendingRespawn = {
     cause,
@@ -665,6 +686,13 @@ function applySafeguardCharms(state: GameState): number {
     state.equippedToolId = null;
   }
 
+  const spare = spareEquipment(state);
+  const savedEquipment = spare.slice(0, Math.min(charms, spare.length));
+  const cachedEquipment = spare.slice(savedEquipment.length);
+  charms -= savedEquipment.length; spent += savedEquipment.length; lost += cachedEquipment.length;
+  const lostEquipmentIds = new Set(cachedEquipment.map(item => item.instanceId));
+  state.equipment = state.equipment.filter(item => !lostEquipmentIds.has(item.instanceId));
+
   // Resource stacks last, cheapest thing a charm can be spent on. A charm
   // saves a whole stack, never a single unit — spending one to keep one wood
   // would make the item worthless.
@@ -695,7 +723,7 @@ function applySafeguardCharms(state: GameState): number {
   // player's feet under a ten-minute deadline, and the map lights a beacon on
   // it. The bag is still empty walking away — the cost of a defeat is the run
   // back through whatever killed you, made on the clock.
-  stashDeathCache(state, cachedResources, cachedTools);
+  stashDeathCache(state, cachedResources, cachedTools, cachedEquipment);
   return lost;
 }
 
@@ -717,6 +745,11 @@ function areaBuildingSets(state: GameState): AreaBuildings[] {
 
 /** Elaris is permanent; every surviving player-built Bed is also offered. */
 export function respawnDestinations(state: GameState): RespawnDestination[] {
+  // Defeated inside a temple: the last Attunement Shrine is the only way back.
+  const shrine = templeRespawnPoint(state);
+  if (shrine) return [{ id: 'temple-shrine', kind: 'shrine', label: shrine.label, areaKey: state.currentArea.key,
+    areaName: state.currentArea.name, areaX: state.currentArea.x, areaY: state.currentArea.y, bedId: null,
+    x: shrine.x, y: shrine.y, sheltered: true, safe: true }];
   const candidates: Array<Omit<RespawnDestination, 'label'>> = [];
   for (const area of areaBuildingSets(state)) {
     const rooms = environments(area.buildings).filter((environment) => environment.valid && environment.kind === 'indoor');
@@ -784,11 +817,12 @@ export function chooseRespawn(state: GameState, destinationId: string): RespawnC
 
   const entered = destination.kind === 'elaris'
     ? enterWorldArea(state, 0, 0)
-    : enterVisitedArea(state, destination.areaKey);
+    : destination.kind === 'shrine' ? true : enterVisitedArea(state, destination.areaKey);
   if (!entered) return { ok: false, message: 'That respawn area could not be restored' };
 
   state.player.x = destination.x;
   state.player.y = destination.y;
+  delete state.player.elevation; delete state.player.verticalVelocity; delete state.player.hoverElevation;
   state.player.facing = 'down';
   state.player.traversalMode = 'foot';
   state.player.hp = state.player.maxHp;
@@ -796,6 +830,7 @@ export function chooseRespawn(state: GameState, destinationId: string): RespawnC
   state.clothMaskActiveUntilTick = null;
   state.pendingRespawn = null;
   state.respawnProtectionUntilTick = state.tick + RESPAWN_PROTECTION_SECONDS * TICKS_PER_SECOND;
+  if (destination.kind === 'shrine') resetTempleAfterDefeat(state);
   return {
     ok: true,
     message: destination.kind === 'elaris'

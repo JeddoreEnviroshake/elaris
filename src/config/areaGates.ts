@@ -25,7 +25,7 @@ export type { EnvironmentKind } from '../simulation/state';
 export interface PlaceableDefinition {
   id: 'field-cache' | 'workbench' | 'furnace' | 'bed' | 'air-purifier' | 'garden-bed' | 'woodlot-planter'
   | 'farm-counter' | 'small-pen' | 'barn' | 'stone-yard' | 'cart-dock' | 'war-table' | 'turret'
-  | 'warehouse' | 'logistics-hub';
+  | 'warehouse' | 'logistics-hub' | 'practice-dummy';
   displayName: string;
   /** The CURRENT environment must qualify for placement and operation. */
   /** Older facilities use area progression; omitted facilities have no tile threshold. */
@@ -162,6 +162,13 @@ export const PLACEABLES: readonly PlaceableDefinition[] = [
     id: 'turret',
     displayName: 'Turret',
     requirement: { allOf: [{ kind: 'facilityPlaced', definitionId: 'war-table' }] },
+    efficiencyAxes: ['safety'],
+  },
+  {
+    // Anywhere you have built ground or floor, indoors or out.
+    id: 'practice-dummy',
+    displayName: 'Practice Dummy',
+    requirement: { allOf: [] },
     efficiencyAxes: ['safety'],
   },
   {

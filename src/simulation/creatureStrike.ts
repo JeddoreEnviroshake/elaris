@@ -1,3 +1,4 @@
+import { prepareCompanionAttack, finishCompanionAttack } from './companionCombat';
 /**
  * Striking a wild creature in the overworld.
  *
@@ -18,10 +19,12 @@ import {
 } from './strike';
 import { awardCreatureDefeat } from './creatureDefeat';
 import { provokeCreature } from './creatureCombat';
+import { counterCreatureHit } from './enemyWindup';
 import { damageWildCreature } from './tameChance';
-import { equippedBow } from './gameplayCommands';
+import { equippedBow, repairBrokenToolOnUse } from './gameplayCommands';
 import { gameToolDefinition, leveledCreatureDefinition } from '../config/balance';
 import { creatureDefinition } from '../content/creatures';
+import { dungeonBossFor, dungeonPathClear, inDungeonBossArena } from '../content/dungeons';
 import type { GameState, WildCreatureState } from './state';
 
 export interface CreatureStrikeResult {
@@ -30,6 +33,8 @@ export interface CreatureStrikeResult {
   creatureId?: string;
   killed?: boolean;
   toolBroke?: boolean;
+  /** Landed inside the opening a dodged attack left: bonus damage and a stagger. */
+  countered?: boolean;
 }
 
 /**
@@ -52,33 +57,39 @@ export function strikeCreatureMelee(state: GameState, creatureId?: string): Crea
   if (distanceTo(state, target) > reachPx) {
     return { ok: false, message: 'Too far — move closer', creatureId: target.id };
   }
+  if (!clearShot(state, target)) return { ok: false, message: 'A wall blocks the creature', creatureId: target.id };
+  const boss = dungeonBossFor(state.currentArea.key, target.id);
+  if (boss && !inDungeonBossArena(boss, state.player.y)) return { ok: false, message: 'Enter the arena to fight.' };
 
   const profile = strikeProfile(state, 'creature');
   if (profile.damage <= 0) {
     return { ok: false, message: 'That tool cannot be used as a weapon', creatureId: target.id };
   }
-  if (profile.tool && profile.tool.durability <= 0) {
-    return { ok: false, message: `Your ${profile.definition!.displayName} is broken`, creatureId: target.id };
-  }
+  const repair = profile.tool ? repairBrokenToolOnUse(state, profile.tool) : null;
+  if (repair) return { ok: repair.ok, message: repair.message, creatureId: target.id };
 
   const definition = leveledCreatureDefinition(state, target);
   const name = `Level ${target.level} ${definition.displayName}`;
-  const { staggered } = damageWildCreature(state, target, profile.damage);
+  const assist = prepareCompanionAttack(state, target.hp, profile.damage);
+  const counter = counterCreatureHit(state, target, profile.damage);
+  const { staggered } = damageWildCreature(state, target, counter.damage + assist.damage);
   // Hitting something makes it fight back. This finally wires up the aggro
   // machinery creatureCombat already had but nothing ever called.
   provokeCreature(state, target);
   const killed = target.hp === 0;
+  finishCompanionAttack(state, assist, killed);
   const payout = killed ? awardCreatureDefeat(state, target) : null;
   const toolBroke = payStrikeCost(state, profile);
 
   return {
     ok: true,
-    message: payout
+    message: (counter.countered ? 'Counter! ' : '') + (payout
       ? `${name} down · ${payout.granted.join(', ')}${toolBroke ? ' · Tool broke' : ''}`
-      : `Hit ${name} (${target.hp}/${target.maxHp})${staggered ? ' · Staggered!' : ''}${toolBroke ? ' · Tool broke' : ''}`,
+      : `Hit ${name} (${target.hp}/${target.maxHp})${staggered ? ' · Staggered!' : ''}${toolBroke ? ' · Tool broke' : ''}`) + assist.message,
     creatureId: target.id,
     killed,
     toolBroke,
+    ...(counter.countered ? { countered: true } : {}),
   };
 }
 
@@ -113,6 +124,13 @@ export function fireCreatureShot(state: GameState, creatureId?: string): Creatur
   if (distanceTo(state, target) > rangePx) {
     return { ok: false, message: 'Too far away', creatureId: target.id };
   }
+  if (!clearShot(state, target)) return { ok: false, message: 'A wall blocks the creature', creatureId: target.id };
+  const boss = dungeonBossFor(state.currentArea.key, target.id);
+  if (boss && !inDungeonBossArena(boss, state.player.y)) return { ok: false, message: 'Enter the arena to fight.' };
+
+  // Read before the bow can break: afterwards it is no longer in hand.
+  const shotDamage = playerShotDamage(state, 'creature');
+  if (shotDamage === 0) return { ok: false, message: 'This bow cannot damage creatures', creatureId: target.id };
 
   payUseCost(state, shotCost);
   state.actionCooldownUntilTick = state.tick + state.gameBalance.defense.playerShotCooldownTicks;
@@ -125,21 +143,25 @@ export function fireCreatureShot(state: GameState, creatureId?: string): Creatur
 
   const definition = leveledCreatureDefinition(state, target);
   const name = `Level ${target.level} ${definition.displayName}`;
-  const { staggered } = damageWildCreature(state, target, playerShotDamage(state));
+  const assist = prepareCompanionAttack(state, target.hp, shotDamage);
+  const counter = counterCreatureHit(state, target, shotDamage);
+  const { staggered } = damageWildCreature(state, target, counter.damage + assist.damage);
   // An arrow is a provocation like any other. Shooting something from six tiles
   // away and having it keep grazing would read as the shot having missed.
   provokeCreature(state, target);
   const killed = target.hp === 0;
+  finishCompanionAttack(state, assist, killed);
   const payout = killed ? awardCreatureDefeat(state, target) : null;
 
   return {
     ok: true,
-    message: (payout
+    message: (counter.countered ? 'Counter! ' : '') + (payout
       ? `${name} down · ${payout.granted.join(', ')}`
-      : `Hit ${name} (${target.hp}/${target.maxHp})${staggered ? ' · Staggered!' : ''}`) + (bowBroke ? ' · Bow broke' : ''),
+      : `Hit ${name} (${target.hp}/${target.maxHp})${staggered ? ' · Staggered!' : ''}`) + (bowBroke ? ' · Bow broke' : '') + assist.message,
     creatureId: target.id,
     killed,
     toolBroke: bowBroke,
+    ...(counter.countered ? { countered: true } : {}),
   };
 }
 
@@ -154,7 +176,7 @@ export function nearestHuntableCreature(state: GameState, range = MELEE_REACH_PX
   for (const creature of state.wildCreatures) {
     if (creature.hp <= 0 || !isHuntable(state, creature)) continue;
     const distance = distanceTo(state, creature);
-    if (distance <= nearestDistance) {
+    if (distance <= nearestDistance && clearShot(state, creature)) {
       nearest = creature;
       nearestDistance = distance;
     }
@@ -168,7 +190,7 @@ export function nearestCreatureInRange(state: GameState, range = MELEE_REACH_PX)
   for (const creature of state.wildCreatures) {
     if (creature.hp <= 0) continue;
     const distance = distanceTo(state, creature);
-    if (distance <= nearestDistance) {
+    if (distance <= nearestDistance && clearShot(state, creature)) {
       nearest = creature;
       nearestDistance = distance;
     }
@@ -178,6 +200,10 @@ export function nearestCreatureInRange(state: GameState, range = MELEE_REACH_PX)
 
 function distanceTo(state: GameState, creature: WildCreatureState): number {
   return Math.hypot(creature.x - state.player.x, creature.y - state.player.y);
+}
+
+function clearShot(state: GameState, creature: WildCreatureState): boolean {
+  return dungeonPathClear(state.currentArea.key, state.player.x, state.player.y, creature.x, creature.y);
 }
 
 /**

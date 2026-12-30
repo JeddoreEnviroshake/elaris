@@ -1,0 +1,89 @@
+.magic-map {
+  width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-sizing: border-box; color: #f3ebcc; font: 13px/1.5 system-ui, sans-serif;
+  background: radial-gradient(ellipse, #285148ed, #081e20f5 80%);
+}
+.magic-map [hidden] { display: none !important }
+.magic-map header, .magic-map header > div:not(:first-child) {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.magic-map header {
+  padding: 10px 16px; background: #081b1cba; border-bottom: 1px solid #bca16a80;
+}
+.magic-map header > div:first-child { margin-right: auto; color: #b7d3c5; font-size: 12px }
+.magic-map h2 { margin: 0; color: #ffe3a4; font: bold 22px Georgia, serif }
+.magic-map button:not([data-region]):not(.elaris-button) {
+  min-width: 36px; min-height: 36px; padding: 4px 11px; border-radius: 7px;
+  border: 1px solid #9bcab766; background: #173935; color: #e0f6e7; font: 600 13px system-ui; cursor: pointer;
+}
+.magic-map button:not([data-region]):hover { filter: brightness(1.3) }
+.magic-map header > button:last-child { color: #ffdda0; border-color: #dcb46588 }
+.atlas-stage { position: relative; flex: 1; min-height: 0; overflow: clip; container-type: size; display: grid; place-items: center }
+[data-world-map-zoom-frame] {
+  width: min(100cqw, 100cqh); position: relative; transform-origin: 0 0; touch-action: none;
+  box-sizing: border-box; border: 4px double #967544; background: #e3d2a5; box-shadow: 0 6px 40px #030e10ad;
+}
+[data-world-map-viewport] { position: relative }
+.atlas-grid { position: absolute; display: grid }
+.atlas-grid button {
+  padding: 0; border: 0; background: transparent; cursor: pointer; min-width: 0; min-height: 0;
+}
+.atlas-grid button:is(:hover,:focus-visible) { box-shadow: inset 0 0 0 2px #fff6bb, inset 0 0 18px #fff3ad99 }
+.atlas-grid button[aria-pressed] { box-shadow: inset 0 0 0 2px #206869, inset 0 0 0 4px #befff1, inset 0 0 20px #24beaf99 }
+.atlas-thread {
+  position: absolute; height: 3px; transform-origin: left center; pointer-events: none;
+  background: repeating-linear-gradient(to right, #fffed2 0 7px, #28cfbc 7px 14px);
+  box-shadow: 0 0 3px 1px #14585f; animation: magic-flow 1s linear infinite;
+}
+.atlas-thread::after {
+  content: ''; position: absolute; right: -5px; top: -5px; width: 10px; height: 10px;
+  background: #ffef9f; border: 2px solid #165156; transform: rotate(45deg); box-shadow: 0 0 8px 3px #abfff5;
+}
+@keyframes magic-flow { to { background-position: 28px 0 } }
+@media (prefers-reduced-motion: reduce) { .atlas-thread { animation: none } }
+.magic-map aside {
+  position: absolute; z-index: 2; top: 12px; right: 12px; width: min(285px, 100% - 24px);
+  max-height: calc(100% - 24px); box-sizing: border-box; overflow: auto; overscroll-behavior: contain;
+  border: 1px solid #bda16b; border-radius: 12px; padding: 14px; background: #0b2626f7;
+  box-shadow: 0 5px 24px #03161588; color: #cce4d8;
+}
+.magic-map aside[data-side=left] { left: 12px; right: auto }
+.magic-map aside > button { float: right; margin: -6px -6px 4px 6px }
+.magic-map aside strong { font: bold 17px Georgia, serif; color: #ffe2a2 }
+.magic-map aside span { display: block }
+.magic-map aside div > div { margin-top: 6px }
+@media (max-width: 850px) {
+  .magic-map header { padding: 6px; gap: 4px }
+  .magic-map h2 { font-size: 17px }
+  .magic-map header > div:first-child { font-size: 10px }
+  .magic-map header > div:nth-child(2) { order: 4; width: 100%; justify-content: center }
+  .magic-map header button:not([data-region]):not(.elaris-button) { padding: 3px 6px; font-size: 12px; min-width: 32px }
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  .magic-map aside { top: auto; bottom: 8px; max-height: 42%; width: calc(100% - 24px) }
+  .magic-map aside[data-vertical=top] { top: 8px; bottom: auto }
+}
+@media (max-height: 500px) {
+  .magic-map header > div:first-child { display: none }
+  .magic-map header > div:nth-child(2) { order: 0; width: auto; margin-right: auto }
+  .magic-map aside { width: min(240px, 42%) }
+}
+
+/* Teleporter: pick a spot, then answer the question. */
+.magic-map header button[aria-pressed=true]:not([data-region]) { background: #7a5a1c; border-color: #ffe3a4; color: #fff3cf }
+.magic-map[data-teleporting] .atlas-grid button { cursor: crosshair }
+.atlas-teleport-marker {
+  position: absolute; width: 14px; height: 14px; margin: -9px 0 0 -9px; border: 2px solid #165156; border-radius: 50%;
+  background: #ffef9f; box-shadow: 0 0 0 2px #fffed2, 0 0 10px 4px #28cfbc; pointer-events: none;
+}
+.magic-map .atlas-teleport-prompt {
+  position: absolute; z-index: 3; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(340px, 100% - 24px);
+  box-sizing: border-box; padding: 14px; text-align: center; border: 1px solid #ffe3a4; border-radius: 12px;
+  background: #0b2626f7; box-shadow: 0 5px 24px #031615cc;
+}
+.magic-map .atlas-teleport-prompt[data-vertical=top] { top: 16px; bottom: auto }
+.atlas-teleport-prompt p { margin: 0 0 12px; font: bold 16px/1.35 Georgia, serif; color: #ffe2a2 }
+.atlas-teleport-prompt div { display: flex; gap: 8px }
+.magic-map .atlas-teleport-prompt button:not([data-region]):not(.elaris-button) { flex: 1; min-height: 44px }
+.magic-map .atlas-teleport-prompt button:last-child:not([data-region]):not(.elaris-button) { background: #7a5a1c; border-color: #ffe3a4; color: #fff3cf }

@@ -1,36 +1,95 @@
 import { reloadApp } from './app';
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { releaseSaveWriter } from './save';
 
-/** Admin lives in the Menu header and opens its own focused editor. */
-export async function openAdmin(page: Page): Promise<void> {
+/**
+ * Admin lives in the Menu header. It opens on Give; most specs want Character
+ * (this character's values) or Balance (published values), which shows one
+ * sidebar category at a time — pass `category` to pick it.
+ */
+export async function openAdmin(
+  page: Page,
+  tab: 'Give' | 'Character' | 'Balance' = 'Character',
+  category?: 'Stats & levels' | 'Spells & magic' | 'Tools & combat' | 'The Hollow' | 'Gear' | 'Creatures' | 'Danger & raids' | 'World' | 'Blueprint finds' | 'Camera',
+): Promise<void> {
   const admin = page.getByRole('button', { name: 'Admin', exact: true });
   if (!(await admin.isVisible())) await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await admin.click();
+  const dialog = page.getByRole('dialog', { name: 'Admin stat editor' });
+  await dialog.getByRole('tab', { name: tab, exact: true }).click();
+  if (category) await adminCategory(page, category);
+}
+
+/** Pick a Balance sidebar category. */
+export async function adminCategory(page: Page, category: string): Promise<void> {
+  await page.getByRole('navigation', { name: 'Balance categories' }).getByRole('button', { name: category, exact: true }).click();
 }
 
 /**
- * Shared navigation for the gameplay menu. Craft and Build merged into one tab,
+ * Shared navigation for the gameplay menu. Structures live on the Build tab,
  * and blueprints are no longer bought anywhere — they are earned. Specs that
  * need a recipe available seed it through `grantBlueprints` rather than
  * clicking an Unlock button that no longer exists.
  */
 
-/** Tabs only exist while the menu is up, so open it only when they are hidden. */
-export async function openMenuTab(page: Page, tab: string): Promise<void> {
-  const tabButton = page.getByRole('tab', { name: tab, exact: true });
-  if (!(await tabButton.isVisible())) await page.getByRole('button', { name: 'Menu' }).click();
+/**
+ * The sidebar holds six groups; pages inside a group are sub-tabs that only
+ * show while their group is open. Maps a page's tab name to its group.
+ */
+const MENU_GROUP_OF: Record<string, string> = {
+  Items: 'Bag', Equipment: 'Bag', Stats: 'Bag',
+  Craft: 'Make', Build: 'Make', Blueprints: 'Make',
+  Quests: 'Journal', 'Rebuild Elaris': 'Journal', Codex: 'Journal', Shelter: 'Journal', 'Supply Run': 'Journal', Garden: 'Journal', Goals: 'Journal',
+  Spells: 'Magic', Runes: 'Magic',
+  Creatures: 'Companions', Paddock: 'Companions',
+};
+
+/**
+ * Open the Menu if needed, open the page's group, then the page itself.
+ * Works for group names (Bag, Make, Magic, Journal, Companions, Settings)
+ * and page names (Craft, Quests, Stats...). Returns the selected tab.
+ */
+export async function openMenuTab(page: Page, tab: string): Promise<Locator> {
+  const menu = page.getByRole('dialog', { name: 'Game menu', exact: true });
+  if (!(await menu.isVisible())) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  const tabButton = menu.getByRole('tab', { name: tab, exact: true });
+  const group = MENU_GROUP_OF[tab];
+  if (group && !(await tabButton.isVisible())) await menu.getByRole('tab', { name: group, exact: true }).click();
   await tabButton.click();
+  return tabButton;
 }
 
-/** The build palette section of the merged Craft tab. */
+/**
+ * Open a homestead tab's walkthrough and return its fold. It sits below the
+ * tab's quests, unfolded while its lesson runs; `lesson: 'over'` expects it
+ * folded away and opens it the way a player would.
+ */
+export async function openTabGuide(
+  page: Page, tab: 'Shelter' | 'Supply Run' | 'Garden', lesson: 'running' | 'over' = 'running',
+): Promise<Locator> {
+  // Build Mode hides the Menu button; its Choose Parts button opens the Menu.
+  const chooseParts = page.getByRole('button', { name: 'Choose Parts', exact: true });
+  if (await chooseParts.isVisible()) await chooseParts.click();
+  await openMenuTab(page, tab);
+  const guide = page.getByRole('tabpanel', { name: tab, exact: true }).locator('[data-tab-guide]');
+  if (lesson === 'over') {
+    await expect(guide).not.toHaveAttribute('open');
+    await guide.locator('> summary').click();
+  }
+  await expect(guide).toHaveAttribute('open');
+  return guide;
+}
+
+/** The structure palette in the Build tab. */
 export function buildPalette(page: Page): Locator {
-  return page.getByLabel('Build palette');
+  return page.getByRole('tabpanel', { name: 'Build', exact: true });
 }
 
-/** Open Craft and return its build palette. */
+/** Open Build and return its structure palette. */
 export async function openBuildPalette(page: Page): Promise<Locator> {
-  await openMenuTab(page, 'Craft');
+  const chooseParts = page.getByRole('button', { name: 'Choose Parts', exact: true });
+  if (await chooseParts.isVisible()) await chooseParts.click();
+  else await openMenuTab(page, 'Build');
   return buildPalette(page);
 }
 

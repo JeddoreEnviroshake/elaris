@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../config/platform';
 import { isRoadTile } from '../content/roads';
-import { townBuildingAtTile, type TownBuildingDefinition, type TownBuildingId } from '../content/townBuildings';
+import { TOWN_BUILDINGS, townBuildingAtTile, type TownBuildingDefinition, type TownBuildingId } from '../content/townBuildings';
 import { isWithinTownSafeZoneWorldPosition } from '../content/townDefences';
 import { townBuildingShell } from '../content/interiors';
 import { Sculpt, type Point } from './characterSculpt';
+import { hasShopModel, isShopModelReady, loadShopModels } from './shopModels';
+import { finishTownMesh, townArt } from './townFinishes';
 import type { QuaterniusArt } from './quaterniusArt';
+import { authoredWorldAreaByKey } from '../content/world';
 
 /** Presentation only: the existing roads turn to stone inside Elaris's gates. */
 export function isElarisStoneStreetTile(areaKey: string, x: number, z: number): boolean {
@@ -119,6 +122,12 @@ function entranceProps(parent: THREE.Group, id: TownBuildingId, side: number): v
     case 'church':
       bench(s, -side * 1.9); planter(s, side * 1.65);
       break;
+    case 'farm':
+      barrel(s,side*1.9,.48,.62);planter(s,-side*1.7);break;
+    case 'magic-shop':
+      planter(s,side*1.8);
+      for(const y of [.36,.51,.66])box(s,[-side*1.7,y,.48],[.72,.12,.55],y>.5?0x6d607e:0x54756f);
+      s.ellipsoid([-side*1.7,.87,.48],[.17,.20,.17],0xa2b8ac);break;
     case 'arena': {
       const x = side * 3.8;
       box(s, [x, .85, .7], [.13, 1.7, .13], DARK_WOOD);
@@ -134,7 +143,8 @@ function entranceProps(parent: THREE.Group, id: TownBuildingId, side: number): v
     }
     default: return;
   }
-  s.finish(parent, `entrance-props.${id}`);
+  const props=s.finish(parent, `entrance-props.${id}`);
+  finishTownMesh(props,'street');
 }
 
 /** Hand-drawn emblems remain crisp and independent of platform emoji fonts. */
@@ -176,47 +186,132 @@ function drawEmblem(c: CanvasRenderingContext2D, id: TownBuildingId): void {
     case 'arena':
       for (const a of [-.68, .68]) { c.save(); c.translate(0, 16); c.rotate(a); blade(); c.restore(); }
       break;
+    case 'farm':
+      for(const x of [-23,0,23]){
+        line([[x,54],[x,-34]]);
+        for(const y of [-28,-6,16]){
+          line([[x,y+12],[x-17,y-5]]);line([[x,y+12],[x+17,y-5]]);
+        }
+      }break;
+    case 'magic-shop':
+      c.beginPath();c.arc(-5,0,53,-Math.PI*.58,Math.PI*.58);c.quadraticCurveTo(-34,0,-5,-53);c.stroke();
+      line([[35,-55],[43,-28],[68,-20],[43,-11],[35,16],[27,-11],[4,-20],[27,-28],[35,-55]]);break;
     default: break;
   }
   c.restore();
 }
 
-function signTexture(building: TownBuildingDefinition, ruined: boolean): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas'); canvas.width = 768; canvas.height = 304;
-  const c = canvas.getContext('2d')!;
-  c.fillStyle = '#303b32'; c.fillRect(0, 0, 768, 304);
+const SIGN_PAINT: Record<TownBuildingId, string> = {
+  weaponsmith: '#5c3023', church: '#243e54', tavern: '#622d35', market: '#244837',
+  armoury: '#293c49', 'magic-shop': '#402d55', farm: '#50412a', arena: '#51332a',
+};
+
+function signTexture(building: TownBuildingDefinition, ruined: boolean): THREE.CanvasTexture<HTMLCanvasElement | OffscreenCanvas> {
+  const canvas = signCanvas();
+  const c = canvas.getContext('2d') as CanvasRenderingContext2D;
+  c.fillStyle = ruined ? '#393832' : SIGN_PAINT[building.id]; c.fillRect(0, 0, 768, 304);
   // Quiet timber grain, with a contrasting painted rim and lettering.
-  c.strokeStyle = '#384237'; c.lineWidth = 3;
+  c.strokeStyle = 'rgba(247,220,166,.07)'; c.lineWidth = 3;
   for (let y = 15; y < 304; y += 17) {
     c.beginPath(); c.moveTo(12, y); c.bezierCurveTo(245, y - 8, 493, y + 7, 756, y); c.stroke();
   }
   c.strokeStyle = '#c7a55d'; c.lineWidth = 6; c.strokeRect(12, 12, 744, 280);
   c.lineWidth = 2; c.strokeRect(23, 23, 722, 258);
+  c.beginPath(); c.arc(125,152,91,0,Math.PI*2);
+  c.fillStyle = 'rgba(12,10,8,.27)'; c.fill();
+  c.lineWidth = 4; c.stroke();
+  c.beginPath(); c.moveTo(232,49); c.lineTo(232,255); c.stroke();
   drawEmblem(c, building.id);
   c.fillStyle = '#f7edcf'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  const name = building.displayName;
-  let size = 63;
-  do { c.font = `bold ${size--}px Georgia, serif`; } while (c.measureText(name).width > 465 && size > 24);
-  c.fillText(name, 490, ruined ? 130 : 150);
-  c.fillStyle = '#d1b777'; c.font = '24px Georgia, serif';
-  c.fillText(ruined ? 'RUINED' : 'E L A R I S', 490, 218);
+  // The settlement already appears on the second line.
+  const name = signName(building, ruined);
+  c.font = `bold ${signNameSize(c, name)}px Georgia, serif`;
+  c.fillText(name, 490, 129);
+  c.fillStyle = '#ebca86'; c.font = 'bold 37px Georgia, serif';
+  c.fillText(ruined ? 'RUINED' : (authoredWorldAreaByKey(building.areaKey)?.settlementName ?? 'Elaris').toUpperCase(), 490, 222, 456);
+  if (ruined) {
+    c.strokeStyle = '#191b19'; c.lineWidth = 9;
+    for (const x of [72, 654]) {
+      c.beginPath(); c.moveTo(x,0); c.lineTo(x+24,37); c.lineTo(x+14,57); c.lineTo(x+29,85); c.stroke();
+    }
+  }
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4;
   return texture;
 }
 
+/** Offscreen where supported: a page canvas resolves its font against the
+ * page's styles, and the first sign drawn in a frame forced a recalculation
+ * of the changing HUD (60–90 ms at phone speed during build-ahead). */
+function signCanvas(): HTMLCanvasElement | OffscreenCanvas {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(768, 304);
+  const canvas = document.createElement('canvas'); canvas.width = 768; canvas.height = 304;
+  return canvas;
+}
+
+function signName(building: TownBuildingDefinition, ruined: boolean): string {
+  return building.areaKey === '0,0' && !ruined ? building.displayName.replace(/^Elaris /, '') : building.displayName;
+}
+
+/** The largest size at which a sign's name fits, measured once per name. */
+const signSizes = new Map<string, number>();
+function signNameSize(c: CanvasRenderingContext2D, name: string): number {
+  let size = signSizes.get(name);
+  if (size === undefined) {
+    size = 89;
+    do { c.font = `bold ${--size}px Georgia, serif`; } while (c.measureText(name).width > 465 && size > 25);
+    signSizes.set(name, size);
+  }
+  return size;
+}
+
+/** Measure every sign name once, behind the load cover. Measuring the first
+ * sign's lettering took 60–90 ms at phone speed, and it landed on a
+ * build-ahead frame when walking toward a town. */
+let signLetteringWarm = false;
+export function warmSignLettering(): void {
+  if (signLetteringWarm) return;
+  signLetteringWarm = true;
+  const c = signCanvas().getContext('2d') as CanvasRenderingContext2D | null;
+  if (!c) return;
+  for (const building of TOWN_BUILDINGS) for (const ruined of [false, true]) signNameSize(c, signName(building, ruined));
+}
+
 /** Physical facade signs survive view changes; all dressing is outside the doorway. */
 export function addElarisEntranceArt(parent: THREE.Group, building: TownBuildingDefinition, ruined: boolean, _art: QuaterniusArt): void {
-  if (building.areaKey !== '0,0') return;
   const frame = elarisEntranceFrame(building);
   const root = new THREE.Group(); root.name = `entrance-art.${building.id}`;
   root.position.set(frame.x, 0, frame.z); root.rotation.y = frame.rotation;
   parent.add(root);
   const sign = new THREE.Group(); sign.name = `building-sign.${building.id}`;
   sign.userData.buildingName = building.displayName;
-  // The tavern's diagonal porch braces hide a wall plaque; its sign stands
-  // on the street side of the porch instead.
-  const postMounted = building.id === 'arena' || building.id === 'tavern';
-  sign.position.set(frame.signSide * (building.id === 'arena' ? 2.25 : 1.7), 1.96, building.id === 'tavern' ? 1.8 : .17);
+  // Only the arena needs a freestanding signpost.
+  const elaris = building.areaKey === '0,0' && !ruined;
+  const onGate = elaris && building.id === 'arena' && isShopModelReady(building);
+  const postMounted = building.id === 'arena' && !(building.areaKey === '0,0' && isShopModelReady(building));
+  const maraForge = elaris && building.id === 'weaponsmith';
+  sign.position.set(frame.signSide * (building.id === 'arena' ? 2.25 : building.id === 'tavern' ? .7 : 1.7),
+    building.id === 'tavern' ? 2.79 : 1.96, .17);
+  // Keep the shop name directly over the doorway on narrow approaches.
+  if (maraForge || (!ruined && building.id === 'market') ||
+      (elaris && (building.id === 'magic-shop' || building.id === 'armoury'))) {
+    sign.position.set(0, maraForge ? 2.60 : 2.48, .26);
+    sign.scale.setScalar(.83);
+  }
+  if (elaris && building.id === 'church') {
+    // On the face of the stone porch, inside its gable.
+    sign.position.set(0, 2.68, .46);
+    sign.scale.setScalar(.72);
+  }
+  if (elaris && building.id === 'tavern') {
+    // Hung over the door from the storey that overhangs it.
+    sign.position.set(0, 2.70, .46);
+    sign.scale.setScalar(.80);
+  }
+  if (onGate) {
+    // On the boards between the gateposts, under the skull.
+    sign.position.set(0, 2.62, .19);
+    sign.scale.setScalar(.80);
+  }
   if (ruined) sign.rotation.z = .08;
   root.add(sign);
   const timber = new Sculpt('compact');
@@ -224,15 +319,28 @@ export function addElarisEntranceArt(parent: THREE.Group, building: TownBuilding
   // Metal corner studs ground the painted plaque in the building's materials.
   for (const x of [-.85, .85]) for (const y of [-.31, .31]) timber.ellipsoid([x, y, .075], [.025, .025, .018], BRASS);
   if (postMounted) box(timber, [0, -.98, -.06], [.12, 1.96, .12], WOOD);
-  timber.finish(sign, 'building-sign.frame');
+  if (!ruined && townArt) {
+    for (const side of [-1,1]) {
+      box(timber,[0,side*.37,.078],[1.87,.047,.065],WOOD);
+      box(timber,[side*.911,0,.078],[.045,.72,.065],WOOD);
+      box(timber,[0,side*.353,.108],[1.82,.011,.012],BRASS);
+    }
+  }
+  const frameMesh=timber.finish(sign, 'building-sign.frame');
+  if (!ruined) finishTownMesh(frameMesh,'oak');
   const texture = signTexture(building, ruined);
   const face = new THREE.Mesh(new THREE.PlaneGeometry(1.78, .70), new THREE.MeshStandardMaterial({
     map: texture, emissiveMap: texture, roughness: .9, emissive: 0xffffff, emissiveIntensity: .3,
   }));
   face.name = 'building-sign.lettering'; face.position.z = .065; sign.add(face);
-  if (!ruined) {
-    entranceProps(root, building.id, frame.signSide);
-    // The bench outside the Weaponsmith is the town's public workbench, drawn
-    // (and made usable) at ELARIS_PUBLIC_WORKBENCH_TILE by the renderer.
-  }
+  // The bench outside the Weaponsmith is the town's public workbench, drawn
+  // (and made usable) at ELARIS_PUBLIC_WORKBENCH_TILE by the renderer.
+  const dress = (): void => { if (!ruined) entranceProps(root, building.id, frame.signSide); };
+  if (!hasShopModel(building)) { dress(); return; }
+  // A modelled shop has its own stalls, and its ruin leaves no wall to hang the sign on.
+  void loadShopModels(building.areaKey).then(() => {
+    if (!isShopModelReady(building)) dress();
+    // The Weaponsmith's hearth and the town bench stand on the usual side.
+    else if (ruined) { sign.position.set(building.id === 'weaponsmith' ? 1.75 : building.id === 'church' ? -2.15 : building.id === 'armoury' ? -2.25 : building.id === 'arena' ? 2.0 : -1.72, .39, building.id === 'armoury' ? .74 : building.id === 'arena' ? .52 : .42); sign.rotation.set(-.30, .10, .07); }
+  });
 }

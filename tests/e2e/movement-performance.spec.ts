@@ -5,7 +5,7 @@ for (const sprint of [false, true]) {
 test(`startup at 20 FPS preserves ${sprint ? 'sprint' : 'walking'} speed and presents the interpolated pose`, async ({ page }) => {
   await openApp(page, 'render=3d');
   await waitForDebugHandles(page);
-  if (sprint) await page.locator('[data-sprint-toggle]').click();
+  if (sprint) await page.keyboard.press('Shift');
   await page.keyboard.down('d');
   try {
     const result = await page.evaluate(() => {

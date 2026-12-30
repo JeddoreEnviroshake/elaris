@@ -8,7 +8,7 @@ type Debug={__game:{scene:{getScene(key:string):{state:GameState;performHotbarIt
   __renderer3d:{combatEffects:CombatEffects;creatureRigs:Map<string,unknown>;getSnapshot():{combatEffectInstances:number}}};
 
 async function seedFight(page:Page):Promise<void>{
-  await openApp(page,'render=3d');await waitForDebugHandles(page);
+  await openApp(page,'render=3d',60_000);await waitForDebugHandles(page);
   await page.evaluate(()=>{
     const scene=(globalThis as unknown as Debug).__game.scene.getScene('world'),s=scene.state;
     s.player.x=40*16;s.player.y=40*16;s.player.hp=s.player.maxHp;s.player.mana=s.player.maxMana;
@@ -65,4 +65,82 @@ test('an overworld strike emits one trail and burst, then releases its instances
     });
   });
   expect(Math.max(...frames)).toBeGreaterThan(0);expect(frames.at(-1)).toBe(0);expect(errors).toEqual([]);
+});
+
+
+test('first-person spell flights end in a confirmed hit and release both batches', async ({page}) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await seedFight(page);
+  for (const kind of ['lightning','fireball'] as const) {
+    const result = await page.evaluate(async kind => {
+      const path = '/src/simulation/playerArrows.ts', viewPath = '/src/three/firstPersonView.ts';
+      const spells = await import(path);
+      const {firstPersonView:view} = await import(viewPath);
+      view.setRequested('first-person');
+      view.setThirdPerson(false);
+      const d = globalThis as unknown as Debug;
+      const state = d.__game.scene.getScene('world').state;
+      const fx = d.__renderer3d.combatEffects;
+      const frame = () => new Promise(requestAnimationFrame);
+      await frame();
+      view.look.yawDegrees = 0;
+      view.look.pitchDegrees = -10;
+      state.unlockedMagic = ['lightning','fireball'];
+      state.player.mana = state.player.maxMana = 30;
+      state.actionCooldownUntilTick = 0;
+      const enemy = state.wildCreatures[0]!;
+      const x = state.player.x, y = state.player.y - 48;
+      Object.assign(enemy,{x,y,homeX:x,homeY:y,hp:500});
+      const cast = kind === 'fireball' ? spells.fireFireball : spells.fireLightningBolt;
+      const fired = cast(state,{x:0,y:-1},0,{kind:'creature',id:enemy.id});
+      let flight = false, impact = false;
+      const start = performance.now();
+      while (performance.now()-start<1200) {
+        await frame();
+        if (spells.playerArrows(state).length && fx.instanceCount>0) flight = true;
+        if (enemy.hp<500 && fx.activeCount>0) impact = true;
+      }
+      return { fired:fired.ok, flight, impact, left:fx.instanceCount };
+    },kind);
+    expect(result).toEqual({ fired:true, flight:true, impact:true, left:0 });
+  }
+  expect(errors).toEqual([]);
+});
+
+test('bow trigger auto-targets a locked creature with a physical arrow, and the selected hotbar slot toggles bare hands', async ({ page }) => {
+  test.setTimeout(90_000);
+  await seedFight(page);
+  await page.evaluate(() => {
+    const scene = (globalThis as unknown as Debug).__game.scene.getScene('world');
+    const state = scene.state;
+    state.tools = [{ instanceId: 'directional-bow', definitionId: 'bow', durability: 120, maxDurability: 120, powerRank: 0, speedRank: 0, durabilityRank: 0 }];
+    state.equippedToolId = 'directional-bow'; state.inventory.arrow = 10;
+    state.actionCooldownUntilTick = 0;
+    state.wildCreatures[0]!.x = state.player.x;
+    state.wildCreatures[0]!.y = state.player.y - 64;
+    scene.lastAim = { x: 1, y: 0 };
+    (scene as unknown as { stickyTarget: unknown }).stickyTarget = { kind: 'creature', id: 'effects-enemy' };
+  });
+  const slot = page.getByRole('toolbar', { name: 'Hotbar' }).getByRole('button', { name: /Bow/ });
+  await expect(slot).toHaveAttribute('aria-pressed', 'true');
+  await slot.click();
+  await expect(slot).toHaveAttribute('aria-pressed', 'false');
+  await slot.click();
+  await expect(slot).toHaveAttribute('aria-pressed', 'true');
+  const action = page.locator('[data-action-button]');
+  await expect(action).toHaveText('Shoot Craghopper');
+  await expect(action).toHaveAttribute('data-combat-target', 'creature:effects-enemy');
+  const shot = await page.evaluate(() => {
+    const scene = (globalThis as unknown as Debug).__game.scene.getScene('world');
+    (scene as unknown as { performInteractAction(): void }).performInteractAction();
+    return { arrow: scene.state.playerArrowFlight!.arrows[0]!, ammo: scene.state.inventory.arrow, hp: scene.state.wildCreatures[0]!.hp };
+  });
+  expect(shot.arrow.dx).toBe(0); expect(shot.arrow.dy).toBe(-1000);
+  expect(shot.ammo).toBe(9); expect(shot.hp).toBe(500);
+  await expect.poll(() => page.evaluate(() => {
+    const renderer = (globalThis as unknown as { __renderer3d: { playerArrowMeshes: Map<number, unknown> } }).__renderer3d;
+    return renderer.playerArrowMeshes.size;
+  })).toBe(0);
+  await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__game.scene.getScene('world').state.wildCreatures[0]!.hp)).toBeLessThan(500);
 });

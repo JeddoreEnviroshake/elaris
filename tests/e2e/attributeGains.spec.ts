@@ -10,8 +10,7 @@ import { openApp } from './app';
  */
 test('edits the per-point value an attribute grants', async ({ page }) => {
   await openApp(page);
-  await openAdmin(page);
-  await page.getByRole('tab', { name: 'Global Values' }).click();
+  await openAdmin(page, 'Balance');
 
   const speed = page.locator('[data-testid="admin-attribute-gains-speed"]');
   await speed.scrollIntoViewIfNeeded();
@@ -31,19 +30,15 @@ test('edits the per-point value an attribute grants', async ({ page }) => {
  * a rate that could only be typed as a whole number is what made the stat
  * overpowered in the first place.
  */
-test('tunes health regeneration in decimals', async ({ page }) => {
+test('tunes carry weight in decimals', async ({ page }) => {
   await openApp(page);
-  await openAdmin(page);
-  await page.getByRole('tab', { name: 'Global Values' }).click();
+  await openAdmin(page, 'Balance');
 
-  const regen = page.locator('[data-testid="admin-attribute-gains-healthRegen"]');
-  await regen.scrollIntoViewIfNeeded();
-  await expect(regen).toContainText('Each point recovers 0.25 more health per second');
-
-  await regen.locator('summary').click();
-  const perPoint = regen.getByLabel('HP per second, per point');
+  const weight = page.locator('[data-testid="admin-attribute-gains-carryWeight"]');
+  await weight.locator('summary').click();
+  const perPoint = weight.getByLabel('Carry weight per point');
   await perPoint.fill('');
-  await perPoint.pressSequentially('0.5');
+  await perPoint.pressSequentially('2.5');
 
-  await expect(regen).toContainText('Each point recovers 0.5 more health per second');
+  await expect(weight).toContainText('2.5');
 });

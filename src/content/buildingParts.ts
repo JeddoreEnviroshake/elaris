@@ -9,6 +9,12 @@ import type { BuildingDefinitionId, ResourceId } from '../simulation/state';
  * the logical rules, kinds, and scoring are unchanged by the representation).
  */
 
+/** A pillar stands on the ground and is as tall as a door: two wall blocks. */
+export const PILLAR_BLOCKS = 2;
+export function isPillar(definitionId: string): boolean {
+  return definitionId === 'wood-pillar' || definitionId === 'stone-pillar';
+}
+
 export type BuildingMaterialId = 'thatch' | 'wood' | 'stone' | 'metal';
 
 /** Canonical Homestead Rating values for every construction material. */
@@ -19,8 +25,8 @@ export const MATERIAL_VALUES: Readonly<Record<BuildingMaterialId, number>> = {
   metal: 20,
 };
 
-export type PartLayer = 'surface' | 'boundary' | 'footprint';
-export type FootprintKind = 'marker' | 'facility' | 'landscape';
+export type PartLayer = 'surface' | 'boundary' | 'footprint' | 'ceiling';
+export type FootprintKind = 'marker' | 'facility' | 'landscape' | 'structure';
 export type LandscapeKind = 'bridge' | 'water';
 /** floor cells form indoor rooms; prepared ground forms work yards/paddocks. */
 export type SurfaceKind = 'floor' | 'ground';
@@ -75,6 +81,11 @@ const boundary = (
 });
 
 export const BUILDABLES: readonly BuildableDefinition[] = [
+  ...(['thatch', 'wood', 'stone', 'metal'] as const).map((material): BuildableDefinition => ({
+    id: `${material}-ceiling`, displayName: `${material[0]!.toUpperCase()}${material.slice(1)} Ceiling`,
+    layer: 'ceiling', material, tilesWide: 1, tilesHigh: 1, efficiencyAxes: ['safety', 'uptime'],
+    cost: material === 'thatch' ? { fiber: 1 } : material === 'wood' ? { wood: 1 } : material === 'stone' ? { stone: 2 } : { 'iron-ingot': 2 },
+  })),
   surface('thatch-floor', 'Thatch Floor', 'thatch', 'floor', { fiber: 1 }),
   surface('wood-floor', 'Wood Floor', 'wood', 'floor', { wood: 1 }),
   surface('stone-floor', 'Stone Floor', 'stone', 'floor', { stone: 2 }),
@@ -134,6 +145,25 @@ export const BUILDABLES: readonly BuildableDefinition[] = [
     tilesHigh: 1,
     efficiencyAxes: ['travel'],
   },
+  {
+    // Climbs one storey (two wall blocks) in eight half-tile risers.
+    id: 'wood-stairs',
+    displayName: 'Wood Stairs',
+    layer: 'footprint',
+    footprintKind: 'structure',
+    material: 'wood',
+    cost: { wood: 6 },
+    tilesWide: 1,
+    tilesHigh: 4,
+    efficiencyAxes: ['travel'],
+  },
+  ...(['wood', 'stone'] as const).map((material): BuildableDefinition => ({
+    // One storey (two wall blocks) tall; holds up the ceiling plane at its top.
+    id: `${material}-pillar`, displayName: material === 'wood' ? 'Wood Pillar' : 'Stone Pillar',
+    layer: 'footprint', footprintKind: 'structure', material,
+    cost: material === 'wood' ? { wood: 2 } : { stone: 4 },
+    tilesWide: 1, tilesHigh: 1, efficiencyAxes: ['safety', 'uptime'],
+  })),
   {
     id: 'environment-marker',
     displayName: 'Environment Marker',
@@ -293,6 +323,17 @@ export const BUILDABLES: readonly BuildableDefinition[] = [
     layer: 'footprint',
     footprintKind: 'facility',
     cost: { wood: 8, stone: 6, 'iron-ingot': 1 },
+    tilesWide: 1,
+    tilesHigh: 1,
+    efficiencyAxes: ['safety'],
+  },
+  {
+    // Takes every spell and shows the numbers; never falls (practiceDummies.ts).
+    id: 'practice-dummy',
+    displayName: 'Practice Dummy',
+    layer: 'footprint',
+    footprintKind: 'facility',
+    cost: { wood: 6, fiber: 4 },
     tilesWide: 1,
     tilesHigh: 1,
     efficiencyAxes: ['safety'],

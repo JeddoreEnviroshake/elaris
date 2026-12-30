@@ -16,7 +16,7 @@ describe('Garden guide live growth', () => {
     expect(placeBuildBatch(state, openingGardenBuildRequest(state)).ok).toBe(true); reconcileQuestProgress(state);
     const actions = { onRegister: vi.fn(), onPreview: vi.fn(), onMove: vi.fn(), onHarvest: vi.fn(), onContinue: vi.fn() };
     const guide = new GardenGuide(state, actions);
-    guide.attachToMenu({ registerTab: (_id, _label, panel, onActivate) => { document.body.append(panel); onActivate?.(); } } as InventoryPanel);
+    guide.attachToMenu({ mountGuide: (_id, _label, panel, onActivate) => { document.body.append(panel); onActivate(); } } as InventoryPanel);
     const panel = document.querySelector<HTMLElement>('[aria-label="Garden and journey"]')!;
     const harvest = [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Collect garden fiber')!;
     expect(harvest.disabled).toBe(true); panel.scrollTop = 250;

@@ -4,6 +4,7 @@
  *
  * - Food (berries and every species' favourite) is handed to the creature
  *   close enough to feed: the locked one when it is in reach, else the nearest.
+ *   With none in reach, the player eats a berry instead and heals.
  * - A snare is thrown in front of the character. It flies along the aim and
  *   takes the first creature it passes close enough to; one that hits nothing
  *   lands on the ground as a pickup, so a wild throw costs a walk, not a snare.
@@ -11,6 +12,9 @@
  * The aim arrives from the presentation layer as a whole-number direction
  * (any length; it is normalised here), so nothing fractional reaches state.
  */
+import { isPotionId, TOWN_SUPPLY_IDS, type PotionId } from '../content/townSupplies';
+import { drinkPotion, eatBerry } from './townServices';
+import { lightRecallFlare } from './recallFlare';
 import { CREATURE_DEFINITIONS } from '../content/creatures';
 import { isOpeningTuftle } from '../content/onboarding';
 import { OFFER_RANGE_PX, SNARE_THROW_RANGE_PX } from '../config/balance';
@@ -33,8 +37,21 @@ export const FOOD_ITEM_IDS: readonly ResourceId[] = [
   ...new Set<ResourceId>(['berry', ...CREATURE_DEFINITIONS.map((definition) => definition.tame.favourite)]),
 ];
 
-/** Items that can sit on the hotbar and be used from it. */
-export const HOTBAR_ITEM_IDS: readonly ResourceId[] = [...SNARE_ITEM_IDS, ...FOOD_ITEM_IDS];
+const POTION_IDS: readonly PotionId[] = TOWN_SUPPLY_IDS.filter(isPotionId);
+
+/** Items that can sit on the hotbar and be used from it. Potions are drunk, never thrown. */
+export const HOTBAR_ITEM_IDS: readonly ResourceId[] = [...SNARE_ITEM_IDS, ...FOOD_ITEM_IDS, ...POTION_IDS, 'recall-flare', 'teleporter'];
+
+/**
+ * What the Items page fills itself with, in this order, as the player picks it
+ * up. The raw materials some creatures eat stay off until they are added from
+ * the Bag: a stack of stone is building supplies first.
+ */
+export const QUICK_ITEM_IDS: readonly ResourceId[] = [
+  'minor-health-potion', 'greater-health-potion', 'berry', 'taming-snare',
+  'minor-mana-potion', 'greater-mana-potion', 'minor-stamina-potion', 'greater-stamina-potion',
+  'reinforced-snare', 'recall-flare', 'teleporter',
+];
 
 export function isHotbarItem(resource: ResourceId): boolean {
   return HOTBAR_ITEM_IDS.includes(resource);
@@ -115,16 +132,20 @@ export function snareTarget(state: GameState, aim: HotbarAim): WildCreatureState
 }
 
 export function useHotbarItem(state: GameState, item: ResourceId, aim: HotbarAim): HotbarUseResult {
-  if (state.pendingRespawn) return { ok: false, message: 'Not right now' };
+  if (state.pendingRespawn) return { ok: false, message: 'Respawn first' };
   if (state.inventory[item] <= 0) return { ok: false, message: `No ${item} left` };
   if (isSnareItem(item)) return throwSnare(state, item, aim);
   if (FOOD_ITEM_IDS.includes(item)) return feed(state, item, aim);
+  if (isPotionId(item)) return drinkPotion(state, item);
+  if (item === 'recall-flare') return lightRecallFlare(state);
+  // The map asks where to; `teleportTo` makes the trip once the player confirms.
+  if (item === 'teleporter') return { ok: false, message: 'Pick a spot on the map' };
   return { ok: false, message: 'That cannot be used from the hotbar' };
 }
 
 function feed(state: GameState, item: ResourceId, aim: HotbarAim): HotbarUseResult {
   const target = feedTarget(state, aim);
-  if (!target) return { ok: false, message: 'No creature close enough to feed' };
+  if (!target) return item === 'berry' ? eatBerry(state) : { ok: false, message: 'No creature close enough to feed' };
   if (isOpeningTuftle(state, target.id)) {
     if (item !== 'berry') return { ok: false, message: 'The Tuftle wants a berry' };
     const result: CommandResult = offerOpeningTuftle(state);

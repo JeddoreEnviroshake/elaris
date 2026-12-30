@@ -1,10 +1,13 @@
 import type { CompassMark, CompassPip, CompassTargetKind } from '../presentation/compass';
-import { BEACON_COLOR } from './mapMarkers';
+import { BEACON_COLOR, HUNT_COLOR } from './mapMarkers';
 
 const PIP_COLORS: Readonly<Record<CompassTargetKind, string>> = {
   site: '#f0c674',
   cache: BEACON_COLOR,
   bed: '#b8e6c5',
+  quest: '#8de4ed',
+  tracked: '#ffd23f',
+  hunt: HUNT_COLOR,
 };
 
 /**
@@ -20,6 +23,8 @@ export class CompassStrip {
   private readonly track: HTMLDivElement;
   private readonly marks = new Map<string, HTMLSpanElement>();
   private readonly pips = new Map<string, HTMLDivElement>();
+  private readonly caption: HTMLDivElement;
+  private readonly huntCaption: HTMLDivElement;
   private signature = '';
 
   constructor(parent: HTMLElement) {
@@ -27,19 +32,19 @@ export class CompassStrip {
     this.root.dataset.compassStrip = '';
     this.root.setAttribute('aria-hidden', 'true');
     Object.assign(this.root.style, {
-      position: 'absolute',
-      top: 'calc(env(safe-area-inset-top) + 8px)',
-      left: '50%',
-      transform: 'translateX(-50%)',
-      width: 'clamp(150px, calc(100vw - 420px), 340px)',
-      height: '30px',
+      position: 'relative',
+      width: 'calc(100% - 60px)',
+      height: '18px',
+      marginBottom: '28px',
+      alignSelf: 'flex-start',
+      flexShrink: '0',
       borderRadius: '6px',
       background: 'rgba(14,22,17,0.62)',
       border: '1px solid rgba(232,214,170,0.35)',
       overflow: 'hidden',
       pointerEvents: 'none',
       zIndex: '9',
-      display: 'none',
+      visibility: 'hidden',
     } satisfies Partial<CSSStyleDeclaration>);
     this.track = document.createElement('div');
     Object.assign(this.track.style, { position: 'absolute', inset: '0 8px' } satisfies Partial<CSSStyleDeclaration>);
@@ -48,16 +53,53 @@ export class CompassStrip {
       position: 'absolute', left: '50%', top: '0', width: '2px', height: '6px', marginLeft: '-1px',
       background: 'rgba(255,255,255,0.85)',
     } satisfies Partial<CSSStyleDeclaration>);
+    // The ahead tick must stay the strip's last child: field.css styles it by position.
     this.root.append(this.track, ahead);
-    parent.appendChild(this.root);
+    // The tracked quest's caption is its own row under the strip, so it pushes
+    // the event banner down instead of covering it.
+    this.caption = this.createCaption('compassCaption', '#ffe08a');
+    this.huntCaption = this.createCaption('compassHuntCaption', '#ffb39c');
+    parent.prepend(this.root);
+    this.root.after(this.caption, this.huntCaption);
+  }
+
+  private createCaption(key: string, color: string): HTMLDivElement {
+    const caption = document.createElement('div');
+    caption.dataset[key] = '';
+    caption.setAttribute('aria-hidden', 'true');
+    Object.assign(caption.style, {
+      display: 'none', alignSelf: 'center', maxWidth: '100%', boxSizing: 'border-box',
+      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'center',
+      marginTop: '-4px', color, font: '700 11px system-ui, sans-serif', pointerEvents: 'none',
+    } satisfies Partial<CSSStyleDeclaration>);
+    return caption;
+  }
+
+  /** A tracked pip's own line, with an arrow when it is behind the player. */
+  private captionPip(caption: HTMLDivElement, pip: CompassPip | undefined): void {
+    caption.style.display = pip ? 'block' : 'none';
+    if (!pip) return;
+    // Drawn above every plain pip.
+    this.track.appendChild(this.pips.get(pip.id)!);
+    caption.textContent = `${pip.behind === 'left' ? '◀ ' : ''}${pip.label} · ${pip.distanceTiles} tiles${pip.behind === 'right' ? ' ▶' : ''}`;
+  }
+
+  attachToHud(host: HTMLElement): void {
+    host.prepend(this.root);
+    this.root.after(this.caption, this.huntCaption);
   }
 
   /** Called every frame by WorldScene; `active` is whether first person is on. */
   update(active: boolean, marks: readonly CompassMark[], pips: readonly CompassPip[]): void {
-    this.root.style.display = active ? 'block' : 'none';
-    if (!active) return;
+    this.root.style.visibility = active ? 'visible' : 'hidden';
+    if (!active) {
+      this.caption.style.display = 'none';
+      this.huntCaption.style.display = 'none';
+      this.signature = '';
+      return;
+    }
     const signature = marks.map((mark) => `${mark.label}${mark.offset.toFixed(3)}`).join('|')
-      + '#' + pips.map((pip) => `${pip.id}${pip.offset.toFixed(3)}${pip.distanceTiles}${pip.label}`).join('|');
+      + '#' + pips.map((pip) => `${pip.id}${pip.offset.toFixed(3)}${pip.distanceTiles}${pip.label}${pip.behind ?? ''}`).join('|');
     if (signature === this.signature) return;
     this.signature = signature;
 
@@ -68,9 +110,9 @@ export class CompassStrip {
       if (!node) {
         node = document.createElement('span');
         Object.assign(node.style, {
-          position: 'absolute', top: '7px', transform: 'translateX(-50%)',
+          position: 'absolute', top: '2px', transform: 'translateX(-50%)',
           color: mark.label.length === 1 ? '#f5ecd6' : 'rgba(245,236,214,0.55)',
-          font: `${mark.label.length === 1 ? 800 : 600} 11px system-ui, sans-serif`,
+          font: `${mark.label.length === 1 ? 800 : 600} 9px system-ui, sans-serif`,
         } satisfies Partial<CSSStyleDeclaration>);
         node.textContent = mark.label;
         this.track.appendChild(node);
@@ -88,8 +130,15 @@ export class CompassStrip {
       if (!node) {
         node = document.createElement('div');
         node.dataset.compassPip = pip.kind;
-        Object.assign(node.style, {
-          position: 'absolute', bottom: '3px', width: '9px', height: '9px', marginLeft: '-4.5px',
+        if (pip.kind === 'tracked' || pip.kind === 'hunt') Object.assign(node.style, {
+          // A downward wedge from the strip's top edge, bigger than any dot.
+          position: 'absolute', top: '0', width: '0', height: '0', marginLeft: '-6px',
+          borderLeft: '6px solid transparent', borderRight: '6px solid transparent',
+          borderTop: `9px solid ${PIP_COLORS[pip.kind]}`,
+          filter: 'drop-shadow(0 0 1.5px rgba(14,22,17,0.95))',
+        } satisfies Partial<CSSStyleDeclaration>);
+        else Object.assign(node.style, {
+          position: 'absolute', bottom: '1px', width: '4px', height: '4px', marginLeft: '-2px',
           borderRadius: pip.kind === 'site' ? '2px' : '50%',
           transform: pip.kind === 'site' ? 'rotate(45deg)' : 'none',
           background: PIP_COLORS[pip.kind],
@@ -105,6 +154,8 @@ export class CompassStrip {
       // Nearest last in the list, so nearest on top.
       this.track.appendChild(node);
     }
+    this.captionPip(this.huntCaption, pips.find((pip) => pip.kind === 'hunt'));
+    this.captionPip(this.caption, pips.find((pip) => pip.kind === 'tracked'));
     for (const [id, node] of this.pips) {
       if (!seenPips.has(id)) {
         node.remove();
@@ -115,6 +166,8 @@ export class CompassStrip {
 
   destroy(): void {
     this.root.remove();
+    this.caption.remove();
+    this.huntCaption.remove();
   }
 }
 

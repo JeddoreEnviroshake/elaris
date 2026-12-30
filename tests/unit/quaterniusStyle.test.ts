@@ -9,6 +9,15 @@ import { regionalPlanting, settlementDoor, settlementModules } from '../../src/t
 import { createCreatureRig } from '../../src/three/characterRigs';
 
 describe('shared Quaternius art direction', () => {
+  it('reserves fitted window trim for Elaris and keeps regional shutter pairs', () => {
+    for (const building of TOWN_BUILDINGS.filter(b => b.id !== 'arena')) {
+      const panels = settlementModules(building);
+      const windows = panels.filter(p => p.key === 'entrance.wall-window');
+      const shutters = panels.filter(p => p.key === 'entrance.shutters');
+      expect(shutters).toHaveLength(building.areaKey === '0,0' ? 0 : windows.length);
+    }
+  });
+
   it('keeps each settlement door centred on its saved entrance, including north-facing shops', () => {
     for (const building of TOWN_BUILDINGS.filter(building=>building.id!=='arena')) {
       const modules=settlementModules(building);

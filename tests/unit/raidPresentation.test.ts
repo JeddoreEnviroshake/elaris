@@ -11,7 +11,8 @@ import { createOrdinaryState as createInitialState } from './helpers/ordinaryWor
 import { advanceRaid, firePlayerShot, loadTurretAmmo, unloadTurretAmmo } from '../../src/simulation/raids';
 import { DANGER_PHASE_SECONDS, SAFE_PHASE_SECONDS } from '../../src/simulation/survivalCycle';
 import { ArrowShotTracker, arrowArcHeight, arrowFlightSeconds, createArrowMesh } from '../../src/three/raidArrows';
-import { createRaiderRig, RAIDER_CHEST_HEIGHT } from '../../src/three/raiderRigs';
+import { createRaiderRig } from '../../src/three/raiderRigs';
+import { RAIDER_BODY } from '../../src/content/raiders';
 import { enclosedEnvironment } from './helpers/buildings';
 import type { RaiderKindId } from '../../src/simulation/state';
 
@@ -46,6 +47,9 @@ function raidingState(): { state: GameState; turret: BuildingState } {
   state.buildings.push(turret);
   state.tick = RAID_ARRIVAL_TICK;
   advanceRaid(state);
+  state.tick += 120;
+  advanceRaid(state);
+  state.tick += 30;
   const victim = state.raiders[0]!;
   victim.x = 11 * TILE_SIZE + 8;
   victim.y = 12 * TILE_SIZE + 8;
@@ -191,10 +195,10 @@ describe('3D raider rigs', () => {
       const rig = createRaiderRig(kind);
       expect(rig.kindId).toBe(kind);
       expect(rig.root.name).toBe(`${kind}-rig`);
-      expect(RAIDER_CHEST_HEIGHT[kind]).toBeGreaterThan(0);
+      expect(RAIDER_BODY[kind].chest).toBeGreaterThan(0);
     }
     // Silhouettes stay distinguishable: the Breaker is the broad one.
-    expect(RAIDER_CHEST_HEIGHT.breaker).toBeGreaterThan(RAIDER_CHEST_HEIGHT.scavenger);
+    expect(RAIDER_BODY.breaker.chest).toBeGreaterThan(RAIDER_BODY.scavenger.chest);
   });
 
   it('swings opposing limbs while walking', () => {
@@ -206,9 +210,9 @@ describe('3D raider rigs', () => {
     }
   });
 
-  it('winds the Breaker’s maul overhead and drives it down again', () => {
+  it('winds the Breaker’s fist overhead and drives it down again', () => {
     const rig = createRaiderRig('breaker');
-    expect(rig.joints.maul).toBeDefined();
+    expect(rig.joints.fist).toBeDefined();
     const swing: number[] = [];
     for (let time = 0; time <= 800; time += 20) {
       rig.animate(time, 'attack', false);
@@ -231,4 +235,18 @@ describe('3D raider rigs', () => {
     breaker.animate(140, 'attack', true);
     expect(breaker.joints.rightArm!.rotation.x).toBeCloseTo(-2.2);
   });
+});
+
+it('draws a shot fed directly from designated storage once', () => {
+  const {state,turret} = raidingState();
+  turret.turret!.ammo = 0;
+  const box: BuildingState = {id:'reserve',definitionId:'field-cache',tileX:10,tileY:12,
+    defenseSupply:true,storage:{wood:0,stone:0,fiber:0,arrow:3}};
+  state.buildings.push(box);
+  const tracker = new ArrowShotTracker();
+  tracker.sample(state);
+  advanceRaid(state);
+  expect(box.storage!.arrow).toBe(2);
+  expect(tracker.sample(state)).toMatchObject([{source:'turret',shooterId:turret.id}]);
+  expect(tracker.sample(state)).toEqual([]);
 });

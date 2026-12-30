@@ -35,7 +35,12 @@ describe('migrateToCurrent', () => {
       'masonmole-claw': 0, 'boar-tusk': 0, 'quillfinch-quill': 0, 'mistmoth-scale': 0,
       'slingtail-stone': 0,
       'scrap-iron': 0, 'clockwork': 0, 'lens': 0, 'arcane-dust': 0, 'construct-core': 0, 'ancient-alloy': 0, 'sealed-satchel': 0, 'vault-key': 0, 'recall-flare': 0,
+      'reed-minnow': 0, 'brook-perch': 0, mudgill: 0, stonebass: 0,
+      'thicket-pike': 0, 'silverfall-trout': 0, 'lantern-carp': 0, 'bramble-eel': 0,
+      cornerstone: 0, 'minor-health-potion': 0, 'minor-stamina-potion': 0, 'minor-mana-potion': 0,
+      'greater-health-potion': 0, 'greater-stamina-potion': 0, 'greater-mana-potion': 0, teleporter: 0,
     });
+    expect(save.state.fishing).toEqual({ castIndex: 0, session: null, journal: {} });
     expect(save.state.groundDrops).toEqual([]);
     expect(save.state.highestAreaTierEver).toBe(0);
     expect(save.state.currentArea.name).toBe('Elaris');
@@ -379,7 +384,8 @@ describe('migrateToCurrent', () => {
       health: 0, healthRegen: 0, stamina: 0, staminaRegen: 0, mana: 0, manaRegen: 0, magic: 0,
     });
     expect(migrated.state.gameBalance.characterDefaults).toMatchObject({
-      hpRegenBaseHundredths: 0, staminaRegenBaseHundredths: 500, manaRegenBaseHundredths: 200,
+      // v146 gives health its out-of-combat trickle where the base was zero.
+      hpRegenBaseHundredths: 50, staminaRegenBaseHundredths: 500, manaRegenBaseHundredths: 200,
     });
   });
 
@@ -599,6 +605,10 @@ describe('migrateToCurrent', () => {
         'slingtail-stone': 200,
         'scrap-iron': 200, clockwork: 150, lens: 100, 'arcane-dust': 50, 'construct-core': 400,
         'ancient-alloy': 500, 'sealed-satchel': 300, 'vault-key': 25, 'recall-flare': 100,
+        'reed-minnow': 25, 'brook-perch': 50, mudgill: 75, stonebass: 100,
+        'thicket-pike': 100, 'silverfall-trout': 75, 'lantern-carp': 125, 'bramble-eel': 75,
+        cornerstone: 300, 'minor-health-potion': 50, 'minor-stamina-potion': 50, 'minor-mana-potion': 50,
+        'greater-health-potion': 60, 'greater-stamina-potion': 60, 'greater-mana-potion': 60, teleporter: 100,
       },
     });
     expect(migrated.meta).toMatchObject({ saveVersion: SAVE_VERSION, contentVersion: CONTENT_VERSION });
@@ -790,7 +800,9 @@ describe('migrateToCurrent', () => {
     expect(migrated.state.gameBalance.raiders.drifter.aggroRangePx).toBeGreaterThan(0);
     expect(migrated.state.gameBalance.defense.roamersPerArea).toBeGreaterThan(0);
     // A dial the player already tuned survives the backfill.
-    expect(migrated.state.gameBalance.defense.playerShotDamage).toBe(42);
+    // The shared bow dial became one per bow, each starting from it.
+    for (const id of ['bow', 'reinforced-bow', 'masterwork-bow', 'ancient-bow'] as const) expect(migrated.state.gameBalance.tools[id].shotDamage).toBe(42);
+    expect(migrated.state.gameBalance.defense).not.toHaveProperty('playerShotDamage');
     expect(migrated.meta.saveVersion).toBe(SAVE_VERSION);
   });
 
@@ -1244,10 +1256,14 @@ describe('v89 -> v90 salvage and field sites', () => {
     expect(save.state.inventory['scrap-iron']).toBe(0);
     expect(save.state.inventoryStacks['recall-flare']).toEqual([]);
     expect(save.state.gameBalance.bagWeight.itemHundredths['ancient-alloy']).toBe(500);
-    expect(save.state.gameBalance.outlands).toEqual({
+    expect(save.state.gameBalance.outlands).toMatchObject({
       restockCycles: 2, sitesPerArea: 2, searchTicks: 120, strongboxSearchTicks: 180,
       guardsPerSite: 2, guardLeashTiles: 8, strongboxBlueprintBps: 3500, dangerBonusRolls: 1,
     });
+    // Save 154 (Hollow Heat and Warden Vaults) adds its own fields from the defaults.
+    expect(save.state.gameBalance.outlands.vaultGuards).toBe(4);
+    expect(save.state.regionHeat).toEqual({});
+    expect(save.state.activeRecall).toBeNull();
     expect(save.state.siteProgress).toEqual({});
     expect(save.state.activeSearch).toBeNull();
   });

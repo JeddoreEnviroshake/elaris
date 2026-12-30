@@ -1,3 +1,5 @@
+import { EquipmentPanel, type EquipmentPanelActions } from './equipmentPanel';
+import { equipmentDefinition, EQUIPMENT_SLOT_LABELS } from '../content/equipment';
 import { isHotbarItem } from '../simulation/hotbarItems';
 import { BAG_ITEM_LABELS, INVENTORY_SLOTS, toolDefinition } from '../config/balance';
 import { nextRepairCost, usedInventorySlots } from '../simulation/gameplayCommands';
@@ -7,8 +9,15 @@ import { canAffordCost, stockedCostText } from './costs';
 import { RAIL_BOTTOMS, div, railButton, uiButton, wireDisclosure } from './controls';
 import { durabilityColor, inventorySlotEntries } from './inventorySlots';
 import { createUiIcon, setUiIcon, type UiIconName } from './icons';
+import { RESOURCE_ART } from './resourceArt';
+import { characterPortrait } from './portraits';
+import { createFullscreenControl } from './fullscreenControl';
+import { createGraphicsControl } from './graphicsControl';
+import { createSoundControl } from './soundControl';
+import { setKeyHint } from './inputModality';
+import { MenuSearchBar } from './menuSearch';
 
-export interface InventoryPanelActions {
+export interface InventoryPanelActions extends EquipmentPanelActions {
   /** A tool cell was tapped; equipping stays explicit. */
   onEquipTool: (toolId: string) => void;
   /** Restore a worn tool to full, charged at the same price the Craft panel used. */
@@ -28,37 +37,133 @@ export interface InventoryPanelActions {
   /** Drop the whole selected resource stack into the world. */
   onDropStack: (resource: ResourceId, stackIndex: number) => void;
   /** File a carried blueprint at a workbench, making it permanent. */
-  onRegisterBlueprint?: (instanceId: string) => void;
   /** Put a carried blueprint on the ground — a trade handoff, or shedding heat. */
   onDropBlueprint?: (instanceId: string) => void;
-  /** Break a carried blueprint down for Draft Parchment, at a workbench. */
-  onScrapBlueprint?: (instanceId: string) => void;
   /** The panel opened; the scene closes competing panels (craft/build). */
   onOpened: () => void;
   /** Save this world and return to the device's world list. */
   onQuitToMenu?: () => void | Promise<void>;
+  /** Settings → Replay tutorial (tutorial-plan.md): start the opening tutorial again. */
+  onReplayTutorial?: () => void;
+  /** Durably save this world right now; resolves to the message to show. */
+  onSaveNow?: () => Promise<string>;
 }
 
-export type MenuTabId = 'bag' | 'craft' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden';
+export type MenuTabId = 'settings' | 'codex' | 'bag' | 'equipment' | 'craft' | 'build' | 'blueprints' | 'quests' | 'creatures' | 'character' | 'shelter' | 'paddock' | 'supply-run' | 'garden' | 'goals' | 'restoration' | 'magic' | 'runes';
 
 interface MenuTab {
   label:string;
   button: HTMLButtonElement;
+  badge: HTMLSpanElement;
   content: HTMLElement;
   onActivate: (() => void) | undefined;
 }
 
-const TAB_ORDER: readonly MenuTabId[] = ['bag', 'craft', 'blueprints', 'quests', 'creatures', 'character', 'shelter', 'paddock', 'supply-run', 'garden'];
 const TAB_ART:Record<MenuTabId,{icon:UiIconName;description:string}>={
-  bag:{icon:'bag',description:'Equipment & supplies'},craft:{icon:'craft',description:'Make something lasting'},
+  settings:{icon:'gear',description:'Save, fullscreen, sound & graphics'},
+  codex:{icon:'quest',description:'Discoveries, uses & creature foods'},
+  restoration:{icon:'shelter',description:'Bring the people of Elaris home'},
+  magic:{icon:'staff',description:'Spell slots, spells & levels'},
+  runes:{icon:'mana',description:'Unlock runes & see their levels'},
+  bag:{icon:'bag',description:'Equipment & supplies'},equipment:{icon:'crest',description:'Wear, compare & craft gear'},craft:{icon:'craft',description:'Tools, equipment & supplies'},build:{icon:'build',description:'Structures, furniture & workstations'},
   blueprints:{icon:'blueprint',description:'Your collected knowledge'},quests:{icon:'quest',description:'Stories worth following'},
   creatures:{icon:'creature',description:'Wild hearts, shared paths'},character:{icon:'character',description:'Grow into your journey'},
-  shelter:{icon:'shelter',description:'A place to weather the fog'},paddock:{icon:'creature',description:'A home for your companions'},
+  shelter:{icon:'shelter',description:'A place to weather the Whiteout'},paddock:{icon:'creature',description:'A home for your companions'},
   'supply-run':{icon:'compass',description:'Beyond the town gates'},garden:{icon:'garden',description:'A little care takes root'},
+  goals:{icon:'crest',description:'Optional goals for every trade'},
 };
-const RESOURCE_ART:Partial<Record<ResourceId,UiIconName>>={wood:'wood',stone:'stone',fiber:'fiber',berry:'berry',
-  'iron-ore':'ore','iron-ingot':'ingot',arrow:'arrow','taming-snare':'snare','reinforced-snare':'snare','cloth-mask':'mask',
-  'draft-parchment':'blueprint'};
+export type MenuGroupId = 'bag' | 'make' | 'magic' | 'journal' | 'companions' | 'settings';
+
+interface MenuGroup {
+  id: MenuGroupId;
+  label: string;
+  icon: UiIconName;
+  description: string;
+  /** Sections in the order their sub-tabs appear; the first is the default. */
+  sections: readonly MenuTabId[];
+}
+
+/**
+ * The sidebar shows six groups instead of fifteen tabs. A group with more
+ * than one section shows its sections as a row of sub-tabs above the page.
+ */
+export const MENU_GROUPS: readonly MenuGroup[] = [
+  { id: 'bag', label: 'Bag', icon: 'bag', description: 'Items, gear & stats', sections: ['bag', 'equipment', 'character'] },
+  { id: 'make', label: 'Make', icon: 'craft', description: 'Craft, build & blueprints', sections: ['craft', 'build', 'blueprints'] },
+  { id: 'magic', label: 'Magic', icon: 'staff', description: 'Spells & runes', sections: ['magic', 'runes'] },
+  { id: 'journal', label: 'Journal', icon: 'quest', description: 'Quests, Elaris & discoveries', sections: ['quests', 'shelter', 'supply-run', 'garden', 'goals', 'restoration', 'codex'] },
+  { id: 'companions', label: 'Companions', icon: 'creature', description: 'Creatures & paddock', sections: ['creatures', 'paddock'] },
+  { id: 'settings', label: 'Settings', icon: 'gear', description: 'Save, fullscreen, sound & graphics', sections: ['settings'] },
+];
+
+const GROUP_OF = new Map<MenuTabId, MenuGroup>(MENU_GROUPS.flatMap((group) => group.sections.map((section) => [section, group] as const)));
+
+/** Sub-tab labels that would otherwise repeat their group's name. */
+const SECTION_LABELS: Partial<Record<MenuTabId, string>> = { bag: 'Items', magic: 'Spells' };
+
+interface MenuGroupView {
+  button: HTMLButtonElement;
+  badge: HTMLSpanElement;
+}
+
+const MENU_REOPEN_GUARD_MS=450;
+
+/** A gold count pip; hidden from AT, which hears the count via aria-description instead. */
+function attentionBadge(): HTMLSpanElement {
+  const badge = document.createElement('span');
+  badge.className = 'elaris-attention-badge';
+  badge.setAttribute('aria-hidden', 'true');
+  badge.hidden = true;
+  return badge;
+}
+
+function paintBadge(badge: HTMLSpanElement, count: number): void {
+  badge.hidden = count <= 0;
+  badge.textContent = count > 9 ? '9+' : String(count);
+}
+
+/** Desktop controls, listed in Settings. Keep in step with WorldScene.setupInput and three/mouseLook.ts. */
+export const KEYBOARD_REFERENCE: readonly (readonly [string, string])[] = [
+  ['Click the world', 'Capture the mouse to look around · Esc lets go'],
+  ['Left click', 'Act, like E (hold to keep going)'],
+  ['Right click', 'Cast the selected spell'],
+  ['Middle click', 'Lock onto what is under the crosshair'],
+  ['Hold Alt', 'Free the cursor to click the screen · let go to look again'],
+  ['Scroll wheel', 'Zoom · out of first person into third, back in to return'],
+  ['W A S D / arrows', 'Move · Shift toggles sprint · Space jumps'],
+  ['E', 'Act on what is ahead'],
+  ['1–5 · 0', 'Hotbar slots (tools or items) · bare hands'],
+  ['6–9', 'Spell runes'],
+  ['Tab', 'Switch the hotbar: Tools, Magic, Items'],
+  ['F', 'Throw a snare'],
+  ['G', 'Close a temple sign · collect a finished quest\u2019s reward'],
+  ['V', 'Switch first / third person'],
+  ['I · C · B', 'Bag · Make'],
+  ['M', 'World map'],
+  ['J', 'Journal'],
+  ['K', 'Magic'],
+  ['P', 'Companions'],
+  ['Left click · R · Z', 'Building: place at the crosshair · rotate · undo'],
+  ['Q · Right click · Esc', 'Building: leave build mode'],
+];
+
+function keyboardReference(): HTMLElement[] {
+  const heading = document.createElement('h2');
+  heading.textContent = 'Keyboard & mouse';
+  const list = document.createElement('dl');
+  list.dataset.keyboardReference = '';
+  Object.assign(list.style, { display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 14px', maxWidth: '520px', margin: '0' });
+  for (const [keys, action] of KEYBOARD_REFERENCE) {
+    const term = document.createElement('dt');
+    term.textContent = keys;
+    Object.assign(term.style, { fontWeight: '700', whiteSpace: 'nowrap' });
+    const detail = document.createElement('dd');
+    detail.textContent = action;
+    detail.style.margin = '0';
+    list.append(term, detail);
+  }
+  return [heading, list];
+}
 
 /**
  * Shared gameplay menu: a Menu toggle plus a centered, tabbed panel whose Bag
@@ -78,18 +183,37 @@ export class InventoryPanel {
   private readonly tabs: HTMLDivElement;
   private readonly bagContent: HTMLDivElement;
   private readonly tabViews = new Map<MenuTabId, MenuTab>();
+  private readonly groupViews = new Map<MenuGroupId, MenuGroupView>();
+  /** The section each group reopens to: the one the player last used there. */
+  private readonly groupSection = new Map<MenuGroupId, MenuTabId>();
+  /** Holds the sub-tab row and every section page, in the menu's body area. */
+  private readonly body: HTMLDivElement;
+  private readonly subnav: HTMLDivElement;
+  /** Things waiting on the player per tab; the Menu button shows their sum. */
+  private readonly badgeCounts = new Map<MenuTabId, number>();
+  /** Pages left out of their group's sub-tabs for now (setTabHidden). */
+  private readonly hiddenTabs = new Set<MenuTabId>();
+  private readonly menuBadge: HTMLSpanElement;
   private readonly backdrop:HTMLDivElement;
   private readonly subtitle:HTMLDivElement;
   private readonly headerActions: HTMLDivElement;
+  private readonly identityLevel:HTMLSpanElement;
+  private readonly identityCoins:HTMLSpanElement;
   private activeTab: MenuTabId = 'bag';
+  /** The tap that closes the menu must never land on the Menu toggle beneath it and reopen it. */
+  private toggleBlockedUntil = 0;
   private actionOverlay: HTMLDivElement | null = null;
   private inventorySignature='';
+  /** Search and kind chips over the bag grid. */
+  private readonly bagSearch: MenuSearchBar;
+  private readonly equipmentPanel: EquipmentPanel;
 
   constructor(
     parent: HTMLElement,
     private readonly state: GameState,
     private readonly actions: InventoryPanelActions,
   ) {
+    this.equipmentPanel = new EquipmentPanel(state, actions);
     this.root = div({ position: 'absolute', inset: '0', pointerEvents: 'none', zIndex: '13' });
     this.backdrop=div({position:'absolute',inset:'0',display:'none',pointerEvents:'auto'});
     this.backdrop.className='elaris-menu-backdrop';
@@ -97,6 +221,12 @@ export class InventoryPanel {
 
     this.menuButton = railButton('bag', 'Menu', () => this.toggle());
     this.menuButton.style.bottom = RAIL_BOTTOMS.menu;
+    this.menuButton.dataset.gameplayMenuButton = '';
+    this.menuButton.dataset.tutorialGate = 'menu';
+    setKeyHint(this.menuButton, 'I');
+    this.menuBadge = attentionBadge();
+    this.menuBadge.dataset.menuBadge = '';
+    this.menuButton.append(this.menuBadge);
 
     this.panel = div({
       position: 'absolute',
@@ -129,7 +259,7 @@ export class InventoryPanel {
 
     const header = div({ display: 'flex', alignItems: 'center', gap: '10px' });
     header.className='elaris-menu-header';
-    const crest=createUiIcon('crest',36);crest.classList.add('elaris-journal-crest');
+    const crest=characterPortrait('player',62);crest.className='elaris-journal-avatar';
     const identity=div({minWidth:'0',flex:'1'});
     const overline=div({});overline.className='elaris-menu-overline';overline.textContent='Elaris · Field journal';
     this.heading = document.createElement('h1');
@@ -145,7 +275,13 @@ export class InventoryPanel {
     Object.assign(close.style, { minHeight: '44px', background: 'rgba(30,48,37,0.94)' });
     this.headerActions = div({ display: 'flex', alignItems: 'center', gap: '8px', alignSelf: 'flex-start' });
     this.headerActions.append(close);
-    header.append(crest,identity,this.headerActions);
+    const status=div({});status.className='elaris-journal-status';status.setAttribute('role','group');status.setAttribute('aria-label','Character summary');
+    const level=document.createElement('span'),coins=document.createElement('span');
+    this.identityLevel=document.createElement('span');this.identityCoins=document.createElement('span');
+    level.append(createUiIcon('crest',15),this.identityLevel);coins.dataset.menuGold = '';
+    coins.append(createUiIcon('coin',20),this.identityCoins);
+    identity.append(coins);
+    status.append(level);header.append(crest,identity,status,this.headerActions);
 
     this.tabs = div({
       display: 'flex',
@@ -179,19 +315,66 @@ export class InventoryPanel {
     const bagHint=document.createElement('p');bagHint.textContent='Choose an item to inspect, repair or share it.';
     bagCopy.append(bagTitle,bagHint);this.slotCount.className='elaris-bag-capacity';bagSummary.append(bagCopy,this.slotCount);
 
-    this.bagContent.append(bagSummary,this.grid);
-    const footer=div({});footer.className='elaris-menu-footer';
-    const motto=document.createElement('span');motto.textContent='A world to wander. A place to belong.';
-    const hint=document.createElement('span');hint.className='elaris-menu-key-hint';hint.textContent='Arrow keys · Browse     Esc · Return';
-    footer.append(motto,hint);
+    const kind=(id:string)=>(entry:HTMLElement)=>entry.dataset.itemKind===id;
+    this.bagSearch=new MenuSearchBar('Bag',()=>this.grid,[
+      {id:'materials',label:'Materials',test:kind('resource')},
+      {id:'tools',label:'Tools',test:kind('tool')},
+      {id:'gear',label:'Gear',test:kind('equipment')},
+      {id:'blueprints',label:'Blueprints',test:kind('blueprint')},
+    ]);
+    this.bagContent.append(bagSummary,this.bagSearch.element,this.grid,this.bagSearch.emptyNote);
+    // Save and Quit live at the top of the Settings page so every page gets the full height.
+    const gameActions=div({display:'flex',flexWrap:'wrap',alignItems:'center',gap:'8px',marginBottom:'18px'});
+    gameActions.dataset.menuGameActions='';
+    if (this.actions.onSaveNow) {
+      const save = uiButton('Save', () => {
+        if (save.disabled) return;
+        save.disabled = true; save.textContent = 'Saving…';
+        void this.actions.onSaveNow!().then(message => {
+          save.textContent = message;
+          window.setTimeout(() => { save.textContent = 'Save'; save.disabled = false; }, 1_400);
+        });
+      });
+      save.dataset.menuSave = '';
+      gameActions.append(save);
+    }
+    if (this.actions.onReplayTutorial) {
+      const replay = uiButton('Replay tutorial', () => { this.close(); this.actions.onReplayTutorial?.(); });
+      replay.dataset.replayTutorial = '';
+      gameActions.append(replay);
+    }
     if (this.actions.onQuitToMenu) {
       const quit = uiButton('Quit to Menu', () => { void this.actions.onQuitToMenu?.(); });
-      hint.replaceWith(quit);
+      gameActions.append(quit);
     }
-    this.panel.append(header, this.tabs, this.bagContent,footer);
+    this.subnav = div({});
+    this.subnav.className = 'elaris-menu-subnav';
+    this.subnav.setAttribute('role', 'tablist');
+    this.subnav.setAttribute('aria-label', 'Pages');
+    this.subnav.setAttribute('aria-orientation', 'horizontal');
+    this.body = div({});
+    this.body.className = 'elaris-menu-body';
+    this.body.append(this.subnav, this.bagContent);
+    this.panel.append(header, this.tabs, this.body);
     this.root.append(this.menuButton,this.backdrop,this.panel);
     parent.appendChild(this.root);
     this.registerTab('bag', 'Bag', this.bagContent, () => this.refresh());
+    this.registerTab('equipment', 'Equipment', this.equipmentPanel.root, () => this.equipmentPanel.refresh());
+    const settings = div({});
+    const graphicsHeading = document.createElement('h2'); graphicsHeading.textContent = 'Graphics';
+    const graphicsHint = document.createElement('p');
+    graphicsHint.textContent = 'Automatic chooses Performance when software rendering is detected. Choose Performance on slower computers for a softer world image, simpler effects and up to 30 FPS. Interface text, controls and gameplay stay the same.';
+    Object.assign(graphicsHint.style, { lineHeight: '1.6', maxWidth: '520px' });
+    const displayHeading = document.createElement('h2'); displayHeading.textContent = 'Display';
+    const soundHeading = document.createElement('h2'); soundHeading.textContent = 'Sound';
+    if (gameActions.childElementCount) {
+      const gameHeading = document.createElement('h2'); gameHeading.textContent = 'Game';
+      settings.append(gameHeading, gameActions);
+    }
+    settings.append(displayHeading, createFullscreenControl(), soundHeading, createSoundControl(), graphicsHeading, createGraphicsControl(), graphicsHint);
+    // Keyboard and mouse reference; phones never see a keyboard, so only fine pointers get it.
+    if (window.matchMedia?.('(pointer: fine)').matches) settings.append(...keyboardReference());
+    this.registerTab('settings', 'Settings', settings);
   }
 
   get open(): boolean {
@@ -204,6 +387,7 @@ export class InventoryPanel {
   }
 
   toggle(): void {
+    if (!this.open && performance.now() < this.toggleBlockedUntil) return;
     if (this.open) this.close();
     else {
       this.openTab(this.activeTab);
@@ -217,21 +401,28 @@ export class InventoryPanel {
     this.backdrop.style.display='none';
     document.documentElement.classList.remove('elaris-journal-open');
     this.menuButton.setAttribute('aria-expanded', 'false');
-    if(wasOpen)this.menuButton.focus({preventScroll:true});
+    if(wasOpen){
+      // Close sits over the top-right Menu toggle; swallow the rest of this tap (and a ghost click) so it only closes.
+      this.toggleBlockedUntil=performance.now()+MENU_REOPEN_GUARD_MS;
+      this.menuButton.style.pointerEvents='none';
+      window.setTimeout(()=>{this.menuButton.style.pointerEvents='auto';},MENU_REOPEN_GUARD_MS);
+      // Focus goes back to the world, never to Menu: a focused button would take Space from the jump.
+      const focused=document.activeElement;
+      if(focused instanceof HTMLElement&&this.panel.contains(focused))focused.blur();
+    }
   }
 
   /** Add one of the existing gameplay panels to the shared menu popup. */
   registerTab(id: MenuTabId, label: string, content: HTMLElement, onActivate?: () => void): void {
-    const button = uiButton(label, () => this.openTab(id));
+    const group = GROUP_OF.get(id)!;
+    this.ensureGroup(group);
+    const subLabel = SECTION_LABELS[id] ?? label;
+    const button = uiButton(subLabel, () => this.openTab(id));
     button.dataset.menuTab=id;
-    const copy=div({});copy.className='elaris-menu-nav-copy';
-    const name=document.createElement('span');name.textContent=label;
-    const detail=document.createElement('small');detail.textContent=TAB_ART[id].description;detail.setAttribute('aria-hidden','true');
-    copy.append(name,detail);button.replaceChildren(createUiIcon(TAB_ART[id].icon,22),copy);
-    Object.assign(button.style, {
-      flex: '0 0 auto', minWidth: '64px', minHeight: '42px', padding: '6px 8px', fontSize: '12px',
-      background: 'rgba(30,48,37,0.94)',
-    });
+    button.classList.add('elaris-menu-subtab');
+    const name=document.createElement('span');name.textContent=subLabel;
+    const badge=attentionBadge();badge.dataset.tabBadge=id;
+    button.replaceChildren(createUiIcon(TAB_ART[id].icon,16),name,badge);
     button.setAttribute('role', 'tab');
     button.id=`game-menu-${id}-tab`;button.tabIndex=-1;
     content.setAttribute('role', 'tabpanel');
@@ -254,19 +445,123 @@ export class InventoryPanel {
     content.style.touchAction = 'pan-y';
     content.style.setProperty('-webkit-overflow-scrolling', 'touch');
     content.style.display = 'none';
-    if (content.parentElement !== this.panel) this.panel.appendChild(content);
-    this.tabs.appendChild(button);
-    this.tabViews.set(id, { label,button, content, onActivate });
-    for (const tabId of TAB_ORDER) {
+    if (content.parentElement !== this.body) this.body.appendChild(content);
+    this.tabViews.set(id, { label,button,badge, content, onActivate });
+    this.paintTabBadge(id);
+    for (const g of MENU_GROUPS) for (const tabId of g.sections) {
       const tab = this.tabViews.get(tabId);
-      if (tab) this.tabs.appendChild(tab.button);
+      if (tab) this.subnav.appendChild(tab.button);
     }
+  }
+
+  /**
+   * Put a walkthrough into the slot its page left for it (`data-guide-slot`),
+   * so the page's quests stay above it. A page nobody registered yet becomes
+   * the walkthrough's own tab.
+   */
+  mountGuide(id: MenuTabId, label: string, guide: HTMLElement, onActivate: () => void, place: 'guide' | 'board' = 'guide'): void {
+    const tab = this.tabViews.get(id);
+    const slot = tab?.content.querySelector<HTMLElement>(`[data-${place}-slot]`);
+    if (!tab || !slot) { this.registerTab(id, label, guide, onActivate); return; }
+    slot.replaceChildren(guide);
+    const activatePage = tab.onActivate;
+    tab.onActivate = () => { activatePage?.(); onActivate(); };
+  }
+
+  /** Leave a page out of its group's sub-tabs until it means something; opening it directly still works. */
+  setTabHidden(id: MenuTabId, hidden: boolean): void {
+    if (this.hiddenTabs.has(id) === hidden) return;
+    if (hidden) this.hiddenTabs.add(id); else this.hiddenTabs.delete(id);
+    const tab = this.tabViews.get(id);
+    if (tab && GROUP_OF.get(id) === GROUP_OF.get(this.activeTab)) tab.button.hidden = hidden && this.activeTab !== id;
+  }
+
+  /** The sidebar button for a group, created when its first section registers. */
+  private ensureGroup(group: MenuGroup): void {
+    if (this.groupViews.has(group.id)) return;
+    const button = uiButton(group.label, () => this.openTab(this.groupSection.get(group.id) ?? this.firstSection(group)));
+    button.dataset.menuGroup = group.id;
+    const copy=div({});copy.className='elaris-menu-nav-copy';
+    const name=document.createElement('span');name.textContent=group.label;
+    const detail=document.createElement('small');detail.textContent=group.description;detail.setAttribute('aria-hidden','true');
+    copy.append(name,detail);
+    const badge=attentionBadge();badge.dataset.groupBadge=group.id;
+    button.replaceChildren(createUiIcon(group.icon,22),copy,badge);
+    Object.assign(button.style, {
+      flex: '0 0 auto', minWidth: '64px', minHeight: '42px', padding: '6px 8px', fontSize: '12px',
+      background: 'rgba(30,48,37,0.94)',
+    });
+    button.setAttribute('role', 'tab');
+    button.id = `game-menu-group-${group.id}`;
+    button.tabIndex = -1;
+    button.setAttribute('aria-selected', 'false');
+    this.groupViews.set(group.id, { button, badge });
+    for (const g of MENU_GROUPS) {
+      const view = this.groupViews.get(g.id);
+      if (view) this.tabs.appendChild(view.button);
+    }
+  }
+
+  private firstSection(group: MenuGroup): MenuTabId {
+    return group.sections.find((id) => this.tabViews.has(id)) ?? group.sections[0]!;
+  }
+
+  private registeredSections(group: MenuGroup): MenuTabId[] {
+    return group.sections.filter((id) => this.tabViews.has(id) && (!this.hiddenTabs.has(id) || id === this.activeTab));
+  }
+
+  /**
+   * Mark how many things on a tab are waiting for the player (rewards to
+   * collect, points to spend). Called every HUD frame, so it only touches the
+   * DOM when a count actually changes.
+   */
+  setTabBadge(id: MenuTabId, count: number): void {
+    const next = Math.max(0, Math.floor(count));
+    if ((this.badgeCounts.get(id) ?? 0) === next) return;
+    if (next === 0) this.badgeCounts.delete(id);
+    else this.badgeCounts.set(id, next);
+    this.paintTabBadge(id);
+    let total = 0;
+    for (const value of this.badgeCounts.values()) total += value;
+    paintBadge(this.menuBadge, total);
+    if (total > 0) this.menuButton.setAttribute('aria-description', `${total} waiting`);
+    else this.menuButton.removeAttribute('aria-description');
+  }
+
+  private paintTabBadge(id: MenuTabId): void {
+    const tab = this.tabViews.get(id);
+    if (!tab) return;
+    const count = this.badgeCounts.get(id) ?? 0;
+    paintBadge(tab.badge, count);
+    if (count > 0) tab.button.setAttribute('aria-description', `${count} waiting`);
+    else tab.button.removeAttribute('aria-description');
+    const group = GROUP_OF.get(id)!;
+    const view = this.groupViews.get(group.id);
+    if (!view) return;
+    let groupCount = 0;
+    for (const section of group.sections) groupCount += this.badgeCounts.get(section) ?? 0;
+    paintBadge(view.badge, groupCount);
+    if (groupCount > 0) view.button.setAttribute('aria-description', `${groupCount} waiting`);
+    else view.button.removeAttribute('aria-description');
   }
 
   /** Open the popup directly to a tab; calling it for the active open tab toggles it closed. */
   toggleTab(id: MenuTabId): void {
     if (this.open && this.activeTab === id) this.close();
     else this.openTab(id);
+  }
+
+  /**
+   * Open a page already narrowed to `query` through its own search bar (the
+   * quest Go button: "Build Air Purifier" lands on the Air Purifier). A page
+   * with no search bar just opens.
+   */
+  openTabSearching(id: MenuTabId, query = ''): void {
+    this.openTab(id);
+    const input = this.tabViews.get(id)?.content.querySelector<HTMLInputElement>('[data-menu-search-bar] input[type="search"]');
+    if (!input) return;
+    input.value = query;
+    input.dispatchEvent(new Event('input'));
   }
 
   openTab(id: MenuTabId): void {
@@ -278,20 +573,45 @@ export class InventoryPanel {
     this.panel.style.display = 'grid';this.backdrop.style.display='block';
     document.documentElement.classList.add('elaris-journal-open');
     this.menuButton.setAttribute('aria-expanded', 'true');
-    this.heading.textContent = next.label;
+    const group = GROUP_OF.get(id)!;
+    this.groupSection.set(group.id, id);
+    const sections = this.registeredSections(group);
+    const multi = sections.length > 1;
+    this.heading.textContent = multi ? group.label : next.label;
     this.subtitle.textContent=TAB_ART[id].description;
+    this.refreshIdentity();
     this.slotCount.style.display = id === 'bag' ? '' : 'none';
+    for (const [groupId, view] of this.groupViews) {
+      const selected = groupId === group.id;
+      view.button.setAttribute('aria-selected', selected ? 'true' : 'false');
+      view.button.tabIndex = selected ? 0 : -1;
+      view.button.style.background = selected ? '#2f6b43' : 'rgba(30,48,37,0.94)';
+      view.button.style.borderColor = selected ? '#ffe08a' : 'rgba(255,255,255,0.16)';
+      const target = this.tabViews.get(this.groupSection.get(groupId) ?? this.firstSection(MENU_GROUPS.find((g) => g.id === groupId)!));
+      if (target) view.button.setAttribute('aria-controls', target.content.id);
+    }
+    this.subnav.hidden = !multi;
     for (const [tabId, tab] of this.tabViews) {
       const selected = tabId === id;
       tab.content.style.display = selected ? 'block' : 'none';
+      tab.button.hidden = GROUP_OF.get(tabId) !== group || (this.hiddenTabs.has(tabId) && !selected);
       tab.button.setAttribute('aria-selected', selected ? 'true' : 'false');
-      tab.button.tabIndex=selected?0:-1;
-      tab.button.style.background = selected ? '#2f6b43' : 'rgba(30,48,37,0.94)';
-      tab.button.style.borderColor = selected ? '#ffe08a' : 'rgba(255,255,255,0.16)';
+      tab.button.tabIndex=selected && multi?0:-1;
     }
-    next.button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    const groupButton = this.groupViews.get(group.id)!.button;
+    groupButton.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (multi) next.button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    this.equipmentPanel.refresh();
     next.onActivate?.();
-    if(!wasOpen)next.button.focus({preventScroll:true});
+    if(!wasOpen)groupButton.focus({preventScroll:true});
+  }
+
+  /** The tab that should hold focus for the open section: its sub-tab, or its group when it stands alone. */
+  private focusTarget(): HTMLButtonElement | undefined {
+    const tab = this.tabViews.get(this.activeTab);
+    if (tab && !this.subnav.hidden) return tab.button;
+    const group = GROUP_OF.get(this.activeTab);
+    return group ? this.groupViews.get(group.id)?.button : undefined;
   }
 
   private readonly updateNavOrientation=():void=>{
@@ -306,10 +626,19 @@ export class InventoryPanel {
     }
     if(event.target instanceof HTMLElement&&event.target.closest('[role="tab"]')&&['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key)){
       event.preventDefault();event.stopPropagation();
-      const ids=TAB_ORDER.filter(id=>this.tabViews.has(id)),index=ids.indexOf(this.activeTab);
       const step=event.key==='ArrowDown'||event.key==='ArrowRight'?1:-1;
-      const id=ids[event.key==='Home'?0:event.key==='End'?ids.length-1:(index+step+ids.length)%ids.length]!;
-      this.openTab(id);this.tabViews.get(id)!.button.focus({preventScroll:true});return;
+      const pick=<T,>(items:readonly T[],index:number):T=>items[event.key==='Home'?0:event.key==='End'?items.length-1:(index+step+items.length)%items.length]!;
+      if(this.subnav.contains(event.target)){
+        // Within a group's sub-tabs, arrows move between that group's pages.
+        const ids=this.registeredSections(GROUP_OF.get(this.activeTab)!);
+        const id=pick(ids,ids.indexOf(this.activeTab));
+        this.openTab(id);this.tabViews.get(id)!.button.focus({preventScroll:true});return;
+      }
+      const groups=MENU_GROUPS.filter(group=>this.groupViews.has(group.id));
+      const current=GROUP_OF.get(this.activeTab)!;
+      const group=pick(groups,groups.indexOf(current));
+      this.openTab(this.groupSection.get(group.id)??this.firstSection(group));
+      this.groupViews.get(group.id)!.button.focus({preventScroll:true});return;
     }
     if(event.key==='Tab'){
       const container=this.actionOverlay??this.panel;
@@ -321,13 +650,25 @@ export class InventoryPanel {
     }
   };
 
+  private refreshIdentity():void {
+    const level=`Level ${this.state.player.level}`,coins=`Gold ${this.state.coins.toLocaleString('en-US')}`;
+    if(this.identityLevel.textContent!==level)this.identityLevel.textContent=level;
+    if(this.identityCoins.textContent!==coins)this.identityCoins.textContent=coins;
+  }
+
   /** Rebuild the grid from state; cheap at INVENTORY_SLOTS cells. */
   refresh(): void {
+    this.equipmentPanel.refresh();
     if (!this.open) return;
+    this.refreshIdentity();
     const currentWeight = bagWeightHundredths(this.state);
     const capacity = effectiveBagCapacityHundredths(this.state);
-    this.slotCount.textContent = `${usedInventorySlots(this.state)}/${INVENTORY_SLOTS} slots · Weight ${formatWeight(currentWeight)}/${formatWeight(capacity)}`;
-    this.slotCount.style.color = isBagOverweight(this.state) ? '#ff9b7b' : '';
+    const summary = `${usedInventorySlots(this.state)}/${INVENTORY_SLOTS} slots · Weight ${formatWeight(currentWeight)}/${formatWeight(capacity)}`;
+    if (this.slotCount.textContent !== summary) {
+      this.slotCount.textContent = summary;
+      this.slotCount.style.color = isBagOverweight(this.state) ? '#ff9b7b' : '';
+      this.slotCount.style.setProperty('--weight', Math.min(100,100*currentWeight/Math.max(1,capacity))+'%');
+    }
     const entries=inventorySlotEntries(this.state);
     const signature=JSON.stringify([entries,entries.map(entry=>entry.kind==='resource'?bagItemWeightHundredths(this.state,entry.resource):0)]);
     if(signature===this.inventorySignature)return;
@@ -337,6 +678,7 @@ export class InventoryPanel {
       if (entry.kind === 'resource') {
         const cell = this.cell('button') as HTMLButtonElement;
         cell.dataset.itemKind='resource';
+        cell.dataset.resource=entry.resource;
         const icon=createUiIcon(RESOURCE_ART[entry.resource]??'bag',32);
         cell.setAttribute('aria-label', `${BAG_ITEM_LABELS[entry.resource]} stack, ${entry.amount}`);
         cell.addEventListener('click', (event) => {
@@ -350,6 +692,18 @@ export class InventoryPanel {
         amount.textContent = `×${entry.amount} · Weight ${formatWeight(totalWeight)}`;
         name.className='elaris-slot-name';amount.className='elaris-slot-amount';
         cell.append(icon,name, amount);
+      } else if (entry.kind === 'equipment') {
+        const definition = equipmentDefinition(entry.item.definitionId);
+        const cell = this.cell('button') as HTMLButtonElement;
+        cell.dataset.itemKind = 'equipment';
+        cell.dataset.quality = definition.quality;
+        cell.setAttribute('aria-label', `${definition.name}, ${EQUIPMENT_SLOT_LABELS[definition.slot]}, ${definition.quality}`);
+        cell.style.borderColor = definition.quality === 'rare' ? '#b99be4' : definition.quality === 'uncommon' ? '#91bd83' : '#a2ab93';
+        const icon = createUiIcon('character', 32);
+        const name = div({ fontSize: '12px', fontWeight: '600' }); name.textContent = definition.name;
+        const hint = div({ fontSize: '10px', opacity: '0.8' }); hint.textContent = `${EQUIPMENT_SLOT_LABELS[definition.slot]} · Compare / equip`;
+        cell.append(icon, name, hint);
+        cell.addEventListener('click', () => { this.equipmentPanel.selectItem(entry.item); this.openTab('equipment'); });
       } else if (entry.kind === 'blueprint') {
         // Unregistered, so it reads as cargo rather than as knowledge: the
         // name is plain, and the cell says what it is still waiting for.
@@ -411,6 +765,14 @@ export class InventoryPanel {
         cell.style.opacity = '0.35';
       }
     }
+    // Empty slots step aside while searching; every filled one answers to its kind too.
+    const KIND_WORDS:Record<string,string>={resource:'material',tool:'tool',equipment:'gear equipment',blueprint:'blueprint'};
+    for(const cell of this.grid.children as HTMLCollectionOf<HTMLElement>){
+      const kind=cell.dataset.itemKind??'empty';
+      if(kind==='empty')cell.dataset.menuSearchHelp='';
+      else cell.dataset.menuSearch=KIND_WORDS[kind]??'';
+    }
+    this.bagSearch.apply();
   }
 
   private cell(tag: 'div' | 'button'): HTMLElement {
@@ -549,7 +911,7 @@ export class InventoryPanel {
   }
 
   /**
-   * Register, or put it down. Dropping is a real choice rather than a mistake:
+   * Put it down. Registering and scrapping live in the Workbench menu. Dropping is a real choice rather than a mistake:
    * it is how a trade is handed over, and how a player sheds the raider heat
    * when a run home has stopped being survivable.
    */
@@ -573,19 +935,9 @@ export class InventoryPanel {
     title.textContent = name;
     title.style.textTransform = 'capitalize';
     const note = div({ marginTop: '6px', fontSize: '12px', opacity: '0.8' });
-    note.textContent = 'Unregistered. Raiders are drawn to it until it is filed at a workbench. '
-      + 'Registering and scrapping both need a workbench; Tavi buys it anywhere.';
+    note.textContent = 'Unregistered. The Hollow are drawn to it until it is filed at a workbench. '
+      + 'Open a Workbench to register or scrap it. Tavi buys it anywhere.';
     const actions = div({ display: 'grid', gap: '9px', marginTop: '14px' });
-    const register = uiButton(`Register ${name}`, () => {
-      this.closeItemActions();
-      this.actions.onRegisterBlueprint?.(instanceId);
-    });
-    register.style.background = '#2f5f3f';
-    const scrap = uiButton('Scrap for Draft Parchment', () => {
-      this.closeItemActions();
-      this.actions.onScrapBlueprint?.(instanceId);
-    });
-    scrap.style.background = '#5a4a2a';
     const drop = uiButton('Drop', () => {
       this.closeItemActions();
       this.actions.onDropBlueprint?.(instanceId);
@@ -593,13 +945,13 @@ export class InventoryPanel {
     drop.dataset.tone='danger';
     drop.style.background = '#71392f';
     const cancel = uiButton('Cancel', () => this.closeItemActions());
-    actions.append(register, scrap, drop, cancel);
+    actions.append(drop, cancel);
     card.append(title, note, actions);
     overlay.appendChild(card);
     overlay.addEventListener('click', (event) => { if (event.target === overlay) this.closeItemActions(); });
     this.panel.appendChild(overlay);
     this.actionOverlay = overlay;
-    ([register,scrap,drop].find(button=>!button.disabled)??cancel).focus();
+    drop.focus();
   }
 
   private showSplitPrompt(card: HTMLDivElement, resource: ResourceId, stackIndex: number, amount: number): void {
@@ -641,7 +993,7 @@ export class InventoryPanel {
     const hadOverlay=this.actionOverlay!==null;
     this.actionOverlay?.remove();
     this.actionOverlay = null;
-    if(hadOverlay)this.tabViews.get(this.activeTab)?.button.focus({preventScroll:true});
+    if(hadOverlay)this.focusTarget()?.focus({preventScroll:true});
   }
 
   destroy(): void {

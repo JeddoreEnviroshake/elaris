@@ -1,12 +1,27 @@
-import { ARROWS_CRAFT_COST, ARROWS_PER_CRAFT, CRAFTABLE_TOOL_DEFINITIONS, IRON_SMELT_INPUTS, CLOTH_MASK_CRAFT_COST, CLOTH_MASK_PROTECTION_SECONDS, REINFORCED_SNARE_CRAFT_COST, REINFORCED_SNARES_PER_CRAFT, TAMING_SNARE_CRAFT_COST, gameToolDefinition, isHandcraftTool, leveledRaiderDefinition, INVENTORY_SLOTS, toolDefinition } from '../config/balance';
+import { itemWord } from '../content/townSupplies';
+import { rebuildIfChanged, setAttr, setDisabled, setText, setTitle } from './domWrites';
+import { isElarisPublicStorageId } from '../simulation/elarisStorage';
+import { buildSpellPacket, packetManaCost, type PacketSpell } from '../simulation/spellPacket';
+import { equipmentDefinition } from '../content/equipment';
+import { commissionBoardOffers } from '../presentation/commissionBoard';
+import { NpcServiceActions } from './npcServiceActions';
+import { spellLevel, spellLevelProgress } from '../simulation/spellMastery';
+import { isMasterySpell } from '../content/spellPaths';
+import { MAGIC_ABILITIES, MAGIC_UNLOCK_SOURCE, isMagicUnlocked, castingMagic, drawnWand, isLevitating, magicShieldActive, levitationPayment, magicDescription, spellBalance } from '../simulation/magicStatus';
+import { GALE, isAreaSpell } from '../content/spells';
+import { areaSpellDefinition } from '../simulation/spellAreas';
+import { lightningDamage } from '../simulation/playerArrows';
+import { CodexPanel } from './codexPanel';
+import { hasStartedTaming } from '../simulation/codex';
+import { bagItemLabel, ARROWS_CRAFT_COST, ARROWS_PER_CRAFT, CRAFTABLE_TOOL_DEFINITIONS, IRON_SMELT_INPUTS, CLOTH_MASK_CRAFT_COST, CLOTH_MASK_PROTECTION_SECONDS, RECALL_FLARE_CRAFT_COST, REINFORCED_SNARE_CRAFT_COST, REINFORCED_SNARES_PER_CRAFT, TAMING_SNARE_CRAFT_COST, gameToolDefinition, isHandcraftTool, INVENTORY_SLOTS, toolDefinition } from '../config/balance';
 import { CREATURE_DEFINITIONS, MAX_ACTIVE_FOLLOWERS, creatureDefinition } from '../content/creatures';
+import { mountSpeed, tilesPerSecond } from '../simulation/mounts';
 import { creatureWorkPassive, type CreatureWorkPassiveDefinition } from '../content/creatureWorkPassives';
 import { producerForSpecies } from '../content/producers';
 import { FOLLOWER_ACTION_SPEED_CAP_BPS } from '../simulation/creatureRoles';
 import { creatureBondLevel } from '../content/companionAbilities';
 import { eligibleCreatureWorksites, fieldCache, ROWBOAT_CRAFT_COST, rowboatActionLabel, toolUnlockReason, usedInventorySlots } from '../simulation/gameplayCommands';
-import { homesteadRating } from '../simulation/scoring';
-import { tameChance, TAME_PART_LABELS, type TameChancePartId } from '../simulation/tameChance';
+import { tameChance } from '../simulation/tameChance';
 import {
   ATTRIBUTE_DESCRIPTIONS,
   ATTRIBUTE_IDS,
@@ -20,10 +35,8 @@ import {
   magicDamageBonus,
   manaRegeneration,
   meleeDamageBonus,
-  movementSpeed,
+  footSpeed,
   rangedDamageBonus,
-  canSprint,
-  sprintSpeedMultiplier,
   sprintStaminaPerSecond,
   staminaRegeneration,
   tamingChanceBonusBps,
@@ -32,14 +45,22 @@ import {
 import type { AttributeId, BasicResourceId, BuildingDefinitionId, BuildingState, CompanionAbilityId, CreatureRole, GameState, GroundDropState, ResourceId, ResourceNodeState, ToolDefinitionId, ToolInstance, WildCreatureState } from '../simulation/state';
 import { buildableById, type ResourceAmounts } from '../content/buildingParts';
 import { canAffordCost, stockedCostText, useCostLabel } from './costs';
+import { hollowHuntFor } from '../content/hollowHunts';
+import { huntAdvice } from '../presentation/huntGuide';
+import { tutorialRunning } from '../simulation/tutorial';
+import { HuntTrackRow } from './huntTrackRow';
+import { MaterialLessonCards, type MaterialLessonActions } from './materialLessonCards';
 import { RAIL_BOTTOMS, div, paletteCard, paletteSection, railButton, uiButton, wireDisclosure } from './controls';
+import { MenuSearchBar } from './menuSearch';
 import { ProgressionGuide } from './progressionGuide';
+import { JOURNAL_TABS } from '../content/journal';
+import { hasElarisFallen } from '../simulation/elarisFall';
 import { QuestCelebration } from './questCelebration';
 import { BlueprintCelebration } from './blueprintCelebration';
 import { hasPendingBlueprintGrants } from '../simulation/blueprintGrants';
 import type { InventoryPanel } from './inventoryPanel';
 import { knowsBlueprint } from '../simulation/blueprintKnowledge';
-import { BLUEPRINT_DRAFT_COST, draftBlockedReason } from '../simulation/carriedBlueprints';
+import { BLUEPRINT_DRAFT_COST, BLUEPRINT_SCRAP_PARCHMENT, draftBlockedReason, registerBlockedReason, scrapBlockedReason } from '../simulation/carriedBlueprints';
 import { deathCacheInReach, deathCacheView } from '../simulation/deathCache';
 import { effectiveToolActionTicks, effectiveToolDamage, farmOrderBlockedReason } from '../simulation/economy';
 import { FARM_ORDER_COSTS } from '../content/economy';
@@ -52,20 +73,23 @@ import { FACILITY_LEVEL_EFFECTS, MAX_FACILITY_LEVEL, isLeveledFacilityId } from 
 import { scrapToolBlockedReason, temperCost, temperToolBlockedReason, toolScrapValue, toolUpgradeRank } from '../simulation/economy';
 import type { ToolUpgradeAxis } from '../content/economy';
 import { logisticsRouteLabel, logisticsStorageCandidates, logisticsWorkerCandidates } from '../simulation/logistics';
-import { setUiIcon } from './icons';
+import { createUiIcon, setUiIcon } from './icons';
 import {characterPortrait} from './portraits';
-import { coinScore } from '../simulation/coins';
 import { effectiveBagCapacityHundredths, formatWeight } from '../simulation/bagWeight';
-import { clothMaskSecondsRemaining, dangerGraceTimer, exposureDamagePerSecond, formatCountdown, isPlayerEnclosed, isPlayerSheltered, raidNumberFor, survivalSchedule } from '../simulation/survivalCycle';
+import { HEAT_TIER_NAMES, currentHeat, currentHeatTier, ticksUntilTierCools } from '../simulation/regionHeat';
+import { clothMaskSecondsRemaining, dangerGraceTimer, exposureDamagePerSecond, formatCountdown, isPlayerEnclosed, isPlayerSheltered, isPlayerStormCovered, survivalSchedule } from '../simulation/survivalCycle';
 import { nextStormImpactView, stormStrikeSchedule } from '../simulation/arcaneStorm';
 import { DANGER_SANCTUARY_BADGE, DANGER_THREAT_COPY } from '../content/dangerThreats';
 import { isElarisTownSafeZone } from '../simulation/town';
-import { nearestRaiderInRange, raidWaveFor } from '../simulation/raids';
-import { spawnLevel } from '../simulation/enemyLevels';
-import { raiderBounty, raiderDefinition } from '../content/raiders';
+import { hollowAttraction, nearestRaiderInRange } from '../simulation/raids';
+import { claimRemote } from '../simulation/remoteDefense';
+import { designateSupply, supplyInRange } from '../simulation/defenseLegacy';
+import { DefensePanel, defeatProgress, raidOutlook } from './homesteadDefense';
+import { defenseTurretStats } from '../simulation/homesteadDefense';
 import { equippedBow, isStructureDamaged } from '../simulation/gameplayCommands';
 import { combatActionLabel, loadoutStrikeStyle, type ResolvedCombatTarget } from '../scenes/combatPresentation';
 import { VitalBarActivity, vitalBarHidden, vitalBarOpacity } from './vitalBars';
+import { setKeyHint } from './inputModality';
 
 
 /**
@@ -97,6 +121,37 @@ const FACILITY_RECIPES: Partial<Record<BuildingDefinitionId, readonly ToolDefini
 
 /** Arrows moved per Load/Unload press, so a full turret takes a few taps. */
 const TURRET_AMMO_STEP = 10;
+/** Upward travel from the action button that counts as a jump. */
+const ACTION_JUMP_SWIPE_PX = 28;
+/**
+ * The jump is a flick: it only counts this soon after the press lands. Later
+ * upward travel is the player looking up while they keep swinging.
+ */
+const ACTION_JUMP_WINDOW_MS = 250;
+/** Travel before a held thumb button starts turning the view. */
+const HELD_LOOK_DEADZONE_PX = 10;
+
+/**
+ * One thumb on a held action or magic button. Past the dead zone the thumb
+ * steers the look like the look pad does while the hold keeps repeating, so
+ * a sword keeps swinging or a spell keeps firing while the player aims.
+ */
+interface HeldButtonPress {
+  pointerId: number;
+  x: number;
+  y: number;
+  /** Where the last look turn was applied from. */
+  lastX: number;
+  lastY: number;
+  at: number;
+  /** Committed to look-steering; a press that is looking can no longer jump. */
+  looking: boolean;
+}
+
+function heldPress(event: PointerEvent): HeldButtonPress {
+  return { pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+    lastX: event.clientX, lastY: event.clientY, at: event.timeStamp, looking: false };
+}
 
 /** "15s" / "1m 30s"; assignment cadences are always whole seconds. */
 function durationText(totalSeconds: number): string {
@@ -122,7 +177,7 @@ function passiveEffectText(passive: CreatureWorkPassiveDefinition): string {
     case 'rebuild-walls':
       return `repairs ${passive.amount} HP on one damaged structure`;
     case 'defend-base':
-      return `hits one raider for ${passive.amount} damage`;
+      return `hits one Hollow for ${passive.amount} damage`;
     case 'restock-turrets':
       return `carries ${passive.amount} arrows into a low turret`;
     case 'purified-zone':
@@ -153,8 +208,8 @@ function assignmentDescriptionLines(
   if (role === 'follow') {
     if (!definition) return ['Travels with you and provides a species bonus.'];
     const mechanics: string[] = [];
-    if (definition.followMode === 'mount') {
-      mechanics.push(`Ride it for ${definition.travelSpeedMultiplier}× travel speed.`);
+    if (definition.mount) {
+      mechanics.push(`Ride it at its own speed: ${tilesPerSecond(definition.mount.startSpeedPxPerSecond)}, +${tilesPerSecond(definition.mount.speedPerBondPxPerSecond)} per bond level.`);
     }
     for (const modifier of definition.followerModifiers) {
       if (modifier.stat === 'gatherYield') {
@@ -207,16 +262,26 @@ function assignmentDescriptionLines(
   ];
 }
 
-export interface GameplayHudActions {
+export interface GameplayHudActions extends MaterialLessonActions {
   onAction: () => void;
-  onCraftTool: (definitionId: ToolDefinitionId) => void;
+  onMagicAttack?: () => void;
+  /** Hop in place or on the move; Space on a keyboard. */
+  onJump?: () => void;
+  /** A held action or magic thumb dragged by (dx, dy) CSS pixels: turn the view. */
+  onHeldLook?: (dxPx: number, dyPx: number) => void;
+  onCraftTool:(definitionId: ToolDefinitionId) => void;
   onCraftRowboat?: () => void;
   /** Spend Draft Parchment at a workbench for a random unowned blueprint. */
   onDraftBlueprint?: () => void;
+  /** File a carried blueprint at the open workbench. */
+  onRegisterBlueprint?: (instanceId: string) => void;
+  /** Break a carried blueprint down for Draft Parchment at the open workbench. */
+  onScrapBlueprint?: (instanceId: string) => void;
   onCraftSnare: () => void;
   onCraftReinforcedSnare: () => void;
   onCraftArrows: () => void;
   onCraftClothMask: () => void;
+  onCraftRecallFlare?: () => void;
   onEnqueueIronSmelt: (furnaceId: string) => void;
   onCollectFurnace: (furnaceId: string) => void;
   onOrderTrainedCreature?: (speciesId: import('../simulation/state').SpeciesId) => void;
@@ -232,6 +297,8 @@ export interface GameplayHudActions {
   onWithdrawFromCache: (resource: BasicResourceId, cacheId?: string) => void;
   onDepositResourceToCache?: (resource: ResourceId, stackIndex: number, cacheId: string) => void;
   onWithdrawResourceFromCache?: (resource: ResourceId, stackIndex: number, cacheId: string) => void;
+  onDepositEquipmentToCache?: (id: string, cacheId: string) => void;
+  onWithdrawEquipmentFromCache?: (id: string, cacheId: string) => void;
   onDepositToolToCache?: (toolId: string, cacheId: string) => void;
   onWithdrawToolFromCache?: (toolId: string, cacheId: string) => void;
   onSpendAttribute: (attribute: AttributeId) => void;
@@ -239,6 +306,9 @@ export interface GameplayHudActions {
   onLoadTurretAmmo?: (turretId: string, amount: number) => void;
   /** Raise a facility one level with salvage. */
   onUpgradeFacility?: (buildingId: string) => void;
+  /** A commission was accepted, reported or abandoned at a War Table board. */
+  onDefenseUpgrade?: (result: { ok: boolean; message: string }) => void;
+  onCommissionChanged?: (result: { ok: boolean; message: string }) => void;
   /** Temper one axis of a tool at your own Workbench. */
   onTemperTool?: (toolId: string, axis: ToolUpgradeAxis) => void;
   /** Break a tool down for Scrap Iron at your own Workbench (already confirmed). */
@@ -272,27 +342,52 @@ export class GameplayHud {
   private readonly xpBarFill: HTMLDivElement;
   private readonly xpBarValue: HTMLSpanElement;
   private readonly blueprintClaim: HTMLButtonElement;
-  private readonly coinScoreBadge: HTMLDivElement;
-  private readonly coinScoreValue: HTMLSpanElement;
+  private readonly codexPanel: CodexPanel;
+  /** The flying companion's own stamina: up while it flies and until it has rested. */
+  private readonly flightBar: HTMLDivElement;
+  private readonly flightBarFill: HTMLDivElement;
+  private readonly flightBarValue: HTMLSpanElement;
+  private flightShown = '';
+  private readonly tameBar: HTMLDivElement;
+  private readonly tameBarFill: HTMLDivElement;
+  private readonly tameBarValue: HTMLSpanElement;
+  private readonly navigationHeader: HTMLDivElement;
+  private readonly eventDisplay: HTMLDivElement;
   private readonly survivalTimer: HTMLDivElement;
   private readonly dangerGraceTimer: HTMLDivElement;
+  /** Hollow Heat of the current area: shown only once the area is Stirred or hotter. */
+  private readonly heatBadge: HTMLDivElement;
   private readonly target: HTMLDivElement;
   private readonly craftPanel: HTMLDivElement;
   private readonly craftButton: HTMLButtonElement;
   private readonly reinforcedSnareButton: HTMLButtonElement;
   private readonly arrowsButton: HTMLButtonElement;
   private readonly clothMaskButton: HTMLButtonElement;
+  private readonly recallFlareButton: HTMLButtonElement;
+  private readonly magicCost: HTMLSpanElement;
+  /** The selected spell's XP toward its next level, along the cast button. */
+  private readonly magicXp: HTMLDivElement;
+  private magicXpShown = '';
+  private readonly spellLevelBanner: HTMLDivElement;
+  private spellLevelTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly magicButton: HTMLButtonElement;
+  private magicHeld = false;
   private readonly actionButton: HTMLButtonElement;
   private readonly snareButton: HTMLButtonElement;
-  private readonly sprintButton: HTMLButtonElement;
   private battleMode = false;
   private tameTarget: WildCreatureState | null = null;
   private buildMode = false;
   private firstPersonLayout = false;
   /** Presentation-only: the scene reads it each frame to build the move intent. */
-  private sprintEnabled = false;
+  private winded = false;
   /** Presentation-only: the scene reads it each frame to repeat the shot. */
   private actionHeld = false;
+  /** The press that may still turn into a drag-up jump. */
+  private actionPress: HeldButtonPress | null = null;
+  /** The thumb holding the magic button, steering the look as it drags. */
+  private magicPress: HeldButtonPress | null = null;
+  /** A hop fired this press, so the trailing click must not also act. */
+  private actionSwipeConsumed = false;
   private contextActionOverride: { label: string; hint: string } | null = null;
   private readonly facilityPanel: HTMLDivElement;
   /** Level line and Upgrade button, plus the Workbench's Temper section. */
@@ -302,6 +397,8 @@ export class GameplayHud {
   private readonly facilityHeading: HTMLElement;
   private readonly facilityRecipes: HTMLDivElement;
   private readonly facilityStorage: HTMLDivElement;
+  private readonly collectDefense: HTMLButtonElement;
+  private readonly supplyDefense: HTMLButtonElement;
   private readonly facilityBagGrid: HTMLDivElement;
   private readonly facilityBoxGrid: HTMLDivElement;
   private readonly facilityBagCount: HTMLSpanElement;
@@ -309,9 +406,16 @@ export class GameplayHud {
   private readonly facilityRecipeButtons = new Map<ToolDefinitionId, HTMLButtonElement>();
   private readonly facilityRecipesEmpty: HTMLDivElement;
   private readonly facilityDraftButton: HTMLButtonElement;
+  /** Carried blueprints, each marked New or Already known, with Register. */
+  private readonly facilityHeldBlueprints: HTMLDivElement;
+  private readonly facilityLessons: MaterialLessonCards;
+  private readonly facilityUpgradeHunt: HuntTrackRow;
   private readonly facilityRowboatButton: HTMLButtonElement;
   private readonly facilityFurnace: HTMLDivElement;
   private readonly facilityDefence: HTMLDivElement;
+  /** The War Table's commission board, rendered with the NPC service rows. */
+  private readonly facilityCommissions: NpcServiceActions;
+  private facilityCommissionsFor: string | null = null;
   private readonly facilityDefenceStatus: HTMLDivElement;
   private readonly facilityLoadAmmoButton: HTMLButtonElement;
   private readonly facilityUnloadAmmoButton: HTMLButtonElement;
@@ -327,6 +431,7 @@ export class GameplayHud {
   private readonly creatureRoster: HTMLDivElement;
   private readonly creatureStatus: HTMLDivElement;
   private readonly statsButton: HTMLButtonElement;
+  private readonly defensePanel: DefensePanel;
   private readonly statsPanel: HTMLDivElement;
   private readonly statsSummary: HTMLDivElement;
   private readonly statsGrid: HTMLDivElement;
@@ -353,7 +458,9 @@ export class GameplayHud {
   private readonly craftEmpty: HTMLDivElement;
   private readonly toolsSection: HTMLDivElement;
   private readonly toolsList: HTMLDivElement;
-  /** Reflows the build palette the Craft tab hosts; set by mountBuildSection. */
+  /** Search and chips over the Craft page: recipes, supplies and the tools you carry. */
+  private readonly craftSearch: MenuSearchBar;
+  /** Reflows the build palette the Build tab hosts; set by mountBuildSection. */
   private buildSectionOpened: (() => void) | null = null;
   private readonly feedback: HTMLDivElement;
   private readonly gatherFeedback: HTMLDivElement;
@@ -371,8 +478,10 @@ export class GameplayHud {
     parent: HTMLElement,
     private readonly state: GameState,
     private readonly actions: GameplayHudActions,
+    private readonly showQuestCelebrations = true,
   ) {
     this.root = div({ position: 'absolute', inset: '0', pointerEvents: 'none', zIndex: '11' });
+    this.root.dataset.gameplayHud = '';
 
     this.statusStack = div({
       position: 'absolute',
@@ -388,9 +497,7 @@ export class GameplayHud {
     this.statusStack.dataset.hudStatusStack = '';
 
     this.resourceFlash = div({
-      position: 'absolute',
-      top: 'calc(env(safe-area-inset-top) + 8px)',
-      right: 'calc(env(safe-area-inset-right) + 8px)',
+      position: 'relative',
       display: 'none',
       flexDirection: 'column',
       alignItems: 'flex-end',
@@ -404,7 +511,9 @@ export class GameplayHud {
       boxShadow: '0 3px 14px rgba(0,0,0,0.45)',
       font: '900 13px system-ui, sans-serif',
       fontVariantNumeric: 'tabular-nums',
-      whiteSpace: 'nowrap',
+      whiteSpace: 'normal',
+      overflowWrap: 'anywhere',
+      textAlign: 'right',
       pointerEvents: 'none',
       transition: 'opacity 150ms ease-out, transform 150ms ease-out',
       zIndex: '2',
@@ -429,6 +538,12 @@ export class GameplayHud {
     this.manaBarFill = mana.fill;
     this.manaBarValue = mana.value;
 
+    const flight = this.buildVitalBar('Flight', 'flightStamina', '#d99a5b');
+    this.flightBar = flight.root; this.flightBarFill = flight.fill; this.flightBarValue = flight.value;
+    this.flightBar.style.display = 'none';
+    const tame = this.buildVitalBar('Tame', 'creatureTame', '#d8bf7c');
+    this.tameBar = tame.root; this.tameBarFill = tame.fill; this.tameBarValue = tame.value;
+    this.tameBar.style.display = 'none';
     this.xpBar = div({
       width: '100%',
       minHeight: '34px',
@@ -470,7 +585,7 @@ export class GameplayHud {
     this.xpBarValue = document.createElement('span');
     this.xpBarValue.style.whiteSpace = 'nowrap';
     this.xpBar.append(xpLabel, xpTrack, this.xpBarValue);
-    // The XP bar is the readout for everything the Character tab explains, so
+    // The XP bar is the readout for everything the Stats tab explains, so
     // tapping it is the shortest path there.
     this.xpBar.style.pointerEvents = 'auto';
     this.xpBar.style.cursor = 'pointer';
@@ -487,8 +602,8 @@ export class GameplayHud {
     });
 
     // An earned blueprint the player has not collected is the one thing in the
-    // status stack that wants acting on, so it sits directly under the XP bar
-    // that announced the level and flashes the same gold until it is tapped.
+    // status stack that wants acting on, so it sits directly under the event panel
+    // when a new reward is available and flashes the same gold until it is tapped.
     this.blueprintClaim = document.createElement('button');
     this.blueprintClaim.type = 'button';
     this.blueprintClaim.dataset.testid = 'blueprint-claim-strip';
@@ -519,34 +634,10 @@ export class GameplayHud {
       this.openBlueprintsMenu();
     });
 
-    this.coinScoreBadge = div({
-      width: '100%',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: '7px',
-      minHeight: '32px',
-      padding: '4px 8px',
-      borderRadius: '7px',
-      color: '#fff0a8',
-      background: 'rgba(9,20,14,0.9)',
-      border: '1px solid rgba(255,255,255,0.16)',
-      boxShadow: '0 3px 12px rgba(0,0,0,0.3)',
-      boxSizing: 'border-box',
-      font: '800 14px system-ui, sans-serif',
-      fontVariantNumeric: 'tabular-nums',
-      whiteSpace: 'nowrap',
-    });
-    this.coinScoreBadge.classList.add('elaris-panel');
-    this.coinScoreBadge.dataset.coinScore = '';
-    this.coinScoreBadge.setAttribute('aria-live', 'polite');
-    const coinIcon = document.createElement('span');
-    setUiIcon(coinIcon, 'coin', 21);
-    const coinLabel = document.createElement('span');
-    coinLabel.textContent = 'Gold';
-    this.coinScoreValue = document.createElement('span');
-    this.coinScoreBadge.append(coinIcon, coinLabel, this.coinScoreValue);
-
+    this.navigationHeader = div({ width: '100%' });
+    this.navigationHeader.dataset.navigationHeader = '';
+    this.eventDisplay = div({});
+    this.eventDisplay.dataset.eventDisplay = '';
     this.survivalTimer = div({
       width: '100%',
       minHeight: '34px',
@@ -567,32 +658,24 @@ export class GameplayHud {
       lineHeight: '1.25',
     });
     this.survivalTimer.dataset.survivalTimer = '';
+    this.survivalTimer.dataset.tutorialGate = 'timer';
     this.survivalTimer.setAttribute('role', 'timer');
     this.survivalTimer.setAttribute('aria-live', 'polite');
 
     this.dangerGraceTimer = div({
-      position: 'absolute',
-      top: 'calc(env(safe-area-inset-top) + 50px)',
-      left: '50%',
-      transform: 'translateX(-50%)',
-      minWidth: '154px',
-      minHeight: '30px',
-      display: 'none',
-      placeItems: 'center',
-      padding: '3px 11px',
-      borderRadius: '15px',
-      color: '#ff6b6b',
-      background: 'rgba(58,5,5,0.96)',
-      border: '1px solid #ff4d4d',
-      boxShadow: '0 3px 14px rgba(80,0,0,0.5)',
-      font: '900 14px system-ui, sans-serif',
-      fontVariantNumeric: 'tabular-nums',
-      letterSpacing: '0.04em',
-      whiteSpace: 'nowrap',
+      display: 'none', padding: '6px 8px', color: '#ffd1d1',
+      font: '700 11px/1.4 system-ui, sans-serif', textAlign: 'center',
+      overflowWrap: 'anywhere',
     });
     this.dangerGraceTimer.dataset.dangerGraceTimer = '';
     this.dangerGraceTimer.setAttribute('role', 'timer');
     this.dangerGraceTimer.setAttribute('aria-live', 'assertive');
+    this.heatBadge = div({
+      display: 'none', padding: '4px 8px', color: '#ffcf9e',
+      font: '700 11px/1.4 system-ui, sans-serif', textAlign: 'center',
+      borderTop: '1px solid rgba(255,160,90,0.35)',
+    });
+    this.heatBadge.dataset.heatBadge = '';
 
     this.target = div({
       position: 'absolute',
@@ -616,22 +699,44 @@ export class GameplayHud {
     // `data-action-button` is the stable handle for tests: the accessible name
     // moves with the target by design, so it is not something to select on.
     this.actionButton = uiButton('Gather', () => this.actions.onAction());
+    this.actionButton.dataset.tutorialGate = 'action';
     this.actionButton.setAttribute('aria-label', 'Gather');
     this.actionButton.dataset.actionButton = '';
+    setKeyHint(this.actionButton, 'E');
     // Held state, not just clicks: the bow fires and a resource keeps taking
     // swings for as long as the thumb stays down, which is what makes shooting
     // on the move and felling a tree possible without machine-gunning the
     // button between steps. `pointercancel` and `pointerleave` matter — a thumb
     // that slides off the button must stop the repeat, or the player keeps
     // swinging after letting go.
+    //
+    // Jump has no button of its own: a quick drag upward that starts on the
+    // action button hops instead (Space on a keyboard). The press is captured so
+    // the drag keeps reporting after the thumb leaves the circle, and the click
+    // that follows a hop is swallowed so it never also swings.
+    //
+    // Once held, the thumb also aims: dragging it anywhere else turns the view
+    // as the look pad does while the swing keeps repeating. Only a quick flick
+    // up in the first moments of the press is a jump; a press that has started
+    // looking never jumps, so looking up mid-fight stays a look.
+    this.actionButton.title = 'Tap or hold to act · hold and drag to aim · flick up to jump';
     this.actionButton.addEventListener('pointerdown', this.onActionPressStart);
-    for (const event of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
+    this.actionButton.addEventListener('pointermove', this.onActionPressMove);
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
       this.actionButton.addEventListener(event, this.onActionPressEnd);
     }
+    this.actionButton.addEventListener('click', (event) => {
+      if (!this.actionSwipeConsumed) return;
+      this.actionSwipeConsumed = false;
+      if (event.detail === 0) return; // keyboard activation is never a swipe
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
     Object.assign(this.actionButton.style, {
       position: 'absolute',
       right: 'calc(env(safe-area-inset-right) + 18px)',
-      bottom: 'calc(env(safe-area-inset-bottom) + 34px)',
+      bottom: 'calc(env(safe-area-inset-bottom) + 12px)',
+      touchAction: 'none',
       width: '72px',
       height: '72px',
       borderRadius: '50%',
@@ -639,32 +744,45 @@ export class GameplayHud {
       fontWeight: '700',
     });
 
-    // Sprint sits directly above the thumb action rather than on the menu rail:
-    // it is held on during travel, so it has to be reachable without opening
-    // anything. Stacking it above the action button — rather than beside it —
-    // keeps the space to the left of the thumb clear for the world.
-    this.sprintButton = uiButton('Sprint', () => this.toggleSprint());
-    this.sprintButton.dataset.sprintToggle = '';
-    this.sprintButton.setAttribute('aria-pressed', 'false');
-    Object.assign(this.sprintButton.style, {
-      position: 'absolute',
-      // Centred on the 72px action button: 18 + (72 - 58) / 2.
-      right: 'calc(env(safe-area-inset-right) + 25px)',
-      bottom: 'calc(env(safe-area-inset-bottom) + 114px)',
-      width: '58px',
-      height: '48px',
-      minHeight: '48px',
-      borderRadius: '24px',
-      padding: '4px',
-      fontSize: '12px',
-      fontWeight: '700',
-      lineHeight: '1.2',
+    this.magicButton = uiButton('⚡ Bolt', () => this.actions.onMagicAttack?.());
+    this.magicButton.dataset.tutorialGate = 'magic';
+    this.magicButton.dataset.magicAttack = '';
+    setKeyHint(this.magicButton, 'RMB');
+    this.magicButton.setAttribute('aria-label', 'Cast Bolt');
+    this.magicButton.title = 'Bolt · hold to repeat, drag to aim';
+    // Held like the action button: the press is captured so the thumb can
+    // slide off the circle and steer the look while the cast keeps repeating.
+    // Only lifting the thumb (or the browser cancelling it) lets go.
+    this.magicButton.addEventListener('pointerdown', this.onMagicPressStart);
+    this.magicButton.addEventListener('pointermove', this.onMagicPressMove);
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      this.magicButton.addEventListener(event, this.onMagicPressEnd);
+    }
+    // The window's blur, not the button's: the focus guard (hudFocus.ts) blurs every HUD button as it is pressed.
+    window.addEventListener('blur', this.onWindowBlur);
+    Object.assign(this.magicButton.style, {
+      touchAction: 'none',
+      position: 'absolute', right: 'calc(env(safe-area-inset-right) + 98px)',
+      bottom: 'calc(env(safe-area-inset-bottom) + 14px)', width: '68px', height: '68px',
+      borderRadius: '50%', padding: '4px', fontSize: '12px', fontWeight: '700',
+      background: 'rgba(55,73,121,0.95)', lineHeight: '1.3',
     });
+    this.magicCost = document.createElement('small');
+    this.magicCost.style.display = 'block';
+    this.magicButton.append(this.magicCost);
+    this.magicXp = div({ position: 'absolute', left: '17px', right: '17px', bottom: '8px', height: '4px', borderRadius: '2px',
+      overflow: 'hidden', background: 'rgba(0,0,0,.45)', pointerEvents: 'none' });
+    this.magicXp.dataset.magicXp = '';
+    this.magicXp.appendChild(div({ height: '100%', width: '0%', background: '#8fc1ff' }));
+    this.magicButton.append(this.magicXp);
 
     this.craftButton = railButton('craft', 'Craft', () => this.toggleCraft());
+    this.craftButton.dataset.tutorialGate = 'craft';
     this.craftButton.style.bottom = RAIL_BOTTOMS.craft;
+    setKeyHint(this.craftButton, 'C');
 
     this.creatureButton = railButton('creature', 'Creatures', () => this.toggleCreatures());
+    this.creatureButton.dataset.tutorialGate = 'creatures';
     this.creatureButton.style.bottom = RAIL_BOTTOMS.creatures;
     this.creatureButton.style.display = 'none';
     this.creaturePanel = div({
@@ -729,16 +847,19 @@ export class GameplayHud {
       this.withdrawButtons.set(resource, button);
       withdraw.appendChild(button);
     }
+    const abilityHint = div({ fontSize: '11px', opacity: '0.8' });
+    abilityHint.textContent = 'When you hit a wild creature or one of the Hollow, your Battle Companion follows up with its selected ability.';
     this.creaturePanel.append(
       workerHeading, this.creatureRoster, this.creatureStatus,
       paletteSection('Assignment'), assignments,
       paletteSection('Battle Companion'), this.battleCompanionButton,
-      paletteSection('Battle Abilities'), this.creatureAbilities,
+      paletteSection('Battle Abilities'), abilityHint, this.creatureAbilities,
       paletteSection('Roster'), this.releaseCreatureButton,
       paletteSection('Storage Box (small)'), withdraw,
     );
 
     this.statsButton = railButton('character', 'Character', () => this.toggleStats());
+    this.statsButton.dataset.tutorialGate = 'character';
     this.statsButton.style.bottom = RAIL_BOTTOMS.stats;
     this.statsPanel = div({
       position: 'absolute', right: 'calc(env(safe-area-inset-right) + 94px)',
@@ -753,7 +874,7 @@ export class GameplayHud {
     this.statsPanel.setAttribute('aria-label', 'Character stats');
     wireDisclosure(this.statsButton, this.statsPanel, 'stats-panel');
     const statsHeading = document.createElement('strong');
-    statsHeading.textContent = 'Character';
+    statsHeading.textContent = 'Stats';
     this.statsSummary = div({
       marginTop: '10px', padding: '10px 12px', borderRadius: '9px', lineHeight: '1.5',
       background: 'rgba(255,255,255,0.055)', border: '1px solid rgba(255,255,255,0.1)', opacity: '0.92',
@@ -765,7 +886,7 @@ export class GameplayHud {
       display: 'grid', gap: '8px', marginTop: '8px',
     });
     this.statsGrid.setAttribute('role', 'group');
-    this.statsGrid.setAttribute('aria-label', 'Maximum stats and attributes');
+    this.statsGrid.setAttribute('aria-label', 'Stats');
     this.attributeAllocationSummary = div({
       marginTop: '10px', color: '#ffe08a', fontSize: '12px', fontWeight: '700',
     });
@@ -775,10 +896,11 @@ export class GameplayHud {
     Object.assign(this.attributeApplyButton.style, {
       width: '100%', minHeight: '48px', marginTop: '10px', fontWeight: '800',
     });
+    this.defensePanel = new DefensePanel(state, this.root, result => actions.onDefenseUpgrade?.(result));
     this.statsPanel.append(
       statsHeading,
       characterHero,
-      paletteSection('Maximum stats & attributes'),
+      this.defensePanel.root,
       this.statsGrid,
       this.attributeAllocationSummary,
       this.attributeApplyButton,
@@ -856,11 +978,23 @@ export class GameplayHud {
     this.craftEmpty = div({ marginTop: '8px', fontSize: '12px', opacity: '0.72', display: 'none' });
     this.craftEmpty.textContent = 'No tool blueprints yet — level up or find one in the field.';
     const recipe = div({ marginTop: '2px', lineHeight: '1.4' });
-    this.craftPanel.append(heading, this.craftEmpty);
+    const craftKind = (id: string) => (entry: HTMLElement) => entry.dataset.craftKind === id;
+    this.craftSearch = new MenuSearchBar('Craft', () => this.craftPanel, [
+      { id: 'ready', label: 'Can make', test: (entry) => entry instanceof HTMLButtonElement && !entry.disabled },
+      { id: 'recipes', label: 'Tools', test: craftKind('recipe') },
+      { id: 'supplies', label: 'Supplies', test: craftKind('supply') },
+      { id: 'owned', label: 'Your tools', test: craftKind('owned') },
+    ]);
+    this.craftEmpty.dataset.menuSearchHelp = '';
+    this.craftPanel.append(heading, this.craftSearch.element, this.craftEmpty);
     for (const definition of CRAFTABLE_TOOL_DEFINITIONS) {
       if (WORKBENCH_TOOL_IDS.includes(definition.definitionId)) continue;
       const recipeButton = paletteCard(uiButton('', () => actions.onCraftTool(definition.definitionId)));
+      recipeButton.dataset.craftKind = 'recipe';
+      recipeButton.dataset.menuSearch = `tool recipe ${definition.kind}`;
       this.recipeButtons.set(definition.definitionId, recipeButton);
+      // The tutorial's axe lesson lights this card once Make is open.
+      if (definition.definitionId === 'wooden-axe') recipeButton.dataset.tutorialGate = 'axe-recipe';
       recipe.appendChild(recipeButton);
     }
     // Card faces are filled by refreshConsumableRecipes, which also disables
@@ -877,9 +1011,17 @@ export class GameplayHud {
     this.clothMaskButton = paletteCard(uiButton('', () => actions.onCraftClothMask()));
     this.clothMaskButton.setAttribute('aria-label', 'Craft Cloth Mask');
     recipe.appendChild(this.clothMaskButton);
+    this.recallFlareButton = paletteCard(uiButton('', () => actions.onCraftRecallFlare?.()));
+    this.recallFlareButton.setAttribute('aria-label', 'Craft Recall Flare');
+    recipe.appendChild(this.recallFlareButton);
+    for (const supply of [this.snareButton, this.reinforcedSnareButton, this.arrowsButton, this.clothMaskButton, this.recallFlareButton]) {
+      supply.dataset.craftKind = 'supply';
+      supply.dataset.menuSearch = 'supply consumable';
+    }
     this.toolsList = div({ marginTop: '2px' });
     this.toolsSection = paletteSection('Your tools');
-    this.craftPanel.append(recipe, this.toolsSection, this.toolsList);
+    this.toolsSection.dataset.menuSearchHeading = '';
+    this.craftPanel.append(recipe, this.toolsSection, this.toolsList, this.craftSearch.emptyNote);
 
     // Facilities are opened by clicking the Storage Box, Workbench, or Furnace
     // itself (see WorldScene.performWorldAction) rather than a proximity button,
@@ -916,6 +1058,14 @@ export class GameplayHud {
     });
     facilityHeader.append(this.facilityHeading, facilityCloseButton);
     this.facilityRecipes = div({ lineHeight: '1.4' });
+    // Blueprints carried in the bag, filed here and only here: the workbench
+    // is the one place a found blueprint becomes yours.
+    this.facilityHeldBlueprints = div({ display: 'none', marginBottom: '10px' });
+    this.facilityHeldBlueprints.dataset.facilityHeldBlueprints = '';
+    this.facilityLessons = new MaterialLessonCards(this.state, () => this.actions);
+    this.facilityUpgradeHunt = new HuntTrackRow(this.state, (message) => this.actions.onTrackedHunt?.(message));
+    this.facilityUpgradeHunt.element.style.marginTop = '6px';
+    this.facilityRecipes.append(this.facilityHeldBlueprints, this.facilityLessons.element);
     this.facilityRecipesEmpty = div({ marginTop: '8px', fontSize: '12px', opacity: '0.72', display: 'none' });
     this.facilityRecipesEmpty.dataset.facilityRecipesEmpty = '';
     this.facilityRecipesEmpty.textContent = 'No blueprints for this station yet — level up or find one in the field.';
@@ -968,7 +1118,13 @@ export class GameplayHud {
     this.facilityBagGrid = div({ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '8px', marginTop: '8px' });
     bagPane.append(bagHeading, this.facilityBagGrid);
     transferLayout.append(boxPane, bagPane);
-    this.facilityStorage.append(transferHint, transferLayout);
+    this.collectDefense = uiButton('', () => {
+      if (this.currentFacility) actions.onDefenseUpgrade?.(claimRemote(state,this.currentFacility.id));
+    });
+    this.supplyDefense = uiButton('', () => {
+      if (this.currentFacility) actions.onDefenseUpgrade?.(designateSupply(state,this.currentFacility.id));
+    });
+    this.facilityStorage.append(this.collectDefense, this.supplyDefense, transferHint, transferLayout);
     this.facilityFurnace = div({ display: 'none' });
     this.facilityFurnaceStatus = div({ marginTop: '10px', fontSize: '12px', lineHeight: '1.4', opacity: '0.82' });
     this.facilitySmeltButton = paletteCard(uiButton('Smelt iron ingot', () => {
@@ -1003,10 +1159,14 @@ export class GameplayHud {
       if (turret) actions.onUnloadTurretAmmo?.(turret.id, TURRET_AMMO_STEP);
     }));
     this.facilityUnloadAmmoButton.setAttribute('aria-label', 'Unload arrows from turret');
+    this.facilityCommissions = new NpcServiceActions(this.state, (result) => this.actions.onCommissionChanged?.(result));
+    this.facilityCommissions.root.dataset.commissionBoard = 'war-table';
+    this.facilityCommissions.root.style.marginTop = '12px';
     this.facilityDefence.append(
       this.facilityDefenceStatus,
       this.facilityLoadAmmoButton,
       this.facilityUnloadAmmoButton,
+      this.facilityCommissions.root,
     );
     this.facilityLevelSection = div({ display: 'none' });
     this.facilityLevelSection.dataset.facilityLevel = '';
@@ -1030,6 +1190,15 @@ export class GameplayHud {
       lineHeight: '1.35',
       textAlign: 'center',
     });
+    // A level-up has its own banner: in a fight the hit line replaces the ordinary one several times a second.
+    this.spellLevelBanner = div({
+      position: 'absolute', left: '50%', top: '34%', transform: 'translateX(-50%)', width: 'max-content', maxWidth: '86vw',
+      padding: '8px 14px', borderRadius: '10px', border: '1px solid rgba(255,224,138,.75)', background: 'rgba(9,20,14,.92)',
+      color: '#ffe08a', font: '800 16px system-ui, sans-serif', lineHeight: '1.35', textAlign: 'center',
+      opacity: '0', transition: 'opacity .2s', pointerEvents: 'none',
+    });
+    this.spellLevelBanner.dataset.spellLevelUp = '';
+    this.spellLevelBanner.setAttribute('role', 'status');
     this.feedback.setAttribute('role', 'status');
     this.feedback.setAttribute('aria-live', 'polite');
     this.gatherFeedback = div({
@@ -1044,24 +1213,31 @@ export class GameplayHud {
     this.gatherFeedback.setAttribute('role', 'status');
     this.gatherFeedback.setAttribute('aria-live', 'polite');
 
-    // Timer and XP are the permanent anchors. Transient vitals stay after XP
-    // in priority order, so any one bar (or several together) forms one
-    // uninterrupted stack beneath the always-visible pair.
+    // Navigation floats independently of the right-side player status.
+    this.eventDisplay.append(this.survivalTimer, this.dangerGraceTimer, this.heatBadge);
+    this.navigationHeader.append(this.eventDisplay);
+    this.codexPanel = new CodexPanel(this.state);
+    // Collection feedback flows below whichever status bars are visible.
     this.statusStack.append(
-      this.survivalTimer, this.xpBar, this.blueprintClaim,
-      this.healthBar, this.staminaBar, this.manaBar,
+      this.blueprintClaim, this.xpBar, this.tameBar,
+      this.healthBar, this.staminaBar, this.manaBar, this.flightBar, this.resourceFlash,
     );
-    this.root.append(this.statusStack, this.resourceFlash, this.dangerGraceTimer, this.target, this.actionButton, this.sprintButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback);
+    this.root.append(this.navigationHeader, this.statusStack, this.target, this.actionButton, this.magicButton, this.facilityPanel, this.craftButton, this.creatureButton, this.statsButton, this.craftPanel, this.creaturePanel, this.statsPanel, this.feedback, this.spellLevelBanner);
+    this.feedback.dataset.buildFeedback = '';
+    this.resourceFlash.dataset.buildFeedback = '';
     this.root.append(this.gatherFeedback);
     parent.appendChild(this.root);
     this.progressionGuide = new ProgressionGuide(this.root, this.state, (questId) => this.claimQuestReward(questId));
-    this.questCelebration = new QuestCelebration(this.root, this.state, (questId) => this.claimQuestReward(questId));
-    this.blueprintCelebration = new BlueprintCelebration(
-      this.root,
-      this.state,
-      () => this.openBlueprintsMenu(),
-      () => this.blueprintBannerTop(),
-    );
+    const rewards = div({});
+    rewards.dataset.hudRewards = '';
+    // Keep the game's keyboard shortcuts from cancelling native button activation.
+    rewards.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+    });
+    // A temporary pickup message mustn't move the Collect button under a finger.
+    this.statusStack.insertBefore(rewards, this.resourceFlash);
+    this.questCelebration = new QuestCelebration(rewards, this.state, (questId) => this.claimQuestReward(questId));
+    this.blueprintCelebration = new BlueprintCelebration(rewards, this.state, () => this.openBlueprintsMenu());
     this.refresh(null);
   }
 
@@ -1073,10 +1249,14 @@ export class GameplayHud {
     return this.actions.onClaimQuestReward(questId);
   }
 
-  /** The gold readout, mounted by the navigator so it stacks above the mini map. */
-  get coinBadge(): HTMLDivElement {
-    return this.coinScoreBadge;
+  /** The desktop G key: close the night-raid result banner first, otherwise claim the shown quest reward. */
+  claimShownQuestReward(): boolean {
+    if (this.defensePanel.dismissResult()) return true;
+    return this.questCelebration.claimShown();
   }
+
+  /** The compass shares the event/vitals stack so it flows above the timer. */
+  get navigationHost(): HTMLDivElement { return this.navigationHeader; }
 
   /**
    * A modal dialog (the taming tutorial) owns the display while it is up, so the overworld status
@@ -1085,14 +1265,16 @@ export class GameplayHud {
   setBattleMode(active: boolean): void {
     this.battleMode = active;
     this.statusStack.style.display = active ? 'none' : 'flex';
-    this.questCelebration.setHidden(active);
-    this.blueprintCelebration.setHidden(active);
+    this.navigationHeader.style.display = active ? 'none' : 'flex';
+    const modalActive=active||this.getOpenFacilityId()!==null;
+    this.questCelebration.setHidden(modalActive);
+    this.blueprintCelebration.setHidden(modalActive);
     this.refreshThumbControls();
     if (active) this.dangerGraceTimer.style.display = 'none';
   }
 
   /**
-   * Build mode owns the thumbs. Sprint and the action button both do nothing
+   * Build mode owns the thumbs. Jump, magic and the action button do nothing
    * useful while a ghost is out — the ghost is steered with the d-pad and
    * committed with Place — and they sit exactly where the placement bar and
    * the pad need the room, so they step aside for the duration.
@@ -1113,34 +1295,62 @@ export class GameplayHud {
     if (this.firstPersonLayout === active) return;
     this.firstPersonLayout = active;
     Object.assign(this.target.style, active
-      ? { top: 'calc(50% + 54px)', bottom: '', pointerEvents: 'none', zIndex: '9' }
-      : { top: '', bottom: 'calc(env(safe-area-inset-bottom) + 72px)', pointerEvents: '', zIndex: '' });
+      ? { top: 'calc(50% + 54px)', pointerEvents: 'none', zIndex: '9' }
+      : { top: '', pointerEvents: '', zIndex: '' });
+    // The skin stylesheets pin the hint's `bottom` with !important; with `top`
+    // also set, the box stretched between the two instead of fitting its text.
+    // Only an inline !important outranks them.
+    if (active) this.target.style.setProperty('bottom', 'auto', 'important');
+    else this.target.style.setProperty('bottom', 'calc(env(safe-area-inset-bottom) + 72px)');
   }
 
   private refreshThumbControls(): void {
     const hidden = this.battleMode || this.buildMode;
-    this.sprintButton.style.display = hidden ? 'none' : 'block';
+    this.magicButton.style.display = hidden ? 'none' : 'block';
+    if (hidden) { this.magicHeld = false; this.magicPress = null; }
     this.actionButton.style.display = this.buildMode ? 'none' : 'block';
+    if (this.buildMode) { this.actionHeld = false; this.actionPress = null; }
   }
 
   /** "Tame 47% · Fed +20 · Unnoticed +10", the breakdown the target card shows. */
-  private tameSummary(wild: WildCreatureState): string {
-    const chance = tameChance(this.state, wild);
-    const parts = (Object.entries(chance.parts) as [TameChancePartId, number][])
-      .filter(([id, value]) => value > 0 && id !== 'base' && id !== 'luck')
-      .map(([id, value]) => `${TAME_PART_LABELS[id]} +${Math.floor(value / 100)}`);
-    const favourite = chance.parts.fed === 0 ? [`loves ${creatureDefinition(wild.speciesId).tame.favourite}`] : [];
-    return [`Tame ${Math.floor(chance.chanceBps / 100)}%`, ...parts, ...favourite].join(' · ');
+  /** Called every frame; touches the page only when the shown percentage or mood changes. */
+  setFlightStamina(flight: { name: string; share: number; flying: boolean; exhausted: boolean; low: boolean } | null): void {
+    const visible = flight !== null && (flight.flying || flight.share < 1);
+    const percent = visible ? Math.ceil(flight.share * 100) : 0;
+    const mood = !visible ? 'hidden' : flight.exhausted ? 'exhausted' : flight.low ? 'low' : 'normal';
+    const shown = `${mood} ${percent}`;
+    if (shown === this.flightShown) return;
+    this.flightShown = shown;
+    this.flightBar.style.display = visible ? 'flex' : 'none';
+    setAttr(this.flightBar, 'aria-hidden', String(!visible));
+    setAttr(this.flightBar, 'data-vital-hidden', String(!visible));
+    if (!flight || !visible) return;
+    this.flightBar.dataset.flightMood = mood;
+    this.flightBarFill.style.width = `${percent}%`;
+    setText(this.flightBarValue, `${percent}%`);
+    setAttr(this.flightBar, 'aria-valuemin', '0'); setAttr(this.flightBar, 'aria-valuemax', '100');
+    setAttr(this.flightBar, 'aria-valuenow', String(percent));
+    setAttr(this.flightBar, 'aria-label', `${flight.name} stamina ${percent} percent`);
   }
 
   /**
-   * Whether the player is asking to sprint. The toggle stays on when stamina
-   * runs dry — the simulation simply stops honouring it — so travel resumes at
-   * a sprint as soon as the bar recovers rather than needing a second tap.
+   * Sprint lives on the movement controls now (push the stick further, or
+   * Shift on a keyboard). A sprint that empties the bar leaves the player
+   * winded — walking until stamina recovers — which the SP bar shows.
    */
-  get sprinting(): boolean {
-    return this.sprintEnabled;
+  setWinded(winded: boolean): void {
+    if (this.winded === winded) return;
+    this.winded = winded;
+    this.staminaBar.dataset.winded = String(winded);
+    this.staminaBarFill.style.background = this.staminaColour();
+    this.staminaBar.title = winded ? 'Stamina · winded: walking until it recovers' : 'Stamina';
   }
+
+  private staminaColour(): string {
+    return this.winded ? '#a0692c' : '#e2c15a';
+  }
+
+  get magicPressed(): boolean { return this.magicHeld; }
 
   /**
    * Whether the thumb action is being held down. The scene repeats the shot
@@ -1151,40 +1361,96 @@ export class GameplayHud {
     return this.actionHeld;
   }
 
-  private readonly onActionPressStart = (): void => {
+  private readonly onActionPressStart = (event: PointerEvent): void => {
     this.actionHeld = true;
+    this.actionSwipeConsumed = false;
+    // Not gated on isPrimary: while running, the movement thumb is the
+    // primary touch, so the action thumb is always a second pointer and the
+    // drag-up jump has to track it. One press at a time owns the button.
+    if (this.actionPress && this.actionPress.pointerId !== event.pointerId) return;
+    this.actionPress = heldPress(event);
+    try { this.actionButton.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
   };
 
-  private readonly onActionPressEnd = (): void => {
+  /**
+   * A held action thumb either flicks up to jump or drags to aim.
+   *
+   * The jump keeps its old gesture — mostly-vertical upward travel past the
+   * threshold — but only as a flick: inside the first moments of the press,
+   * and only while the press has not started looking. Until the flick is
+   * ruled out, upward-leaning travel is held back from the look so a jump
+   * never also tips the camera; anything else past the dead zone commits the
+   * press to looking, and from then on every move turns the view while the
+   * swing keeps repeating. Lifting the thumb is the only release.
+   */
+  private readonly onActionPressMove = (event: PointerEvent): void => {
+    const press = this.actionPress;
+    if (!press || event.pointerId !== press.pointerId) return;
+    if (!press.looking) {
+      const dx = event.clientX - press.x;
+      const dy = event.clientY - press.y;
+      const jumpWindowOpen = event.timeStamp - press.at <= ACTION_JUMP_WINDOW_MS;
+      const upward = -dy > Math.abs(dx) * 1.2;
+      if (jumpWindowOpen && upward && -dy >= ACTION_JUMP_SWIPE_PX) {
+        this.actionPress = null;
+        this.actionHeld = false;
+        this.actionSwipeConsumed = true;
+        this.actions.onJump?.();
+        return;
+      }
+      if (jumpWindowOpen && upward) return; // could still be the flick
+      if (Math.hypot(dx, dy) < HELD_LOOK_DEADZONE_PX) return;
+      press.looking = true;
+      // The trailing click of a press that aimed must not add a stray swing.
+      this.actionSwipeConsumed = true;
+    }
+    this.steerHeldLook(press, event);
+  };
+
+  private readonly onActionPressEnd = (event: Event): void => {
+    const pointerId = (event as PointerEvent).pointerId;
+    // Only the thumb that owns the press lets go of it; a second finger
+    // brushing the button must not stop the swing.
+    if (this.actionPress && pointerId !== undefined && pointerId !== this.actionPress.pointerId) return;
     this.actionHeld = false;
+    this.actionPress = null;
   };
 
-  private toggleSprint(): void {
-    this.sprintEnabled = !this.sprintEnabled;
-    const cost = sprintStaminaPerSecond(this.state);
-    this.showFeedback(
-      this.sprintEnabled
-        ? `Sprinting · ${sprintSpeedMultiplier(this.state)}x speed · ${cost} SP/s`
-        : 'Sprint off',
-      true,
-    );
-    this.refreshSprint();
-  }
+  private readonly onMagicPressStart = (event: PointerEvent): void => {
+    if (this.magicPress && this.magicPress.pointerId !== event.pointerId) return;
+    this.magicHeld = true;
+    this.magicPress = heldPress(event);
+    try { this.magicButton.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+  };
 
-  /** Colour and label the toggle: on, on-but-out-of-stamina, or off. */
-  private refreshSprint(): void {
-    const multiplier = sprintSpeedMultiplier(this.state);
-    const cost = sprintStaminaPerSecond(this.state);
-    const winded = this.sprintEnabled && !canSprint(this.state);
-    this.sprintButton.textContent = winded ? 'Winded' : 'Sprint';
-    this.sprintButton.style.background = this.sprintEnabled
-      ? winded ? 'rgba(120,84,26,0.92)' : 'rgba(226,193,90,0.92)'
-      : 'rgba(30,48,37,0.94)';
-    this.sprintButton.style.color = this.sprintEnabled && !winded ? '#14210f' : '#e8f0ea';
-    this.sprintButton.setAttribute('aria-pressed', String(this.sprintEnabled));
-    this.sprintButton.setAttribute('aria-label', 'Sprint');
-    this.sprintButton.title = `Sprint: ${multiplier}x walking speed for ${cost} SP per second`;
-    this.sprintButton.dataset.sprintActive = String(this.sprintEnabled && !winded);
+  /** A held spell thumb aims past the dead zone; it has no jump to protect. */
+  private readonly onMagicPressMove = (event: PointerEvent): void => {
+    const press = this.magicPress;
+    if (!press || event.pointerId !== press.pointerId) return;
+    if (!press.looking) {
+      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < HELD_LOOK_DEADZONE_PX) return;
+      press.looking = true;
+    }
+    this.steerHeldLook(press, event);
+  };
+
+  private readonly onMagicPressEnd = (event: Event): void => {
+    const pointerId = (event as PointerEvent).pointerId;
+    if (this.magicPress && pointerId !== undefined && pointerId !== this.magicPress.pointerId) return;
+    this.magicHeld = false;
+    this.magicPress = null;
+  };
+
+  /** Switching away mid-press may never report the release, so it ends the held cast. */
+  private readonly onWindowBlur = (): void => { this.magicHeld = false; this.magicPress = null; };
+
+  /** Turn the view by the thumb's travel since the last turn, as the look pad does. */
+  private steerHeldLook(press: HeldButtonPress, event: PointerEvent): void {
+    const dx = event.clientX - press.lastX;
+    const dy = event.clientY - press.lastY;
+    press.lastX = event.clientX;
+    press.lastY = event.clientY;
+    if (dx !== 0 || dy !== 0) this.actions.onHeldLook?.(dx, dy);
   }
 
   /** Move the former standalone panels into the shared gameplay menu. */
@@ -1196,28 +1462,26 @@ export class GameplayHud {
     menu.registerTab('craft', 'Craft', this.craftPanel, () => {
       this.craftPanel.style.display = 'block';
       this.refreshTools();
-      this.buildSectionOpened?.();
     });
     this.progressionGuide.attachToMenu(menu);
+    this.codexPanel.attachToMenu(menu);
     menu.registerTab('creatures', 'Creatures', this.creaturePanel, () => {
       this.creaturePanel.style.display = 'block';
       this.refreshCreatures();
     });
-    menu.registerTab('character', 'Character', this.statsPanel, () => {
+    menu.registerTab('character', 'Stats', this.statsPanel, () => {
       this.statsPanel.style.display = 'block';
       this.refreshStats();
     });
   }
 
-  /**
-   * Host the Build palette inside the Craft tab. Craft and Build were two tabs
-   * over the same question — "what can I make?" — so they now share one, with
-   * handcraft recipes above the structure palette.
-   */
-  mountBuildSection(section: HTMLElement, onCraftTabOpened: () => void): void {
-    this.buildSectionOpened = onCraftTabOpened;
-    // Ahead of "Your tools", which is a bag readout rather than a recipe list.
-    this.craftPanel.insertBefore(section, this.toolsSection);
+  /** Keep structures in their own menu tab, with placement controls in-world. */
+  mountBuildSection(section: HTMLElement, onBuildTabOpened: () => void): void {
+    this.buildSectionOpened = onBuildTabOpened;
+    this.menu?.registerTab('build', 'Build', section, () => {
+      section.style.display = 'block';
+      this.buildSectionOpened?.();
+    });
   }
 
   /**
@@ -1255,11 +1519,14 @@ export class GameplayHud {
     });
     root.dataset[datasetKey] = '';
     root.dataset.vitalKind=label;
-    root.style.setProperty('--vital-dark',label==='HP'?'#577c53':label==='SP'?'#a58d47':'#558b98');
-    root.style.setProperty('--vital-light',label==='HP'?'#acd08a':label==='SP'?'#e0c77c':'#a0d3d6');
+    root.style.setProperty('--vital-dark',label==='HP'?'#577c53':label==='SP'?'#a58d47':label==='Tame'?'#9d7c3e':label==='Flight'?'#a8683a':'#558b98');
+    root.style.setProperty('--vital-light',label==='HP'?'#acd08a':label==='SP'?'#e0c77c':label==='Tame'?'#f1d48b':label==='Flight'?'#eab583':'#a0d3d6');
     root.setAttribute('role', 'progressbar');
     const caption = document.createElement('span');
-    caption.textContent = label;
+    const shortLabel=document.createElement('span');shortLabel.className='elaris-sr-only';shortLabel.textContent=label;
+    caption.appendChild(shortLabel);
+    caption.appendChild(createUiIcon(label==='HP'?'heart':label==='SP'?'stamina':label==='Tame'?'snare':label==='Flight'?'creature':'mana',15));
+    caption.title=label==='HP'?'Health':label==='SP'?'Stamina':label==='Tame'?'Capture chance':label==='Flight'?'Companion stamina':'Mana';
     const track = div({
       position: 'relative',
       flex: '1',
@@ -1299,11 +1566,15 @@ export class GameplayHud {
     const ratio = Math.max(0, Math.min(1, current / Math.max(1, max)));
     fill.style.width = `${ratio * 100}%`;
     fill.style.background = color(ratio);
-    value.textContent = `${current}/${max}`;
-    bar.setAttribute('aria-valuemin', '0');
-    bar.setAttribute('aria-valuemax', String(max));
-    bar.setAttribute('aria-valuenow', String(current));
-    bar.setAttribute('aria-label', `${label} ${current} of ${max}`);
+    if (key === 'hp') {
+      const level = ratio <= .25 ? 'critical' : ratio <= .5 ? 'low' : 'normal';
+      if (bar.dataset.healthLevel !== level) bar.dataset.healthLevel = level;
+    }
+    setText(value, `${current}/${max}`);
+    setAttr(bar, 'aria-valuemin', '0');
+    setAttr(bar, 'aria-valuemax', String(max));
+    setAttr(bar, 'aria-valuenow', String(current));
+    setAttr(bar, 'aria-label', `${label} ${current} of ${max}`);
 
     const now = performance.now();
     const opacity = vitalBarOpacity({
@@ -1321,8 +1592,8 @@ export class GameplayHud {
     bar.style.paddingBottom = hidden ? '0px' : '5px';
     bar.style.borderWidth = hidden ? '0px' : '1px';
     // Hidden from assistive tech as well as the eye, but still in the tree.
-    bar.setAttribute('aria-hidden', String(hidden));
-    bar.dataset.vitalHidden = String(hidden);
+    setAttr(bar, 'aria-hidden', String(hidden));
+    setAttr(bar, 'data-vital-hidden', String(hidden));
   }
 
   refresh(
@@ -1340,7 +1611,7 @@ export class GameplayHud {
     );
     this.refreshVitalBar(
       this.staminaBar, this.staminaBarFill, this.staminaBarValue, 'sp', 'Stamina',
-      player.stamina, player.maxStamina, () => '#e2c15a',
+      player.stamina, player.maxStamina, () => this.staminaColour(),
     );
     this.refreshVitalBar(
       this.manaBar, this.manaBarFill, this.manaBarValue, 'mp', 'Mana',
@@ -1349,18 +1620,23 @@ export class GameplayHud {
     const xpMax = xpToNextLevel(this.state.player.level);
     const xpRatio = Math.max(0, Math.min(1, this.state.player.xp / Math.max(1, xpMax)));
     this.xpBarFill.style.width = `${xpRatio * 100}%`;
-    this.xpBarValue.textContent = `${this.state.player.xp}/${xpMax}`;
-    this.xpBar.setAttribute('aria-valuemin', '0');
-    this.xpBar.setAttribute('aria-valuemax', String(xpMax));
-    this.xpBar.setAttribute('aria-valuenow', String(this.state.player.xp));
-    this.xpBar.setAttribute('aria-label', `Level ${this.state.player.level} experience ${this.state.player.xp} of ${xpMax} · open Character`);
+    setText(this.xpBarValue, `${this.state.player.xp}/${xpMax}`);
+    setAttr(this.xpBar, 'aria-valuemin', '0');
+    setAttr(this.xpBar, 'aria-valuemax', String(xpMax));
+    setAttr(this.xpBar, 'aria-valuenow', String(this.state.player.xp));
+    setAttr(this.xpBar, 'aria-label', `Level ${this.state.player.level} experience ${this.state.player.xp} of ${xpMax} · open Stats`);
     const hasUnspentAttributePoints = this.state.player.attributePoints > 0;
     this.xpBar.classList.toggle('elaris-xp-points-ready', hasUnspentAttributePoints);
-    this.xpBar.dataset.unspentAttributePoints = String(this.state.player.attributePoints);
-    this.xpBar.title = hasUnspentAttributePoints
-      ? `${this.state.player.attributePoints} attribute point${this.state.player.attributePoints === 1 ? '' : 's'} ready to spend · opens Character`
-      : 'Opens Character';
+    setAttr(this.xpBar, 'data-unspent-attribute-points', String(this.state.player.attributePoints));
+    setTitle(this.xpBar, hasUnspentAttributePoints
+      ? `${this.state.player.attributePoints} attribute point${this.state.player.attributePoints === 1 ? '' : 's'} ready to spend · opens Stats`
+      : 'Opens Stats');
+    const xpActivity = this.vitalActivity.record('xp', this.state.player.xp, this.state.player.level, performance.now());
+    const showXp = performance.now() - xpActivity <= 5000;
+    this.xpBar.style.display = showXp ? 'flex' : 'none';
+    setAttr(this.xpBar, 'aria-hidden', String(!showXp));
     this.refreshBlueprintClaim();
+    this.codexPanel.refresh();
 
     const raid = this.state.gameBalance.raid;
     const timer = survivalSchedule(this.state);
@@ -1376,7 +1652,7 @@ export class GameplayHud {
       ? isElarisTownSafeZone(this.state)
       : timer.threat === 'fog'
         ? isPlayerSheltered(this.state)
-        : isPlayerEnclosed(this.state);
+        : timer.threat === 'storm' ? isPlayerStormCovered(this.state) : isPlayerEnclosed(this.state);
     const covered = timer.phase === 'danger' && safeIndoors;
     const coverLabel = copy.cover?.badge ?? DANGER_SANCTUARY_BADGE;
     const coverSpoken = copy.cover?.spoken ?? 'in sanctuary';
@@ -1387,24 +1663,31 @@ export class GameplayHud {
     // Masks are spent automatically, so the badge is the only place the player
     // can see one working — and see how long they have before the next is drawn.
     const maskSeconds = clothMaskSecondsRemaining(this.state);
-    this.survivalTimer.textContent = timer.openingPhase === 'waiting' ? 'FIRST FOG · BUILD SHELTER'
-      : timer.openingPhase === 'preparing' ? `FIRST FOG IN  ${timer.label}` : timer.phase === 'safe'
+    // Outdoor danger cannot reach temple instances. Keep the local mask badge.
+    this.survivalTimer.style.display = this.state.templeInstance ? 'none' : '';
+    this.survivalTimer.textContent = timer.openingPhase === 'waiting' ? 'FIRST WHITEOUT · BUILD SHELTER'
+      : timer.openingPhase === 'preparing' ? `FIRST WHITEOUT IN  ${timer.label}` : timer.phase === 'safe'
       ? `${copy.timerLabel} IN  ${timer.label}`
       : `${copy.timerLabel}  ${timer.label}${covered ? `  ·  ${coverLabel}` : ''}`;
-    this.survivalTimer.style.color = timer.phase === 'safe' ? '#d7f3df' : covered ? '#fff0a8' : '#ffd1d1';
-    this.survivalTimer.style.background = timer.phase === 'safe'
+    this.eventDisplay.style.color = timer.phase === 'safe' ? '#d7f3df' : covered ? '#fff0a8' : '#ffd1d1';
+    this.eventDisplay.style.background = timer.phase === 'safe'
       ? 'rgba(9,20,14,0.92)'
       : covered ? 'rgba(83,64,18,0.95)' : 'rgba(92,18,18,0.96)';
-    this.survivalTimer.style.borderColor = timer.phase === 'safe'
+    this.eventDisplay.style.borderColor = timer.phase === 'safe'
       ? 'rgba(125,205,147,0.42)'
       : covered ? 'rgba(255,224,138,0.62)' : 'rgba(255,106,106,0.78)';
-    this.survivalTimer.setAttribute('aria-label', timer.openingPhase === 'waiting' ? 'First fog waits for a working shelter'
-      : timer.openingPhase === 'preparing' ? `First fog preparation, poison fog in ${timer.label}` : timer.phase === 'safe'
+    this.survivalTimer.setAttribute('aria-label', timer.openingPhase === 'waiting' ? 'First Whiteout waits for a working shelter'
+      : timer.openingPhase === 'preparing' ? `First Whiteout preparation, the Whiteout in ${timer.label}` : timer.phase === 'safe'
       ? `Safe phase, ${copy.spokenName} in ${timer.label}`
       : `${copy.spokenNameCapitalized}, ${timer.label} remaining, ${covered ? coverSpoken : 'exposed'}`);
     // The storm has no exposure clock, so the secondary badge carries the one
     // number that matters instead: how long until the ring underfoot lands.
-    const secondary = grace !== null || impact !== null;
+    this.refreshHeatBadge();
+    const round = this.state.homesteadDefense?.active;
+    const defenseHint = timer.threat !== 'raid' ? ''
+      : round && !round.left ? `HOLD UNTIL DAWN  ·  ${defeatProgress(round)}`
+      : timer.phase === 'safe' && timer.secondsRemaining <= 60 ? 'CHECK DEFENSE IN STATS' : '';
+    const secondary = grace !== null || impact !== null || !!defenseHint;
     this.dangerGraceTimer.style.display = secondary ? 'grid' : 'none';
     this.dangerGraceTimer.textContent = impact
       ? `IMPACT  ${formatCountdown(impact.secondsRemaining)}  ·  ${
@@ -1416,9 +1699,9 @@ export class GameplayHud {
           : maskSeconds > 0
             ? `CLOTH MASK  ${maskSeconds}s  ·  ${this.state.inventory['cloth-mask']} left`
             : `EXPOSURE  ·  -${exposureDamagePerSecond(raid, 1)}+ HP/s`
-        : '';
+        : defenseHint;
     if (impact) {
-      this.dangerGraceTimer.setAttribute('aria-label', `Arcane impact in ${impact.secondsRemaining} seconds, ${
+      this.dangerGraceTimer.setAttribute('aria-label', `Glitter strike in ${impact.secondsRemaining} seconds, ${
         impact.playerInsideRadius ? 'you are inside the ring, move out' : 'you are clear of the ring'}${
         impact.strike.rewardIronOre > 0 ? `, drops ${impact.strike.rewardIronOre} charged iron ore` : ''}`);
     } else if (grace) {
@@ -1428,9 +1711,6 @@ export class GameplayHud {
           ? `Cloth Mask filtering for ${maskSeconds} more seconds, ${this.state.inventory['cloth-mask']} spare`
           : `Exposure draining ${exposureDamagePerSecond(raid, 1)} health per second and rising`);
     } else this.dangerGraceTimer.removeAttribute('aria-label');
-    const coins = coinScore(this.state);
-    this.coinScoreValue.textContent = coins.toLocaleString('en-US');
-    this.coinScoreBadge.setAttribute('aria-label', `Gold: ${coins}`);
     let ownedRecipes = 0;
     for (const definition of CRAFTABLE_TOOL_DEFINITIONS) {
       if (WORKBENCH_TOOL_IDS.includes(definition.definitionId)) continue;
@@ -1442,25 +1722,23 @@ export class GameplayHud {
       ownedRecipes += 1;
       const missing = this.costLabel(currentDefinition.craftCost);
       const locked = toolUnlockReason(this.state, definition.definitionId);
-      recipeButton.disabled = locked !== null || !this.canAfford(currentDefinition.craftCost);
-      recipeButton.replaceChildren(
-        this.cardTitle(definition.displayName, missing || 'No materials'),
-        this.cardDetail(locked ?? `${definition.kind[0]!.toUpperCase() + definition.kind.slice(1)} · ${currentDefinition.maxDurability} durability · ${useCostLabel(currentDefinition.useCost)} · equips on creation`),
-      );
+      setDisabled(recipeButton, locked !== null || !this.canAfford(currentDefinition.craftCost));
+      this.setCard(recipeButton, definition.displayName, missing || 'No materials',
+        locked ?? `${definition.kind[0]!.toUpperCase() + definition.kind.slice(1)} · ${currentDefinition.maxDurability} durability · ${useCostLabel(currentDefinition.useCost)} · equips on creation`);
       if (definition.definitionId === 'wooden-pick') {
-        recipeButton.setAttribute('aria-label', 'Craft & equip');
-        recipeButton.title = `Wooden Pick: ${missing}`;
+        setAttr(recipeButton, 'aria-label', 'Craft & equip');
+        setTitle(recipeButton, `Wooden Pick: ${missing}`);
       } else {
-        recipeButton.removeAttribute('aria-label');
-        recipeButton.title = '';
+        if (recipeButton.hasAttribute('aria-label')) recipeButton.removeAttribute('aria-label');
+        setTitle(recipeButton, '');
       }
     }
     this.craftEmpty.style.display = ownedRecipes === 0 ? 'block' : 'none';
-    this.refreshSprint();
     this.refreshConsumableRecipes();
     this.refreshTools();
     this.progressionGuide.refresh();
-    this.questCelebration.sync();
+    this.refreshMenuBadges();
+    if (this.showQuestCelebrations) this.questCelebration.sync();
     this.blueprintCelebration.sync();
     this.refreshTargets(targetNode, targetDrop, targetCreature, lockedTarget, tameTarget);
     this.refreshCreatures();
@@ -1480,6 +1758,18 @@ export class GameplayHud {
     tameTarget: WildCreatureState | null = null,
   ): void {
     this.tameTarget = tameTarget;
+    const taming = tameTarget ?? targetCreature;
+    const activeTaming = taming !== null && hasStartedTaming(taming);
+    this.tameBar.style.display = activeTaming ? 'flex' : 'none';
+    setAttr(this.tameBar, 'aria-hidden', String(!activeTaming));
+    if (activeTaming) {
+      const chance = tameChance(this.state, taming).chanceBps;
+      this.tameBarFill.style.width = `${chance/100}%`;
+      this.tameBarValue.textContent = `${Math.floor(chance/100)}%`;
+      this.tameBar.setAttribute('aria-valuemin', '0'); this.tameBar.setAttribute('aria-valuemax', '10000');
+      this.tameBar.setAttribute('aria-valuenow', String(chance));
+      this.tameBar.setAttribute('aria-label', `${creatureDefinition(taming.speciesId).displayName} capture chance ${Math.floor(chance/100)} percent`);
+    }
     this.refreshAction(targetNode, targetDrop, targetCreature, lockedTarget);
     this.refreshOpenFacility();
   }
@@ -1497,9 +1787,12 @@ export class GameplayHud {
     if (!FACILITY_RECIPES[building.definitionId]) return;
     this.currentFacility = building;
     this.scrapConfirmToolId = null;
-    this.facilityHeading.textContent = buildableById(building.definitionId).displayName;
+    this.facilityHeading.textContent = isElarisPublicStorageId(building.id)
+      ? 'Elaris Storage Box · only you see your items' : buildableById(building.definitionId).displayName;
     this.menu?.close();
     this.facilityPanel.style.display = 'block';
+    this.questCelebration.setHidden(true);
+    this.blueprintCelebration.setHidden(true);
     this.refreshFacilityPanel();
   }
 
@@ -1530,6 +1823,7 @@ export class GameplayHud {
     const logisticsHub = this.currentFacility?.definitionId === 'logistics-hub' ? this.currentFacility : null;
     const defence = turret ?? warTable;
     const purifier = this.currentFacility?.definitionId === 'air-purifier';
+    this.facilityPanel.toggleAttribute('data-purifier-inspection', purifier);
     this.facilityRecipes.style.display = cache || furnace || farmCounter || housing || workerFacility || logisticsHub || defence || purifier ? 'none' : 'block';
     this.facilityStorage.style.display = cache ? 'block' : 'none';
     this.facilityFurnace.style.display = furnace ? 'block' : 'none';
@@ -1538,6 +1832,7 @@ export class GameplayHud {
     this.facilityHousing.style.display = housing ? 'block' : 'none';
     this.facilityWorker.style.display = workerFacility || logisticsHub ? 'block' : 'none';
     if (defence) this.refreshDefenceControls(turret);
+    this.refreshCommissionBoard(warTable);
     this.applyFacilityPanelLayout(cache !== null);
     if (cache) this.refreshStorageTransfer(cache);
     if (furnace) this.refreshFurnaceControls(
@@ -1594,7 +1889,7 @@ export class GameplayHud {
     if (facility.definitionId === 'stone-yard') {
       const stone = facility.producer?.bin.stone ?? 0;
       const status = div({ marginTop: '8px', fontSize: '12px', lineHeight: '1.5', opacity: '0.86' });
-      status.textContent = `Stone bin ${workerFacilityBinCount(facility)}/${workerFacilityBinCapacity(facility)} Â· assign a housed Craghopper to work here.`;
+      status.textContent = `Stone bin ${workerFacilityBinCount(facility)}/${workerFacilityBinCapacity(facility)} · assign a housed Craghopper to work here.`;
       const collect = paletteCard(uiButton(`Collect stone (${stone})`, () => this.actions.onCollectHousingBin?.(facility.id, 'stone')));
       collect.disabled = stone <= 0;
       collect.setAttribute('aria-label', 'Collect worker stone');
@@ -1605,7 +1900,7 @@ export class GameplayHud {
     const linked = facility.cartDock?.linkedStorageId ?? null;
     const assigned = this.state.ownedCreatures.find((creature) => creature.speciesId === 'glade-stag'
       && creature.role === 'work' && creature.worksiteId === facility.id);
-    status.textContent = `${assigned ? `${assigned.name} assigned` : 'No Glade Stag assigned'} Â· ${facility.cartDock?.lastTransferMessage ?? 'Choose a destination, then re-enter this work yard to unload.'}`;
+    status.textContent = `${assigned ? `${assigned.name} assigned` : 'No Glade Stag assigned'} · ${facility.cartDock?.lastTransferMessage ?? 'Choose a destination, then re-enter this work yard to unload.'}`;
     const clear = paletteCard(uiButton('Clear storage link', () => this.actions.onLinkCartDockStorage?.(facility.id, null)));
     clear.disabled = linked === null;
     const destinations = cartDockStorageCandidates(this.state).map((storage) => {
@@ -1672,6 +1967,12 @@ export class GameplayHud {
   }
 
   private refreshStorageTransfer(cache: BuildingState): void {
+    const reward = this.state.homesteadDefense?.remote?.find(r=>r.area===this.state.currentArea.key);
+    this.collectDefense.hidden = !(reward?.arrows || reward?.fragments);
+    if (reward) this.collectDefense.textContent = `Collect raid rewards · ${reward.arrows} arrows · ${reward.fragments} fragments`;
+    this.supplyDefense.textContent = cache.defenseSupply ? 'Stop supplying defenders' : 'Supply defenses with arrows and wood';
+    // The town's public box feeds no defenders: it is only a place to keep things.
+    this.supplyDefense.hidden = isElarisPublicStorageId(cache.id);
     this.facilityBagCount.textContent = `${usedInventorySlots(this.state)}/${INVENTORY_SLOTS} spaces`;
     this.facilityBoxCount.textContent = `${usedStorageBoxSlots(cache)}/${storageContainerSlots(cache)} spaces`;
     this.facilityBagGrid.replaceChildren();
@@ -1709,15 +2010,25 @@ export class GameplayHud {
     }
     if (entry.kind === 'resource') {
       const destination = source === 'bag' ? 'Storage Box (small)' : 'Bag';
-      cell.setAttribute('aria-label', `Move ${entry.resource} stack, ${entry.amount}, to ${destination}`);
+      cell.setAttribute('aria-label', `Move ${itemWord(entry.resource)} stack, ${entry.amount}, to ${destination}`);
       const name = div({ fontSize: '11px', textTransform: 'capitalize', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' });
-      name.textContent = entry.resource;
+      name.textContent = itemWord(entry.resource);
       const amount = div({ fontSize: '11px', opacity: '0.8' });
       amount.textContent = `×${entry.amount}`;
       cell.append(name, amount);
       cell.addEventListener('click', () => {
         if (source === 'bag') this.actions.onDepositResourceToCache?.(entry.resource, entry.stackIndex, cache.id);
         else this.actions.onWithdrawResourceFromCache?.(entry.resource, entry.stackIndex, cache.id);
+      });
+      return cell;
+    }
+    if (entry.kind === 'equipment') {
+      const definition = equipmentDefinition(entry.item.definitionId);
+      cell.textContent = definition.name;
+      cell.setAttribute('aria-label', `Move ${definition.name} to ${source === 'bag' ? 'Storage' : 'Bag'}`);
+      cell.addEventListener('click', () => {
+        if (source === 'bag') this.actions.onDepositEquipmentToCache?.(entry.item.instanceId, cache.id);
+        else this.actions.onWithdrawEquipmentFromCache?.(entry.item.instanceId, cache.id);
       });
       return cell;
     }
@@ -1739,35 +2050,27 @@ export class GameplayHud {
   private refreshConsumableRecipes(): void {
     const snareKnown = knowsBlueprint(this.state, 'taming-snare');
     this.snareButton.style.display = snareKnown ? 'block' : 'none';
-    this.snareButton.disabled = !snareKnown || !this.canAfford(TAMING_SNARE_CRAFT_COST);
-    this.snareButton.replaceChildren(
-      this.cardTitle('Taming Snare', this.costLabel(TAMING_SNARE_CRAFT_COST)),
-      this.cardDetail(`Throw at a wild creature to tame it. ${this.state.inventory['taming-snare']} in bag.`),
-    );
+    setDisabled(this.snareButton, !snareKnown || !this.canAfford(TAMING_SNARE_CRAFT_COST));
+    this.setCard(this.snareButton, 'Taming Snare', this.costLabel(TAMING_SNARE_CRAFT_COST), `Throw at a wild creature to tame it. ${this.state.inventory['taming-snare']} in bag.`);
     const reinforcedSnareKnown = knowsBlueprint(this.state, 'reinforced-snare');
     this.reinforcedSnareButton.style.display = reinforcedSnareKnown ? 'block' : 'none';
-    this.reinforcedSnareButton.disabled = !reinforcedSnareKnown || !this.canAfford(REINFORCED_SNARE_CRAFT_COST);
-    this.reinforcedSnareButton.replaceChildren(
-      this.cardTitle(`Reinforced Snare ×${REINFORCED_SNARES_PER_CRAFT}`, this.costLabel(REINFORCED_SNARE_CRAFT_COST)),
-      this.cardDetail(
-        'Trophy snare, far likelier to hold. Thrown before a basic snare. '
-        + `${this.state.inventory['reinforced-snare']} in bag.`,
-      ),
-    );
+    setDisabled(this.reinforcedSnareButton, !reinforcedSnareKnown || !this.canAfford(REINFORCED_SNARE_CRAFT_COST));
+    this.setCard(this.reinforcedSnareButton, `Reinforced Snare ×${REINFORCED_SNARES_PER_CRAFT}`, this.costLabel(REINFORCED_SNARE_CRAFT_COST),
+      `Trophy snare, far likelier to hold. Thrown before a basic snare. ${this.state.inventory['reinforced-snare']} in bag.`);
     const arrowsKnown = knowsBlueprint(this.state, 'arrow');
     this.arrowsButton.style.display = arrowsKnown ? 'block' : 'none';
-    this.arrowsButton.disabled = !arrowsKnown || !this.canAfford(ARROWS_CRAFT_COST);
-    this.arrowsButton.replaceChildren(
-      this.cardTitle(`Arrows ×${ARROWS_PER_CRAFT}`, this.costLabel(ARROWS_CRAFT_COST)),
-      this.cardDetail(`Ammunition for ranged encounter actions. ${this.state.inventory.arrow} in bag.`),
-    );
+    setDisabled(this.arrowsButton, !arrowsKnown || !this.canAfford(ARROWS_CRAFT_COST));
+    this.setCard(this.arrowsButton, `Arrows ×${ARROWS_PER_CRAFT}`, this.costLabel(ARROWS_CRAFT_COST), `Ammunition for ranged encounter actions. ${this.state.inventory.arrow} in bag.`);
     const clothMaskKnown = knowsBlueprint(this.state, 'cloth-mask');
     this.clothMaskButton.style.display = clothMaskKnown ? 'block' : 'none';
-    this.clothMaskButton.disabled = !clothMaskKnown || !this.canAfford(CLOTH_MASK_CRAFT_COST);
-    this.clothMaskButton.replaceChildren(
-      this.cardTitle('Cloth Mask', this.costLabel(CLOTH_MASK_CRAFT_COST)),
-      this.cardDetail(`Filters poison fog for ${CLOTH_MASK_PROTECTION_SECONDS}s. Stacks; one is used automatically.`),
-    );
+    setDisabled(this.clothMaskButton, !clothMaskKnown || !this.canAfford(CLOTH_MASK_CRAFT_COST));
+    this.setCard(this.clothMaskButton, 'Cloth Mask', this.costLabel(CLOTH_MASK_CRAFT_COST), `Filters the Whiteout for ${CLOTH_MASK_PROTECTION_SECONDS}s. Stacks; one is used automatically.`);
+    // No blueprint: shown once the player has found a field site, since its salvage is the cost.
+    const flareShown = Object.keys(this.state.siteProgress).length > 0 || this.state.inventory['recall-flare'] > 0;
+    this.recallFlareButton.style.display = flareShown ? 'block' : 'none';
+    setDisabled(this.recallFlareButton, !flareShown || !this.canAfford(RECALL_FLARE_CRAFT_COST));
+    this.setCard(this.recallFlareButton, 'Recall Flare', this.costLabel(RECALL_FLARE_CRAFT_COST),
+      `Light it from the hotbar, then stay within ${this.state.gameBalance.outlands.recallRadiusTiles} tiles for ${Math.round(this.state.gameBalance.outlands.recallChannelTicks / 60)}s to be carried home. Nearby Hollow see it. ${this.state.inventory['recall-flare']} in bag.`);
   }
 
   /** Craftability + lock text for the current facility's recipe cards. */
@@ -1804,10 +2107,12 @@ export class GameplayHud {
       this.facilityRowboatButton.disabled = this.state.rowboatOwned || !this.canAfford(ROWBOAT_CRAFT_COST);
       this.facilityRowboatButton.replaceChildren(
         this.cardTitle('Rowboat', cost),
-        this.cardDetail(this.state.rowboatOwned ? 'Owned · face a shoreline and use E / Space' : 'Travel across rivers and lakes.'),
+        this.cardDetail(this.state.rowboatOwned ? 'Owned · face a shoreline and use E' : 'Travel across rivers and lakes.'),
       );
       this.facilityRowboatButton.setAttribute('aria-label', 'Craft Rowboat');
     }
+    this.refreshHeldBlueprints(workbenchOpen);
+    this.facilityLessons.refresh(workbenchOpen);
     this.facilityDraftButton.style.display = workbenchOpen ? 'block' : 'none';
     if (workbenchOpen) {
       const held = this.state.inventory['draft-parchment'];
@@ -1822,8 +2127,75 @@ export class GameplayHud {
     }
   }
 
+  /**
+   * One card per blueprint in the bag, saying whether filing it teaches
+   * something new or only disposes of a duplicate. Rebuilt only when the
+   * set changes, so a refresh never swaps a button out from under a tap.
+   */
+  private refreshHeldBlueprints(workbenchOpen: boolean): void {
+    const section = this.facilityHeldBlueprints;
+    const held = workbenchOpen ? this.state.carriedBlueprints : [];
+    const rows = held.map((carried) => ({
+      carried,
+      known: knowsBlueprint(this.state, carried.blueprintId),
+      blocked: registerBlockedReason(this.state, carried.instanceId),
+      scrapBlocked: scrapBlockedReason(this.state, carried.instanceId),
+    }));
+    const signature = rows.map((row) => `${row.carried.instanceId}:${row.known ? 1 : 0}:${row.blocked ?? ''}:${row.scrapBlocked ?? ''}`).join('|');
+    if (section.dataset.signature === signature) return;
+    section.dataset.signature = signature;
+    section.style.display = rows.length > 0 ? 'block' : 'none';
+    const cards = rows.map(({ carried, known, blocked, scrapBlocked }) => {
+      const name = carried.blueprintId.replace(/-/g, ' ');
+      const card = paletteCard(uiButton('', () => this.actions.onRegisterBlueprint?.(carried.instanceId)));
+      card.style.minWidth = '0';
+      card.dataset.heldBlueprint = carried.blueprintId;
+      card.dataset.blueprintStatus = known ? 'known' : 'new';
+      card.disabled = blocked !== null;
+      const title = this.cardTitle(name, known ? 'Already known' : 'New');
+      title.style.textTransform = 'capitalize';
+      card.replaceChildren(
+        title,
+        this.cardDetail(blocked ?? (known
+          ? 'You already have this blueprint. Register the duplicate to stop the Hollow tracking it.'
+          : 'Register to learn it for good.')),
+      );
+      card.setAttribute('aria-label', `Register ${name} blueprint, ${known ? 'already known' : 'new'}`);
+      // Scrapping is the other bench-only ending for a blueprint, so it sits
+      // right under the card it destroys.
+      const scrap = uiButton(`Scrap for ${BLUEPRINT_SCRAP_PARCHMENT} Draft Parchment`, () => this.actions.onScrapBlueprint?.(carried.instanceId));
+      Object.assign(scrap.style, { width: '100%', marginTop: '6px', background: '#5a4a2a' });
+      scrap.dataset.heldBlueprintScrap = carried.blueprintId;
+      scrap.disabled = scrapBlocked !== null;
+      if (scrapBlocked) scrap.title = scrapBlocked;
+      scrap.setAttribute('aria-label', `Scrap ${name} blueprint for Draft Parchment`);
+      const row = div({});
+      row.append(card, scrap);
+      return row;
+    });
+    section.replaceChildren(paletteSection('Held blueprints'), ...cards);
+  }
+
+  /** The War Table doubles as a commission board; a Turret shows none. */
+  private refreshCommissionBoard(warTable: BuildingState | null): void {
+    this.facilityCommissions.root.style.display = warTable ? 'block' : 'none';
+    if (!warTable) {
+      this.facilityCommissionsFor = null;
+      return;
+    }
+    if (this.facilityCommissionsFor !== warTable.id) {
+      this.facilityCommissionsFor = warTable.id;
+      const board = { kind: 'war-table' as const, buildingId: warTable.id };
+      this.facilityCommissions.showModel(() => ({ balance: '', offers: commissionBoardOffers(this.state, board) }));
+    } else {
+      this.facilityCommissions.refresh();
+    }
+  }
+
   closeFacility(): void {
     this.facilityPanel.style.display = 'none';
+    this.questCelebration.setHidden(this.battleMode);
+    this.blueprintCelebration.setHidden(this.battleMode);
   }
 
   /**
@@ -1844,7 +2216,9 @@ export class GameplayHud {
       this.facilityLoadAmmoButton.disabled = this.state.inventory.arrow <= 0 || ammo >= defense.turretAmmoCapacity;
       this.facilityUnloadAmmoButton.disabled = ammo <= 0;
       this.facilityDefenceStatus.textContent = ammo > 0
-        ? `Loaded ${ammo}/${defense.turretAmmoCapacity} arrows · ${defense.turretDamage} damage per shot · ${this.state.inventory.arrow} arrows in your bag`
+        ? `Loaded ${ammo}/${defense.turretAmmoCapacity} arrows · ${defenseTurretStats(this.state, turret).damage} damage per shot · ${this.state.inventory.arrow} arrows in your bag`
+        : this.state.buildings.some(b => b.storage?.arrow && supplyInRange(this.state,b,turret))
+          ? 'Automatic supply · draws arrows from nearby storage when firing'
         : `Empty · load arrows or this turret sits out the raid · ${this.state.inventory.arrow} arrows in your bag`;
       return;
     }
@@ -1855,57 +2229,31 @@ export class GameplayHud {
     ).length;
     const placed = this.state.buildings.filter((building) => building.definitionId === 'turret').length;
     const damaged = this.state.buildings.filter((building) => isStructureDamaged(building, balance)).length;
-    // Raids fall on every other cycle now, so the War Table reports the danger
-    // phase actually coming next. Previewing a raid during a fog cycle would be
-    // telling the player to stock arrows for a night that wants filters.
-    const cycleIndex = survivalSchedule(this.state).cycleIndex;
-    const wave = timer.threat === 'raid'
-      ? raidWaveFor(
-        this.state.seed,
-        this.state.currentArea.key,
-        raidNumberFor(cycleIndex),
-        Math.max(0, Math.round(homesteadRating(this.state.buildings).total * 10)),
-        balance,
-      )
-      : [];
-    // Bounties are the reason to open the door, so they are quoted up front
-    // rather than discovered after the first kill. Levelled at the base's own
-    // ground, the way the wave that arrives will be — quoting base-rank coins
-    // for a far-flung outpost would undersell the night it is about to have.
-    const level = spawnLevel(
-      this.state.currentArea.key,
-      Math.round(this.state.player.x),
-      Math.round(this.state.player.y),
-      balance.world,
-    );
-    const bounty = wave.reduce(
-      (sum, kindId) => sum + raiderBounty(leveledRaiderDefinition(this.state, { kindId, level })),
-      0,
-    );
-
     const storm = balance.storm;
     const stormOre = stormStrikeSchedule(storm, balance.raid.dangerPhaseSecondsByThreat.storm)
       .reduce((sum, slot) => sum + slot.rewardIronOre, 0);
     // Walls are the storm's only defence, and saying so is the point: a player
     // who reads "turrets" here will load one and then stand still and die.
-    const headline = timer.openingPhase === 'waiting' ? 'First fog waits for a working shelter. Open the Shelter guide.' : timer.threat === 'storm'
+    const headline = timer.openingPhase === 'waiting' ? 'First Whiteout waits for a working shelter. Open the Shelter guide.' : timer.threat === 'storm'
       ? timer.phase === 'danger'
-        ? `Arcane storm · ${timer.label} remaining · get inside walls or keep moving, turrets and purifiers do nothing`
-        : `Arcane storm in ${timer.label} · close a room to wait it out · up to ${stormOre} iron ore for dodging close outside`
+        ? `The Shake · ${timer.label} remaining · get inside walls or keep moving, turrets and purifiers do nothing`
+        : `The Shake in ${timer.label} · close a room to wait it out · up to ${stormOre} iron ore for dodging close outside`
       : timer.threat === 'fog'
         ? timer.phase === 'danger'
-          ? `Poison fog · ${timer.label} remaining · stay in a purified room`
-          : `Poison fog in ${timer.label} · check the Air Purifier, not the turrets`
-        : timer.phase === 'danger'
-          ? `Night raid · ${timer.label} remaining · ${bounty} coins still out there`
-          : `Night raid in ${timer.label} · expect ${wave.length} raiders worth ${bounty} coins`;
+          ? `Whiteout · ${timer.label} remaining · stay in a purified room`
+          : `Whiteout in ${timer.label} · check the Air Purifier, not the turrets`
+        : raidOutlook(this.state);
 
+    this.facilityDefenceStatus.style.whiteSpace = 'pre-line';
     this.facilityDefenceStatus.replaceChildren(
       defenceLine(headline),
+      ...(timer.threat === 'raid' && hollowAttraction(this.state) > 0
+        ? [defenceLine('Your Elarium magic is drawing more of the Hollow.')]
+        : []),
       defenceLine(`Turrets: ${armed}/${placed} loaded`),
-      defenceLine(damaged > 0
+      ...(timer.threat === 'raid' ? [] : [defenceLine(damaged > 0
         ? `${damaged} damaged structure${damaged === 1 ? '' : 's'} · repair before the raid, because anything destroyed is gone for good`
-        : 'Nothing damaged.'),
+        : 'Nothing damaged.')]),
     );
   }
 
@@ -1918,13 +2266,13 @@ export class GameplayHud {
     const queue = furnace?.furnace?.queue ?? [];
     const completed = queue.reduce((sum, item) => sum + item.completedOutput, 0);
     const active = queue.find((item) => item.completedOutput === 0);
+    // A finished ingot holds its slot, so the queue count includes the ready ones.
+    const slots = furnace ? ` · queue ${queue.length}/${furnaceQueueCapacity(furnace)}` : '';
     status.textContent = !furnace
       ? 'Place an unlocked Furnace inside a valid indoor room.'
-      : active?.blocked
-        ? `Output full · ${completed} ready · collect to resume`
-        : active
-          ? `${completed} ready · ${active.remainingWorkMs} ms remaining · queue ${queue.length}/${furnace ? furnaceQueueCapacity(furnace) : 4}`
-          : completed > 0 ? `${completed} iron ingot ready` : 'Queue empty';
+      : active
+        ? `${completed} ready · next in ${Math.ceil(active.remainingWorkMs / 1_000)} s${slots}`
+        : completed > 0 ? `${completed} iron ingot${completed === 1 ? '' : 's'} ready${slots}` : `Queue empty${slots}`;
     // Priced like a recipe card: the inputs were invisible before, so a full
     // bag of nothing looked like a furnace that simply refused to work.
     smeltButton.textContent = `Smelt iron ingot (${this.costLabel(IRON_SMELT_INPUTS)})`;
@@ -1945,6 +2293,29 @@ export class GameplayHud {
       this.target.style.display = 'none';
       return;
     }
+    const wand = drawnWand(this.state);
+    const ability = MAGIC_ABILITIES.find(entry => entry.id === castingMagic(this.state))!;
+    const levitating = isLevitating(this.state);
+    const shielded = magicShieldActive(this.state);
+    setText(this.magicButton.firstChild!, `${ability.icon} ${ability.id === 'levitation' && levitating ? 'Land' : ability.label}`);
+    setAttr(this.magicButton, 'aria-label', ability.id === 'lightning' ? 'Cast Bolt' : `${ability.id === 'levitation' && levitating ? 'End' : 'Cast'} ${ability.label}`);
+    this.refreshMagicXp(ability.id);
+    const area = isAreaSpell(ability.id) ? areaSpellDefinition(this.state, ability.id) : null;
+    const tunedSpells = spellBalance(this.state);
+    const packetCost = ability.id === 'lightning' || area ? wand ? buildSpellPacket(this.state, wand.spell).manaCost : packetManaCost(this.state, ability.id as PacketSpell) : 0;
+    setText(this.magicCost, wand ? `${packetCost} MP · ${wand.charges} left` : ability.id === 'lightning' ? `${packetCost} MP`
+      : area ? `${packetCost} MP`
+      : ability.id === 'fireball' ? `${this.state.player.mana} MP`
+      : ability.id === 'levitation' ? `${levitating ? 'Active · ' : ''}${tunedSpells.levitation.manaPerSecond} MP/s`
+      : ability.id === 'gale' ? `${GALE.manaCost} MP`
+      : shielded ? `${Math.ceil(((this.state.magicShieldUntilTick ?? 0) - this.state.tick) / 60)}s left` : `${tunedSpells.shield.manaCost} MP`);
+    const cost = ability.id === 'lightning' || area ? packetCost : ability.id === 'shield' ? tunedSpells.shield.manaCost : ability.id === 'gale' ? GALE.manaCost : ability.id === 'levitation' ? levitating ? 0 : levitationPayment(this.state).mana : 1;
+    setDisabled(this.magicButton, !wand && !isMagicUnlocked(this.state, ability.id));
+    setTitle(this.magicButton, this.magicButton.disabled ? MAGIC_UNLOCK_SOURCE[ability.id] ?? magicDescription(this.state, ability.id)
+      : ability.id === 'lightning'
+        ? `Bolt · ${lightningDamage(this.state, 'creature')} damage vs creatures · ${packetCost} MP · hold to repeat`
+        : magicDescription(this.state, ability.id));
+    this.magicButton.style.opacity = !this.magicButton.disabled && this.state.player.mana >= cost ? '1' : '0.55';
     this.actionButton.disabled = false;
     this.actionButton.style.opacity = '1';
 
@@ -1963,17 +2334,8 @@ export class GameplayHud {
       this.actionButton.textContent = actionLabel;
       this.actionButton.setAttribute('aria-label', actionLabel);
     }
-    this.actionButton.dataset.combatTarget = lockedTarget ? `${lockedTarget.kind}:${lockedTarget.id}` : '';
-    this.actionButton.dataset.combatTargetInRange = lockedTarget ? String(lockedTarget.inRange) : '';
-    if (raider) {
-      this.clearResourceTargetData();
-      const name = raiderDefinition(raider.kindId).displayName;
-      this.target.textContent = this.state.inventory.arrow > 0
-        ? `${name} ${raider.hp}/${raider.maxHp} · ${this.state.inventory.arrow} arrows left`
-        : `${name} closing in · out of arrows`;
-      this.target.style.display = 'block';
-      return;
-    }
+    setAttr(this.actionButton, 'data-combat-target', lockedTarget ? `${lockedTarget.kind}:${lockedTarget.id}` : '');
+    setAttr(this.actionButton, 'data-combat-target-in-range', lockedTarget ? String(lockedTarget.inRange) : '');
     if (this.contextActionOverride) {
       const { label, hint } = this.contextActionOverride;
       this.actionButton.textContent = label;
@@ -1981,7 +2343,7 @@ export class GameplayHud {
       this.actionButton.dataset.combatTarget = '';
       this.actionButton.dataset.combatTargetInRange = '';
       this.clearResourceTargetData();
-      this.target.textContent = hint || `${label} · E / Space`;
+      this.target.textContent = hint || `${label} · E`;
       this.target.style.display = 'block';
       return;
     }
@@ -2004,19 +2366,16 @@ export class GameplayHud {
       // Above the loose-drop prompt because the collect command answers the
       // cache first: the label has to name what the button will actually take.
       this.clearResourceTargetData();
-      this.target.textContent = `Your cache · ${cache.itemCount} item${cache.itemCount === 1 ? '' : 's'} · ${cache.label} left · E / Space`;
+      this.target.textContent = `Your cache · ${cache.itemCount} item${cache.itemCount === 1 ? '' : 's'} · ${cache.label} left · E`;
       this.target.style.display = 'block';
     } else if (targetDrop) {
       this.clearResourceTargetData();
-      this.target.textContent = `${targetDrop.resource} ×${targetDrop.amount} on the ground · E / Space`;
+      this.target.textContent = `${itemWord(targetDrop.resource)} ×${targetDrop.amount} on the ground · E`;
       this.target.style.display = 'block';
     } else if (this.tameTarget ?? targetCreature) {
       this.clearResourceTargetData();
-      // The tame chance and what is feeding it, so the player always knows
-      // which lever they just pulled.
-      const wild = (this.tameTarget ?? targetCreature)!;
-      this.target.textContent = `${creatureDefinition(wild.speciesId).displayName} · ${this.tameSummary(wild)}`;
-      this.target.style.display = 'block';
+      this.target.textContent = '';
+      this.target.style.display = 'none';
     } else if (rowboatActionLabel(this.state)) {
       this.clearResourceTargetData();
       this.target.textContent = rowboatActionLabel(this.state)!;
@@ -2043,6 +2402,7 @@ export class GameplayHud {
         background: 'rgba(255,255,255,0.045)', opacity: '0.68', fontSize: '12px',
       });
       empty.textContent = 'Craft a tool and it will appear here for equipping. Repair it from its card in the Bag.';
+      empty.dataset.menuSearchHelp = '';
       this.toolsList.appendChild(empty);
     }
     for (const tool of this.state.tools) {
@@ -2058,14 +2418,19 @@ export class GameplayHud {
       const equipped = tool.instanceId === this.state.equippedToolId;
       const definition = toolDefinition(tool.definitionId);
       label.textContent = `${definition.displayName} ${tool.durability}/${tool.maxDurability} · ${effectiveToolDamage(this.state, tool)} power · ${effectiveToolActionTicks(this.state, tool)} ticks/action · ${useCostLabel(definition.useCost)}${equipped ? ' · equipped' : ''}`;
-      const equip = uiButton('Equip', () => this.actions.onEquipTool(tool.instanceId));
+      // A broken tool's Equip repairs it first (simulation/repairBrokenToolOnUse),
+      // or answers with what the repair still needs, so it stays pressable.
+      const equip = uiButton(tool.durability <= 0 ? 'Repair & Equip' : 'Equip', () => this.actions.onEquipTool(tool.instanceId));
       equip.style.minHeight = '44px';
-      equip.disabled = equipped || tool.durability <= 0;
+      equip.disabled = equipped;
       // Repair moved to the tool's card in the Bag, where the tool itself is:
       // this list is now only the loadout question, "which one am I holding?"
       row.append(label, equip);
+      row.dataset.craftKind = 'owned';
+      row.dataset.menuSearch = `tool ${definition.kind}`;
       this.toolsList.appendChild(row);
     }
+    if (this.craftPanel.style.display !== 'none') this.craftSearch.apply();
   }
 
   toggleCraft(): void {
@@ -2080,30 +2445,13 @@ export class GameplayHud {
     this.craftButton.setAttribute('aria-expanded', 'false');
   }
 
-  /** Open the Character tab, falling back to the standalone panel pre-menu. */
+  /** Open the Stats tab, falling back to the standalone panel pre-menu. */
   private openCharacterMenu(): void {
     if (this.menu) {
       this.menu.openTab('character');
       return;
     }
     if (this.statsPanel.style.display === 'none') this.toggleStats();
-  }
-
-  /**
-   * Where a blueprint unlock banner may start, in root-relative pixels: clear
-   * of the status readouts and of any quest reward still waiting to be tapped.
-   * The banner is 320px wide on a phone, so it cannot dodge the stack sideways.
-   */
-  private blueprintBannerTop(): number {
-    const rootTop = this.root.getBoundingClientRect().top;
-    const stackBottom = this.statusStack.style.display === 'none'
-      ? 0
-      : this.statusStack.getBoundingClientRect().bottom;
-    const below = Math.max(stackBottom, this.questCelebration.cardBottom) - rootTop;
-    // The 108px floor is where the quest banner sits; jsdom and a first frame
-    // that has not laid out yet both measure zero, and neither should pin the
-    // banner to the top of the screen.
-    return Math.max(108, below + 10);
   }
 
   /**
@@ -2130,6 +2478,20 @@ export class GameplayHud {
   }
 
   /**
+   * Gold count pips on menu tabs for anything waiting on the player. Every
+   * count is a value the HUD already holds this frame, so this adds no work
+   * beyond a comparison; the menu writes the DOM only when a count changes.
+   */
+  private refreshMenuBadges(): void {
+    if (!this.menu) return;
+    for (const tab of JOURNAL_TABS) this.menu.setTabBadge(tab, this.progressionGuide.rewardsWaitingOn(tab));
+    // Its name alone would give the fall away.
+    this.menu.setTabHidden('restoration', !hasElarisFallen(this.state));
+    this.menu.setTabBadge('character', this.state.player.attributePoints);
+    this.menu.setTabBadge('blueprints', hasPendingBlueprintGrants(this.state) ? this.state.pendingBlueprintGrantIds.length : 0);
+  }
+
+  /**
    * Open the Blueprints tab — where every unlock, earned or found, is collected
    * and read. Both the claim strip and the unlock banner point here.
    */
@@ -2145,36 +2507,39 @@ export class GameplayHud {
   }
 
   private refreshStats(): void {
+    this.defensePanel.refresh();
     const player = this.state.player;
     this.reconcilePendingAttributes();
     const pendingTotal = this.pendingAttributeTotal();
     const remaining = player.attributePoints - pendingTotal;
-    this.statsSummary.textContent = `Level ${player.level} · XP ${player.xp}/${xpToNextLevel(player.level)} · ${player.attributePoints} attribute point${player.attributePoints === 1 ? '' : 's'} available`;
-    this.attributeAllocationSummary.textContent = pendingTotal > 0
+    setText(this.statsSummary, `Level ${player.level} · XP ${player.xp}/${xpToNextLevel(player.level)} · ${player.attributePoints} attribute point${player.attributePoints === 1 ? '' : 's'} available`);
+    setText(this.attributeAllocationSummary, pendingTotal > 0
       ? `${pendingTotal} selected · ${remaining} remaining until Apply`
-      : `${remaining} point${remaining === 1 ? '' : 's'} ready to allocate`;
-    this.attributeApplyButton.disabled = pendingTotal === 0;
-    this.attributeApplyButton.textContent = pendingTotal > 0 ? `Apply ${pendingTotal} point${pendingTotal === 1 ? '' : 's'}` : 'Apply';
+      : `${remaining} point${remaining === 1 ? '' : 's'} ready to allocate`);
+    setDisabled(this.attributeApplyButton, pendingTotal === 0);
+    setText(this.attributeApplyButton, pendingTotal > 0 ? `Apply ${pendingTotal} point${pendingTotal === 1 ? '' : 's'}` : 'Apply');
 
     for (const attribute of ATTRIBUTE_IDS) {
       const controls = this.attributeRows.get(attribute)!;
       const pending = this.pendingAttributes[attribute];
       const currentLevel = player.attributes[attribute];
-      controls.level.textContent = pending > 0 ? `Attribute ${currentLevel} → ${currentLevel + pending}` : `Attribute ${currentLevel}`;
-      controls.details.textContent = `${ATTRIBUTE_DESCRIPTIONS[attribute]} ${attributePointDetail(this.state.gameBalance, attribute)}`;
+      setText(controls.level, pending > 0 ? `Attribute ${currentLevel} → ${currentLevel + pending}` : `Attribute ${currentLevel}`);
+      setText(controls.details, `${ATTRIBUTE_DESCRIPTIONS[attribute]} ${attributePointDetail(this.state.gameBalance, attribute)}`);
       const currentLines = this.attributeStatLines(this.state, attribute);
       const projectedLines = pending > 0
         ? this.attributeStatLines(this.projectedAttributeState(attribute, pending), attribute)
         : currentLines;
-      controls.stats.textContent = currentLines.map(([label, current], index) => {
+      setText(controls.stats, currentLines.map(([label, current], index) => {
         const projected = projectedLines[index]![1];
         return pending > 0 ? `${label} ${current} → ${projected}` : `${label} ${current}`;
-      }).join(' · ');
-      controls.decrease.disabled = pending <= 0;
-      controls.increase.disabled = remaining <= 0
-        || !canIncreaseAttribute(this.projectedAttributeState(attribute, pending), attribute);
-      controls.increase.title = remaining <= 0 ? 'No unallocated attribute points remaining' : '';
-      controls.stats.parentElement?.parentElement?.parentElement?.setAttribute(
+      }).join(' · '));
+      setDisabled(controls.decrease, pending <= 0);
+      setDisabled(controls.increase, remaining <= 0
+        || !canIncreaseAttribute(this.projectedAttributeState(attribute, pending), attribute));
+      setTitle(controls.increase, remaining <= 0 ? 'No unallocated attribute points remaining' : '');
+      const row = controls.stats.parentElement?.parentElement?.parentElement;
+      if (row) setAttr(
+        row,
         'aria-label',
         `${ATTRIBUTE_LABELS[attribute]}, attribute ${currentLevel}${pending > 0 ? `, ${pending} pending` : ''}. ${controls.stats.textContent}`,
       );
@@ -2270,14 +2635,14 @@ export class GameplayHud {
         ['Double Drop', this.formatBasisPoints(doubleDropChanceBps(state))],
       ];
       case 'speed': return [
-        ['Walk Speed', `${movementSpeed(state)} px/s`],
-        ['Sprint Speed', `${movementSpeed(state, true)} px/s · ${sprintStaminaPerSecond(state)} SP/s`],
+        ['Walk Speed', `${footSpeed(state)} px/s`],
+        ['Sprint Speed', `${footSpeed(state, true)} px/s · ${sprintStaminaPerSecond(state)} SP/s`],
       ];
       case 'health': return [['Health', String(state.player.maxHp)]];
       case 'healthRegen': return [['Health Regen', `${healthRegeneration(state)} HP/s`]];
       case 'stamina': return [['Stamina', String(state.player.maxStamina)]];
       case 'staminaRegen': return [['Stamina Regen', `${staminaRegeneration(state)} SP/s`]];
-      case 'carryWeight': return [['Carry Weight', formatWeight(effectiveBagCapacityHundredths(state))]];
+      case 'carryWeight': return [['Weight', formatWeight(effectiveBagCapacityHundredths(state))]];
       case 'mana': return [['Mana', String(state.player.maxMana)]];
       case 'manaRegen': return [['Mana Regen', `${manaRegeneration(state)} MP/s`]];
     }
@@ -2307,13 +2672,13 @@ export class GameplayHud {
     const creature = owned.find((candidate) => candidate.id === this.selectedCreatureId);
     this.creatureButton.style.display = creature ? 'flex' : 'none';
     if (!creature) {
-      this.creatureRoster.replaceChildren();
-      this.creatureStatus.textContent = 'No creatures tamed yet. Encounter a wild creature to add it to your roster.';
-      for (const button of this.assignmentButtons.values()) button.disabled = true;
-      this.battleCompanionButton.disabled = true;
-      this.releaseCreatureButton.disabled = true;
-      this.creatureAbilities.replaceChildren();
-      for (const button of this.withdrawButtons.values()) button.disabled = true;
+      if (this.creatureRoster.firstChild) this.creatureRoster.replaceChildren();
+      setText(this.creatureStatus, 'No creatures tamed yet. Encounter a wild creature to add it to your roster.');
+      for (const button of this.assignmentButtons.values()) setDisabled(button, true);
+      setDisabled(this.battleCompanionButton, true);
+      setDisabled(this.releaseCreatureButton, true);
+      if (this.creatureAbilities.firstChild) this.creatureAbilities.replaceChildren();
+      for (const button of this.withdrawButtons.values()) setDisabled(button, true);
       return;
     }
     this.creatureRoster.replaceChildren();
@@ -2328,7 +2693,7 @@ export class GameplayHud {
       button.classList.add('elaris-companion-tile');
       const identity=div({});const name=document.createElement('strong');name.textContent=rosterCreature.name;
       const species=document.createElement('small');species.textContent=rosterDefinition.displayName;
-      const role=document.createElement('span');role.className='elaris-companion-role';role.textContent=rosterCreature.role==='follow'?'Following':rosterCreature.role==='work'?'At work':'Resting';
+      const role=document.createElement('span');role.className='elaris-companion-role';role.textContent=rosterCreature.guard ? 'Defense · ' + rosterCreature.guard.duty : rosterCreature.role==='follow'?'Following':rosterCreature.role==='work'?'At work':'Resting';
       identity.append(name,species,role);button.replaceChildren(characterPortrait(rosterCreature.speciesId),identity);
       button.style.borderColor = selected ? '#ffe08a' : 'rgba(255,255,255,0.16)';
       button.style.background = selected ? 'rgba(47,107,67,0.96)' : 'rgba(30,48,37,0.94)';
@@ -2343,11 +2708,12 @@ export class GameplayHud {
     const definition = creatureDefinition(creature.speciesId);
     const followers = owned.filter((candidate) => candidate.role === 'follow').length;
     const activeAbility = creature.role === 'follow' && definition.followMode === 'mount'
-      ? ` · Mounted (${definition.travelSpeedMultiplier}× speed)`
+      ? ` · Mounted (${tilesPerSecond(mountSpeed(creature))})`
       : '';
     const bondLevel = creatureBondLevel(creature);
     const isBattleCompanion = this.state.battleCompanionId === creature.id;
     this.creatureStatus.textContent = `${definition.followRole}${activeAbility}${isBattleCompanion ? ' · Battle Companion' : ''} · Bond ${bondLevel} · Followers ${followers}/${MAX_ACTIVE_FOLLOWERS}${reservedHousing ? ` · Housing: ${buildableById(reservedHousing.definitionId).displayName}` : ' · Unhoused'}${worksite ? ` · Worksite: ${worksite.definitionId}` : ''} · Storage: ${storage.wood} wood, ${storage.stone} stone, ${storage.fiber} fiber`;
+    if (creature.guard) this.creatureStatus.textContent = `Defense · ${creature.guard.duty} · ${creature.guard.stamina}/12 stamina · Recall in Bag → Stats → Homestead defense`;
     this.battleCompanionButton.textContent = isBattleCompanion ? 'Clear Battle Companion' : 'Set as Battle Companion';
     this.battleCompanionButton.disabled = !isBattleCompanion && creature.role !== 'follow';
     this.battleCompanionButton.title = creature.role !== 'follow' ? 'Assign this creature to Follow first' : '';
@@ -2361,7 +2727,7 @@ export class GameplayHud {
       const title = div({ fontWeight: '700', fontSize: '12px' });
       title.textContent = ability.displayName;
       const detail = div({ marginTop: '3px', fontSize: '10px', opacity: '0.78', lineHeight: '1.3' });
-      detail.textContent = unlocked ? `${ability.description} · CD ${ability.cooldownTurns}` : `Locked · Bond ${ability.unlockBondLevel}`;
+      detail.textContent = unlocked ? `${ability.description} · Cooldown ${ability.cooldownSeconds}s` : `Locked · Bond ${ability.unlockBondLevel}`;
       button.append(title, detail);
       Object.assign(button.style, { minWidth: '0', minHeight: '58px', padding: '7px', textAlign: 'left', background: selected ? '#2f6b43' : 'rgba(30,48,37,0.94)', borderColor: selected ? '#ffe08a' : 'rgba(255,255,255,0.16)' });
       button.disabled = !unlocked;
@@ -2422,7 +2788,7 @@ export class GameplayHud {
     }, unlocked ? 5000 : 2200);
   }
 
-  showFeedback(message: string, success: boolean): void {
+  showFeedback(message: string, success: boolean, durationMs = 1300): void {
     if (this.feedbackTimer) clearTimeout(this.feedbackTimer);
     this.feedback.textContent = message;
     this.feedback.style.color = success ? '#e8f0ea' : '#ffd18a';
@@ -2430,16 +2796,41 @@ export class GameplayHud {
     this.feedbackTimer = setTimeout(() => {
       this.feedback.style.opacity = '0';
       this.feedbackTimer = null;
-    }, 1300);
+    }, durationMs);
   }
 
-  /** Brief Bag totals for the resources the player just collected. */
-  showResourceTotals(lines: readonly string[]): void {
-    if (lines.length === 0) return;
+  /** A spell reached a new level: the headline and what it brought. */
+  showSpellLevelUp({ title, detail }: { title: string; detail: string }): void {
+    if (this.spellLevelTimer) clearTimeout(this.spellLevelTimer);
+    const line = div({ font: '600 13px system-ui, sans-serif', color: '#e8f0ea' });
+    line.textContent = detail;
+    this.spellLevelBanner.replaceChildren(title, ...(detail ? [line] : []));
+    this.spellLevelBanner.style.opacity = '1';
+    this.spellLevelTimer = setTimeout(() => { this.spellLevelBanner.style.opacity = '0'; this.spellLevelTimer = null; }, 4_000);
+  }
+
+  /** The cast button's XP bar; touches the page only when the number shown changes. */
+  private refreshMagicXp(id: string): void {
+    const known = isMasterySpell(id) && isMagicUnlocked(this.state, id);
+    const progress = known ? spellLevelProgress(this.state, id) : null;
+    const percent = !known ? null : progress ? Math.floor(progress.into / progress.needed * 100) : 100;
+    const shown = percent === null ? '' : `${id}:${spellLevel(this.state, id)}:${percent}`;
+    if (shown === this.magicXpShown) return;
+    this.magicXpShown = shown;
+    this.magicXp.style.display = percent === null ? 'none' : 'block';
+    this.magicXp.dataset.magicXp = shown;
+    const fill = this.magicXp.firstElementChild as HTMLElement;
+    fill.style.width = `${percent ?? 0}%`;
+    fill.style.background = known && !progress ? '#ffd24a' : '#8fc1ff';
+  }
+
+  /** Amount collected and the resulting Bag total, beneath the active bars. */
+  showResourceCollection(gains: readonly { resource: ResourceId; amount: number; total: number }[]): void {
+    if (gains.length === 0) return;
     if (this.resourceFlashTimer) clearTimeout(this.resourceFlashTimer);
-    this.resourceFlash.replaceChildren(...lines.map((line) => {
+    this.resourceFlash.replaceChildren(...gains.map(({ resource, amount, total }) => {
       const row = document.createElement('span');
-      row.textContent = line;
+      row.textContent = `+${amount} ${itemWord(resource).replaceAll('-', ' ')} · ${total} in bag`;
       return row;
     }));
     this.resourceFlash.style.display = 'flex';
@@ -2462,7 +2853,8 @@ export class GameplayHud {
    */
   private refreshFacilityLevel(): void {
     const building = this.currentFacility;
-    if (!building || !isLeveledFacilityId(building.definitionId)) {
+    // The town's public box can't be upgraded: build your own for more space.
+    if (!building || !isLeveledFacilityId(building.definitionId) || isElarisPublicStorageId(building.id)) {
       this.facilityLevelSection.style.display = 'none';
       return;
     }
@@ -2482,6 +2874,12 @@ export class GameplayHud {
       const next = div({ fontSize: '11px', opacity: '0.72', marginTop: '3px' });
       next.textContent = `Next: ${effects[level]}`;
       children.push(paletteCard(button), next);
+      // The first missing part a regional Hollow carries, and where that is.
+      const short = Object.entries(cost).find(([resource, amount]) => this.state.inventory[resource as ResourceId] < amount
+        && hollowHuntFor(resource as ResourceId) !== null)?.[0] as ResourceId | undefined;
+      const hunt = short && !tutorialRunning(this.state) ? hollowHuntFor(short) : null;
+      this.facilityUpgradeHunt.update(hunt, hunt && short ? `${bagItemLabel(short)}: ${huntAdvice(this.state, hunt)}` : '');
+      children.push(this.facilityUpgradeHunt.element);
     }
     // Tempering is offered at the player's own bench only; the town bench has no level.
     if (building.definitionId === 'workbench' && this.state.buildings.includes(building)) {
@@ -2503,7 +2901,7 @@ export class GameplayHud {
     const name = document.createElement('strong');
     name.textContent = toolDefinition(tool.definitionId).displayName;
     const axes = div({ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px', marginTop: '6px' });
-    for (const [axis, label] of [['power', 'Power'], ['speed', 'Speed'], ['durability', 'Durability']] as const) {
+    for (const [axis, label] of [['power', gameToolDefinition(this.state, tool.definitionId).kind === 'bow' ? 'Range' : 'Power'], ['speed', 'Speed'], ['durability', 'Durability']] as const) {
       const rank = toolUpgradeRank(tool, axis);
       const cost = temperCost(tool, axis);
       const button = uiButton(cost ? `${label} ${rank}→${rank + 1} · ${this.costLabel(cost)}` : `${label} ${rank} · max`, () => {
@@ -2513,6 +2911,7 @@ export class GameplayHud {
       const blocked = temperToolBlockedReason(this.state, tool.instanceId, axis);
       button.disabled = blocked !== null;
       if (blocked) button.title = blocked;
+      else if (label === 'Range') button.title = 'Adds 20% of the bow’s base range per rank and flattens its gradual arrow drop.';
       Object.assign(button.style, { fontSize: '11px', padding: '6px 4px', minWidth: '0' });
       axes.appendChild(button);
     }
@@ -2539,12 +2938,34 @@ export class GameplayHud {
   }
 
   /** "12/1 wood + 0/1 stone" for the current bag; see ui/costs.ts. */
+  /** "HUNTED · heat 58 · cools in 1:30": what the area will throw at you and for how long. */
+  private refreshHeatBadge(): void {
+    const tier = this.state.templeInstance ? 0 : currentHeatTier(this.state);
+    const shown = tier > 0;
+    this.heatBadge.style.display = shown ? 'block' : 'none';
+    if (!shown) return;
+    const heat = currentHeat(this.state);
+    const cools = formatCountdown(Math.ceil(ticksUntilTierCools(this.state) / 60));
+    const name = HEAT_TIER_NAMES[tier].toUpperCase();
+    this.heatBadge.textContent = tier === 3
+      ? `HOLLOW HEAT ${heat}  ·  A LIEUTENANT HUNTS YOU`
+      : `HOLLOW HEAT ${heat}  ·  ${name}  ·  cools in ${cools}`;
+    this.heatBadge.style.color = tier === 3 ? '#ff9b8a' : tier === 2 ? '#ffb27a' : '#ffcf9e';
+    this.heatBadge.setAttribute('aria-label', `Hollow heat ${heat}, ${HEAT_TIER_NAMES[tier]}. Looting and killing here warms the area; tougher guards, more Hollow and better loot.`);
+  }
+
   private costLabel(cost: ResourceAmounts): string {
     return stockedCostText(this.state, cost);
   }
 
   private canAfford(cost: ResourceAmounts): boolean {
     return canAffordCost(this.state, cost);
+  }
+
+  /** Redraw a recipe card's title, cost and detail only when one of them changed. */
+  private setCard(button: HTMLElement, nameText: string, metaText: string, detailText: string): void {
+    rebuildIfChanged(button, `${nameText}\u0000${metaText}\u0000${detailText}`,
+      () => [this.cardTitle(nameText, metaText), this.cardDetail(detailText)]);
   }
 
   private cardTitle(nameText: string, metaText: string): HTMLDivElement {
@@ -2565,11 +2986,15 @@ export class GameplayHud {
   }
 
   destroy(): void {
+    window.removeEventListener('blur', this.onWindowBlur);
     this.actionHeld = false;
+    this.magicHeld = false;
+    if (this.spellLevelTimer) clearTimeout(this.spellLevelTimer);
     if (this.feedbackTimer) clearTimeout(this.feedbackTimer);
     if (this.gatherFeedbackTimer) clearTimeout(this.gatherFeedbackTimer);
     if (this.resourceFlashTimer) clearTimeout(this.resourceFlashTimer);
     this.progressionGuide.destroy();
+    this.codexPanel.destroy();
     this.questCelebration.destroy();
     this.blueprintCelebration.destroy();
     this.root.remove();

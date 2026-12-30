@@ -153,6 +153,8 @@ export class AppChrome {
       border: '1px solid rgba(255,255,255,0.15)',
     });
     panel.classList.add('elaris-surface');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Diagnostics');
     const h = el('h2', { margin: '0 0 12px', fontSize: '18px' });
     h.textContent = 'Elaris — Diagnostics';
     panel.appendChild(h);

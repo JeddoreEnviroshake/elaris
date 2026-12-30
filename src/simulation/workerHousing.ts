@@ -1,3 +1,4 @@
+import { bagItemLabel } from '../config/balance';
 import { PLACEABLES } from '../config/areaGates';
 import { buildableById } from '../content/buildingParts';
 import { producerForSpecies, type ProducerDefinition } from '../content/producers';
@@ -251,7 +252,7 @@ export function collectHousingBin(state: GameState, housingId: string, resource:
 export function collectWorkerFacilityBin(state: GameState, buildingId: string, resource: 'fiber' | 'berry' | 'stone'): CommandResult {
   const building = state.buildings.find((candidate) => candidate.id === buildingId);
   const amount = resource === 'stone' ? building?.producer?.bin.stone ?? 0 : building?.housing?.bin[resource] ?? 0;
-  if (!building || amount <= 0) return { ok: false, message: `No ${resource} ready to collect` };
+  if (!building || amount <= 0) return { ok: false, message: `No ${bagItemLabel(resource)} ready to collect` };
   const currentStacks = resourceStacksForAmount(state, resource, state.inventory[resource]);
   const resultingStacks = resourceStacksForAmount(state, resource, state.inventory[resource] + amount);
   const usedSlots = state.tools.length + (Object.keys(state.inventory) as ResourceId[]).reduce(

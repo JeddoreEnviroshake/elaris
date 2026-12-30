@@ -53,20 +53,26 @@ async function loadFixture(page: Page, prepare?: (state: GameState) => void) {
     });
   }, state);
   await reloadApp(page);
-  await expect(page.getByRole('button', { name: 'Paddock guide', exact: true })).toBeVisible();
   return state;
+}
+/** The guide is the Paddock page of the Menu; Build Mode reaches the Menu through Choose Parts. */
+async function openPaddock(page: Page) {
+  const chooseParts = page.getByRole('button', { name: 'Choose Parts', exact: true });
+  if (await chooseParts.isVisible()) await chooseParts.click();
+  await openMenuTab(page, 'Paddock');
+  await expect(page.getByRole('tabpanel', { name: 'Paddock', exact: true })).toBeVisible();
 }
 
 test('3D paddock builds, produces with the original Tuftle, collects once and saves Follow', async ({ page, isMobile }, testInfo) => {
   const errors: string[] = []; page.on('pageerror', (error) => errors.push(error.message));
   const initial = await loadFixture(page);
-  await page.getByRole('button', { name: 'Paddock guide', exact: true }).click();
+  await openPaddock(page);
   await expect(page.getByRole('tabpanel', { name: 'Paddock', exact: true })).toContainText('19 fiber');
   await page.getByRole('button', { name: 'Collect paddock supplies', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Paddock supplies collected', exact: true })).toBeDisabled();
   let total = 22; const counts = [8, 2, 1, 1, 1, 1, 1];
   for (const [index, stage] of PADDOCK_STAGES.entries()) {
-    if (index > 0) await page.getByRole('button', { name: 'Paddock guide', exact: true }).click();
+    if (index > 0) await openPaddock(page);
     await page.getByRole('button', { name: `Preview paddock ${stage}`, exact: true }).click();
     const build = page.getByRole('button', { name: `Build ${counts[index]}`, exact: true });
     await expect(build).toBeEnabled();
@@ -75,7 +81,7 @@ test('3D paddock builds, produces with the original Tuftle, collects once and sa
     total += counts[index]!;
     await expect.poll(async () => (await saved(page)).buildings.length).toBe(total);
   }
-  await page.getByRole('button', { name: 'Paddock guide', exact: true }).click();
+  await openPaddock(page);
   await expect(page.getByRole('button', { name: 'House Tuftle and start Work', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'House Tuftle and start Work', exact: true }).click();
   const companion = (state: GameState) => state.ownedCreatures.find((creature) => creature.id === state.onboarding.companionId)!;
@@ -118,7 +124,7 @@ test('3D paddock recovery preserves output and housing through a broken fence', 
     state.buildings = state.buildings.filter((building) => building.id !== fence.id);
   });
   const original = initial.ownedCreatures[0]!;
-  await page.getByRole('button', { name: 'Paddock guide', exact: true }).click();
+  await openPaddock(page);
   const card = page.getByLabel('Tuftle assignment', { exact: true });
   await expect(card).toContainText('Close the north edge');
   await expect(card).toContainText('Bin 2/12');
@@ -129,7 +135,7 @@ test('3D paddock recovery preserves output and housing through a broken fence', 
   await expect.poll(async () => (await saved(page)).onboarding.production!.collectedFiber).toBe(2);
   await page.getByRole('button', { name: 'Preview paddock North fence', exact: true }).click();
   await page.getByRole('button', { name: 'Build 1', exact: true }).click();
-  await page.getByRole('button', { name: 'Paddock guide', exact: true }).click();
+  await openPaddock(page);
   await expect(page.getByRole('button', { name: 'House Tuftle and start Work', exact: true })).toBeEnabled();
   const follow = page.getByRole('button', { name: 'Bring Tuftle along · Follow', exact: true });
   const [followBox, panelBox] = await Promise.all([follow.boundingBox(), page.getByRole('tabpanel', { name: 'Paddock', exact: true }).boundingBox()]);

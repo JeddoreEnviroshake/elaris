@@ -14,7 +14,7 @@ export class SupplyRunGuide {
   constructor(private readonly state: GameState, private readonly actions: {
     onRecover: () => void; onClaim: () => void; onSideCache: () => void;
   }) { this.panel.setAttribute('aria-label', 'Supply run directions and discovery'); }
-  attachToMenu(menu: InventoryPanel): void { menu.registerTab('supply-run', 'Supply Run', this.panel, () => { this.refresh(); this.panel.scrollTop = 0; }); }
+  attachToMenu(menu: InventoryPanel): void { menu.mountGuide('supply-run', 'Supply Run', this.panel, () => this.refresh()); }
   refresh(): void {
     const state = this.state; const run = state.onboarding.supplyRun; const active = supplyRunAvailable(state);
     const companion = state.ownedCreatures.find((creature) => creature.id === state.onboarding.companionId);

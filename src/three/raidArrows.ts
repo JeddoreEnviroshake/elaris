@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../config/platform';
+import { usesDirectionalArrows } from '../simulation/playerArrows';
 import { buildingCenter, playerShotDamage, playerShotRangePx, turrets } from '../simulation/raids';
 import type { GameState } from '../simulation/state';
-import { turretStats } from '../simulation/facilityLevels';
+import { defenseTurretStats } from '../simulation/homesteadDefense';
 
 /**
  * Arrows in flight, inferred from state rather than simulated.
@@ -46,6 +47,8 @@ interface RaiderSample {
   readonly x: number;
   readonly y: number;
   readonly hp: number;
+  readonly breaker: boolean;
+  readonly roaming: boolean;
 }
 
 export class ArrowShotTracker {
@@ -53,6 +56,7 @@ export class ArrowShotTracker {
   private arrows = 0;
   private cooldownUntil = 0;
   private readonly turretAmmo = new Map<string, number>();
+  private readonly turretCooldown = new Map<string, number>();
   private readonly raiders = new Map<string, RaiderSample>();
   private seeded = false;
 
@@ -60,6 +64,7 @@ export class ArrowShotTracker {
   reset(): void {
     this.seeded = false;
     this.turretAmmo.clear();
+    this.turretCooldown.clear();
     this.raiders.clear();
   }
 
@@ -80,7 +85,7 @@ export class ArrowShotTracker {
     const shots: ArrowShot[] = [];
     const previousRaiders = new Map(this.raiders);
     if (previousRaiders.size === 0) return shots;
-    const defense = state.gameBalance.defense;
+
     // Recovering arrows from a turret looks exactly like firing them, so a
     // sample where the pack grew is never read as fire.
     const recovered = state.inventory.arrow > this.arrows;
@@ -89,10 +94,14 @@ export class ArrowShotTracker {
       for (const turret of turrets(state.buildings)) {
         const before = this.turretAmmo.get(turret.id);
         const after = turret.turret?.ammo ?? 0;
-        if (before === undefined || after >= before) continue;
+        if (before === undefined) continue;
+        // A supply box feeds an empty magazine directly. Its cooldown still advances.
+        const fired = (turret.turret?.nextFireTick ?? 0) > (this.turretCooldown.get(turret.id) ?? 0);
+        const count = Math.max(fired ? 1 : 0, before - after);
+        if (!count) continue;
         const center = buildingCenter(turret);
-        for (let shot = 0; shot < before - after; shot += 1) {
-          const target = nearestSample(previousRaiders, center.x, center.y, turretStats(turret, defense).rangeTiles * TILE_SIZE);
+        for (let shot = 0; shot < count; shot += 1) {
+          const target = nearestSample(previousRaiders, center.x, center.y, defenseTurretStats(state, turret).rangeTiles * TILE_SIZE, turret.fitting === 'ballista');
           if (!target) break;
           shots.push(this.shotTo(state, 'turret', turret.id, center.x, center.y, target));
         }
@@ -101,7 +110,7 @@ export class ArrowShotTracker {
 
     const spentArrow = state.inventory.arrow < this.arrows;
     const pushedCooldown = state.actionCooldownUntilTick > this.cooldownUntil;
-    if (spentArrow && pushedCooldown) {
+    if (spentArrow && pushedCooldown && !usesDirectionalArrows(state)) {
       const player = state.player;
       const range = playerShotRangePx(state);
       // The player can click any raider, not just the closest, so prefer the
@@ -140,9 +149,13 @@ export class ArrowShotTracker {
     this.arrows = state.inventory.arrow;
     this.cooldownUntil = state.actionCooldownUntilTick;
     this.turretAmmo.clear();
-    for (const turret of turrets(state.buildings)) this.turretAmmo.set(turret.id, turret.turret?.ammo ?? 0);
+    this.turretCooldown.clear();
+    for (const turret of turrets(state.buildings)) {
+      this.turretAmmo.set(turret.id, turret.turret?.ammo ?? 0);
+      this.turretCooldown.set(turret.id, turret.turret?.nextFireTick ?? 0);
+    }
     this.raiders.clear();
-    for (const raider of state.raiders) this.raiders.set(raider.id, { x: raider.x, y: raider.y, hp: raider.hp });
+    for (const raider of state.raiders) this.raiders.set(raider.id, { x: raider.x, y: raider.y, hp: raider.hp, breaker: raider.kindId === 'breaker', roaming: !!raider.roaming });
     this.seeded = true;
   }
 }
@@ -152,14 +165,17 @@ function nearestSample(
   x: number,
   y: number,
   range: number,
+  ballista?: boolean,
 ): { id: string; sample: RaiderSample } | null {
   let best: { id: string; sample: RaiderSample } | null = null;
   let bestDistance = range * range;
   for (const [id, sample] of raiders) {
     const distance = (sample.x - x) ** 2 + (sample.y - y) ** 2;
-    if (distance <= bestDistance) {
+    if (ballista !== undefined && sample.roaming) continue;
+    const priority = ballista && sample.breaker ? distance - range * range : distance;
+    if (distance <= range * range && priority <= bestDistance) {
       best = { id, sample };
-      bestDistance = distance;
+      bestDistance = priority;
     }
   }
   return best;

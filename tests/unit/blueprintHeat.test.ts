@@ -183,14 +183,12 @@ describe('losing and recovering a blueprint', () => {
 });
 
 describe('the bag panel blueprint cell', () => {
-  it('offers Register and Drop, and routes each to its command', () => {
+  it('offers Drop but not Register — registering lives at the workbench', () => {
     const state = createInitialState(5);
     const carried = tryCarryBlueprint(state, 'furnace')!;
-    const registered: string[] = [];
     const dropped: string[] = [];
     const panel = new InventoryPanel(document.body, state, {
       onEquipTool: () => {}, onRepairTool: () => {}, onDropTool: () => {}, onSplitStack: () => {}, onDropStack: () => {}, onOpened: () => {},
-      onRegisterBlueprint: (id) => registered.push(id),
       onDropBlueprint: (id) => dropped.push(id),
     });
     panel.openTab('bag');
@@ -199,13 +197,8 @@ describe('the bag panel blueprint cell', () => {
     expect(cell).not.toBeNull();
     cell.click();
 
-    document.querySelector<HTMLButtonElement>('[aria-label="Blueprint actions: furnace"] button')!;
-    const register = [...document.querySelectorAll('button')]
-      .find((button) => button.textContent === 'Register furnace')!;
-    register.click();
-    expect(registered).toEqual([carried.instanceId]);
-
-    cell.click();
+    expect([...document.querySelectorAll('button')]
+      .some((button) => button.textContent?.startsWith('Register') || button.textContent?.startsWith('Scrap'))).toBe(false);
     const drop = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Drop')!;
     drop.click();
     expect(dropped).toEqual([carried.instanceId]);

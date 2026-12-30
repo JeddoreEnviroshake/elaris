@@ -6,6 +6,7 @@ import {
   provokeCreature,
 } from '../../src/simulation/creatureCombat';
 import { newWildCreature } from '../../src/simulation/worldGeneration';
+import { PROVOKED_CHASE_TICKS } from '../../src/simulation/raids';
 import { CREATURE_DEFINITIONS, creatureDefinition } from '../../src/content/creatures';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
 import { beginPlayerDefeat } from '../../src/simulation/survivalCycle';
@@ -134,7 +135,7 @@ describe('wild creature overworld behavior', () => {
       // The change of gait is the tell that a creature has noticed the player,
       // so a wander step must never cover as much ground as a hunt step.
       const wandering = idleWorldWith('snarlfox');
-      const hunting = worldWith('snarlfox', 300);
+      const hunting = worldWith('snarlfox', 200);
       provokeCreature(hunting.state, hunting.creature);
       const huntStart = hunting.creature.x;
       const wanderStart = wandering.creature.x;
@@ -178,12 +179,12 @@ describe('wild creature overworld behavior', () => {
       const { state, creature } = worldWith('tuftle', 16);
       provokeCreature(state, creature);
       const before = state.player.hp;
-      // Tuftle attackIntervalTicks is 180, so 200 ticks allows two hits: the
-      // first is free (nextAttackTick starts at 0), the second at +180.
+      // Tuftle attackIntervalTicks is 180 and its wind-up is inside it, so 200
+      // ticks allow one hit; the second wind-up is still running.
       run(state, 200);
       const damagePerHit = before - state.player.hp;
       expect(damagePerHit).toBeGreaterThan(0);
-      expect(creature.nextAttackTick).toBeGreaterThan(state.tick);
+      expect(creature.impactTick).toBeGreaterThan(state.tick);
     });
 
     it('never bites through a wall, which the player may still shoot over', () => {
@@ -222,6 +223,8 @@ describe('wild creature overworld behavior', () => {
       provokeCreature(state, creature);
       state.player.hp = 1;
       state.tick += 1;
+      expect(advanceWildCreatures(state).defeat).toBeUndefined();
+      state.tick = creature.impactTick!;
       const result = advanceWildCreatures(state);
       expect(state.player.hp).toBe(0);
       expect(result.defeat).toBeDefined();
@@ -229,24 +232,55 @@ describe('wild creature overworld behavior', () => {
   });
 
   describe('leashing and recovery', () => {
-    it('gives up and walks home once dragged past its leash', () => {
+    it('keeps chasing beyond home while the player stays within escape distance', () => {
+      const { state, creature } = worldWith('tuftle', 60);
+      provokeCreature(state, creature);
+      // Walk together for longer than both the old spawn tether and aggro memory.
+      for (let tick = 0; tick < CREATURE_AGGRO_MEMORY_TICKS + 100; tick += 1) {
+        state.player.x = creature.x + 60;
+        const before = creature.x;
+        run(state, 1);
+        expect(creature.x).toBeGreaterThan(before);
+        expect(creature.aggroUntilTick).toBeGreaterThan(state.tick);
+      }
+      expect(homeDistance(creature)).toBeGreaterThan(creatureDefinition('tuftle').encounter.leashPx);
+    });
+
+    it('gives up only beyond the player escape distance, then walks home', () => {
       const { state, creature } = worldWith('craghopper', 20);
       provokeCreature(state, creature);
-      // Drag the creature well past its 192px leash, then park the player far
-      // away so nothing re-aggros it.
+      // A chase it started itself: the hit's chase-past-the-leash window is over.
+      delete creature.provokedUntilTick;
       creature.x = creature.homeX + 400;
-      creature.y = creature.homeY;
-      state.player.x = creature.x + 10;
+      const leash = creatureDefinition('craghopper').encounter.leashPx;
+      state.player.x = creature.x + leash;
+      run(state, 1);
+      expect(creature.aggroUntilTick).toBeGreaterThan(state.tick);
+      state.player.x = creature.x + leash + 1;
       run(state, 1);
       expect(creature.aggroUntilTick).toBe(0);
-
       state.player.x = 2_000;
       state.player.y = 2_000;
       run(state, 800);
-      // All the way back into its patch, not merely pointed at it. Home itself
-      // is no longer the resting place — a creature that gave up on a chase
-      // rejoins its wander, so the territory is what the leash restores.
       expect(homeDistance(creature)).toBeLessThanOrEqual(wanderRadius('craghopper'));
+    });
+
+    it('chases a player who hit it from beyond the leash, then gives up when the window ends', () => {
+      const leash = creatureDefinition('tuftle').encounter.leashPx;
+      const { state, creature } = worldWith('tuftle', leash + 200);
+      provokeCreature(state, creature);
+      const before = Math.abs(creature.x - state.player.x);
+      run(state, 30);
+      expect(Math.abs(creature.x - state.player.x)).toBeLessThan(before);
+      expect(creature.aggroUntilTick).toBeGreaterThan(state.tick);
+
+      // The player keeps out of reach until the window closes: it drops the chase.
+      for (let tick = 0; tick < PROVOKED_CHASE_TICKS; tick += 1) {
+        state.player.x = creature.x - leash - 400;
+        run(state, 1);
+      }
+      expect(creature.aggroUntilTick).toBe(0);
+      expect(creature.provokedUntilTick).toBeUndefined();
     });
 
     it('regenerates only once it is idle back at home', () => {
@@ -292,23 +326,28 @@ describe('wild creature overworld behavior', () => {
       expect(state.player.hp).toBeLessThan(before);
     });
 
-    it('stops fleeing at the leash rather than crossing the map', () => {
+    it('stops fleeing once it is far enough from the player', () => {
       const { state, creature } = worldWith('glade-stag', 8);
       provokeCreature(state, creature);
-      run(state, 400);
-      const distance = Math.hypot(creature.x - creature.homeX, creature.y - creature.homeY);
-      // leashPx is 224; flight ends there, then it walks back.
-      expect(distance).toBeLessThanOrEqual(224 + 2);
+      creature.x = creature.homeX + 400;
+      // Close, but out of its reach: in reach it would turn and wind up.
+      state.player.x = creature.x - 60;
+      run(state, 1);
+      expect(creature.fleeUntilTick).toBeGreaterThan(state.tick);
+      state.player.x = creature.x - 225;
+      run(state, 1);
+      expect(creature.fleeUntilTick).toBe(0);
     });
   });
 
   describe('kiting', () => {
-    it('backs a Snarlfox off to its preferred range before shooting', () => {
+    it('backs a Snarlfox off to its preferred range between shots', () => {
       // preferredRangePx 80, attackRangePx 96: at 40px away it is too close.
       const { state, creature } = worldWith('snarlfox', 40);
       provokeCreature(state, creature);
-      run(state, 30);
-      expect(creature.x).toBeGreaterThan(640);
+      // Its first shot, then the retreat before the next one.
+      run(state, creatureDefinition('snarlfox').encounter.attackIntervalTicks - 1);
+      expect(creature.x - state.player.x).toBeGreaterThanOrEqual(80);
     });
   });
 

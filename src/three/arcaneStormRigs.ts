@@ -45,7 +45,7 @@ export interface ArcaneStrikeFrame {
  * the ground toward the player.
  */
 export function arcaneStrikeFrame(
-  strike: ArcaneStrikeState,
+  strike: Pick<ArcaneStrikeState, 'telegraphAtTick' | 'impactAtTick' | 'resolvedAtTick'>,
   tick: number,
   reducedMotion: boolean,
 ): ArcaneStrikeFrame {
@@ -73,8 +73,11 @@ export function arcaneStrikeFrame(
   };
 }
 
+/** Ring colours; a player's ground spell reuses the storm marker in its own palette. */
+export interface StrikeMarkerColors { readonly ring: number; readonly countdown: number; readonly column: number }
+
 /** Build one marker at the origin; the caller positions its root. */
-export function createArcaneStrikeVisual(radius: number, rewarded: boolean): ArcaneStrikeVisual {
+export function createArcaneStrikeVisual(radius: number, rewarded: boolean, colors?: StrikeMarkerColors): ArcaneStrikeVisual {
   const flat = (mesh: THREE.Mesh, height: number): void => {
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.y = height;
@@ -83,7 +86,7 @@ export function createArcaneStrikeVisual(radius: number, rewarded: boolean): Arc
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(radius * 0.92, radius, 48),
     new THREE.MeshBasicMaterial({
-      color: rewarded ? ARCANE_REWARD_COLOR : ARCANE_RING_COLOR,
+      color: colors?.ring ?? (rewarded ? ARCANE_REWARD_COLOR : ARCANE_RING_COLOR),
       transparent: true,
       opacity: 0.6,
       side: THREE.DoubleSide,
@@ -95,7 +98,7 @@ export function createArcaneStrikeVisual(radius: number, rewarded: boolean): Arc
   const countdown = new THREE.Mesh(
     new THREE.RingGeometry(radius * 0.86, radius, 48),
     new THREE.MeshBasicMaterial({
-      color: ARCANE_RING_COLOR,
+      color: colors?.countdown ?? ARCANE_RING_COLOR,
       transparent: true,
       opacity: 0.9,
       side: THREE.DoubleSide,
@@ -109,7 +112,7 @@ export function createArcaneStrikeVisual(radius: number, rewarded: boolean): Arc
   const column = new THREE.Mesh(
     new THREE.CylinderGeometry(radius * 0.3, radius * 0.5, 6, 12, 1, true),
     new THREE.MeshBasicMaterial({
-      color: ARCANE_IMPACT_COLOR,
+      color: colors?.column ?? ARCANE_IMPACT_COLOR,
       transparent: true,
       opacity: 0,
       side: THREE.DoubleSide,

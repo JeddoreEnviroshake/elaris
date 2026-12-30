@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type * as THREE from 'three';
 import type { GameState } from '../../src/simulation/state';
-import { openApp, waitForDebugHandles } from './app';
+import { TOWN_PERIMETER_SEGMENTS } from '../../src/content/townDefences';
+import { openApp, setViewMode, waitForDebugHandles } from './app';
 
 type Debug = {
   __game: { scene: { getScene(key: string): { state: GameState; snapRenderPoseToState(): void } } };
@@ -16,6 +17,11 @@ type Debug = {
   };
 };
 
+/** The gate in the north fence, wherever the town plan currently puts it. */
+const NORTH_GATE = TOWN_PERIMETER_SEGMENTS.filter(segment => segment.kind === 'gate')
+  .map(({ start, end }) => ({ x: (start.x + end.x) / 2, z: (start.y + end.y) / 2 }))
+  .reduce((north, gate) => gate.z < north.z ? gate : north);
+
 test('first-person polish keeps ground contact and hides oversized labels across view changes', async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -27,7 +33,7 @@ test('first-person polish keeps ground contact and hides oversized labels across
     return !!renderer.worldRoot.getObjectByName('building.roof-underside')
       && renderer.resourceGrounding.root.children.length === 3;
   })).toBe(true);
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await setViewMode(page, 'first-person');
   await expect(page.locator('[data-first-person-crosshair]')).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
     const renderer = (globalThis as unknown as Debug).__renderer3d;
@@ -73,10 +79,12 @@ test('first-person polish keeps ground contact and hides oversized labels across
   await page.screenshot({ path: testInfo.outputPath('first-person-roof-underside.png') });
   await page.setViewportSize({ width: 844, height: 390 });
   await page.screenshot({ path: testInfo.outputPath('first-person-phone-landscape.png') });
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await setViewMode(page, 'overhead');
   await expect.poll(() => page.evaluate(() => {
     const renderer = (globalThis as unknown as Debug).__renderer3d;
-    return !renderer.woodlandSky.mesh.visible && !renderer.firstPersonFrame;
+    const labels: THREE.Object3D[] = [];
+    renderer.scene.traverse(child => { if (child.userData.worldLabel) labels.push(child); });
+    return !renderer.firstPersonFrame && labels.length > 0 && labels.every(label => label.visible);
   })).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('overhead-restored.png') });
   expect(errors).toEqual([]);
@@ -102,6 +110,8 @@ test('double gates fill two blocks and swing both panels apart', async ({ page }
     const renderer = (globalThis as unknown as Debug).__renderer3d;
     const path = '/node_modules/three/build/three.module.js';
     const { Box3, Vector3 } = await import(path);
+    const entrancePath = '/src/content/townDefences.ts';
+    const { ELARIS_WEST_ENTRANCE } = await import(entrancePath);
     // The same map also holds walk-in building doors (single panels); only
     // the perimeter's `town-gate-*` entries are double gates.
     const town = [...renderer.townGatePivots]
@@ -111,9 +121,13 @@ test('double gates fill two blocks and swing both panels apart', async ({ page }
     if (town.length !== 3 || placed.length !== 4) return false;
     const closedPair = ({ pivot, oppositePivot }: (typeof placed)[number]) => {
       if (!oppositePivot || pivot.rotation.y !== 0 || oppositePivot.rotation.y !== 0) return false;
-      const meshes: THREE.Mesh[] = [];
-      pivot.parent!.traverse(child => { if ((child as THREE.Mesh).isMesh) meshes.push(child as THREE.Mesh); });
-      return meshes.length === 2 && meshes.every(mesh => mesh.name === 'gate');
+      // Nothing but the two hinged leaves may stand in the opening. The west
+      // gate wears its own oak leaves; every other gate uses the kit's.
+      const west = pivot.parent!.position.x === ELARIS_WEST_ENTRANCE.x;
+      const leaf = (hinge: THREE.Object3D) => hinge.getObjectByName(west ? 'study.oak-leaf' : 'gate');
+      const loose: THREE.Object3D[] = [];
+      pivot.parent!.children.forEach(child => { if (child !== pivot && child !== oppositePivot) loose.push(child); });
+      return !!leaf(pivot) && !!leaf(oppositePivot) && loose.length === 0;
     };
     // Town gates are as wide as the road they carry (the west gate spans four
     // tiles), so only placed double gates have a fixed two-block width.
@@ -128,16 +142,16 @@ test('double gates fill two blocks and swing both panels apart', async ({ page }
 
   // Exercise both the municipal and placed-gate animation paths.
   for (const kind of ['town', 'placed'] as const) {
-    const center = await page.evaluate(kind => {
+    const center = await page.evaluate(({ kind, northGateZ }) => {
       const renderer = (globalThis as unknown as Debug).__renderer3d;
       const opening = kind === 'town'
-        ? [...renderer.townGatePivots.values()].find(opening => opening.cz === 70)!
+        ? [...renderer.townGatePivots.values()].find(opening => opening.cz === northGateZ)!
         : renderer.doorPivots.get('double-gate-north')!;
       const scene = (globalThis as unknown as Debug).__game.scene.getScene('world');
       scene.state.player.x = opening.cx * 16; scene.state.player.y = (opening.cz + 1) * 16;
       scene.snapRenderPoseToState();
       return { x: opening.cx, z: opening.cz };
-    }, kind);
+    }, { kind, northGateZ: NORTH_GATE.z });
     await expect.poll(() => page.evaluate(center => {
       const renderer = (globalThis as unknown as Debug).__renderer3d;
       const opening = [...renderer.townGatePivots.values(), ...renderer.doorPivots.values()]
@@ -180,7 +194,7 @@ test('first-person polish opens gates ahead and gives companions space behind th
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await openApp(page); await waitForDebugHandles(page);
-  await page.evaluate(async () => {
+  await page.evaluate(async gate => {
     const scene = (globalThis as unknown as Debug).__game.scene.getScene('world');
     const path = '/src/simulation/onboarding.ts';
     const { beginOpeningTrust, offerOpeningTuftle, throwOpeningSnare } = await import(path);
@@ -192,16 +206,16 @@ test('first-person polish opens gates ahead and gives companions space behind th
     scene.state.inventory.berry += 1; scene.state.inventory['taming-snare'] += 1;
     beginOpeningTrust(scene.state);
     offerOpeningTuftle(scene.state); throwOpeningSnare(scene.state);
-    scene.state.player.x = 104.5 * 16; scene.state.player.y = 73.5 * 16;
+    scene.state.player.x = gate.x * 16; scene.state.player.y = (gate.z + 3.5) * 16;
     scene.state.player.facing = 'up'; scene.state.wildCreatures = [];
     scene.snapRenderPoseToState();
-  });
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => {
+  }, NORTH_GATE);
+  await setViewMode(page, 'first-person');
+  await expect.poll(() => page.evaluate(z => {
     const renderer = (globalThis as unknown as Debug).__renderer3d;
-    const gate = [...renderer.townGatePivots].find(([, point]) => point.cz === 70);
+    const gate = [...renderer.townGatePivots].find(([, point]) => point.cz === z);
     return gate ? renderer.townGateOpenness.get(gate[0]) : null;
-  })).toBe(1);
+  }, NORTH_GATE.z)).toBe(1);
   await expect.poll(() => page.evaluate(() => {
     const debug = globalThis as unknown as Debug;
     const state = debug.__game.scene.getScene('world').state;
@@ -215,16 +229,16 @@ test('first-person polish opens gates ahead and gives companions space behind th
   });
   expect(distance).toBeGreaterThan(3);
   await page.screenshot({ path: testInfo.outputPath('gate-opens-ahead.png') });
-  for (const [y, expected] of [[74.5, 1], [76, 0]] as const) {
+  for (const [y, expected] of [[NORTH_GATE.z + 4.5, 1], [NORTH_GATE.z + 6, 0]] as const) {
     await page.evaluate(y => {
       const scene = (globalThis as unknown as Debug).__game.scene.getScene('world');
       scene.state.player.y = y * 16; scene.snapRenderPoseToState();
     }, y);
-    await expect.poll(() => page.evaluate(() => {
+    await expect.poll(() => page.evaluate(z => {
       const renderer = (globalThis as unknown as Debug).__renderer3d;
-      const gate = [...renderer.townGatePivots].find(([, point]) => point.cz === 70)!;
+      const gate = [...renderer.townGatePivots].find(([, point]) => point.cz === z)!;
       return renderer.townGateOpenness.get(gate[0]);
-    })).toBe(expected);
+    }, NORTH_GATE.z)).toBe(expected);
   }
   expect(errors).toEqual([]);
 });

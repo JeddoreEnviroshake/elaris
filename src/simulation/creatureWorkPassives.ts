@@ -144,7 +144,7 @@ function attackNearbyHostile(
     }
   }
   if (!victim) return false;
-  damageRaider(state, victim, passive.amount);
+  damageRaider(state, victim, passive.amount, 'companion');
   return true;
 }
 

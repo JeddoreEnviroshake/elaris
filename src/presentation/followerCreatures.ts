@@ -5,6 +5,7 @@ import { solidBoundaryBetween } from '../simulation/buildingCollision';
 import { isCreatureAway } from '../simulation/expeditions';
 import { terrainAtWithBuildings, terrainCapabilities } from '../simulation/landscape';
 import type { GameState, SpeciesId } from '../simulation/state';
+import { templeCompanionHold } from '../simulation/temples';
 
 export interface GatherAssistancePresentation {
   creatureId: string;
@@ -37,7 +38,11 @@ export function followerCreaturePlacements(
   const dx = direction[0]! / length;
   const dy = direction[1]! / length;
   const occupied: Array<{ x: number; y: number; radius: number }> = [];
-  return state.ownedCreatures.filter((creature) => creature.role === 'follow'
+  // Elemental temples: a companion told to hold a plate stands on it until called back.
+  const hold = templeCompanionHold(state);
+  const holder = hold ? state.ownedCreatures.find(creature => creature.id === hold.creatureId) : undefined;
+  const held = hold && holder ? [{ id: holder.id, speciesId: holder.speciesId, x: hold.x, y: hold.y }] : [];
+  return [...held, ...state.ownedCreatures.filter((creature) => creature.role === 'follow' && creature.id !== hold?.creatureId
     && creatureDefinition(creature.speciesId).followMode !== 'mount' && !isCreatureAway(state, creature.id))
     .flatMap((creature, index) => {
       const side = index % 2 === 0 ? 1 : -1;
@@ -74,7 +79,7 @@ export function followerCreaturePlacements(
       if (!position) return [];
       occupied.push({ ...position, radius });
       return { id: creature.id, speciesId: creature.speciesId, ...position };
-    });
+    })];
 }
 
 /** Body/wing clearance, independent of gameplay reach and assistance bonuses. */

@@ -59,6 +59,12 @@ function idHash(id: string): number {
 export function workerCreaturePlacements(state: GameState): WorkerCreaturePlacement[] {
   const placements: WorkerCreaturePlacement[] = [];
   for (const creature of state.ownedCreatures) {
+    const guard = creature.guard;
+    if (guard && guard.area === state.currentArea.key && guard.stamina && creature.role === 'rest') {
+      placements.push({ id: creature.id, speciesId: creature.speciesId, worksiteId: guard.post,
+        centerX:guard.x, centerY:guard.y, radiusX:0, radiusY:0, phase:0, speed:0 });
+      continue;
+    }
     if (creature.role !== 'work' || !creature.worksiteId) continue;
     const worksite = state.buildings.find((building) => building.id === creature.worksiteId);
     if (!worksite) continue;

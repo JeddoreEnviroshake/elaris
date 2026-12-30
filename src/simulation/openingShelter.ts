@@ -153,7 +153,8 @@ export function moveShelterPlan(state: GameState, dx: number, dy: number): Comma
 
 export function claimShelterSupplies(state: GameState): CommandResult {
   const chapter = state.onboarding;
-  if (chapter.status !== 'active' || !chapter.completedMilestoneIds.includes('gather-together') || chapter.issuedRewardIds.includes('shelter-supplies')) return { ok: false, message: 'The building supply bundle has already been collected or is not available yet' };
+  if (chapter.issuedRewardIds.includes('shelter-supplies')) return { ok: false, message: 'You’ve already collected the building supply bundle.' };
+  if (chapter.status !== 'active' || !chapter.completedMilestoneIds.includes('gather-together')) return { ok: false, message: 'The building supply bundle opens after you and your Tuftle harvest fiber together in the grove west of the gate.' };
   for (const [id, amount] of Object.entries(SHELTER_SUPPLIES)) if (!tryAddResource(state, id as ResourceId, amount)) addGroundDrop(state, id as ResourceId, amount, state.player.x, state.player.y);
   chapter.issuedRewardIds.push('shelter-supplies');
   return { ok: true, message: 'Building supplies: 16 fiber, 4 wood, 2 stone. Overflow waits on the ground beside you.' };

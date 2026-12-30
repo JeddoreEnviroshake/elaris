@@ -1,5 +1,8 @@
 import { CREATURE_DEFINITIONS, creatureDefinition } from './creatures';
 import { blueprintQuality, type BlueprintQuality } from './blueprintQuality';
+import { isFoundOnlyMagicPaper, isGlyphRecipeId } from './glyphs';
+import { isModifierPageId } from './modifierPages';
+import { OLD_MODIFIERS_ENABLED } from './runes';
 import { BLUEPRINT_ITEM_IDS, isBlueprintItemId } from '../simulation/blueprintKnowledge';
 import type { AreaThemeId, SpeciesId } from '../simulation/state';
 
@@ -70,17 +73,26 @@ export const THEME_BLUEPRINT_POOLS: Readonly<Partial<Record<AreaThemeId, readonl
   thicket: pool(
     'taming-snare', 'reinforced-snare', 'small-pen', 'barn', 'bow', 'arrow',
     'wooden-sickle', 'stone-sickle', 'garden-bed',
+    // Hunters keep quiet: the glyph that never wakes a creature.
+    'quiet-glyph',
+    // Modifiers for holding a beast off: shove it back, leave ground it hates, or a trap on its trail.
+    'knockback-rune', 'linger-rune', 'air-rune', 'mine-rune',
   ),
   // Mountain is masonry and metal: the two hardest tiers and the yards that
   // process them.
   mountain: pool(
     tier('stone-'), tier('metal-'), tier('iron-'), 'furnace', 'cart-dock',
+    // Fire magic lives in the hard country.
+    'flame-nova-scroll', 'ward-glyph',
+    'fire-rune', 'burst-rune', 'pierce-rune', 'earth-rune',
   ),
   // Marsh is the reward at the end of the worst commute in the game — the only
   // routine source of the variant tools.
   marsh: pool(
     tier('reinforced-'), tier('masterwork-'), 'air-purifier', 'water',
     'wood-bridge', 'stone-bridge', 'rowboat',
+    // Cold water and standing mist.
+    'frost-rune', 'linger-rune', 'water-rune',
   ),
 };
 
@@ -93,6 +105,10 @@ export const RAIDER_BLUEPRINT_POOL: readonly string[] = pool(
   tier('metal-'), 'war-table', 'turret', 'bow', 'arrow',
   'wooden-sword', 'stone-sword', 'iron-sword',
   'reinforced-sword', 'reinforced-bow', 'masterwork-sword', 'masterwork-bow',
+  // Raiders carry the fire spells they burn the world with.
+  'flame-nova-scroll', 'meteor-scroll', 'blood-glyph', 'ward-glyph',
+  // Raiders fight fast and wide.
+  'fork-rune', 'rapid-rune', 'stun-rune', 'fire-rune', 'cluster-rune',
 );
 
 /**
@@ -102,6 +118,11 @@ export const RAIDER_BLUEPRINT_POOL: readonly string[] = pool(
 export const STORM_CACHE_BLUEPRINT_POOL: readonly string[] = pool(
   'warehouse', 'logistics-hub', tier('masterwork-'), 'air-purifier', 'war-table',
   'turret', 'stone-yard', 'cart-dock', 'barn', 'rowboat', 'field-cache', 'stone-bridge',
+  // The storm is arcane: its caches hold lightning and falling fire.
+  'chain-lightning-scroll', 'meteor-scroll', 'siphon-glyph', 'reach-glyph',
+  'storm-rune', 'chain-rune', 'ricochet-rune',
+  // A storm repeats itself and hands one strike to the next: Echo and Carry.
+  'echo-rune', 'carry-rune',
 );
 
 /**
@@ -111,6 +132,8 @@ export const STORM_CACHE_BLUEPRINT_POOL: readonly string[] = pool(
 export const SITE_BLUEPRINT_POOL: readonly string[] = pool(
   'workbench', 'furnace', 'cart-dock', 'warehouse', 'logistics-hub', 'stone-yard',
   'field-cache', 'turret', 'air-purifier', tier('reinforced-'),
+  'chain-lightning-scroll', 'reach-glyph', 'siphon-glyph',
+  'pierce-rune', 'frost-rune', 'rapid-rune', 'ricochet-rune', 'stun-rune', 'mine-rune',
 );
 
 /**
@@ -164,6 +187,11 @@ export function withinCeiling(id: string, ceiling: BlueprintQuality): boolean {
   return QUALITY_RANK[blueprintQuality(id)] <= QUALITY_RANK[ceiling];
 }
 
+/** Pages, glyph recipes and the Chain Lightning scroll taught the old modifiers; nothing drops them now. */
+function isRetiredMagicPaper(id: string): boolean {
+  return !OLD_MODIFIERS_ENABLED && (isGlyphRecipeId(id) || isModifierPageId(id) || id === 'chain-lightning-scroll');
+}
+
 /** Every blueprint a source could ever produce, ceiling included. */
 export function sourceBlueprintPool(
   kind: BlueprintSourceKind,
@@ -181,7 +209,7 @@ export function sourceBlueprintPool(
           ? SITE_BLUEPRINT_POOL
           // The cellar's pool *is* its ceiling — see SOURCE_QUALITY_CEILING.
           : ceilingBlueprintPool('cellar');
-  return base.filter((id) => withinCeiling(id, SOURCE_QUALITY_CEILING[kind]));
+  return base.filter((id) => withinCeiling(id, SOURCE_QUALITY_CEILING[kind]) && !isRetiredMagicPaper(id));
 }
 
 /**
@@ -191,8 +219,9 @@ export function sourceBlueprintPool(
  * what only a storm is supposed to.
  */
 export function ceilingBlueprintPool(kind: BlueprintSourceKind): readonly string[] {
+  // Scrolls never fall back: each comes only from the pools that name it.
   return BLUEPRINT_ITEM_IDS
-    .filter((id) => !CAVE_RESERVED_BLUEPRINT_IDS.has(id) && withinCeiling(id, SOURCE_QUALITY_CEILING[kind]))
+    .filter((id) => !CAVE_RESERVED_BLUEPRINT_IDS.has(id) && !isFoundOnlyMagicPaper(id) && withinCeiling(id, SOURCE_QUALITY_CEILING[kind]))
     .slice()
     .sort();
 }

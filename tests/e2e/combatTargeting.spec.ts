@@ -71,15 +71,21 @@ test('the SP bar appears once gathering spends stamina', async ({ page }) => {
 
   await expect(stamina).toHaveAttribute('data-vital-hidden', 'false');
   await expect(stamina).toHaveAttribute('aria-hidden', 'false');
-  const spacing = await page.evaluate(() => {
-    const xp = document.querySelector<HTMLElement>('[data-player-xp]')!.getBoundingClientRect();
-    const sp = document.querySelector<HTMLElement>('[data-player-stamina]')!.getBoundingClientRect();
-    return { xpBottom: xp.bottom, staminaTop: sp.top };
+  await expect(page.locator('[data-player-health]')).toHaveAttribute('data-vital-hidden', 'true');
+  // HP is hidden here, and so is XP unless it just changed. SP must close the
+  // stack directly beneath the last bar that is showing, or sit at its very
+  // top, rather than keeping an empty bar-sized slot above itself.
+  const gap = () => page.evaluate(() => {
+    const stamina = document.querySelector<HTMLElement>('[data-player-stamina]')!;
+    const stack = stamina.closest<HTMLElement>('[data-hud-status-stack]')!;
+    const above = [...stack.children].slice(0, [...stack.children].indexOf(stamina))
+      .filter(bar => (bar as HTMLElement).dataset.vitalHidden !== 'true')
+      .map(bar => bar.getBoundingClientRect()).filter(box => box.height > 0);
+    const edge = above.length ? Math.max(...above.map(box => box.bottom)) : stack.getBoundingClientRect().top;
+    return stamina.getBoundingClientRect().top - edge;
   });
-  // HP is hidden here, so SP must close the stack directly beneath XP rather
-  // than keeping an empty HP-sized slot between the two visible bars.
-  expect(spacing.staminaTop - spacing.xpBottom).toBeGreaterThanOrEqual(0);
-  expect(spacing.staminaTop - spacing.xpBottom).toBeLessThanOrEqual(8);
+  // Bars slide open and shut, so read the gap once they have come to rest.
+  await expect.poll(async () => { const px = await gap(); return px >= 0 && px <= 8 ? 'closed up' : px; }).toBe('closed up');
 });
 
 test('the SP bar stays up through regeneration and hides once the value settles', async ({ page }) => {

@@ -107,10 +107,9 @@ export function strikeBlockedReason(state: GameState): string | null {
  *
  * The tool is the base and the attribute is the bonus: a Stone Sword's `18`
  * against a raider is what the weapon is worth, and Strength adds its per-point
- * Global Value on top of that. Which attribute pays out follows what is in hand,
- * because a staff is swung with Magic the way a sword is swung with Strength —
- * Dexterity is the bow's, and it is paid at the arrow (see `playerShotDamage`)
- * rather than here, since a bow used as a club is not a ranged attack.
+ * Global Value on top of that. Magic retired, so a staff swing gets only gear's
+ * magic bonus; anything else in hand gets Melee Damage. Arrows are paid at the
+ * arrow (see `playerShotDamage`).
  *
  * Only creatures and raiders qualify. Resource nodes have their own Strength
  * payout, folded in by gathering as `bonusDamage`, and a structure is neither:
@@ -123,10 +122,20 @@ export function attributeStrikeBonus(state: GameState, target: StrikeTarget): nu
   return kind === 'staff' ? magicDamageBonus(state) : meleeDamageBonus(state);
 }
 
+/** Round once at the HP boundary; a positive hit always deals at least one HP. */
+export function multipliedDamage(damage: number, multiplierBps: number): number {
+  return damage > 0 && multiplierBps > 0 ? Math.max(1, Math.round(damage * multiplierBps / 10_000)) : 0;
+}
+
+export function strikeDamageMultiplier(state: GameState, target: StrikeTarget): number {
+  const tool = equippedStrikeTool(state);
+  return (tool ? state.gameBalance.tools[tool.definitionId] : state.gameBalance.hands).damageMultiplierBpsByTarget[target];
+}
+
 /** Base damage a loadout deals to a target kind; zero means ineligible. */
 export function baseStrikeDamage(state: GameState, target: StrikeTarget): number {
   const tool = equippedStrikeTool(state);
-  if (!tool) return state.gameBalance.hands.damageByTarget[target] ?? 0;
+  if (!tool) return state.gameBalance.hands.damageMultiplierBpsByTarget[target] > 0 ? state.gameBalance.hands.damageByTarget[target] : 0;
   return gameToolDefinition(state, tool.definitionId).baseDamageByTarget[target] ?? 0;
 }
 
@@ -168,10 +177,10 @@ export function strikeProfile(
   const base = definition
     ? definition.baseDamageByTarget[target] ?? 0
     : state.gameBalance.hands.damageByTarget[target] ?? 0;
-  const damage = base > 0
+  const damage = multipliedDamage(base > 0
     ? base + (tool ? tool.powerRank * TOOL_POWER_PER_RANK : 0)
       + attributeStrikeBonus(state, target) + (options.bonusDamage ?? 0)
-    : 0;
+    : 0, strikeDamageMultiplier(state, target));
 
   // Only a connected, eligible hit wears a tool: hardness × per-target wear,
   // never less than one so an off-primary swing always costs something.

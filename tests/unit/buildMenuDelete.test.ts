@@ -90,7 +90,7 @@ describe('build palette delete mode', () => {
     menu.setDeleteTarget(null);
 
     expect(deleteButton().disabled).toBe(true);
-    expect(document.body.textContent).toContain('Nothing placed nearby');
+    expect(document.body.textContent).toContain('Aim at a structure');
     menu.destroy();
   });
 
@@ -117,5 +117,38 @@ describe('build palette delete mode', () => {
 
     expect(actions.onDeleteConfirm).toHaveBeenCalledTimes(1);
     menu.destroy();
+  });
+});
+
+
+describe('explicit Build Mode', () => {
+  it('prompts in the palette, enters without a ghost, and exits cleanly', () => {
+    const actions = { ...noopActions(), onBuildModeChanged: vi.fn() };
+    const menu = new BuildMenu(document.body, createInitialState(1), actions);
+    menu.openPalette();
+    expect(menu.isBuildMode).toBe(false);
+    document.querySelector<HTMLButtonElement>('[data-enter-build-mode]')!.click();
+    expect(menu.isBuildMode).toBe(true);
+    expect(menu.mode).toBe('building');
+    expect(actions.onStartPlacing).not.toHaveBeenCalled();
+    expect(document.body.classList.contains('elaris-build-mode')).toBe(true);
+    const exit = Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Exit Build Mode')!;
+    exit.click();
+    expect(menu.isBuildMode).toBe(false);
+    expect(document.body.classList.contains('elaris-build-mode')).toBe(false);
+    expect(actions.onBuildModeChanged.mock.calls).toEqual([[true], [false]]);
+    menu.destroy();
+  });
+
+  it('activates for placement and removal, and clears when browsing or destroyed', () => {
+    const menu = new BuildMenu(document.body, createInitialState(1), noopActions());
+    menu.beginPlacement('thatch-wall');
+    expect(menu.isBuildMode).toBe(true);
+    menu.openPalette();
+    expect(menu.isBuildMode).toBe(false);
+    menu.enterDeleteMode();
+    expect(menu.isBuildMode).toBe(true);
+    menu.destroy();
+    expect(document.body.classList.contains('elaris-build-mode')).toBe(false);
   });
 });

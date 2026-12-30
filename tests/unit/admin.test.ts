@@ -110,6 +110,10 @@ describe('save-backed Admin updates', () => {
     expect(gatherNearest(state)).toMatchObject({ ok: true });
     expect(stone.hp).toBe(stone.maxHp - 8);
 
+    const fraction = createAdminDraft(state);
+    fraction.gameBalance.hands.damageByTarget.raider = 2.5;
+    expect(applyAdminUpdate(state, fraction)).toMatchObject({ ok: false });
+
     const invalid = createAdminDraft(state);
     invalid.coins = 1234;
     invalid.player.hp = invalid.player.maxHp + 1;
@@ -133,6 +137,9 @@ describe('save-backed Admin updates', () => {
 
     // Cycle 1's danger phase — the first one that is a raid rather than fog.
     state.tick = (SAFE_PHASE_SECONDS + DANGER_PHASE_SECONDS) * 60 + SAFE_PHASE_SECONDS * 60;
+    advanceRaid(state);
+    expect(state.raiders).toHaveLength(0);
+    state.tick += 120;
     advanceRaid(state);
     expect(state.raiders).toHaveLength(2);
     // Through the levelled definition: the wave takes the level of the ground

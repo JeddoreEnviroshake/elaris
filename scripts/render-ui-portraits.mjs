@@ -28,7 +28,8 @@ for(let i=0;i<names.length;i++){
 }
 window.__portraitAtlas=atlas.toDataURL('image/png').split(',')[1];renderer.dispose();
 </script>`, 'utf8');
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,...(process.platform==='win32'
+ ?{args:['--use-angle=d3d11','--enable-gpu','--ignore-gpu-blocklist']}: {})});
 try{
  const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`${origin}/output/ui-portraits/render.html`);await page.waitForFunction(()=>window.__portraitAtlas);

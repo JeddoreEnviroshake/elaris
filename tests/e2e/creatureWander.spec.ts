@@ -86,6 +86,9 @@ async function seedIdleCreature(
           homeX: home.x, homeY: home.y,
           aggroUntilTick: 0, nextAttackTick: 0, fleeUntilTick: 0,
           captureBonusBps: 0, encounterCooldownUntilTick: 0, level: 1,
+          // A combat target stands grazing where it was put. Left to wander, it
+          // is out of the bow's range before the page has finished loading.
+          ...(gear ? { eatingUntilTick: state.tick + 3_600 } : {}),
         }];
         if (gear) {
           state.inventory = { ...state.inventory, arrow: gear.arrows };

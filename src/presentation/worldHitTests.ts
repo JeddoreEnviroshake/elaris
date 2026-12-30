@@ -1,5 +1,5 @@
 import { TILE_SIZE } from '../config/platform';
-import { boundaryCenterPx, boundarySpan, effectiveBoundaryEdge, effectiveBuildingDimensions } from '../simulation/buildingGeometry';
+import { boundaryCenterPx, buildingBoundarySpan, effectiveBoundaryEdge, effectiveBuildingDimensions } from '../simulation/buildingGeometry';
 import { buildableById } from '../simulation/gameplayCommands';
 import type { BuildingState } from '../simulation/state';
 
@@ -22,12 +22,12 @@ export function buildingAtWorld(buildings: readonly BuildingState[], x: number, 
     const building = buildings[index]!;
     const definition = buildableById(building.definitionId);
     if (definition.layer === 'boundary') {
-      const center = boundaryCenterPx(building.tileX, building.tileY, effectiveBoundaryEdge(building), boundarySpan(definition));
+      const center = boundaryCenterPx(building.tileX, building.tileY, effectiveBoundaryEdge(building), buildingBoundarySpan(building));
       const edge = effectiveBoundaryEdge(building);
       const horizontal = edge === 'north' || edge === 'south';
       const along = horizontal ? Math.abs(x - center.x) : Math.abs(y - center.y);
       const across = horizontal ? Math.abs(y - center.y) : Math.abs(x - center.x);
-      if (along <= boundarySpan(definition) * TILE_SIZE / 2 + 2 && across <= 4) return building;
+      if (along <= buildingBoundarySpan(building) * TILE_SIZE / 2 + 2 && across <= 4) return building;
     } else {
       const dimensions = effectiveBuildingDimensions(building);
       if (x >= building.tileX * TILE_SIZE && x <= (building.tileX + dimensions.tilesWide) * TILE_SIZE

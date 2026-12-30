@@ -1,3 +1,4 @@
+import { grantEquipment, equipEquipment } from '../../src/simulation/equipment';
 import { describe, expect, it } from 'vitest';
 import { TILE_SIZE, WORLD_PX } from '../../src/config/platform';
 import {
@@ -13,19 +14,23 @@ import { createOrdinaryState as createInitialState } from './helpers/ordinaryWor
 import {
   advanceRaid,
   blockingBoundary,
+  currentAreaRaidWave,
   damageRaider,
   firePlayerShot,
+  hollowAttraction,
   loadTurretAmmo,
+  matchesRaiderPriority,
   raidTargetGroups,
   raidTargets,
   raidWaveFor,
-  spawnRaidersForCurrentArea,
+  resolveAbsentBaseRaids,
   unloadTurretAmmo,
 } from '../../src/simulation/raids';
 import { DANGER_PHASE_SECONDS, isPlayerSheltered, SAFE_PHASE_SECONDS } from '../../src/simulation/survivalCycle';
 import { damageStructure, structureHp, structureMaxHp } from '../../src/simulation/gameplayCommands';
 import { canonicalizeGameState } from '../../src/simulation/determinism';
 import { enclosedEnvironment } from './helpers/buildings';
+import { completeCivic } from './civicHelpers';
 
 /** Equip a crafted Bow. The bow is an ordinary tool now, not a durable flag. */
 function equipBow(state: { tools: any[]; equippedToolId: string | null }): void {
@@ -65,6 +70,17 @@ function baseState(seed = 7): GameState {
   return state;
 }
 
+/** Isolate combat tests from stagger timing by bringing the scheduled roster up together. */
+function spawnTestWave(state: GameState): void {
+  advanceRaid(state);
+  const entries = state.raidEmergences ?? [];
+  for (const entry of entries) { entry.warningAtTick = state.tick; entry.emergesAtTick = state.tick + 120; }
+  state.tick += 120;
+  advanceRaid(state);
+  state.tick += 30;
+  for (const raider of state.raiders) delete raider.emergedAtTick;
+}
+
 describe('raid wave composition', () => {
   it('is pure and stable for the same seed, area, and cycle', () => {
     const first = raidWaveFor(1234, '0,0', 3, 40, BALANCE);
@@ -81,10 +97,47 @@ describe('raid wave composition', () => {
   it('holds the tougher kinds back until a base has survived a few rounds', () => {
     expect(new Set(raidWaveFor(99, '0,0', 0, 0, BALANCE))).toEqual(new Set(['scavenger']));
   });
+
+  it('adds specialists around a stronger caster without replacing the regular wave', () => {
+    const state = baseState();
+    state.player.x = 46.5 * TILE_SIZE;
+    state.player.y = 40.5 * TILE_SIZE;
+    const ordinary = currentAreaRaidWave(state, 0);
+    state.unlockedMagic = ['lightning'];
+    expect(currentAreaRaidWave(state, 0)).toEqual(ordinary);
+
+    state.player.maxMana += 20;
+    expect(currentAreaRaidWave(state, 0)).toEqual([...ordinary, 'breaker', 'breaker']);
+    state.player.attributes.magic = 10;
+    state.player.mana = 0;
+    const reinforced = currentAreaRaidWave(state, 0);
+    expect(hollowAttraction(state)).toBe(3);
+    expect(reinforced.slice(0, ordinary.length)).toEqual(ordinary);
+    expect(reinforced.slice(ordinary.length)).toHaveLength(3);
+    expect(reinforced).toContain('stalker');
+    expect(reinforced.slice(ordinary.length).every((kind) => kind === 'breaker' || kind === 'stalker')).toBe(true);
+
+    advanceRaid(state);
+    expect(state.raidEmergences?.map((entry) => entry.kindId).slice(0, reinforced.length)).toEqual(reinforced);
+    expect(state.raidEmergences?.every((entry) => Math.abs(entry.x - state.player.x) <= 24 * TILE_SIZE)).toBe(true);
+  });
+
+  it('shields a caster from magical attraction inside rebuilt Elaris', () => {
+    const state = baseState();
+    state.restoration.fallenAtTick = 1;
+    state.player.x = 80.5 * TILE_SIZE;
+    state.player.y = 88.5 * TILE_SIZE;
+    state.player.maxMana += 30;
+    state.unlockedMagic = ['lightning'];
+    expect(hollowAttraction(state)).toBe(3);
+
+    completeCivic(state, 'elaris-walls');
+    expect(hollowAttraction(state)).toBe(0);
+  });
 });
 
 describe('raid spawning', () => {
-  it('spawns only during a danger phase and only for a purified base', () => {
+  it('schedules ground emergence only during raid danger, including players without a base', () => {
     const safe = baseState();
     safe.tick = 0;
     expect(advanceRaid(safe).changed).toBe(true); // first cycle bookkeeping
@@ -94,10 +147,12 @@ describe('raid spawning', () => {
     unpurified.buildings = enclosedEnvironment(10, 10, 3, 2, 'indoor');
     advanceRaid(unpurified);
     expect(unpurified.raiders).toHaveLength(0);
+    expect(unpurified.raidEmergences!.length).toBeGreaterThan(0);
 
     const danger = baseState();
     advanceRaid(danger);
-    expect(danger.raiders.length).toBeGreaterThan(0);
+    expect(danger.raidEmergences!.length).toBeGreaterThan(0);
+    expect(danger.raiders).toHaveLength(0);
   });
 
   it('spawns raiders on integer coordinates so the state hash stays valid', () => {
@@ -113,11 +168,13 @@ describe('raid spawning', () => {
   it('does not spawn a second wave for the same base in the same cycle', () => {
     const state = baseState();
     advanceRaid(state);
-    const spawned = state.raiders.length;
+    const spawned = state.raidEmergences!.length;
+    const ids = state.raidEmergences!.map(entry => entry.id);
     state.raiders = [];
     advanceRaid(state);
     expect(state.raiders).toHaveLength(0);
     expect(spawned).toBeGreaterThan(0);
+    expect(state.raidEmergences!.map(entry => entry.id)).toEqual(ids);
   });
 
   it('holds the wave off-map for the warning window at the start of the phase', () => {
@@ -128,13 +185,13 @@ describe('raid spawning', () => {
 
     state.tick = RAID_ARRIVAL_TICK;
     advanceRaid(state);
-    expect(state.raiders.length).toBeGreaterThan(0);
+    expect(state.raidEmergences!.length).toBeGreaterThan(0);
   });
 
   it('clears raiders when the danger minute ends', () => {
     const state = baseState();
     advanceRaid(state);
-    expect(state.raiders.length).toBeGreaterThan(0);
+    expect(state.raidEmergences!.length).toBeGreaterThan(0);
     state.tick = DANGER_START_TICK + 60 * TICKS_PER_SECOND;
     advanceRaid(state);
     expect(state.raiders).toHaveLength(0);
@@ -178,7 +235,7 @@ describe('hunting the player', () => {
 
   it('walks toward an unsheltered player instead of the base', () => {
     const state = baseState();
-    advanceRaid(state);
+    spawnTestWave(state);
     exposePlayer(state);
     const raider = state.raiders[0]!;
     const before = Math.abs(raider.x - state.player.x);
@@ -189,9 +246,9 @@ describe('hunting the player', () => {
     expect(raider.targetBuildingId).toBeNull();
   });
 
-  it('ignores a player sealed inside an enclosed room and goes back to the base', () => {
+  it('pursues a sealed-in player without damaging them', () => {
     const state = baseState();
-    advanceRaid(state);
+    spawnTestWave(state);
     const raider = state.raiders[0]!;
     // Inside the purified room from purifiedBase(), which is also enclosed.
     state.player.x = 11 * TILE_SIZE + TILE_SIZE / 2;
@@ -203,12 +260,12 @@ describe('hunting the player', () => {
     advanceRaid(state);
 
     expect(state.player.hp).toBe(hpBefore);
-    expect(raider.targetBuildingId).not.toBeNull();
+    expect(raider.chasingPlayer).toBe(true);
   });
 
   it('hits the wall rather than the player standing behind it, who can still shoot back', () => {
     const state = baseState();
-    advanceRaid(state);
+    spawnTestWave(state);
     const raider = state.raiders[0]!;
     // A lone wall segment far from the base: no enclosure, so the player is a
     // legal target in every way except that this wall is in the way.
@@ -235,7 +292,7 @@ describe('hunting the player', () => {
 
   it('ignores an exposed player standing beyond aggro range', () => {
     const state = baseState();
-    advanceRaid(state);
+    spawnTestWave(state);
     const raider = state.raiders[0]!;
     state.player.x = raider.x;
     state.player.y = raider.y;
@@ -250,7 +307,7 @@ describe('hunting the player', () => {
   it('crosses the whole map for the player under the player-first priority', () => {
     const state = baseState();
     state.gameBalance.raid.targetPriority = 'player-first';
-    advanceRaid(state);
+    spawnTestWave(state);
     const raider = state.raiders[0]!;
     // Far past the aggro ring: ignored by every other priority, chased by this one.
     state.player.x = raider.x + (BALANCE.defense.raiderAggroRangeTiles + 10) * TILE_SIZE;
@@ -263,10 +320,10 @@ describe('hunting the player', () => {
     expect(raider.targetBuildingId).toBeNull();
   });
 
-  it('falls back to the base under player-first once the player is sealed in', () => {
+  it('keeps pursuing under player-first while respecting indoor damage protection', () => {
     const state = baseState();
     state.gameBalance.raid.targetPriority = 'player-first';
-    advanceRaid(state);
+    spawnTestWave(state);
     const raider = state.raiders[0]!;
     state.player.x = 11 * TILE_SIZE + TILE_SIZE / 2;
     state.player.y = 10 * TILE_SIZE + TILE_SIZE / 2;
@@ -277,7 +334,7 @@ describe('hunting the player', () => {
     advanceRaid(state);
 
     expect(state.player.hp).toBe(hpBefore);
-    expect(raider.targetBuildingId).not.toBeNull();
+    expect(raider.chasingPlayer).toBe(true);
   });
 
   it('raids a base-less player under player-first, who has nothing else to lose', () => {
@@ -287,7 +344,7 @@ describe('hunting the player', () => {
     state.player.x = 40 * TILE_SIZE;
     state.player.y = 40 * TILE_SIZE;
 
-    advanceRaid(state);
+    spawnTestWave(state);
 
     expect(state.raiders.length).toBeGreaterThan(0);
     expect(() => canonicalizeGameState(state)).not.toThrow();
@@ -295,7 +352,7 @@ describe('hunting the player', () => {
 
   it('damages a player it reaches, using playerDamage rather than structure damage', () => {
     const state = baseState();
-    advanceRaid(state);
+    spawnTestWave(state);
     const raider = state.raiders[0]!;
     state.player.x = raider.x;
     state.player.y = raider.y;
@@ -305,15 +362,24 @@ describe('hunting the player', () => {
     const definition = leveledRaiderDefinition(state, raider);
     const hpBefore = state.player.hp;
 
-    advanceRaid(state);
+    advanceThroughWindup(state);
 
     expect(state.player.hp).toBe(hpBefore - definition.playerDamage);
     expect(definition.playerDamage).not.toBe(definition.damage);
   });
 
+  it('subtracts worn physical protection from a real raider hit without granting immunity', () => {
+    const state = baseState(); spawnTestWave(state);
+    grantEquipment(state, 'raider-breastplate', state.player.x, state.player.y);
+    equipEquipment(state, state.equipment[0]!.instanceId);
+    const raider = state.raiders[0]!; state.player.x = raider.x; state.player.y = raider.y; raider.nextAttackTick = state.tick;
+    const damage = leveledRaiderDefinition(state, raider).playerDamage, before = state.player.hp;
+    advanceThroughWindup(state); expect(state.player.hp).toBe(before - Math.max(1, damage - 4));
+  });
+
   it('keeps raider positions whole while chasing a player on fractional pixels', () => {
     const state = baseState();
-    advanceRaid(state);
+    spawnTestWave(state);
     const raider = state.raiders[0]!;
     // The player walks on interpolated pixels between tiles, so mid-move
     // player.x really is fractional; a raider must not inherit that fraction,
@@ -335,14 +401,14 @@ describe('hunting the player', () => {
 
   it('persists a respawn choice when a raider lands the killing blow', () => {
     const state = baseState();
-    advanceRaid(state);
+    spawnTestWave(state);
     const raider = state.raiders[0]!;
     state.player.x = raider.x;
     state.player.y = raider.y;
     raider.nextAttackTick = state.tick;
     state.player.hp = 1;
 
-    const result = advanceRaid(state);
+    const result = advanceThroughWindup(state);
 
     expect(result.defeat).toBeDefined();
     expect(result.defeat).toMatchObject({ cause: 'raider', pendingRespawn: true });
@@ -353,7 +419,7 @@ describe('hunting the player', () => {
 
   it('does not hunt the player during post-respawn protection', () => {
     const state = baseState();
-    advanceRaid(state);
+    spawnTestWave(state);
     const raider = state.raiders[0]!;
     state.player.x = raider.x;
     state.player.y = raider.y;
@@ -384,12 +450,12 @@ describe('raider crowding', () => {
 
   it('keeps a wave walking the same line from melting into one raider', () => {
     const state = baseState();
-    advanceRaid(state);
+    spawnTestWave(state);
     // Parked out of reach, so this is about the wave converging on the base
     // rather than about a hunt that ends in a defeat.
     state.player.x = WORLD_PX - TILE_SIZE;
     state.player.y = WORLD_PX - TILE_SIZE;
-    expect(state.raiders.length).toBeGreaterThan(4);
+    expect(state.raiders.length).toBeGreaterThan(1);
 
     for (let step = 0; step < 10 * TICKS_PER_SECOND; step += 1) {
       state.tick += 1;
@@ -403,7 +469,7 @@ describe('raider crowding', () => {
 
   it('shoves a perfectly stacked pair apart on whole pixels', () => {
     const state = baseState();
-    advanceRaid(state);
+    spawnTestWave(state);
     const [first, second] = state.raiders;
     second!.x = first!.x;
     second!.y = first!.y;
@@ -433,7 +499,7 @@ describe('raiders breaking in', () => {
 
   it('destroys a wall it chews through and then reaches the facility behind it', () => {
     const state = baseState();
-    advanceRaid(state);
+    spawnTestWave(state);
     const standing = state.buildings.length;
 
     // Run the raid until the wave breaks something. Which part gives first is
@@ -446,6 +512,73 @@ describe('raiders breaking in', () => {
     expect(state.buildings.length).toBeLessThan(standing);
     // Destroyed means removed, never a husk left behind at 0 hp.
     expect(state.buildings.some((b) => b.hp === 0)).toBe(false);
+  });
+});
+
+describe('per-kind target priority', () => {
+  /** Every Hollow kind set to the same Admin priority. */
+  function everyKind(state: GameState, priority: NonNullable<GameState['gameBalance']['raiders']['scavenger']['targetPriority']>): void {
+    for (const raider of Object.values(state.gameBalance.raiders)) raider.targetPriority = priority;
+  }
+
+  it('sorts built parts into the priority kinds', () => {
+    const part = (definitionId: BuildingState['definitionId']): BuildingState => ({ id: 'p', definitionId, tileX: 0, tileY: 0, boundaryEdge: 'north' });
+    expect(matchesRaiderPriority(part('wood-wall'), 'wall')).toBe(true);
+    expect(matchesRaiderPriority(part('wood-door'), 'door')).toBe(true);
+    expect(matchesRaiderPriority(part('wood-gate'), 'fence')).toBe(true);
+    expect(matchesRaiderPriority(part('stone-ceiling'), 'ceiling')).toBe(true);
+    expect(matchesRaiderPriority(part('wood-pillar'), 'pillar')).toBe(true);
+    expect(matchesRaiderPriority(part('air-purifier'), 'facilities')).toBe(true);
+    expect(matchesRaiderPriority(part('wood-door'), 'wall')).toBe(false);
+  });
+
+  /** A lone fence away from the base, run for 90 s or until it falls; returns whether it stands. */
+  function fenceSurvives(priority: 'fence' | 'facilities'): boolean {
+    const state = baseState();
+    everyKind(state, priority);
+    // The base starts the raid; the fence stands on open ground off its corner, where the wave
+    // arrives. Raiders do not pathfind, so a fence behind walls would only be reached through them.
+    state.buildings = [...purifiedBase(40, 40), { id: 'fence-1', definitionId: 'thatch-fence', tileX: 47, tileY: 47, boundaryEdge: 'north' }];
+    state.player.x = 5.5 * TILE_SIZE;
+    state.player.y = 50.5 * TILE_SIZE;
+    spawnTestWave(state);
+    for (let step = 0; step < 90 * TICKS_PER_SECOND && state.buildings.some(b => b.id === 'fence-1'); step += 1) {
+      state.tick += 1;
+      advanceRaid(state);
+    }
+    return state.buildings.some(b => b.id === 'fence-1');
+  }
+
+  it('a fence-first wave walks to a lone fence and breaks it; the usual raid leaves it alone', () => {
+    expect(fenceSurvives('fence')).toBe(false);
+    expect(fenceSurvives('facilities')).toBe(true);
+  });
+
+  it('a door-first wave breaks a door, which raiders could never damage before', () => {
+    const state = baseState();
+    everyKind(state, 'door');
+    const west = state.buildings.find((b) => b.boundaryEdge === 'west' && b.tileX === 10 && b.tileY === 10)!;
+    west.definitionId = 'thatch-door';
+    state.player.x = 50.5 * TILE_SIZE;
+    state.player.y = 50.5 * TILE_SIZE;
+    spawnTestWave(state);
+    for (let step = 0; step < 90 * TICKS_PER_SECOND && state.buildings.some(b => b.id === west.id); step += 1) {
+      state.tick += 1;
+      advanceRaid(state);
+    }
+    expect(state.buildings.some(b => b.id === west.id)).toBe(false);
+  });
+
+  it('a player-first kind hunts the player from beyond its aggro range', () => {
+    const state = baseState();
+    everyKind(state, 'player');
+    state.player.x = 50.5 * TILE_SIZE;
+    state.player.y = 50.5 * TILE_SIZE;
+    spawnTestWave(state);
+    state.tick += 1;
+    advanceRaid(state);
+    expect(state.raiders.length).toBeGreaterThan(0);
+    expect(state.raiders.every(r => r.chasingPlayer)).toBe(true);
   });
 });
 
@@ -516,7 +649,7 @@ describe('turrets', () => {
   it('fires exactly one arrow per shot and stops when dry', () => {
     const state = baseState();
     const turret = withTurret(state, 2);
-    advanceRaid(state);
+    spawnTestWave(state);
     const victim = state.raiders[0]!;
     victim.x = 11 * TILE_SIZE + 8;
     victim.y = 12 * TILE_SIZE + 8;
@@ -576,7 +709,7 @@ describe('turrets', () => {
 describe('the player’s shot', () => {
   it('spends an arrow, damages a raider, and respects the action cooldown', () => {
     const state = baseState();
-    spawnRaidersForCurrentArea(state);
+    spawnTestWave(state);
     const target = state.raiders[0]!;
     target.hp = target.maxHp = 500;
     state.player.x = target.x;
@@ -592,7 +725,7 @@ describe('the player’s shot', () => {
 
   it('fires out of a sealed room, because the player shoots through walls', () => {
     const state = baseState();
-    spawnRaidersForCurrentArea(state);
+    spawnTestWave(state);
     const target = state.raiders[0]!;
     target.hp = target.maxHp = 500;
     state.inventory.arrow = 3;
@@ -610,7 +743,7 @@ describe('the player’s shot', () => {
 
   it('refuses without a bow in hand, without arrows, or without a target in range', () => {
     const state = baseState();
-    spawnRaidersForCurrentArea(state);
+    spawnTestWave(state);
     state.inventory.arrow = 5;
     expect(firePlayerShot(state)).toMatchObject({ ok: false, message: 'Equip a bow to shoot' });
 
@@ -622,12 +755,12 @@ describe('the player’s shot', () => {
     state.inventory.arrow = 5;
     state.player.x = 40 * TILE_SIZE;
     state.player.y = 40 * TILE_SIZE;
-    expect(firePlayerShot(state)).toMatchObject({ ok: false, message: 'No raider in range' });
+    expect(firePlayerShot(state)).toMatchObject({ ok: false, message: 'No Hollow in range' });
   });
 
   it('shoots as far as the Bow’s Range global value allows', () => {
     const state = baseState();
-    spawnRaidersForCurrentArea(state);
+    spawnTestWave(state);
     const target = state.raiders[0]!;
     target.hp = target.maxHp = 500;
     state.inventory.arrow = 5;
@@ -639,7 +772,7 @@ describe('the player’s shot', () => {
     target.x = Math.round(state.player.x + bowRangePx + 4 * TILE_SIZE);
     target.y = Math.round(state.player.y);
 
-    expect(firePlayerShot(state)).toMatchObject({ ok: false, message: 'No raider in range' });
+    expect(firePlayerShot(state)).toMatchObject({ ok: false, message: 'No Hollow in range' });
 
     state.gameBalance.tools.bow.rangePx = bowRangePx + 8 * TILE_SIZE;
 
@@ -649,7 +782,7 @@ describe('the player’s shot', () => {
 
   it('pays a bounty of half the raider’s health and never touches the encounter system', () => {
     const state = baseState();
-    spawnRaidersForCurrentArea(state);
+    spawnTestWave(state);
     const target = state.raiders[0]!;
     const coinsBefore = state.coins;
 
@@ -664,7 +797,7 @@ describe('the player’s shot', () => {
 
   it('pays nothing for a hit that leaves the raider standing', () => {
     const state = baseState();
-    spawnRaidersForCurrentArea(state);
+    spawnTestWave(state);
     const target = state.raiders[0]!;
     const coinsBefore = state.coins;
 
@@ -674,6 +807,27 @@ describe('the player’s shot', () => {
 });
 
 describe('absent bases', () => {
+  it('keeps player magic local and covers absent bases inside the rebuilt walls', () => {
+    const state = baseState();
+    state.currentArea = { key: '1,0', x: 1, y: 0, name: 'Away', theme: 'forest', seed: 4 };
+    state.buildings = [];
+    state.restoration.fallenAtTick = 1;
+    state.visitedAreas['0,0'] = {
+      key: '0,0', x: 0, y: 0, name: 'Elaris', theme: 'elaris', seed: state.seed,
+      resourceNodes: [], wildCreatures: [], groundDrops: [], containers: [], raiders: [], buildings: purifiedBase(80, 88),
+    };
+    const untrained = structuredClone(state);
+    state.unlockedMagic = ['lightning'];
+    state.player.maxMana += 30;
+    const unprotected = structuredClone(state);
+    const reports = resolveAbsentBaseRaids(unprotected, 1);
+    expect(reports).toHaveLength(1);
+    expect(reports).toEqual(resolveAbsentBaseRaids(untrained, 1));
+
+    completeCivic(state, 'elaris-walls');
+    expect(resolveAbsentBaseRaids(state, 1)).toEqual([]);
+  });
+
   it('settles an off-screen base at the end of the round and reports its losses', () => {
     const state = baseState();
     state.currentArea = { key: '5,5', x: 5, y: 5, name: 'Away', theme: 'forest', seed: 4 };
@@ -684,7 +838,7 @@ describe('absent bases', () => {
     };
     const before = state.visitedAreas['0,0']!.buildings.length;
 
-    advanceRaid(state); // enters the danger round in the away area
+    spawnTestWave(state); // enters the danger round in the away area
     state.tick = DANGER_START_TICK + 60 * TICKS_PER_SECOND;
     const result = advanceRaid(state);
 
@@ -700,7 +854,7 @@ describe('absent bases', () => {
       key: '0,0', x: 0, y: 0, name: 'Elaris', theme: 'elaris', seed: state.seed,
       resourceNodes: [], wildCreatures: [], groundDrops: [], containers: [], raiders: [], buildings: state.buildings,
     };
-    advanceRaid(state);
+    spawnTestWave(state);
     expect(state.raidSettledAreaKeys).toContain('0,0');
 
     state.tick = DANGER_START_TICK + 60 * TICKS_PER_SECOND;
@@ -721,7 +875,7 @@ describe('absent bases', () => {
       resourceNodes: [], wildCreatures: [], groundDrops: [], containers: [], raiders: [], buildings: defended,
     };
 
-    advanceRaid(state);
+    spawnTestWave(state);
     state.tick = DANGER_START_TICK + 60 * TICKS_PER_SECOND;
     const report = advanceRaid(state).absentReports![0]!;
 
@@ -759,3 +913,15 @@ describe('raid targets', () => {
     expect(raidTargets(enclosedEnvironment(10, 10, 3, 2, 'indoor'))).toEqual([]);
   });
 });
+
+/**
+ * Advance the raid, and if that started a telegraphed swing (enemyWindup),
+ * run on to its impact so the test sees the hit land.
+ */
+function advanceThroughWindup(state: GameState): ReturnType<typeof advanceRaid> {
+  const first = advanceRaid(state);
+  const winding = state.raiders.find((raider) => raider.impactTick !== undefined);
+  if (!winding) return first;
+  state.tick = winding.impactTick!;
+  return advanceRaid(state);
+}

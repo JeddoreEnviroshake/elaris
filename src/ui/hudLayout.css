@@ -1,0 +1,184 @@
+:root {--ui-safe-bottom:env(safe-area-inset-bottom,0px)}
+/* A compact strip hugging the bottom edge; both pages share one footprint and
+   the page toggle sits beside it rather than under it. */
+[data-hotbar-dock] {bottom:calc(var(--ui-safe-bottom) + 6px)!important}
+[data-hotbar-pages] {width:min(260px,calc(100vw - 82px))!important;height:54px!important}
+[data-hotbar-pages][data-has-wand] {width:min(306px,calc(100vw - 82px))!important}
+[data-hotbar-pages]>[role=toolbar] {width:100%;height:100%;box-sizing:border-box;gap:3px!important;padding:3px!important;border-radius:8px!important}
+[data-hotbar-pages]>[role=toolbar]>button {flex:1;width:0!important;min-width:0;min-height:0!important;aspect-ratio:auto;font-size:14px!important;border-radius:5px!important}
+[data-hotbar-pages]>[role=toolbar]>button svg {width:22px;height:22px}
+[data-hotbar-pages]>[role=toolbar]>button small,[data-hotbar-pages]>[role=toolbar]>button>span:first-child {font-size:10px!important}
+[data-hotbar-page-toggle] {width:54px;padding:0 5px!important;font-size:11px!important;border-radius:8px!important}
+@media(orientation:landscape) and (max-width:740px) {
+  [data-hotbar-pages],[data-hotbar-pages][data-has-wand] {width:clamp(140px,calc(100vw - 404px),240px)!important;height:48px!important}
+  [data-hotbar-pages]>[role=toolbar]>button svg {width:17px;height:17px}
+  [data-hotbar-page-toggle] {width:44px;font-size:10px!important}
+}
+/* Center navigation while Menu keeps its own upper-right corner. */
+[data-rail-button][data-gameplay-menu-button] {top:calc(var(--ui-safe-top) + 10px)!important;right:calc(var(--ui-safe-right) + 18px)!important;bottom:auto!important;width:48px!important;min-height:44px!important;padding:4px!important;gap:1px!important}
+[data-gameplay-menu-button] svg {width:17px;height:17px}
+[data-gameplay-menu-button]>span:last-child {font-size:10px!important}
+[data-hud-status-stack] {top:calc(var(--ui-safe-top) + 66px)!important;left:auto!important;right:calc(var(--ui-safe-right) + 18px)!important;transform:none!important;width:min(204px,calc(45vw - 18px))!important;max-width:none!important;min-width:0!important;align-items:flex-end!important;gap:6px!important}
+[data-hud-status-stack]>:not([data-compass-strip]) {width:100%;box-sizing:border-box}
+[data-hud-status-stack]>:not([data-navigation-header]) {max-width:204px}
+[data-navigation-header]>[data-compass-strip] {height:18px!important;min-height:18px;position:relative!important;top:auto!important;left:auto!important;transform:none!important;width:100%!important;margin-bottom:0!important}
+[data-event-display] {width:100%;text-align:center}
+[data-event-display] [data-survival-timer] {text-align:center!important;justify-items:center!important;min-height:26px!important;padding:5px 8px!important;font-size:10px!important;letter-spacing:.035em!important}
+[data-event-display] [data-danger-grace-timer] {text-align:center!important;font-size:10px!important}
+[data-menu-gold] {display:flex;align-items:center;gap:7px;margin-top:6px;color:#f0d69c;font:600 16px var(--elaris-font-body);font-variant-numeric:tabular-nums;white-space:nowrap}
+[data-world-map-overlay] {padding:0!important}
+[data-world-map-overlay]>.elaris-panel {width:100%!important;height:100dvh!important;max-height:100dvh!important;border-radius:0!important;padding:calc(var(--ui-safe-top) + 16px) calc(var(--ui-safe-right) + 16px) calc(var(--ui-safe-bottom) + 16px) calc(var(--ui-safe-left) + 16px)!important}
+/* Narrow portrait: the centered message card would land on the minimap, so it
+   drops to just below the map, still well above the movement pad. */
+@media(orientation:portrait) and (max-width:560px) {
+  [data-world-prompts] {margin-top:156px}
+}
+@media(orientation:portrait) {
+  [data-world-journal] {top:calc(var(--ui-safe-top) + 76px)!important}
+  [data-menu-gold] {font-size:14px}
+  /* Portrait: the hotbar spans the bottom (its top edge is ~48px up), so the
+     thumb row — pad, spell and action — sits about halfway between there and
+     where it used to be (140), with Inspect one row above the action button. */
+  [data-dpad-base] {bottom:calc(var(--ui-safe-bottom) + 94px)!important}
+  [data-action-button], [data-magic-attack] {bottom:calc(var(--ui-safe-bottom) + 94px)!important}
+  [data-first-person-secondary] {bottom:calc(var(--ui-safe-bottom) + 174px)!important}
+}
+/* Landscape touch: the whole left 40% walks (the stick floats under the
+   thumb anywhere in it); everything right of it is the look pad. Sits under
+   the map/HUD (z 10+) so their own buttons still take taps. */
+@media(orientation:landscape) and (pointer:coarse) {
+  [data-move-zone] {top:0!important;width:40vw!important;height:100%!important;z-index:9!important}
+}
+
+@media(orientation:landscape) and (max-height:500px) {
+  .elaris-menu-header .elaris-menu-overline {display:none}
+  [data-menu-gold] {font-size:14px;margin-top:2px}
+}
+
+[data-world-map-overlay] canvas {width:100%!important;margin-inline:auto}
+
+[data-navigation-header] {position:absolute;top:calc(var(--ui-safe-top) + 10px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;width:min(340px,calc(100vw - var(--ui-safe-left) - var(--ui-safe-right) - 150px));background:transparent!important;border:0!important;box-shadow:none!important;pointer-events:none}
+[data-navigation-header]>[data-compass-strip] {background:transparent!important;border:0!important;box-shadow:none!important}
+[data-navigation-header]>[data-event-display] {border:0!important;border-radius:0;box-shadow:none}
+
+/* Navigation values float over the world; immediate player status stays right. */
+[data-navigation-header] [data-event-display],
+[data-navigation-header] [data-survival-timer],
+[data-navigation-header] [data-danger-grace-timer] {background:transparent!important;border:0!important;box-shadow:none!important}
+[data-navigation-header] {text-shadow:0 1px 3px #000,0 0 5px #000b}
+.elaris-codex-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px;margin-top:16px}
+.elaris-codex-list article {min-width:0;padding:16px;border:1px solid #bca77555;border-radius:9px;background:#17352a9c}
+.elaris-codex-list h3 {margin:0 0 10px;color:#ecd7a4;font:400 21px var(--elaris-font-display)}
+.elaris-codex-list p {font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+[aria-label="Search Codex"] {flex:1;min-width:120px;max-width:100%;box-sizing:border-box}
+[data-codex-filter][aria-pressed=true] {border-color:#e3c37b!important;background:#456047!important}
+
+/* The header is created with an inline width:100%, which beat the width above
+   and stretched the compass under the Menu button; keep it clear of the
+   upper-right corner on every phone. */
+[data-navigation-header] {width:min(340px,calc(100vw - var(--ui-safe-left) - var(--ui-safe-right) - 150px))!important;height:auto!important}
+
+/* Short landscape: the admin editor's own scroll box was ~65px tall between
+   its header, tabs and footer. The whole panel scrolls instead (chrome rolls
+   away), the footer stays pinned, and the full height is the drag area. */
+@media(orientation:landscape) and (max-height:500px) {
+  [data-admin-panel] {height:calc(100dvh - 24px)!important;overflow-y:auto!important;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  [data-admin-panel]>:first-child {padding:6px 12px!important}
+  [data-admin-panel] [data-view-toggle] {flex-direction:row!important;min-height:40px!important;flex-shrink:0}
+  [data-admin-content] {flex:none!important;overflow:visible!important}
+  [data-admin-footer] {position:sticky;bottom:0;z-index:5;background:#0f1f16!important;padding:6px 12px!important;flex-shrink:0}
+}
+
+/* Admin: search box, and the Give tab's tap-to-give grid. */
+.elaris-admin-filtered {display:none!important}
+[data-admin-search] {align-items:center;gap:8px;padding:10px 14px 0;flex-shrink:0}
+[data-admin-search] input {flex:1;min-width:0;min-height:44px;padding:8px 12px;box-sizing:border-box;border:1px solid #bca77588;border-radius:9px;background:#18271e;color:#f2f6f3;font:16px system-ui,sans-serif}
+[data-admin-search] [role=status] {flex:0 0 auto;font-size:12px;color:#c9d6cc}
+.elaris-give-toolbar {padding:8px 14px 0;flex-shrink:0}
+.elaris-give-chips {display:flex;gap:6px;overflow-x:auto;padding:3px 2px 7px;touch-action:pan-x;scrollbar-width:thin}
+.elaris-give-chip {flex:0 0 auto;min-height:40px!important;white-space:nowrap;touch-action:pan-x!important}
+.elaris-give-chip[aria-pressed=true] {border-color:#ffe08a!important;background:#4d6d46!important}
+.elaris-give-heading {margin:18px 0 9px;color:#ffe08a;font:800 12px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase}
+.elaris-give-heading:first-child {margin-top:0}
+.elaris-give-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(102px,1fr));gap:8px}
+.elaris-give-cell {position:relative;min-width:0}
+.elaris-give-tile {display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:5px;width:100%;height:100%;min-height:98px!important;padding:14px 6px 9px!important;touch-action:pan-y!important}
+.elaris-give-tile>span:not(.elaris-icon) {font-size:12px;font-weight:600;line-height:1.2;overflow-wrap:anywhere}
+.elaris-give-tile>small {margin-top:auto;font-size:11px;color:#c3cfc5}
+.elaris-give-cell[data-held] .elaris-give-tile {border-color:#d9bd79!important}
+.elaris-give-cell[data-held] small {color:#ffe08a}
+.elaris-give-star {position:absolute;top:0;right:0;min-width:36px!important;min-height:36px!important;padding:0!important;border:0!important;background:none!important;box-shadow:none!important;color:#8fa093!important}
+.elaris-give-star[aria-pressed=true] {color:#ffd768!important}
+/* Short landscape: one row of Give controls and a slim header, so results show without scrolling. */
+@media(orientation:landscape) and (max-height:500px) {
+  #admin-panel[data-admin-panel]>div:first-child {padding:5px 14px!important}
+  [data-admin-panel]>[data-admin-search] {padding-top:6px}
+  .elaris-give-toolbar {padding-top:4px;white-space:nowrap}
+  .elaris-give-chips {display:inline-flex;width:50%;box-sizing:border-box;vertical-align:top}
+}
+
+/* Admin → Balance: category sidebar beside one category; a chip row on narrow phones. */
+.elaris-admin-layout {display:grid;grid-template-columns:172px minmax(0,1fr);gap:14px;align-items:start}
+.elaris-admin-sidebar {position:sticky;top:-12px;z-index:3;display:flex;flex-direction:column;gap:6px;padding-top:2px;max-height:calc(100dvh - 40px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.elaris-admin-sidebar .elaris-button {display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:42px!important;padding:6px 10px!important;text-align:left;background:rgba(30,48,37,.94)!important;flex-shrink:0}
+.elaris-admin-category-button[aria-current=true] {background:#2f6b43!important;border-color:#ffe08a!important}
+.elaris-admin-category-button.elaris-admin-none {opacity:.45}
+.elaris-admin-changed-toggle {margin-bottom:6px;font-weight:700}
+.elaris-admin-changed-toggle[aria-pressed=true] {background:#765d28!important;border-color:#ffe08a!important}
+.elaris-admin-badge {font-size:11px;color:#c9d6cc;white-space:nowrap}
+.elaris-admin-badge-changed {min-width:18px;padding:1px 6px;border-radius:9px;background:#ffe08a;color:#1d2a20;font-weight:800;text-align:center;box-sizing:border-box}
+.elaris-admin-category-title {margin:0 0 10px;font:800 16px system-ui,sans-serif;color:#f2f6f3}
+.elaris-admin-category+.elaris-admin-category {margin-top:26px}
+[data-peeking] .elaris-admin-layout {display:block}
+/* A changed value: gold edge, "old → new" and its own reset. */
+[data-admin-changed]>label>input,[data-admin-changed]>label>select {border-color:#ffe08a!important}
+[data-admin-changed]>label:has(input[type=checkbox]) {border-color:#ffe08a!important}
+.elaris-admin-change {display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:#ffe08a;font-variant-numeric:tabular-nums}
+.elaris-admin-change span {min-width:0;overflow-wrap:anywhere}
+.elaris-admin-change .elaris-button,.elaris-admin-review-row .elaris-button {min-height:32px!important;padding:2px 10px!important;font-size:12px!important;background:#4e514f!important;flex-shrink:0}
+/* Character: one-tap presets, teleport and raid. */
+.elaris-admin-actions {display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.elaris-admin-action {display:flex!important;flex-direction:column;align-items:flex-start;gap:3px;width:100%;height:100%;text-align:left;min-height:58px!important}
+.elaris-admin-action small {font-size:11px;line-height:1.3;color:#c9d6cc;font-weight:400}
+/* Review before publishing. */
+.elaris-admin-review {display:grid;gap:6px}
+.elaris-admin-review-row {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 10px;border:1px solid rgba(255,255,255,.12);border-radius:9px;background:rgba(255,255,255,.035)}
+.elaris-admin-review-row small {display:block;font-size:11px;color:#c9d6cc}
+.elaris-admin-review-row strong {font-size:13px}
+.elaris-admin-review-values {font-size:13px;color:#ffe08a;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:620px) {
+  [data-admin-footer] {flex-wrap:wrap}
+  [data-admin-footer]>:first-child {flex:1 0 100%!important;min-height:0!important}
+  [data-admin-footer]>.elaris-button {flex:1 1 0}
+  .elaris-admin-layout {grid-template-columns:minmax(0,1fr);gap:8px}
+  .elaris-admin-sidebar {flex-direction:row;overflow-x:auto;overflow-y:hidden;max-height:none;margin:0 -14px;padding:6px 14px 8px;background:rgba(9,20,14,.99);touch-action:pan-x;border-bottom:1px solid rgba(255,255,255,.1)}
+  .elaris-admin-sidebar .elaris-button {white-space:nowrap;touch-action:pan-x!important}
+  .elaris-admin-changed-toggle {margin:0 4px 0 0}
+  .elaris-admin-review-row {grid-template-columns:minmax(0,1fr) auto}
+  .elaris-admin-review-values {grid-column:1;white-space:normal}
+  .elaris-admin-review-row .elaris-button {grid-column:2;grid-row:1/span 2}
+}
+@media(orientation:landscape) and (max-height:500px) {
+  .elaris-admin-layout {grid-template-columns:150px minmax(0,1fr)}
+  .elaris-admin-sidebar {top:0;max-height:calc(100dvh - 90px)}
+}
+
+/* Menu pages: search box and filter chips (src/ui/menuSearch.ts). */
+/* Doubled so a page's own `display: … !important` row styles can never win over it. */
+.elaris-menu-filtered.elaris-menu-filtered {display:none !important}
+.elaris-menu-search {position:sticky;top:-24px;z-index:2;margin:0 0 6px;padding:10px 0 12px;background:linear-gradient(#243e31 88%,#243e3100);display:flex;flex-direction:column;gap:8px}
+.elaris-menu-search-field {position:relative;display:flex}
+.elaris-menu-search input {flex:1;min-width:0;min-height:40px;padding:8px 40px 8px 12px;box-sizing:border-box;border:1px solid rgba(255,255,255,0.2);border-radius:9px;background:#18271e;color:#f2f6f3;font:16px system-ui,sans-serif}
+.elaris-menu-search input:focus-visible {outline:2px solid #ffe08a;outline-offset:1px}
+.elaris-menu-search input::-webkit-search-cancel-button {display:none}
+.elaris-menu-search-clear {position:absolute;right:2px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:#e8f0ea;font:20px/1 system-ui,sans-serif;cursor:pointer}
+.elaris-menu-search-chips {display:flex;gap:6px;overflow-x:auto;touch-action:pan-x;scrollbar-width:none}
+.elaris-menu-search-chips::-webkit-scrollbar {display:none}
+.elaris-menu-chip {flex:0 0 auto;min-height:32px;padding:4px 12px;border:1px solid rgba(255,255,255,0.2);border-radius:16px;background:rgba(30,48,37,0.94);color:#e8f0ea;font:600 12px system-ui,sans-serif;cursor:pointer;touch-action:manipulation}
+.elaris-menu-chip[aria-pressed=true] {background:#ffe08a;border-color:#ffe08a;color:#1d2a20}
+.elaris-menu-search-empty {margin-top:12px;padding:12px;border-radius:9px;background:rgba(255,255,255,0.045);font-size:12px;opacity:0.8}
+.elaris-menu-search-empty[hidden] {display:none}
+/* The Bag page has no top padding, so its bar sits flush. */
+.elaris-blueprint-header .elaris-menu-search {position:static;margin:6px 0 0;padding:0}
+@media(max-width:700px){.elaris-menu-search {top:-18px}}
+@media(orientation:landscape) and (max-height:500px){.elaris-menu-search {top:-15px}}

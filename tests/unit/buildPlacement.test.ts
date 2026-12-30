@@ -19,6 +19,8 @@ import {
 import { createInitialState } from '../../src/simulation/state';
 import { starterGroveAnchor } from '../../src/simulation/worldGeneration';
 import { boundaryEdgeKey, buildOccupancy } from '../../src/simulation/environmentProgress';
+import { migrateToCurrent } from '../../src/persistence/migrations';
+import { APP_VERSION, CONTENT_VERSION, SAVE_SCHEMA_VERSION, WORLD_GEN_VERSION } from '../../src/config/versions';
 
 const SEED = 1234;
 
@@ -115,7 +117,7 @@ describe('build placement (presentation adapter over the building sim)', () => {
 
     expect(checkPlacement(state, state.buildings, wall, tileX, tileY)).toEqual({
       ok: false,
-      message: 'Need 1 more wood',
+      message: 'Need 1 more Wood',
     });
 
     state.inventory.wood = 10;
@@ -173,7 +175,7 @@ describe('build placement (presentation adapter over the building sim)', () => {
     });
   });
 
-  it('persists a placed structure to state.buildings, deducts cost, and blocks overlap', () => {
+  it('persists wall blocks and charges for each additional block on the same edge', () => {
     const state = createInitialState(SEED);
     state.inventory.wood = 10;
     state.unlockedItemIds.push('wood-wall');
@@ -189,11 +191,10 @@ describe('build placement (presentation adapter over the building sim)', () => {
     expect(state.buildings).toHaveLength(1);
     expect(state.inventory.wood).toBe(9);
 
-    // A second wall on the same tile overlaps the persisted footprint.
-    const blocked = placeBuilding(state, state.buildings, wall, spot.tileX, spot.tileY);
-    expect(blocked).toMatchObject({ ok: false, message: 'Edge occupied by Wood Wall' });
-    expect(state.buildings).toHaveLength(1);
-    expect(state.inventory.wood).toBe(9);
+    const stacked = placeBuilding(state, state.buildings, wall, spot.tileX, spot.tileY);
+    expect(stacked).toMatchObject({ ok: true, building: { wallLevel: 1 } });
+    expect(state.buildings).toHaveLength(2);
+    expect(state.inventory.wood).toBe(8);
   });
 
   it('makes each fence occupy two consecutive boundary spaces', () => {
@@ -218,6 +219,71 @@ describe('build placement (presentation adapter over the building sim)', () => {
     expect(validatePlacement(
       state, state.buildings, fence, 42, 40, { boundaryEdge: 'north' },
     ).ok).toBe(true);
+  });
+
+  it('slides a fence aimed at the far half of a two-edge gap into the gap', () => {
+    const state = createInitialState(SEED);
+    state.player.x = 43 * TILE_SIZE;
+    state.player.y = 41 * TILE_SIZE;
+    state.resourceNodes = [];
+    state.inventory.wood = 10;
+    state.unlockedItemIds.push('wood-fence');
+    const fence = buildableById('wood-fence');
+    expect(placeBuilding(state, state.buildings, fence, 40, 40, { boundaryEdge: 'north' }).ok).toBe(true);
+    expect(placeBuilding(state, state.buildings, fence, 44, 40, { boundaryEdge: 'north' }).ok).toBe(true);
+
+    // Gap is edges 42-43. Aiming at 43 would cover 43-44; it slides to 42-43 at full length.
+    const placed = placeBuilding(state, state.buildings, fence, 43, 40, { boundaryEdge: 'north' });
+    expect(placed.ok).toBe(true);
+    expect(placed.building).toMatchObject({ tileX: 42, tileY: 40 });
+    expect(placed.building!.span).toBeUndefined();
+    const occupancy = buildOccupancy(state.buildings);
+    expect(occupancy.boundaries.get(boundaryEdgeKey(42, 40, 'north'))?.id).toBe(placed.building!.id);
+    expect(occupancy.boundaries.get(boundaryEdgeKey(43, 40, 'north'))?.id).toBe(placed.building!.id);
+  });
+
+  it('slides a vertical fence back along its edge too', () => {
+    const state = createInitialState(SEED);
+    state.player.x = 41 * TILE_SIZE;
+    state.player.y = 43 * TILE_SIZE;
+    state.resourceNodes = [];
+    state.inventory.wood = 10;
+    state.unlockedItemIds.push('wood-fence');
+    const fence = buildableById('wood-fence');
+    expect(placeBuilding(state, state.buildings, fence, 40, 40, { boundaryEdge: 'west' }).ok).toBe(true);
+    expect(placeBuilding(state, state.buildings, fence, 40, 44, { boundaryEdge: 'west' }).ok).toBe(true);
+    expect(placeBuilding(state, state.buildings, fence, 40, 43, { boundaryEdge: 'west' }).building)
+      .toMatchObject({ tileX: 40, tileY: 42 });
+  });
+
+  it('fills a one-edge gap between fences with a short fence', () => {
+    const state = createInitialState(SEED);
+    state.player.x = 42 * TILE_SIZE;
+    state.player.y = 41 * TILE_SIZE;
+    state.resourceNodes = [];
+    state.inventory.wood = 10;
+    state.unlockedItemIds.push('wood-fence');
+    const fence = buildableById('wood-fence');
+    expect(placeBuilding(state, state.buildings, fence, 40, 40, { boundaryEdge: 'north' }).ok).toBe(true);
+    expect(placeBuilding(state, state.buildings, fence, 43, 40, { boundaryEdge: 'north' }).ok).toBe(true);
+
+    // Aimed from either side, the two-edge fence shrinks onto the free edge 42.
+    expect(validatePlacement(state, state.buildings, fence, 41, 40, { boundaryEdge: 'north' }).ok).toBe(true);
+    const placed = placeBuilding(state, state.buildings, fence, 42, 40, { boundaryEdge: 'north' });
+    expect(placed.ok).toBe(true);
+    expect(placed.building).toMatchObject({ tileX: 42, tileY: 40, span: 1 });
+    const occupancy = buildOccupancy(state.buildings);
+    expect(occupancy.boundaries.get(boundaryEdgeKey(42, 40, 'north'))?.id).toBe(placed.building!.id);
+    expect(occupancy.boundaries.get(boundaryEdgeKey(43, 40, 'north'))?.id).not.toBe(placed.building!.id);
+
+    // With the gap closed, nothing fits on either neighbouring pair.
+    expect(validatePlacement(state, state.buildings, fence, 41, 40, { boundaryEdge: 'north' }))
+      .toMatchObject({ ok: false, message: 'Edge occupied by Wood Fence' });
+    expect(validatePlacement(state, state.buildings, buildableById('wood-wall'), 42, 40, { boundaryEdge: 'north', span: 1 }).ok).toBe(false);
+
+    const meta = { saveVersion: SAVE_SCHEMA_VERSION, worldGenVersion: WORLD_GEN_VERSION, contentVersion: CONTENT_VERSION, appVersion: APP_VERSION, savedAt: 0 };
+    const reloaded = migrateToCurrent(JSON.parse(JSON.stringify({ meta, state }))).save.state;
+    expect(reloaded.buildings.find((building) => building.id === placed.building!.id)?.span).toBe(1);
   });
 
   it('makes fence gates open across two consecutive boundary spaces', () => {

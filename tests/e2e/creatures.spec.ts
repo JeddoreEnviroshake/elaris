@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openApp, reloadApp } from './app';
 import { openMenuTab } from './menu';
-import { releaseSaveWriter } from './save';
+import { readSavedState, releaseSaveWriter } from './save';
 import { createInitialState, type GameState, type SpeciesId } from '../../src/simulation/state';
 import { newWildCreature } from '../../src/simulation/worldGeneration';
 import { createOpeningChapter } from '../../src/content/onboarding';
@@ -21,6 +21,8 @@ async function seedEncounter(page: Page, species: SpeciesId, companion = false, 
   state.raiders = [];
   state.inventory['taming-snare'] = 10;
   state.inventoryStacks['taming-snare'] = [10];
+  state.inventory.berry = 3;
+  state.inventoryStacks.berry = [3];
   if (companion) {
     state.ownedCreatures.push({ id: 'companion-e2e', speciesId: 'tuftle', name: 'Moss', role: 'follow', assignment: null,
       worksiteId: null, nextWorkTick: 0, bondXp: 36, selectedBattleAbilityId: 'tuftle-heal' });
@@ -40,23 +42,43 @@ async function seedEncounter(page: Page, species: SpeciesId, companion = false, 
     });
   }, state);
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Throw snare at creature' }).click();
-  await expect(page.getByRole('dialog', { name: 'Wild creature encounter' })).toBeVisible();
+  // Food and snares are used in the world, from the hotbar's Items page.
+  const toggle = page.locator('[data-hotbar-page-toggle]');
+  await toggle.click();
+  await toggle.click();
+  await expect(toggle).toHaveText('Items 3/3');
 }
 
-for (const [species, name, habitat] of [
-  ['craghopper', 'Craghopper', 'hills'], ['glade-stag', 'Glade Stag', 'forest'],
-] as const) {
-  test(`uses the 3D ${habitat} arena for a ${name} encounter`, async ({ page }) => {
+const hotbarItem = (page: Page, name: string) =>
+  page.getByRole('toolbar', { name: 'Hotbar', exact: true }).getByRole('button', { name: new RegExp(`${name} ×`) });
+const saved = async (page: Page) => await readSavedState(page) as unknown as GameState;
+
+for (const [species, name] of [['craghopper', 'Craghopper'], ['glade-stag', 'Glade Stag']] as const) {
+  test(`feeds and snares a wild ${name} in the 3D world, with no arena`, async ({ page }) => {
     await seedEncounter(page, species, species === 'craghopper');
-    const encounter = page.getByRole('dialog', { name: 'Wild creature encounter' });
-    await expect(encounter).toHaveAttribute('data-habitat', habitat);
-    await expect(encounter).toHaveCSS('background-image', 'none');
+    const tame = page.locator('[data-creature-tame]');
+    await expect(tame).toBeHidden();
+    await hotbarItem(page, 'Berry').click();
+    // The meal is spent on this creature, and its capture chance appears.
+    await expect(tame).toBeVisible();
+    await expect(tame).toHaveAttribute('aria-label', new RegExp(`^${name} capture chance \\d+ percent$`));
+    await expect(hotbarItem(page, 'Berry')).toHaveAccessibleName(/Berry ×2/);
+    await expect.poll(async () => (await saved(page)).wildCreatures.find(wild => wild.id === 'wild-e2e')?.captureBonusBps ?? 0).toBeGreaterThan(0);
+    await hotbarItem(page, 'Taming Snare').click();
+    await expect(hotbarItem(page, 'Taming Snare')).toHaveAccessibleName(/Taming Snare ×9/);
+    // The snare was thrown at the creature: it holds, or breaks free and counts as a miss.
+    await expect.poll(async () => {
+      const state = await saved(page);
+      return state.ownedCreatures.some(owned => owned.speciesId === species)
+        || (state.wildCreatures.find(wild => wild.id === 'wild-e2e')?.snareMisses ?? 0) === 1;
+    }).toBe(true);
     await expect(page.locator('#elaris-three-canvas')).toBeVisible();
-    await expect(encounter.getByText(`Wild ${name}`, { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Wild creature encounter' })).toHaveCount(0);
     if (species === 'craghopper') {
-      await expect(encounter.getByText(/Intent: Advance/)).toBeVisible();
-      await expect(encounter.getByRole('button', { name: /Moss: Gentle Mend/ })).toHaveAttribute('aria-pressed', 'true');
+      await openMenuTab(page, 'Creatures');
+      await page.getByRole('button', { name: /^Select Moss, Tuftle, currently follow/ }).click();
+      await expect(page.getByRole('button', { name: /^Bramble Strike\. / })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('button', { name: 'Clear Battle Companion' })).toHaveAttribute('aria-pressed', 'true');
     }
   });
 }
@@ -64,16 +86,15 @@ for (const [species, name, habitat] of [
 test('tames a weakened Tuftle, assigns Follow and Battle Companion, and restores both after reload', async ({ page }) => {
   test.setTimeout(90_000);
   await seedEncounter(page, 'tuftle', false, true);
-  const encounter = page.getByRole('dialog', { name: 'Wild creature encounter' });
-  await expect(encounter.getByRole('button', { name: 'Melee attack' })).toBeDisabled();
-  await expect(encounter.getByRole('button', { name: 'Magic attack' })).toBeEnabled();
-  for (let attempt = 0; attempt < 10 && await encounter.isVisible(); attempt += 1) {
-    const snare = encounter.getByRole('button', { name: 'Throw Snare' });
-    await expect(snare).toBeEnabled();
+  const snare = hotbarItem(page, 'Taming Snare');
+  const tamed = async () => (await saved(page)).ownedCreatures.length === 1;
+  for (let left = 9; left >= 0 && !(await tamed()); left -= 1) {
     await snare.click();
-    await expect.poll(async () => !(await encounter.isVisible()) || await snare.isEnabled()).toBe(true);
+    // Each throw spends exactly one snare, and is saved before the next.
+    await expect.poll(async () => (await saved(page)).inventory['taming-snare']).toBe(left);
   }
-  await expect(encounter).toBeHidden();
+  expect((await saved(page)).ownedCreatures).toMatchObject([{ speciesId: 'tuftle' }]);
+  expect((await saved(page)).wildCreatures).toEqual([]);
   await openMenuTab(page, 'Creatures');
   await expect(page.getByText('Creature roster', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /^Follow selected creature/ }).click();

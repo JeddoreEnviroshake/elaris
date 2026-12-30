@@ -1,3 +1,4 @@
+import type { EquipmentInstance } from './equipment';
 import { RESOURCE_STACK_SIZE } from '../config/balance';
 import { storageSlotsForLevel } from './facilityLevels';
 import type {
@@ -16,6 +17,7 @@ export interface StorageBoxContents {
   inventory: InventoryState;
   stacks: InventoryStackState;
   tools: ToolInstance[];
+  equipment: EquipmentInstance[];
   /**
    * Unregistered blueprints left in the box. They take a space like anything
    * else, and while they sit here the box radiates raider heat from its own
@@ -45,6 +47,7 @@ export function storageBoxContents(box: BuildingState): StorageBoxContents {
   for (const salvage of SALVAGE_STORAGE_IDS) box.storage[salvage] ??= 0;
   box.storageStacks ??= {};
   box.storedTools ??= [];
+  box.storedEquipment ??= [];
   box.storedBlueprints ??= [];
   const inventory = box.storage as InventoryState;
   const stacks = box.storageStacks as InventoryStackState;
@@ -52,7 +55,7 @@ export function storageBoxContents(box: BuildingState): StorageBoxContents {
     const existing = stacks[resource] ?? [];
     stacks[resource] = stacksForAmount(existing, inventory[resource]);
   }
-  return { inventory, stacks, tools: box.storedTools, blueprints: box.storedBlueprints };
+  return { inventory, stacks, tools: box.storedTools, equipment: box.storedEquipment, blueprints: box.storedBlueprints };
 }
 
 export function storageResourceStacks(box: BuildingState, resource: ResourceId): number[] {
@@ -61,7 +64,7 @@ export function storageResourceStacks(box: BuildingState, resource: ResourceId):
 
 export function usedStorageBoxSlots(box: BuildingState): number {
   const contents = storageBoxContents(box);
-  return contents.tools.length + STORAGE_RESOURCE_IDS.reduce((total, resource) => total + contents.stacks[resource].length, 0);
+  return contents.equipment.length + contents.tools.length + STORAGE_RESOURCE_IDS.reduce((total, resource) => total + contents.stacks[resource].length, 0);
 }
 
 export function canAddStorageResource(box: BuildingState, resource: ResourceId, amount: number): boolean {

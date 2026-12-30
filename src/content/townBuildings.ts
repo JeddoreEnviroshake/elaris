@@ -1,6 +1,8 @@
+import { ELARIS_SQUARE, GREAT_PURIFIER, elarisLotAt } from './elarisLots';
 import { TILE_SIZE } from '../config/platform';
 import type { NpcId, NpcService } from './npcs';
 import type { InteriorId } from './interiors';
+import type { CivicBuildingId, DistrictId } from './civicBuild';
 
 export type TownBuildingId =
   | 'weaponsmith'
@@ -45,11 +47,17 @@ export interface TownBuildingSite {
   doorWidth: number;
   /** Site-specific sign; the blueprint's name is used when this is absent. */
   displayName?: string;
+  /** A regional branch may have its own keeper and authored room. */
+  npcId?: NpcId;
+  interiorId?: InteriorId;
   /**
    * Elaris sites are only in service while the town stands. Once it falls they
    * remain on the map as ruins, and the field copy carries the service.
    */
   requiresElarisStanding?: true;
+  /** A district building (shared-elaris-plan.md): built by the civic ledger, keyed by `civicId`. */
+  district?: DistrictId;
+  civicId?: CivicBuildingId;
 }
 
 /**
@@ -86,6 +94,10 @@ export interface TownBuildingDefinition {
   interiorTheme: InteriorThemePalette;
   /** True for the Elaris copies that become ruins once the town falls. */
   requiresElarisStanding: boolean;
+  /** The civic ledger key that decides whether this placement stands; null for field copies. */
+  civicId: CivicBuildingId | null;
+  /** Set for a district building. */
+  district: DistrictId | null;
 }
 
 export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
@@ -106,6 +118,12 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
         footprint: { tileX: 76, tileY: 70, tilesWide: 7, tilesHigh: 6 },
         door: { tileX: 78, tileY: 75 }, doorWidth: 2,
       },
+      {
+        areaKey: '-3,0', displayName: 'Cinderpost Forgeworks', npcId: 'dorran-forgemaster', interiorId: 'cinderpost-forgeworks',
+        district: 'cinderpost', civicId: 'cinderpost-forgeworks',
+        footprint: { tileX: 87, tileY: 70, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 89, tileY: 75 }, doorWidth: 2,
+      },
     ],
   },
   {
@@ -120,6 +138,18 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
         footprint: { tileX: 76, tileY: 76, tilesWide: 7, tilesHigh: 6 },
         door: { tileX: 78, tileY: 81 }, doorWidth: 2,
       },
+      {
+        areaKey: '1,0', displayName: 'Verdant Stockyards', npcId: 'hollis-drover', interiorId: 'verdant-stockyards',
+        district: 'verdant', civicId: 'verdant-stockyards',
+        footprint: { tileX: 65, tileY: 76, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 67, tileY: 81 }, doorWidth: 2,
+      },
+      {
+        areaKey: '1,0', displayName: 'Verdant Feed Barn', npcId: 'tamsin-trapper', interiorId: 'verdant-feed-barn',
+        district: 'verdant', civicId: 'verdant-feed-barn',
+        footprint: { tileX: 87, tileY: 76, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 89, tileY: 81 }, doorWidth: 2,
+      },
     ],
   },
   {
@@ -131,13 +161,25 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
     sites: [
       {
         areaKey: '0,0', requiresElarisStanding: true,
-        footprint: { tileX: 76, tileY: 86, tilesWide: 9, tilesHigh: 6 },
-        door: { tileX: 79, tileY: 86 }, doorWidth: 2,
+        footprint: { tileX: 78, tileY: 92, tilesWide: 9, tilesHigh: 6 },
+        door: { tileX: 81, tileY: 92 }, doorWidth: 2,
       },
       {
         areaKey: '2,-2', displayName: 'Kestrel Crossing Market',
         footprint: { tileX: 74, tileY: 70, tilesWide: 9, tilesHigh: 6 },
         door: { tileX: 78, tileY: 70 }, doorWidth: 2,
+      },
+      {
+        areaKey: '2,-2', displayName: 'Kestrel Outfitters', npcId: 'juno-outfitter', interiorId: 'kestrel-outfitters',
+        district: 'kestrel', civicId: 'kestrel-outfitters',
+        footprint: { tileX: 62, tileY: 70, tilesWide: 9, tilesHigh: 6 },
+        door: { tileX: 65, tileY: 70 }, doorWidth: 2,
+      },
+      {
+        areaKey: '2,-2', displayName: 'Kestrel Caravanserai', npcId: 'marek-caravan-master', interiorId: 'kestrel-caravanserai',
+        district: 'kestrel', civicId: 'kestrel-caravanserai',
+        footprint: { tileX: 86, tileY: 70, tilesWide: 9, tilesHigh: 6 },
+        door: { tileX: 89, tileY: 70 }, doorWidth: 2,
       },
     ],
   },
@@ -150,13 +192,25 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
     sites: [
       {
         areaKey: '0,0', requiresElarisStanding: true,
-        footprint: { tileX: 62, tileY: 74, tilesWide: 7, tilesHigh: 6 },
-        door: { tileX: 64, tileY: 79 }, doorWidth: 2,
+        footprint: { tileX: 63, tileY: 69, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 65, tileY: 74 }, doorWidth: 2,
       },
       {
         areaKey: '-1,3', displayName: 'Stillwater Chapel',
         footprint: { tileX: 76, tileY: 70, tilesWide: 7, tilesHigh: 6 },
         door: { tileX: 78, tileY: 75 }, doorWidth: 2,
+      },
+      {
+        areaKey: '-1,3', displayName: 'Stillwater Infirmary', npcId: 'maelis-infirmarian', interiorId: 'stillwater-infirmary',
+        district: 'stillwater', civicId: 'stillwater-infirmary',
+        footprint: { tileX: 65, tileY: 70, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 67, tileY: 75 }, doorWidth: 2,
+      },
+      {
+        areaKey: '-1,3', displayName: 'Stillwater Cloister', npcId: 'ondine-contemplative', interiorId: 'stillwater-cloister',
+        district: 'stillwater', civicId: 'stillwater-cloister',
+        footprint: { tileX: 87, tileY: 70, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 89, tileY: 75 }, doorWidth: 2,
       },
     ],
   },
@@ -169,13 +223,43 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
     sites: [
       {
         areaKey: '0,0', requiresElarisStanding: true,
-        footprint: { tileX: 92, tileY: 74, tilesWide: 7, tilesHigh: 6 },
-        door: { tileX: 94, tileY: 79 }, doorWidth: 2,
+        footprint: { tileX: 86, tileY: 68, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 88, tileY: 73 }, doorWidth: 2,
       },
       {
         areaKey: '0,-3', displayName: 'Ironwatch Armoury',
         footprint: { tileX: 76, tileY: 70, tilesWide: 7, tilesHigh: 6 },
         door: { tileX: 78, tileY: 75 }, doorWidth: 2,
+      },
+      {
+        areaKey: '-3,0', displayName: 'Cinderpost Proving Hall', npcId: 'hesta-drillmaster', interiorId: 'cinderpost-proving-hall',
+        district: 'cinderpost', civicId: 'cinderpost-proving-hall',
+        footprint: { tileX: 65, tileY: 70, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 67, tileY: 75 }, doorWidth: 2,
+      },
+      {
+        areaKey: '0,-3', displayName: 'Ironwatch Armour Hall', npcId: 'brannoc-armourer', interiorId: 'ironwatch-armour-hall',
+        district: 'ironwatch', civicId: 'ironwatch-armour-hall',
+        footprint: { tileX: 65, tileY: 70, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 67, tileY: 75 }, doorWidth: 2,
+      },
+      {
+        areaKey: '0,-3', displayName: 'Ironwatch Quartermaster', npcId: 'sefa-quartermaster', interiorId: 'ironwatch-quartermaster',
+        district: 'ironwatch', civicId: 'ironwatch-quartermaster',
+        footprint: { tileX: 87, tileY: 70, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 89, tileY: 75 }, doorWidth: 2,
+      },
+      {
+        areaKey: '-2,-2', displayName: 'Hollowmarch Training Yard', npcId: 'corvin-champion', interiorId: 'hollowmarch-training-yard',
+        district: 'hollowmarch', civicId: 'hollowmarch-training-yard',
+        footprint: { tileX: 63, tileY: 70, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 65, tileY: 75 }, doorWidth: 2,
+      },
+      {
+        areaKey: '-2,-2', displayName: 'Hollowmarch Fencing Hall', npcId: 'isolde-fencer', interiorId: 'hollowmarch-fencing-hall',
+        district: 'hollowmarch', civicId: 'hollowmarch-fencing-hall',
+        footprint: { tileX: 90, tileY: 70, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 92, tileY: 75 }, doorWidth: 2,
       },
     ],
   },
@@ -187,9 +271,27 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
     },
     sites: [
       {
+        areaKey: '0,0', requiresElarisStanding: true, displayName: 'Elaris Magic Shop',
+        npcId: 'lyra-apprentice', interiorId: 'elaris-magic-shop',
+        footprint: { tileX: 96, tileY: 74, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 98, tileY: 79 }, doorWidth: 2,
+      },
+      {
         areaKey: '2,0',
         footprint: { tileX: 76, tileY: 76, tilesWide: 7, tilesHigh: 6 },
         door: { tileX: 78, tileY: 81 }, doorWidth: 2,
+      },
+      {
+        areaKey: '2,0', displayName: 'Sylvaren Apothecary', npcId: 'ithren-alchemist', interiorId: 'sylvaren-apothecary',
+        district: 'sylvaren', civicId: 'sylvaren-apothecary',
+        footprint: { tileX: 65, tileY: 76, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 67, tileY: 81 }, doorWidth: 2,
+      },
+      {
+        areaKey: '2,0', displayName: 'Sylvaren Lyceum', npcId: 'vaela-lector', interiorId: 'sylvaren-lyceum',
+        district: 'sylvaren', civicId: 'sylvaren-lyceum',
+        footprint: { tileX: 87, tileY: 76, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 89, tileY: 81 }, doorWidth: 2,
       },
     ],
   },
@@ -202,13 +304,25 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
     sites: [
       {
         areaKey: '0,0', requiresElarisStanding: true,
-        footprint: { tileX: 88, tileY: 86, tilesWide: 7, tilesHigh: 6 },
-        door: { tileX: 90, tileY: 86 }, doorWidth: 2,
+        footprint: { tileX: 66, tileY: 88, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 68, tileY: 88 }, doorWidth: 2,
       },
       {
         areaKey: '1,2', displayName: 'Fallowmere Tavern',
         footprint: { tileX: 76, tileY: 70, tilesWide: 7, tilesHigh: 6 },
         door: { tileX: 78, tileY: 70 }, doorWidth: 2,
+      },
+      {
+        areaKey: '1,2', displayName: 'Fallowmere Guild Hall', npcId: 'wren-guildmistress', interiorId: 'fallowmere-guild-hall',
+        district: 'fallowmere', civicId: 'fallowmere-guild-hall',
+        footprint: { tileX: 65, tileY: 70, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 67, tileY: 70 }, doorWidth: 2,
+      },
+      {
+        areaKey: '1,2', displayName: 'Fallowmere Map Room', npcId: 'pell-cartographer', interiorId: 'fallowmere-map-room',
+        district: 'fallowmere', civicId: 'fallowmere-map-room',
+        footprint: { tileX: 87, tileY: 70, tilesWide: 7, tilesHigh: 6 },
+        door: { tileX: 89, tileY: 75 }, doorWidth: 2,
       },
     ],
   },
@@ -221,8 +335,8 @@ export const TOWN_BUILDING_BLUEPRINTS: readonly TownBuildingBlueprint[] = [
     sites: [
       {
         areaKey: '0,0', requiresElarisStanding: true,
-        footprint: { tileX: 67, tileY: 94, tilesWide: 13, tilesHigh: 8 },
-        door: { tileX: 72, tileY: 94 }, doorWidth: 2,
+        footprint: { tileX: 66, tileY: 98, tilesWide: 13, tilesHigh: 8 },
+        door: { tileX: 71, tileY: 98 }, doorWidth: 2,
       },
       {
         areaKey: '-2,-2', displayName: 'Hollowmarch Arena',
@@ -237,11 +351,16 @@ export const TOWN_BUILDINGS: readonly TownBuildingDefinition[] = TOWN_BUILDING_B
   .flatMap(({ sites, ...blueprint }) => sites.map((site) => ({
     ...blueprint,
     areaKey: site.areaKey,
+    npcId: site.npcId ?? blueprint.npcId,
+    interiorId: site.interiorId ?? blueprint.interiorId,
     displayName: site.displayName ?? blueprint.displayName,
     footprint: site.footprint,
     door: site.door,
     doorWidth: site.doorWidth,
     requiresElarisStanding: site.requiresElarisStanding === true,
+    // Elaris placements are the core civic buildings; district sites name theirs.
+    civicId: site.civicId ?? (site.requiresElarisStanding ? blueprint.id as CivicBuildingId : null),
+    district: site.district ?? null,
   })));
 
 const EMPTY_TOWN_BUILDINGS: readonly TownBuildingDefinition[] = [];
@@ -271,12 +390,12 @@ export function townBuildingsInArea(areaKey: string): readonly TownBuildingDefin
   return TOWN_BUILDINGS_BY_AREA.get(areaKey) ?? EMPTY_TOWN_BUILDINGS;
 }
 
-/** True once Elaris has fallen for this player and the placement is one of its ruins. */
+/** Base fall-only status. Live gameplay resolves restoration in isTownBuildingServing. */
 export function isRuinedTownBuilding(building: TownBuildingDefinition, elarisFallen: boolean): boolean {
   return elarisFallen && building.requiresElarisStanding;
 }
 
-/** Placements whose doors still open and whose NPC is still at the counter. */
+/** Base placements before individual restorations; live gameplay uses servingTownBuildings. */
 export function servingTownBuildingsInArea(
   areaKey: string,
   elarisFallen: boolean,
@@ -309,7 +428,11 @@ export function townBuildingDoorTiles(building: TownBuildingDefinition): TilePoi
 }
 
 export function isTownFootprintTile(tileX: number, tileY: number, areaKey = '0,0'): boolean {
-  return townBuildingAtTile(tileX, tileY, areaKey) !== null;
+  return townBuildingAtTile(tileX, tileY, areaKey) !== null
+    || (areaKey === '0,0' && (
+      (Math.abs(tileX + .5 - ELARIS_SQUARE.x) < 1 && Math.abs(tileY + .5 - ELARIS_SQUARE.y) < 1)
+      || (Math.abs(tileX + .5 - GREAT_PURIFIER.x) < 1 && Math.abs(tileY + .5 - GREAT_PURIFIER.z) < 1)
+      || !!elarisLotAt(tileX + .5, tileY + .5)));
 }
 
 export function isTownFootprintWorldPosition(x: number, y: number, areaKey = '0,0'): boolean {

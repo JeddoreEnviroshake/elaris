@@ -1,7 +1,7 @@
 import { AREA_TIERS, type AreaTier, type PlaceableDefinition } from '../config/areaGates';
 import { CLOSING_CLASSES, buildableById, type BoundaryClass, type SurfaceKind } from '../content/buildingParts';
 import type { BoundaryEdge, BuildingState, EnvironmentKind, GameState } from './state';
-import { boundarySegmentAnchors, boundarySpan, effectiveBoundaryEdge } from './buildingGeometry';
+import { boundarySegmentAnchors, buildingBoundarySpan, effectiveBoundaryEdge } from './buildingGeometry';
 
 /** A connected, player-created usable region. Natural terrain never counts. */
 export interface EnvironmentInfo {
@@ -81,14 +81,79 @@ export function boundaryEdgeKey(tileX: number, tileY: number, edge: BoundaryEdge
   }
 }
 
+/*
+ * Occupancy and the flooded rooms built from it are rebuilt from scratch by
+ * every caller, and a raid asks for them several times per raider per tick.
+ * They are memoised behind an exact check rather than a version counter: the
+ * same building objects, in the same order, with the same layout fields. HP is
+ * not a layout field, so a wall being hit keeps the cache; a wall destroyed,
+ * placed, upgraded or rotated misses it. Results are shared, so callers must
+ * treat them as read-only (none write to them).
+ */
+interface LayoutMemo {
+  refs: readonly BuildingState[];
+  fields: unknown[];
+  occupancy: Occupancy;
+  environments?: EnvironmentInfo[];
+}
+const LAYOUT_FIELDS = 8;
+const LAYOUT_MEMO_LIMIT = 4;
+const layoutMemos: LayoutMemo[] = [];
+
+function writeLayoutFields(fields: unknown[], offset: number, building: BuildingState): void {
+  fields[offset] = building.definitionId;
+  fields[offset + 1] = building.tileX;
+  fields[offset + 2] = building.tileY;
+  fields[offset + 3] = building.boundaryEdge;
+  fields[offset + 4] = building.rotated;
+  fields[offset + 5] = building.span;
+  fields[offset + 6] = building.wallLevel;
+  fields[offset + 7] = building.environmentKind;
+}
+
+function layoutMatches(memo: LayoutMemo, buildings: readonly BuildingState[]): boolean {
+  const { refs, fields } = memo;
+  if (refs.length !== buildings.length) return false;
+  for (let index = 0; index < buildings.length; index += 1) {
+    const building = buildings[index]!;
+    if (building !== refs[index]) return false;
+    const offset = index * LAYOUT_FIELDS;
+    if (fields[offset] !== building.definitionId || fields[offset + 1] !== building.tileX
+      || fields[offset + 2] !== building.tileY || fields[offset + 3] !== building.boundaryEdge
+      || fields[offset + 4] !== building.rotated || fields[offset + 5] !== building.span
+      || fields[offset + 6] !== building.wallLevel || fields[offset + 7] !== building.environmentKind) return false;
+  }
+  return true;
+}
+
+function layoutMemo(buildings: readonly BuildingState[]): LayoutMemo {
+  const found = layoutMemos.findIndex((memo) => layoutMatches(memo, buildings));
+  if (found >= 0) {
+    const memo = layoutMemos[found]!;
+    if (found !== layoutMemos.length - 1) { layoutMemos.splice(found, 1); layoutMemos.push(memo); }
+    return memo;
+  }
+  const fields: unknown[] = new Array(buildings.length * LAYOUT_FIELDS);
+  buildings.forEach((building, index) => writeLayoutFields(fields, index * LAYOUT_FIELDS, building));
+  const memo: LayoutMemo = { refs: [...buildings], fields, occupancy: computeOccupancy(buildings) };
+  layoutMemos.push(memo);
+  if (layoutMemos.length > LAYOUT_MEMO_LIMIT) layoutMemos.shift();
+  return memo;
+}
+
 export function buildOccupancy(buildings: readonly BuildingState[]): Occupancy {
+  return layoutMemo(buildings).occupancy;
+}
+
+function computeOccupancy(buildings: readonly BuildingState[]): Occupancy {
   const occupancy: Occupancy = { surfaces: new Map(), boundaries: new Map(), markers: [], facilities: [] };
   for (const building of buildings) {
     const definition = buildableById(building.definitionId);
     if (definition.layer === 'surface') occupancy.surfaces.set(cellKey(building.tileX, building.tileY), building);
     else if (definition.layer === 'boundary') {
+      if ((building.wallLevel ?? 0) > 0) continue;
       const edge = effectiveBoundaryEdge(building);
-      for (const segment of boundarySegmentAnchors(building.tileX, building.tileY, edge, boundarySpan(definition))) {
+      for (const segment of boundarySegmentAnchors(building.tileX, building.tileY, edge, buildingBoundarySpan(building))) {
         occupancy.boundaries.set(boundaryEdgeKey(segment.tileX, segment.tileY, segment.edge), building);
       }
     } else if (definition.footprintKind === 'marker') occupancy.markers.push(building);
@@ -187,7 +252,13 @@ export function environmentForMarker(occupancy: Occupancy, marker: BuildingState
 }
 
 export function environments(buildings: readonly BuildingState[]): EnvironmentInfo[] {
-  const occupancy = buildOccupancy(buildings);
+  const memo = layoutMemo(buildings);
+  memo.environments ??= computeEnvironments(memo.occupancy);
+  // A fresh outer array, so a caller sorting its copy cannot reorder the cache.
+  return [...memo.environments];
+}
+
+function computeEnvironments(occupancy: Occupancy): EnvironmentInfo[] {
   const visited = new Set<string>();
   const result: EnvironmentInfo[] = [];
   const surfaceCells = [...occupancy.surfaces.keys()].sort();
@@ -292,6 +363,43 @@ export function evaluatePlaceableGate(placeable: PlaceableDefinition, environmen
   return { ok: true };
 }
 
+/** First open edge of one region, scanned in a stable order (top-left first). */
+function firstOpenEdge(occupancy: Occupancy, cells: ReadonlySet<string>): EnclosureGap | null {
+  const sorted = [...cells].map((key) => key.split(',').map(Number) as [number, number])
+    .sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  for (const [x, y] of sorted) {
+    const surfaceKind = surfaceKindAt(occupancy, x, y);
+    if (!surfaceKind) continue;
+    const closing = CLOSING_CLASSES[surfaceKind];
+    for (const { dx, dy, edge } of STEPS) {
+      if (cells.has(cellKey(x + dx, y + dy))) continue;
+      const boundary = boundaryAt(occupancy, x, y, edge);
+      const boundaryClass = boundary ? buildableById(boundary.definitionId).boundaryClass : undefined;
+      if (boundaryClass && closing.includes(boundaryClass as BoundaryClass)) continue;
+      return { tileX: x, tileY: y, edge, surfaceKind, reason: boundary ? 'wrong-boundary' : 'missing' };
+    }
+  }
+  return null;
+}
+
+/** Plain "where + why" line for one open edge, so the player can walk to it. */
+function describeOpenEdge(occupancy: Occupancy, gap: EnclosureGap): string {
+  const where = `open ${gap.edge} edge at X ${gap.tileX}, Y ${gap.tileY}`;
+  const closers = gap.surfaceKind === 'floor' ? 'a wall or door' : 'a fence or gate';
+  if (gap.reason === 'wrong-boundary') {
+    return `${where}: ${gap.surfaceKind === 'floor' ? 'rooms' : 'yards'} only close with ${closers}`;
+  }
+  const step = STEPS.find((candidate) => candidate.edge === gap.edge)!;
+  const beyond = surfaceKindAt(occupancy, gap.tileX + step.dx, gap.tileY + step.dy);
+  if (beyond && beyond !== gap.surfaceKind) {
+    const nextX = gap.tileX + step.dx; const nextY = gap.tileY + step.dy;
+    const part = buildableById(occupancy.surfaces.get(cellKey(nextX, nextY))!.definitionId).displayName;
+    const wanted = gap.surfaceKind === 'floor' ? 'Floor' : 'Ground';
+    return `the tile at X ${nextX}, Y ${nextY} is ${part}, not ${wanted}: remove it and lay ${wanted}, or put ${closers} on the edge between`;
+  }
+  return `${where}: build ${closers} there, or lay ${gap.surfaceKind === 'floor' ? 'Floor' : 'Ground'} on the next tile if it is inside your fence`;
+}
+
 export function evaluateFacilityGate(
   buildings: readonly BuildingState[], placeable: PlaceableDefinition,
   tileX: number, tileY: number, tilesWide: number, tilesHigh: number,
@@ -312,7 +420,11 @@ export function evaluateFacilityGate(
   for (let dy = 0; dy < tilesHigh; dy += 1) for (let dx = 0; dx < tilesWide; dx += 1) {
     if (!environment.cells.has(cellKey(tileX + dx, tileY + dy))) return { ok: false, reason: 'The whole footprint must sit in one environment' };
   }
-  if (!environment.enclosed) return { ok: false, reason: `Enclose the space fully with ${environment.kind === 'indoor' ? 'walls and doors' : 'fences and gates'}` };
+  if (!environment.enclosed) {
+    const closers = environment.kind === 'indoor' ? 'walls and doors' : 'fences and gates';
+    const gap = firstOpenEdge(occupancy, environment.cells);
+    return { ok: false, reason: `Enclose the space fully with ${closers}${gap ? ` — ${describeOpenEdge(occupancy, gap)}` : ''}` };
+  }
   if (!environment.valid) return { ok: false, reason: 'This space is not a valid enclosed environment' };
   return evaluatePlaceableGate(placeable, environment);
 }
@@ -342,8 +454,7 @@ export function boundaryRemovalMergeConflict(buildings: readonly BuildingState[]
   const without = buildings.filter((candidate) => candidate.id !== boundary.id);
   const occupancy = buildOccupancy(without);
   const edge = effectiveBoundaryEdge(boundary);
-  const definition = buildableById(boundary.definitionId);
-  for (const segment of boundarySegmentAnchors(boundary.tileX, boundary.tileY, edge, boundarySpan(definition))) {
+  for (const segment of boundarySegmentAnchors(boundary.tileX, boundary.tileY, edge, buildingBoundarySpan(boundary))) {
     const sides: Array<readonly [number, number]> = edge === 'north'
       ? [[segment.tileX, segment.tileY], [segment.tileX, segment.tileY - 1]]
       : edge === 'south'

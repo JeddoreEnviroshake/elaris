@@ -20,11 +20,18 @@ test('Elaris streets and service entrances stay readable in both camera views', 
   page.on('console', message => { if (/\[3d\] Unable|Shader Error/.test(message.text())) errors.push(message.text()); });
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page); await waitForDebugHandles(page);
-  const ids = ['weaponsmith', 'church', 'market', 'armoury', 'tavern', 'arena'];
+  // A cold load used to keep the fallback stalls until a rebuild or area change.
+  expect(await page.evaluate(() => {
+    const root = (globalThis as unknown as Debug).__renderer3d.worldRoot;
+    return ['elaris.street.stalls', 'elaris.street.homes', 'elaris.districts']
+      .map(name => root.getObjectsByProperty('name', name).length);
+  })).toEqual([1, 1, 1]);
+  const ids = ['weaponsmith', 'church', 'market', 'magic-shop', 'armoury', 'tavern', 'arena'];
   await expect.poll(() => page.evaluate(ids => {
     const root = (globalThis as unknown as Debug).__renderer3d.worldRoot;
     return ids.every(id => !!root.getObjectByName(`building-sign.${id}`)?.getObjectByName('building-sign.lettering')
-      && !!root.getObjectByName(`entrance-props.${id}`)) && !!root.getObjectByName('batch.entrance.paving');
+      // The Blender shops carry their own stalls and benches.
+      && !!root.getObjectByName(['market', 'tavern', 'weaponsmith', 'church', 'magic-shop', 'armoury', 'arena'].includes(id) ? `shop-model.${id}.whole` : `entrance-props.${id}`)) && !!root.getObjectByName('batch.entrance.paving');
   }, ids)).toBe(true);
   const streets = await page.evaluate(() => {
     const renderer = (globalThis as unknown as Debug).__renderer3d;
@@ -39,8 +46,8 @@ test('Elaris streets and service entrances stay readable in both camera views', 
   });
   // All service approaches, the square and the north gate share the paving;
   // the west bridge and roads beyond the gates keep their own surfaces.
-  for (const cell of ['64,81', '76,81', '82,84', '94,81', '79,85', '90,85', '73,92', '104,72']) expect(streets).toContain(cell);
-  for (const cell of ['59,85', '50,85', '115,85', '104,66', '76,76']) expect(streets).not.toContain(cell);
+  for (const cell of ['65,76', '76,81', '82,85', '88,75', '81,91', '68,87', '71,97', '104,66', '98,80', '114,78']) expect(streets).toContain(cell);
+  for (const cell of ['59,85', '50,85', '122,85', '104,61', '76,76']) expect(streets).not.toContain(cell);
   await page.evaluate(() => {
     const debug = globalThis as unknown as Debug;
     const scene = debug.__game.scene.getScene('world');
@@ -50,6 +57,17 @@ test('Elaris streets and service entrances stay readable in both camera views', 
   });
   await page.waitForTimeout(800);
   await page.screenshot({ path: testInfo.outputPath('elaris-stone-streets-overhead.png') });
+  for (const [name,x,y] of [['market',92,88],['cottages',86,102]] as const) {
+    await page.evaluate(({x,y}) => {
+      const debug = globalThis as unknown as Debug;
+      const scene = debug.__game.scene.getScene('world');
+      scene.state.player.x = x * 16; scene.state.player.y = y * 16;
+      scene.snapRenderPoseToState();
+      debug.__renderer3d.setCameraOrientation({ yawDegrees: 165, pitchDegrees: 42 });
+    }, {x,y});
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: testInfo.outputPath('district-'+name+'.png') });
+  }
   // Compare the added art's render cost with the same loaded scene hidden.
   const artCost = await page.evaluate(async () => {
     const renderer = (globalThis as unknown as Debug).__renderer3d;
@@ -63,7 +81,10 @@ test('Elaris streets and service entrances stay readable in both camera views', 
     return { addedDrawCalls: before.drawCalls - hidden.drawCalls };
   });
   expect(artCost.addedDrawCalls).toBeLessThan(85);
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await page.evaluate(async () => {
+    const path = '/src/three/firstPersonView.ts';
+    (await import(path)).firstPersonView.setRequested('first-person');
+  });
   for (const id of ids) {
     const info = await page.evaluate(async id => {
       const debug = globalThis as unknown as Debug;
@@ -81,14 +102,16 @@ test('Elaris streets and service entrances stay readable in both camera views', 
       firstPersonView.look.yawDegrees = frame.rotation * 180 / Math.PI;
       firstPersonView.look.pitchDegrees = 4;
       const sign = debug.__renderer3d.worldRoot.getObjectByName(`building-sign.${id}`)!;
-      const props = debug.__renderer3d.worldRoot.getObjectByName(`entrance-props.${id}`) as THREE.Mesh;
+      const modelled = ['market', 'tavern', 'weaponsmith', 'church', 'magic-shop', 'armoury', 'arena'].includes(id);
+      const props = debug.__renderer3d.worldRoot.getObjectByName(modelled ? `${id}.whole` : `entrance-props.${id}`) as THREE.Mesh;
       const positions = props.geometry.getAttribute('position');
       const landscapePath = '/src/simulation/landscape.ts';
       const { terrainAt } = await import(landscapePath);
       let doorwayClear = true, grounded = true;
       for (let i = 0; i < positions.count; i++) {
-        if (Math.abs(positions.getX(i)) < 1.05) doorwayClear = false;
-        if (positions.getY(i) > .08) continue;
+        // shopModels.test.ts walks the modelled doorway: this one has its own door frame.
+        if (!modelled && Math.abs(positions.getX(i)) < 1.05) doorwayClear = false;
+        if (positions.getY(i) * props.scale.y > .08) continue;
         const p = props.localToWorld(props.position.clone().fromBufferAttribute(positions, i));
         if (terrainAt(scene.state.seed, scene.state.currentArea, Math.floor(p.x), Math.floor(p.z)) !== 'ground') grounded = false;
       }
@@ -105,7 +128,10 @@ test('Elaris streets and service entrances stay readable in both camera views', 
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: testInfo.outputPath('elaris-arena-mobile.png') });
-  await page.getByRole('button', { name: 'First person', exact: true }).click();
+  await page.evaluate(async () => {
+    const path = '/src/three/firstPersonView.ts';
+    (await import(path)).firstPersonView.setRequested('overhead');
+  });
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as Debug).__renderer3d.firstPersonFrame)).toBe(false);
   expect(errors).toEqual([]);
 });
@@ -131,7 +157,12 @@ for (const viewport of [{width:1440,height:900}, {width:390,height:844}]) {
       const renderer = (globalThis as unknown as Debug).__renderer3d;
       return renderer.worldRoot.getObjectByName('town.weaponsmith')?.userData.entranceForgeReady === true
         && !!renderer.worldRoot.getObjectByName('batch.entrance.grass')
-        && !!renderer.worldRoot.getObjectByName('batch.entrance.deck')
+        && !!renderer.worldRoot.getObjectByName('study.slate-roof')
+        && !!renderer.worldRoot.getObjectByName('study.oak-leaf')
+        && ['study.oak-crossing', 'gate.weathered-masonry'].every(name => {
+          const mesh = renderer.worldRoot.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined;
+          return !!mesh?.material.map?.image && !!mesh.material.normalMap?.image && !!mesh.material.roughnessMap?.image;
+        })
         && !!renderer.worldRoot.getObjectByName('batch.entrance.paving');
     })).toBe(true);
     await expect(page.locator('#elaris-three-canvas')).toBeVisible();
@@ -205,8 +236,12 @@ test('leaving and returning to Elaris retires old scenery and creature rigs', as
   },original);
   await expect.poll(() => page.evaluate(() => {
     const debug = globalThis as unknown as Debug;
+    const state = debug.__game.scene.getScene('world').state;
+    // Creature rigs stream by distance (Elaris3DRenderer ENTITY_STREAM_IN_TILES = 56).
+    const nearby = state.wildCreatures.filter((creature: { x: number; y: number }) =>
+      Math.hypot(creature.x - state.player.x, creature.y - state.player.y) / 16 <= 56).length;
     return !!debug.__renderer3d.worldRoot.getObjectByName('town.weaponsmith')?.userData.entranceForgeReady
-      && debug.__renderer3d.creatureRigs.size === debug.__game.scene.getScene('world').state.wildCreatures.length;
+      && nearby > 0 && debug.__renderer3d.creatureRigs.size === nearby;
   })).toBe(true);
   expect(errors).toEqual([]);
 });

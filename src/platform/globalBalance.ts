@@ -8,12 +8,16 @@ import {
   type DocumentSnapshot,
 } from 'firebase/firestore';
 import { validateGameBalance } from '../simulation/admin';
-import { createDefaultGameBalance } from '../config/balance';
+import { createDefaultGameBalance, separateBowDamage, upgradeDrifterTiming, upgradeHealthTrickle, upgradeSpellDamage } from '../config/balance';
+import { CONTENT_VERSION } from '../config/versions';
 import type { GameBalanceState } from '../simulation/state';
 import { firebaseIsConfigured, getFirebaseServices } from './firebase';
 
 const LOAD_TIMEOUT_MS = 5_000;
 const GLOBAL_BALANCE_PATH = ['gameConfig', 'globalBalance'] as const;
+const DRIFTER_TIMING_CONTENT_VERSION = 107;
+const HEALTH_TRICKLE_CONTENT_VERSION = 116;
+const SPELL_DAMAGE_CONTENT_VERSION = 121;
 
 export type GlobalBalanceSource = 'firebase' | 'firebase-cache' | 'local-fallback';
 
@@ -112,13 +116,13 @@ export class GlobalBalanceService {
       const snapshot = await transaction.get(reference);
       const currentRevision = snapshot.exists() ? readRevision(snapshot.data()) : 0;
       if (currentRevision !== expectedRevision) {
-        throw new Error(`Firebase is at revision ${currentRevision}; reload Global Values before overwriting it`);
+        throw new Error(`Firebase is at revision ${currentRevision}; use Reload from Firebase on the Balance tab before overwriting it`);
       }
       const revision = currentRevision + 1;
       transaction.set(reference, {
         schemaVersion: 1,
         revision,
-        values: structuredClone(values),
+        values: { ...structuredClone(values), contentVersion: CONTENT_VERSION },
         updatedAt: serverTimestamp(),
         updatedBy: user.uid,
       });
@@ -183,7 +187,30 @@ function parseGlobalBalanceSnapshot(snapshot: DocumentSnapshot): GlobalBalanceDo
  * unit tests, which pin the shapes an old document can arrive in.
  */
 export function fillMissingBalanceFields(stored: unknown): GameBalanceState {
-  return withDefaults(createDefaultGameBalance(), stored);
+  const values = withDefaults(createDefaultGameBalance(), stored);
+  const storedVersion = asRecordOrEmpty(stored)['contentVersion'];
+  if (typeof storedVersion !== 'number' || storedVersion < DRIFTER_TIMING_CONTENT_VERSION) {
+    upgradeDrifterTiming(values.raiders.drifter);
+  }
+  if (typeof storedVersion !== 'number' || storedVersion < HEALTH_TRICKLE_CONTENT_VERSION) {
+    upgradeHealthTrickle(values.characterDefaults);
+  }
+  if (typeof storedVersion !== 'number' || storedVersion < SPELL_DAMAGE_CONTENT_VERSION) {
+    upgradeSpellDamage(values);
+  }
+  // The shipped wind-up may be longer than a cadence this document shortened,
+  // which validation would reject: fit the ones it never set.
+  const neverSet = (group: string, id: string): boolean =>
+    asRecordOrEmpty(asRecordOrEmpty(asRecordOrEmpty(stored)[group])[id])['windupTicks'] === undefined;
+  for (const [id, creature] of Object.entries(values.creatures)) {
+    if (neverSet('creatures', id)) creature.windupTicks = Math.min(creature.windupTicks, creature.attackIntervalTicks - 1);
+  }
+  for (const [id, raider] of Object.entries(values.raiders)) {
+    if (raider.windupTicks && neverSet('raiders', id)) raider.windupTicks = Math.min(raider.windupTicks, raider.attackCooldownTicks - 1);
+  }
+  const shared = asRecordOrEmpty(asRecordOrEmpty(stored)['defense'])['playerShotDamage'];
+  if (shared !== undefined) separateBowDamage(values.tools, shared);
+  return values;
 }
 
 function withDefaults<T>(defaults: T, stored: unknown): T {

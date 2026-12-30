@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { APP_VERSION, CONTENT_VERSION, WORLD_GEN_VERSION } from '../config/versions';
 import { createInitialState } from '../simulation/state';
+import { beginNewCharacter } from '../simulation/tutorial';
 import { IndexedDbSaveRepository, worldDatabaseName } from './IndexedDbSaveRepository';
 import { migrateToCurrent } from './migrations';
 import { SAVE_VERSION, type PortableSave } from './types';
@@ -55,7 +56,7 @@ export class LocalWorlds {
       if (!(await repo.acquireWriter()).granted) throw new Error('Could not create the world. Please try again.');
       await repo.save({
         meta: { saveVersion: SAVE_VERSION, worldGenVersion: WORLD_GEN_VERSION, contentVersion: CONTENT_VERSION, appVersion: APP_VERSION, savedAt: now },
-        state: createInitialState(seed),
+        state: beginNewCharacter(createInitialState(seed)),
       }, 'critical');
       await this.requireDb().add('worlds', world);
     } finally {

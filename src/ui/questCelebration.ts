@@ -1,10 +1,16 @@
 import { pendingQuestRewards, type QuestView } from '../simulation/progression';
 import type { GameState } from '../simulation/state';
+import { createUiIcon } from './icons';
 import { div } from './controls';
+import { usingMouseAndKeyboard } from './inputModality';
 
 /** How long the payout animation owns the banner before the next quest queues up. */
 const BURST_MS = 1000;
 const SPARK_COUNT = 10;
+/** A mouse-and-keyboard player left the banner alone this long: fold it to a small chip. */
+export const QUEST_BANNER_FOLD_MS = 6000;
+/** The desktop key that collects the banner's reward (wired in WorldScene). */
+export const QUEST_CLAIM_KEY = 'G';
 
 /**
  * The reward moment for a finished quest. Completion used to be a one-line
@@ -26,19 +32,14 @@ export class QuestCelebration {
   private claiming = false;
   private hidden = false;
   private burstTimer: ReturnType<typeof setTimeout> | null = null;
+  private foldTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     parent: HTMLElement,
     private readonly state: GameState,
     private readonly onClaim: (questId: string) => boolean,
   ) {
-    // The card is centred by its own strip rather than by a translate, because
-    // the arrival and payout keyframes own the card's transform outright.
     this.strip = div({
-      position: 'absolute',
-      left: '0',
-      right: '0',
-      top: 'calc(env(safe-area-inset-top) + 108px)',
       display: 'none',
       justifyContent: 'center',
       pointerEvents: 'none',
@@ -68,7 +69,8 @@ export class QuestCelebration {
     });
     // Assertive: this is the payoff, and it should not queue behind the running
     // commentary on the polite status line.
-    this.card.setAttribute('role', 'alert');
+    this.strip.setAttribute('aria-live', 'assertive');
+    this.strip.setAttribute('aria-atomic', 'true');
 
     this.eyebrow = div({
       font: '800 10px system-ui, sans-serif', letterSpacing: '0.16em',
@@ -94,19 +96,31 @@ export class QuestCelebration {
       position: 'absolute', inset: '0', overflow: 'visible', pointerEvents: 'none',
     });
 
-    this.card.append(this.eyebrow, this.title, this.objective, this.rewardLine, this.cta, this.queueBadge, this.sparkLayer);
+    this.eyebrow.dataset.rewardKind = '';
+    this.title.dataset.rewardTitle = '';
+    this.cta.dataset.rewardAction = '';
+    // Touch reads "Collect"; mouse and keyboard read the key, since a captured
+    // mouse cannot click the card (the CSS swaps them on .elaris-kbm).
+    const touchCta = document.createElement('span');
+    touchCta.dataset.touchOnly = '';
+    touchCta.textContent = 'Collect';
+    const keyCta = document.createElement('span');
+    keyCta.dataset.kbmOnly = '';
+    const key = document.createElement('kbd');
+    key.className = 'elaris-quest-key';
+    key.textContent = QUEST_CLAIM_KEY;
+    keyCta.append(key, ' Collect');
+    keyCta.style.whiteSpace = 'nowrap';
+    this.cta.append(touchCta, keyCta);
+    this.objective.dataset.rewardDetail = '';
+    this.rewardLine.dataset.rewardValue = '';
+    this.sparkLayer.setAttribute('aria-hidden','true');
+    const text = div({ flex: '1', minWidth: '0' });
+    text.append(this.eyebrow, this.title, this.objective, this.rewardLine);
+    this.card.append(createUiIcon('quest',20),text,this.cta,this.queueBadge,this.sparkLayer);
     this.card.addEventListener('click', () => this.claim());
     this.strip.appendChild(this.card);
     parent.appendChild(this.strip);
-  }
-
-  /**
-   * Where the card ends in viewport pixels, or 0 when it is not up. Other
-   * banners share this corner and stack under whatever is already there.
-   */
-  get cardBottom(): number {
-    if (this.strip.style.display === 'none') return 0;
-    return this.card.getBoundingClientRect().bottom;
   }
 
   /** A modal dialog owns the display, so the banner waits its turn. */
@@ -133,16 +147,17 @@ export class QuestCelebration {
       this.title.textContent = next.title;
       this.objective.textContent = next.objective;
       this.objective.style.display = next.objective ? 'block' : 'none';
-      this.rewardLine.textContent = next.reward ? `Reward: ${next.reward}` : 'Reward ready';
-      this.cta.textContent = 'Tap to collect';
+      this.rewardLine.textContent = next.reward ?? 'Reward ready';
+      this.card.title = [next.title,next.objective,this.rewardLine.textContent].join(' - ');
       this.card.setAttribute(
         'aria-label',
-        `Quest complete: ${next.title}. ${next.objective} Tap to collect ${next.reward ?? 'your reward'}.`,
+        `Quest complete: ${next.title}. ${next.objective} Collect ${next.reward ?? 'your reward'}.`,
       );
       // Restart the arrival animation for each new quest.
-      this.card.classList.remove('elaris-quest-banner', 'elaris-quest-claimed');
+      this.card.classList.remove('elaris-quest-banner', 'elaris-quest-claimed', 'elaris-quest-folded');
       void this.card.offsetWidth;
       this.card.classList.add('elaris-quest-banner');
+      this.scheduleFold();
     }
     this.queueBadge.textContent = `+${pending.length - 1}`;
     this.queueBadge.style.display = pending.length > 1 ? 'block' : 'none';
@@ -150,17 +165,45 @@ export class QuestCelebration {
     if (!this.hidden) this.strip.style.display = 'flex';
   }
 
-  private claim(): void {
+  /**
+   * The desktop key: collect the reward on screen. False when there is none,
+   * or a dialog has the banner tucked away.
+   */
+  claimShown(): boolean {
+    if (!this.shown || this.claiming || this.hidden) return false;
+    return this.claim();
+  }
+
+  /**
+   * After a while a mouse-and-keyboard player gets a small chip in place of
+   * the card, so it stops covering the view; the reward still waits there,
+   * on G, and in the Journal. Touch keeps the full card: a tap is easy there.
+   */
+  private scheduleFold(): void {
+    if (this.foldTimer) clearTimeout(this.foldTimer);
     const quest = this.shown;
-    if (!quest || this.claiming) return;
+    this.foldTimer = setTimeout(() => {
+      this.foldTimer = null;
+      if (this.shown !== quest || this.claiming) return;
+      if (usingMouseAndKeyboard()) this.card.classList.add('elaris-quest-folded');
+      else this.scheduleFold();
+    }, QUEST_BANNER_FOLD_MS);
+  }
+
+  private claim(): boolean {
+    const quest = this.shown;
+    if (!quest || this.claiming) return false;
     this.claiming = true;
     if (!this.onClaim(quest.id)) {
       // The credit was refused (a full purse); leave the banner up to retry.
       this.claiming = false;
-      return;
+      return false;
     }
+    if (this.foldTimer) { clearTimeout(this.foldTimer); this.foldTimer = null; }
+    this.card.classList.remove('elaris-quest-folded');
     this.card.disabled = true;
     this.eyebrow.textContent = 'Collected';
+    this.card.setAttribute('aria-label', `Collected ${quest.reward ?? 'reward'} for ${quest.title}`);
     this.rewardLine.textContent = quest.reward ? `+ ${quest.reward}` : 'Reward collected';
     this.rewardLine.style.font = '900 22px system-ui, sans-serif';
     this.cta.style.display = 'none';
@@ -179,6 +222,7 @@ export class QuestCelebration {
       this.strip.style.display = 'none';
       this.sync();
     }, BURST_MS);
+    return true;
   }
 
   private spark(): void {
@@ -190,7 +234,7 @@ export class QuestCelebration {
         position: 'absolute', left: '50%', top: '52%', font: '900 13px system-ui, sans-serif',
         color: index % 2 === 0 ? '#ffd23f' : '#fff8e2',
       });
-      spark.textContent = '✦';
+      spark.textContent = '\u2726';
       spark.style.setProperty('--spark-x', `${Math.round(Math.cos(angle) * distance)}px`);
       spark.style.setProperty('--spark-y', `${Math.round(-Math.sin(angle) * distance)}px`);
       spark.style.animationDelay = `${index * 18}ms`;
@@ -202,6 +246,7 @@ export class QuestCelebration {
 
   destroy(): void {
     if (this.burstTimer) clearTimeout(this.burstTimer);
+    if (this.foldTimer) clearTimeout(this.foldTimer);
     this.strip.remove();
   }
 }
