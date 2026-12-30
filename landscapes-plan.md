@@ -2,7 +2,7 @@
 
 ## Resume here
 
-**01 Verdant Reach (1,0) • V7 active.** The Samsung quest and the 15-minute sustained walk passed on December 29, and the computer checks were repeated on the final code on December 30. Waiting on the user to close V7. See the [working record](docs/verdant-reach.md). Finish this section before 02 Sylvaren. Landscape work and [building replacements](blender-buildings-plan.md) have separate queues. A completed shop doesn't finish its landscape.
+**Active section is 02 Sylvaren (2,0).** Start with the [survey and route baseline](docs/sylvaren.md), then block out the west approach. 01 Verdant Reach closed on December 30 after the Samsung quest, sustained walk and computer checks. Keep the remaining short delays under 4× CPU slowdown in the [Verdant record](docs/verdant-reach.md) as a baseline for the forest approach. Landscape work and [building replacements](blender-buildings-plan.md) have separate queues.
 
 The goal is to navigate by memory. From the road, see something worth reaching. Up close, discover what happened there. On the way back, recognize the same place from a different angle. Test that with the HUD off. Leave quiet ground around the memorable part.
 

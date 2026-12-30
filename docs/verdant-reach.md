@@ -1,6 +1,6 @@
 # 01 • Verdant Reach (1,0)
 
-[49-section plan](../landscapes-plan.md) · **Active, local only** · December 29, 2026
+[49-section plan](../landscapes-plan.md) · **Complete, live since December 30** · December 30, 2026
 
 ## The walk
 
@@ -15,7 +15,7 @@ Travel east from Elaris. First hear grass and see the top of a cream sail betwee
 - [x] V4 Fit mill and sails, distant copy, static fallback and neighbour loading. Test silhouettes into the sun and after dark. No per-frame work for hidden sails. No new first-load asset in Elaris. Measure before enabling.
 - [x] V5 Replace local generic detail with irregular strips of young grain, buttercups, a broken rail, a stile and a trough. Frame existing grazing creatures. Reuse water where available, bridge only with matching collision and a dry bypass. Shape low rises only where simulation supports them. Preserve resource readability.
 - [x] V6 Add orchard clearing, grain trail and belt discovery. Orin’s optional repair starts the sails. Keep existing farm service, civic stages, death consequences and gradual resident returns intact. See V6 below for ownership and performance measurements.
-- [ ] V7 (computer checks and the 15-minute Samsung heat walk passed, see the end. Waiting on the user to close it.) Run the plan’s performance, gameplay, build and visual acceptance checks. Record phone status, show the result and update both project pointers before 02.
+- [x] V7 Closed December 30 after the computer checks and 15-minute Samsung heat walk. See the final measurements and remaining stress-test caveat below.
 
 ## Fixed points and baseline
 
@@ -513,4 +513,6 @@ Battery temperature went from 31.7 to 32.1 °C, charge from 98% to 95%, thermal 
 
 The eight final gaps over 100 ms fell in one walk per profile, desktop 2 and phone viewport 1. Simulation, HUD and drawing slowed together there and the other walks did not repeat it, which suggests the computer was busy. That was not proven. Short delays do remain at 4×: 56–68 ms draws near x 131 and 145 leaving Elaris and x 37 and 60 on the west road, 36–46 ms construction steps near x 31 going home, and the frames after each border swap. None of these exceeded 50 ms in the Samsung laps.
 
-**Status:** the sustained phone and heat check passed. The short 4× delays are the only regression left against the original. V7 is ready for the user's decision to close it. Nothing was committed or deployed.
+**Closed December 30 at the user's request.** The final timed run lasted 906.6 seconds with 18 laps, 36 border swaps, no travel covers and no thermal throttling. The test used an isolated save with extended fog damage grace to keep walking through the whiteout. The remaining short delays under 4× CPU slowdown stay documented for future comparisons. The implementation is in bf04266, deployed later that day. Next section is 02 Sylvaren.
+
+One additional 4× walk per computer profile with Performance selected at launch (v7-boot-1) also crossed without cover. Browser callback intervals peaked at 650 ms desktop and 133 ms phone viewport. This separate run reinforces the stress-test caveat. It did not measure the physical Samsung.
